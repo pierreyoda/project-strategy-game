@@ -22,4 +22,4 @@ image = { version = "0.25.10", optional = true, default-features = false, featur
     "png",
 ] }
 noise = "0.9"
-rand = { version = "0.10.3", default-features = false }
+rand = { version = "0.10.5", default-features = false }

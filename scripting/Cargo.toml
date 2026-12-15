@@ -13,8 +13,11 @@ path = "src/lib.rs"
 # internal:
 project_x_core = { path = "../core" }
 # external:
-rand = { version = "0.10.3", default-features = false }
+rand = { version = "0.10.5", default-features = false }
 # - `no_time`: a script that can read the clock is a script that does not replay;
 # - no default features: they seed `ahash` from the OS at runtime, which neither replays nor builds for
 #   wasm32-unknown-unknown without a `getrandom` backend. Seeded at compile time instead.
-rhai = { version = "1.27.0", default-features = false, features = ["std", "no_time"] }
+rhai = { version = "1.27.0", default-features = false, features = [
+    "std",
+    "no_time",
+] }

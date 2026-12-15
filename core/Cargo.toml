@@ -10,4 +10,4 @@ readme = "README.md"
 path = "src/lib.rs"
 
 [dependencies]
-rand = { version = "0.10.3", default-features = false, features = ["chacha"] }
+rand = { version = "0.10.5", default-features = false, features = ["chacha"] }
