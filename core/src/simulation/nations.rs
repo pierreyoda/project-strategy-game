@@ -1,4 +1,4 @@
-use crate::simulation::resources::ResourceDataStorage;
+use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
 use super::ids::{LeaderId, SettlementId, SimulationID};
 
@@ -12,6 +12,8 @@ pub struct Nation {
     capital: Option<SettlementId>,
     settlements: Vec<SettlementId>,
     resources: ResourceDataStorage,
+    /// The electricity it has every turn without a plant. Not a stock: see `power`.
+    power_supply: ResourceQuantity,
 }
 
 impl Nation {
@@ -24,6 +26,7 @@ impl Nation {
             capital: None,
             settlements: Vec::new(),
             resources: ResourceDataStorage::new(),
+            power_supply: 0,
         }
     }
 
@@ -61,5 +64,13 @@ impl Nation {
 
     pub fn resources_mut(&mut self) -> &mut ResourceDataStorage {
         &mut self.resources
+    }
+
+    pub fn power_supply(&self) -> ResourceQuantity {
+        self.power_supply
+    }
+
+    pub fn set_power_supply(&mut self, supply: ResourceQuantity) {
+        self.power_supply = supply;
     }
 }

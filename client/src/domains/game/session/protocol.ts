@@ -90,8 +90,10 @@ export type GameEvent =
   | { type: "upgradeStarted"; nation: number; building: number; level: number }
   /** Its works completed: it works at `level` from the next turn on. */
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
-  /** It stopped for want of its maintenance; told the turn it stops, once. */
-  | { type: "buildingHalted"; nation: number; building: number }
+  /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
+  | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
+  /** It went without electricity: the works on its districts wait. Told the turn it goes dark, once. */
+  | { type: "settlementDark"; nation: number; settlement: number }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }

@@ -20,6 +20,14 @@ pub enum Resource {
     // TODO: CustomResource for scripts
 }
 
+impl Resource {
+    /// Whether what is not used is kept for the next turn. Electricity is not: it is a balance,
+    /// struck every turn (see `power`).
+    pub fn is_stored(self) -> bool {
+        self != Self::Electricity
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ResourceData {
     quantity: ResourceQuantity,

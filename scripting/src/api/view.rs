@@ -244,6 +244,7 @@ impl ScriptView {
             .unwrap_or_default();
         let income = view
             .forecast()
+            .stocks
             .into_iter()
             .map(|(resource, forecast)| {
                 let change = i32::from(forecast.gained) - i32::from(forecast.spent);

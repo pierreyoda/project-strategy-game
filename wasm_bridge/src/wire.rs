@@ -22,6 +22,7 @@ use project_x_core::{
     },
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
+        buildings::HaltCause,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         resources::Resource,
     },
@@ -253,7 +254,14 @@ pub enum EventWire {
         level: u8,
     },
     #[serde(rename_all = "camelCase")]
-    BuildingHalted { nation: u16, building: u32 },
+    BuildingHalted {
+        nation: u16,
+        building: u32,
+        /// `"unpaid"` or `"unpowered"`.
+        cause: &'static str,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementDark { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     DepositExhausted { nation: u16, deposit: u32 },
     #[serde(rename_all = "camelCase")]
@@ -322,9 +330,21 @@ impl From<&GameEvent> for EventWire {
                 building: building.raw(),
                 level: *level,
             },
-            GameEvent::BuildingHalted { nation, building } => Self::BuildingHalted {
+            GameEvent::BuildingHalted {
+                nation,
+                building,
+                cause,
+            } => Self::BuildingHalted {
                 nation: nation.raw(),
                 building: building.raw(),
+                cause: match cause {
+                    HaltCause::Unpaid => "unpaid",
+                    HaltCause::Unpowered => "unpowered",
+                },
+            },
+            GameEvent::SettlementDark { nation, settlement } => Self::SettlementDark {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
             },
             GameEvent::DepositExhausted { nation, deposit } => Self::DepositExhausted {
                 nation: nation.raw(),

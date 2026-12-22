@@ -10,6 +10,7 @@
 use crate::{
     game::{GameTurnScalar, state::TileIndex},
     simulation::{
+        buildings::HaltCause,
         ids::{BuildingId, DepositId, NationId, SettlementId, UnitId},
         resources::Resource,
     },
@@ -60,10 +61,18 @@ pub enum GameEvent {
         building: BuildingId,
         level: u8,
     },
-    /// A building stopped for want of its maintenance. Told the turn it stops, once.
+    /// A building stopped for want of its maintenance or of electricity. Told the turn it stops,
+    /// once.
     BuildingHalted {
         nation: NationId,
         building: BuildingId,
+        cause: HaltCause,
+    },
+    /// A settlement went without electricity: the works on its districts wait. Told the turn it
+    /// goes dark, once.
+    SettlementDark {
+        nation: NationId,
+        settlement: SettlementId,
     },
     /// A deposit `nation` drew on ran dry.
     DepositExhausted {

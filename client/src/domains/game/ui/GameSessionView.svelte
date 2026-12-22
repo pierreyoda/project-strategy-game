@@ -65,7 +65,14 @@
         }
         return event.level === 1 ? "A building was completed." : `A building reached level ${event.level}.`;
       case "buildingHalted":
-        return event.nation === viewer ? "A building halted: its upkeep could not be paid." : null;
+        if (event.nation !== viewer) {
+          return null;
+        }
+        return event.cause === "unpaid"
+          ? "A building halted: its upkeep could not be paid."
+          : "A building halted: there was no electricity left for it.";
+      case "settlementDark":
+        return event.nation === viewer ? "A settlement went dark: works on its districts wait." : null;
       case "depositExhausted":
         return event.nation === viewer ? "A deposit ran dry." : null;
       case "resourceShortage":

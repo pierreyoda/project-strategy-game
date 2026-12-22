@@ -11,8 +11,9 @@ use crate::{
 };
 
 use super::{
-    buildings::BuildingProduction,
-    ids::{BuildingId, DepositId, NationId},
+    buildings::{BuildingProduction, HaltCause},
+    ids::{BuildingId, DepositId, NationId, SettlementId},
+    power::{self, Consumer, Grid, Ledger},
     resources::{
         Resource, ResourceData, ResourceDataStorage, ResourceDataStore, ResourceDeposit,
         ResourceQuantity,
@@ -47,29 +48,40 @@ pub fn take(stockpile: &mut ResourceDataStorage, bill: &BTreeMap<Resource, Resou
     }
 }
 
-/// One turn of a nation's buildings, in ID order: each one that works pays its maintenance and
-/// makes its production, then its works advance a turn.
+/// One turn of a nation's buildings, in `power::settling_order`: each one that works pays its
+/// maintenance, draws its electricity and makes its production, then its works advance a turn. Its
+/// settlements draw theirs on the way.
 ///
 /// Working first is what makes an upgrading building keep its level until the upgrade is done: the
 /// turn its works complete, it was already settled at the level it had. The order is fixed so that
 /// a playthrough replays: a building's production can pay for a later one's maintenance in the same
-/// turn, and when the stockpile runs short, the earlier one is the one paid.
+/// turn, and when the stockpile or the electricity runs short, the earlier one is the one served.
 pub fn run_buildings(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
-    for building in buildings_of(world.world(), nation) {
-        operate(world, nation, building, events);
-        advance_works(world, nation, building, events);
+    let base = world.world().nations().get(nation);
+    let mut ledger = Ledger::new(base.map_or(0, |nation| nation.power_supply()));
+    for consumer in power::settling_order(world.world(), nation) {
+        match consumer {
+            Consumer::Building(building) => {
+                operate(world, nation, building, &mut ledger, events);
+                advance_works(world, nation, building, events);
+            }
+            Consumer::Settlement(settlement) => {
+                light(world, nation, settlement, &mut ledger, events);
+            }
+        }
     }
 }
 
 /// One turn of a nation's districts being laid out, settlement by settlement in ID order: each
-/// one's works advance a turn, and on the last the district can be built on.
+/// one's works advance a turn, and on the last the district can be built on. Those of a settlement
+/// without electricity wait for it.
 pub fn run_districts(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
     let under_way: Vec<(CubeCoords, String)> = {
         let state = world.world();
         state
             .settlements()
             .iter()
-            .filter(|(_, settlement)| settlement.owner() == nation)
+            .filter(|(_, settlement)| settlement.owner() == nation && !settlement.dark())
             .flat_map(|(id, settlement)| {
                 state
                     .districts_of(id)
@@ -93,16 +105,6 @@ pub fn run_districts(world: &mut WorldMut<'_>, nation: NationId, events: &mut Ev
     }
 }
 
-/// A nation's buildings, in the ID order their turn is settled in.
-fn buildings_of(world: &World, nation: NationId) -> Vec<BuildingId> {
-    world
-        .buildings()
-        .iter()
-        .filter(|(_, building)| building.owner() == nation)
-        .map(|(id, _)| id)
-        .collect()
-}
-
 /// What a stockpile gains and loses over a turn's economy phase.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Forecast {
@@ -112,31 +114,63 @@ pub struct Forecast {
     pub spent: ResourceQuantity,
 }
 
-/// What each of a nation's stockpiles gains and loses in its next economy phase, as things stand.
+/// What a nation's next economy phase comes to, as things stand.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NationForecast {
+    /// What each of its stockpiles gains and loses. Every resource the turn leaves a stockpile of
+    /// is in, at zero if nothing changes it.
+    pub stocks: BTreeMap<Resource, Forecast>,
+    /// Its electricity, which is no stockpile.
+    pub grid: Grid,
+}
+
+/// What each of a nation's stockpiles gains and loses in its next economy phase, and what its
+/// electricity comes to, as things stand.
 ///
 /// The phase itself, played on a copy of the stockpile: its income and depletion, then its
-/// buildings in the order they are settled in - each one paid for works and makes what its deposit
-/// yields; one that cannot be paid, halted or not, makes nothing. Played rather than summed, so
-/// that the figure the player is shown is the change the turn makes, shortfalls and all. Every
-/// resource the turn leaves a stockpile of is in, at zero if nothing changes it.
-pub fn forecast(world: &World, nation: NationId) -> BTreeMap<Resource, Forecast> {
+/// buildings and settlements in the order they are settled in - each building paid for and powered
+/// works and makes what its deposit yields; one that is not, halted or not, makes nothing. Played
+/// rather than summed, so that the figure the player is shown is the change the turn makes,
+/// shortfalls and all.
+pub fn forecast(world: &World, nation: NationId) -> NationForecast {
     let Some(payer) = world.nations().get(nation) else {
-        return BTreeMap::new();
+        return NationForecast::default();
     };
     let mut stockpile = payer.resources().clone();
     let mut forecast: BTreeMap<Resource, Forecast> = BTreeMap::new();
+    let mut ledger = Ledger::new(payer.power_supply());
+    let mut grid = Grid {
+        coming: power::coming(world, nation),
+        ..Grid::default()
+    };
     stockpile.update_with(&mut |resource, income, depletion| {
         let entry = forecast.entry(resource).or_default();
         entry.gained = entry.gained.saturating_add(income);
         entry.spent = entry.spent.saturating_add(depletion);
     });
 
-    for id in buildings_of(world, nation) {
+    for consumer in power::settling_order(world, nation) {
+        let id = match consumer {
+            Consumer::Building(id) => id,
+            Consumer::Settlement(id) => {
+                let demand = demand_of(world, id);
+                grid.settlements += u32::from(demand);
+                if !ledger.draw(demand) {
+                    grid.dark.push(id);
+                }
+                continue;
+            }
+        };
         let Some(shift) = shift_of(world, id) else {
             continue;
         };
-        if shortfall(&stockpile, &shift.maintenance).is_some() {
-            continue;
+        match shift.judge(&stockpile, &mut ledger) {
+            Verdict::Works => {}
+            Verdict::Off | Verdict::Halts(HaltCause::Unpaid) => continue,
+            Verdict::Halts(HaltCause::Unpowered) => {
+                grid.short.push(id);
+                continue;
+            }
         }
         take(&mut stockpile, &shift.maintenance);
         for (&resource, &amount) in &shift.maintenance {
@@ -161,16 +195,54 @@ pub fn forecast(world: &World, nation: NationId) -> BTreeMap<Resource, Forecast>
     for &resource in stockpile.keys() {
         forecast.entry(resource).or_default();
     }
-    forecast
+    grid.close(&ledger);
+    NationForecast {
+        stocks: forecast,
+        grid,
+    }
 }
 
 /// What a working building's level asks and gives, read before anything is written.
 struct Shift {
+    /// What it takes out of the stockpile, its electricity left out.
     maintenance: MaintenanceCosts,
+    /// What it adds to the stockpile, likewise.
     production: BuildingProduction,
+    power_supply: ResourceQuantity,
+    power_demand: ResourceQuantity,
     /// The resource it extracts, and the deposit of it on its tile.
     extracted: Option<(Resource, Option<DepositId>)>,
-    halted: bool,
+    switched_off: bool,
+    halt: Option<HaltCause>,
+}
+
+/// What a building does of its turn.
+enum Verdict {
+    Works,
+    /// Switched off by its owner.
+    Off,
+    Halts(HaltCause),
+}
+
+impl Shift {
+    /// Whether it works this turn, and what it makes and draws of the nation's electricity if so.
+    /// The one place it is decided, for the turn and its forecast to agree.
+    ///
+    /// All or nothing, both for its maintenance and for its electricity. One that cannot be paid
+    /// asks for no electricity: it would not use it.
+    fn judge(&self, stockpile: &ResourceDataStorage, ledger: &mut Ledger) -> Verdict {
+        if self.switched_off {
+            return Verdict::Off;
+        }
+        if shortfall(stockpile, &self.maintenance).is_some() {
+            return Verdict::Halts(HaltCause::Unpaid);
+        }
+        if !ledger.draw(self.power_demand) {
+            return Verdict::Halts(HaltCause::Unpowered);
+        }
+        ledger.supply(self.power_supply);
+        Verdict::Works
+    }
 }
 
 fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
@@ -192,12 +264,30 @@ fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
         });
         (resource, deposit)
     });
+    let stored = |figures: &BTreeMap<Resource, ResourceQuantity>| {
+        figures
+            .iter()
+            .filter(|(resource, _)| resource.is_stored())
+            .map(|(&resource, &amount)| (resource, amount))
+            .collect()
+    };
     Some(Shift {
-        maintenance: level.maintenance.clone(),
-        production: level.production.clone(),
+        maintenance: stored(&level.maintenance),
+        production: stored(&level.production),
+        power_supply: level.power_supply(),
+        power_demand: level.power_demand(),
         extracted,
-        halted: building.halted(),
+        switched_off: building.switched_off(),
+        halt: building.halt(),
     })
+}
+
+/// The electricity a settlement asks for, by its size.
+fn demand_of(world: &World, id: SettlementId) -> ResourceQuantity {
+    world
+        .settlements()
+        .get(id)
+        .map_or(0, |settlement| world.power_demand_of(settlement))
 }
 
 /// What a paid building makes: its production, the resource it extracts being what `draw` gets out
@@ -214,34 +304,43 @@ fn output(
     made
 }
 
-fn operate(world: &mut WorldMut<'_>, nation: NationId, id: BuildingId, events: &mut EventBuffer) {
+fn operate(
+    world: &mut WorldMut<'_>,
+    nation: NationId,
+    id: BuildingId,
+    ledger: &mut Ledger,
+    events: &mut EventBuffer,
+) {
     let Some(shift) = shift_of(world.world(), id) else {
         return;
     };
+    let Some(payer) = world.world().nations().get(nation) else {
+        return;
+    };
 
-    // maintenance is all or nothing: a building whose whole bill cannot be paid takes nothing,
-    // makes nothing, and halts - told the turn it stops, not every turn it stays stopped
-    let short = world
-        .world()
-        .nations()
-        .get(nation)
-        .is_none_or(|payer| shortfall(payer.resources(), &shift.maintenance).is_some());
-    if short {
-        if !shift.halted {
-            if let Some(building) = world.building_mut(id) {
-                building.set_halted(true);
-            }
+    // a building that halts takes nothing and makes nothing - told the turn it stops, not every
+    // turn it stays stopped
+    let verdict = shift.judge(payer.resources(), ledger);
+    let halt = match verdict {
+        Verdict::Halts(cause) => Some(cause),
+        Verdict::Works | Verdict::Off => None,
+    };
+    if halt != shift.halt {
+        if let Some(building) = world.building_mut(id) {
+            building.set_halt(halt);
+        }
+        if let Some(cause) = halt
+            && shift.halt.is_none()
+        {
             events.push(GameEvent::BuildingHalted {
                 nation,
                 building: id,
+                cause,
             });
         }
-        return;
     }
-    if shift.halted
-        && let Some(building) = world.building_mut(id)
-    {
-        building.set_halted(false);
+    if !matches!(verdict, Verdict::Works) {
+        return;
     }
 
     let made = output(&shift, |deposit, wanted| {
@@ -255,6 +354,34 @@ fn operate(world: &mut WorldMut<'_>, nation: NationId, id: BuildingId, events: &
                 stockpile.replenish(resource, amount);
             }
         }
+    }
+}
+
+/// Have a settlement draw its electricity, all of it or none - told the turn it goes dark, once.
+fn light(
+    world: &mut WorldMut<'_>,
+    nation: NationId,
+    id: SettlementId,
+    ledger: &mut Ledger,
+    events: &mut EventBuffer,
+) {
+    let dark = !ledger.draw(demand_of(world.world(), id));
+    let was_dark = world
+        .world()
+        .settlements()
+        .get(id)
+        .is_some_and(|settlement| settlement.dark());
+    if dark == was_dark {
+        return;
+    }
+    if let Some(settlement) = world.settlement_mut(id) {
+        settlement.set_dark(dark);
+    }
+    if dark {
+        events.push(GameEvent::SettlementDark {
+            nation,
+            settlement: id,
+        });
     }
 }
 

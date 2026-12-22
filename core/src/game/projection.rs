@@ -743,6 +743,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 // only the viewer's own stockpiles: what a rival holds is not public knowledge
                 resources: if id == viewer {
                     economy::forecast(world, id)
+                        .stocks
                         .into_iter()
                         .map(|(resource, forecast)| ResourceMeta {
                             resource,

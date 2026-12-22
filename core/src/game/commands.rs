@@ -49,6 +49,13 @@ pub enum GameCommand {
         settlement: SettlementId,
         tile: CubeCoords,
     },
+    /// Switch buildings of the issuer's on or off, at once and for free: one switched off neither
+    /// costs, makes nor draws anything until it is switched on again, while its works go on. All of
+    /// them or, if one cannot be, none.
+    SwitchBuildings {
+        buildings: Vec<BuildingId>,
+        on: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -142,6 +149,9 @@ pub fn apply(
         }
         GameCommand::LayOutDistrict { settlement, tile } => {
             lay_out_district(*settlement, *tile, issuer, world, events)
+        }
+        GameCommand::SwitchBuildings { buildings, on } => {
+            switch_buildings(buildings, *on, issuer, world)
         }
     }
 }
@@ -480,6 +490,31 @@ fn lay_out_district(
         nation: Some(issuer),
         message: format!("{name} lays out a district."),
     });
+    Ok(())
+}
+
+fn switch_buildings(
+    buildings: &[BuildingId],
+    on: bool,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+) -> Result<(), CommandRejection> {
+    for &id in buildings {
+        let entity = EntityRef::Building(id);
+        let building = world
+            .world()
+            .buildings()
+            .get(id)
+            .ok_or(CommandRejection::UnknownEntity(entity))?;
+        if building.owner() != issuer {
+            return Err(CommandRejection::NotYours(entity));
+        }
+    }
+    for &id in buildings {
+        if let Some(building) = world.building_mut(id) {
+            building.switch(on);
+        }
+    }
     Ok(())
 }
 
