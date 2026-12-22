@@ -59,15 +59,12 @@
     onTileClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
-    /**
-     * Frame a tile in the room right of a panel docked on the left, `insetLeft` pixels wide, zooming
-     * in to `minZoom` if the camera is further out - never out. A new object frames again.
-     */
-    framing?: { tile: number; minZoom: number; insetLeft: number } | null;
-    /** Row-major index of the focus view's tile, outlined in the accent. */
-    focusedTile?: number | null;
+    /** Centre the camera on a tile, at the zoom the player left it at. A new object centres it again. */
+    framing?: { tile: number } | null;
     /** Row-major index of the tile whose unit is selected, outlined over the map. */
     selectedTile?: number | null;
+    /** Row-major index of the tile the inspector describes, outlined as the selection is. */
+    inspectedTile?: number | null;
     /** Where the selected unit can get to, as the simulation answered; tinted over the map. */
     reach?: ReachableData | null;
     /** The steps to the hovered tile, previewed from the selected tile. */
@@ -99,8 +96,8 @@
     onTileClick,
     onTileOrder,
     framing = null,
-    focusedTile = null,
     selectedTile = null,
+    inspectedTile = null,
     reach = null,
     previewPath = null,
     viewer = null,
@@ -219,18 +216,16 @@
     keepWrapped(camera);
   });
 
-  // the focus view's tile, in the room its panel leaves: the panel covers the left of the screen
+  // where a panel sends the player: opening a tile by a click never moves the camera
   $effect(() => {
     const frame = framing;
     if (!camera || !frame) {
       return;
     }
-    const viewport = camera;
     const { x, y } = hexCenter(layout, { col: frame.tile % map.columns, row: Math.floor(frame.tile / map.columns) });
-    const zoom = Math.max(viewport.scale.x, frame.minZoom);
-    viewport.setZoom(zoom).moveCenter(x - frame.insetLeft / (2 * zoom), y);
+    camera.moveCenter(x, y);
     // moved by hand rather than by the player, so the wrapping around east-west is not triggered
-    keepWrapped(viewport);
+    keepWrapped(camera);
   });
 
   // zoomed out, the camera shows the whole height of the map at most
@@ -274,7 +269,7 @@
         {layout}
         {dirtyTiles}
         {selectedTile}
-        {focusedTile}
+        {inspectedTile}
         {reach}
         {previewPath}
         {viewer}

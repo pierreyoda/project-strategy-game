@@ -1,4 +1,4 @@
-import { BUILDING_TYPE_NAMES, SETTLEMENT_STAGE_NAMES, type SettlementStage } from "../../map/entities";
+import { BUILDING_TYPE_NAMES, type SettlementStage } from "../../map/entities";
 import { neighborAcross } from "../../map/hexLayout";
 import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
@@ -10,6 +10,7 @@ import {
   type DistrictOffer,
   NO_NATION,
   type ResourceAmounts,
+  type ResourceChanges,
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
@@ -40,6 +41,18 @@ export type TileBuilding = {
   turnsTotal: number;
 };
 
+/** The settlement standing on a tile. */
+export type TileSettlement = { id: number; name: string; stage: SettlementStage };
+
+/**
+ * The settlement of the viewer's a tile goes with, being one of its seven: the one it stands on, the one
+ * its district or its building belongs to, or the one it lies next to.
+ */
+export type SettlementGround = { settlement: number; name: string; as: "seat" | "district" | "land" };
+
+/** Works under way on a tile. */
+export type TileWorks = { turnsLeft: number; turnsTotal: number };
+
 /**
  * Everything a tile panel shows of a tile, gathered from the world's projection.
  *
@@ -63,13 +76,14 @@ export type TileDetails = {
   owner: TileNation | null;
   /** The nation whose sphere of influence the tile lies in, when it belongs to none. */
   sphere: TileNation | null;
-  /** The stage of the settlement on the tile, its name until settlements have names of their own. */
-  settlement: string | null;
+  settlement: TileSettlement | null;
+  /** The settlement of the viewer's it goes with, if any. */
+  ground: SettlementGround | null;
   supplyNode: boolean;
   infrastructure: boolean;
   hasDeposit: boolean;
-  /** The building slot a settlement laid out on the tile, if any: see `slotOf`. */
-  district: { underWay: boolean } | null;
+  /** The building slot a settlement laid out on the tile, if any: see `slotOf`. A rival's says no turns. */
+  district: { works: TileWorks | null } | null;
   /** The district a settlement of the viewer's next to the tile could lay out on it, if any. */
   districtOffer: DistrictOffer | null;
   building: TileBuilding | null;
@@ -97,11 +111,13 @@ export type SlotView =
   | { state: "free" }
   /** No slot yet, but a settlement next to the tile can lay a district out on it. */
   | { state: "land" }
+  /** The district is being laid out: it takes a building once it is done. */
+  | { state: "laying"; turnsLeft: number; turnsTotal: number }
   | { state: "construction"; building: TileBuilding; turnsLeft: number; turnsTotal: number }
   | { state: "built"; building: TileBuilding }
   | { state: "foreign"; owner: TileNation; building: TileBuilding | null }
   | { state: "none"; reason: string }
-  | { state: "settlement"; settlement: string };
+  | { state: "settlement"; settlement: TileSettlement };
 
 /** A template a free slot can take, and what its first level asks. */
 export type SlotOption = {
@@ -114,6 +130,9 @@ export type SlotOption = {
   turns?: number;
   /** Why it suits the tile, as a badge: an extractor on a deposit of what it extracts. */
   favoured?: string;
+  /** Per turn at its first level, electricity left out: see `grid`. */
+  output?: ResourceAmounts;
+  upkeep?: ResourceAmounts;
   /** What building it does to the viewer's electricity, left out when it neither makes nor draws any. */
   grid?: GridEffect;
 };
@@ -140,9 +159,12 @@ export type SlotFigures = {
   refund?: ResourceAmounts;
   /** The turn at the end of which the works under way complete. */
   endsTurn?: number;
+  /** What a settlement of the viewer's takes itself, its buildings aside, and how it fares. */
+  holding?: { own: ResourceChanges; dark: boolean; nextDistrict: DistrictOffer | null };
 };
 
 const WATER: readonly TerrainKind[] = [TerrainKind.DeepWater, TerrainKind.ShallowWater];
+export const isWater = (terrain: TerrainKind): boolean => WATER.includes(terrain);
 
 const nationOf = (world: WorldState, nation: number): TileNation | null =>
   nation === NO_NATION
@@ -159,15 +181,53 @@ export const buildingName = (type: string | null): string =>
 /** The edges of a hex, as `neighborAcross` numbers them. */
 const EDGES = [0, 1, 2, 3, 4, 5];
 
+/** The tiles next to one, by edge, `null` beyond the poles. */
+export const neighborsOf = (world: WorldState, index: number): (number | null)[] => {
+  const coords = { col: index % world.columns, row: Math.floor(index / world.columns) };
+  return EDGES.map((edge) => {
+    const next = neighborAcross(world, coords, edge);
+    return next && tileIndex(world, next);
+  });
+};
+
+/**
+ * The settlement of the viewer's a tile goes with. Two whose rings overlap share tiles: a district or a
+ * building goes to the one the simulation says it belongs to, and free land to the first of them.
+ */
+export const settlementGroundOf = (world: WorldState, index: number): SettlementGround | null => {
+  const own = world.meta.settlements.flatMap(({ id, name, holdings }) => {
+    const tile = world.settlements.get(id)?.tile;
+    return holdings && tile !== undefined ? [{ id, name, tile, holdings }] : [];
+  });
+  const seat = own.find(({ tile }) => tile === index);
+  if (seat) {
+    return { settlement: seat.id, name: seat.name, as: "seat" };
+  }
+  const around = neighborsOf(world, index);
+  const near = own.filter(({ tile }) => around.includes(tile));
+  const district = near.find(({ holdings }) => holdings.districts.some(({ tile }) => tile === index));
+  const owner =
+    district ??
+    near.find(({ holdings }) => holdings.buildings.some(({ id }) => world.buildings.get(id)?.tile === index)) ??
+    near[0];
+  return owner ? { settlement: owner.id, name: owner.name, as: district ? "district" : "land" } : null;
+};
+
+/** How long the district on a tile still takes to lay out, for one of the viewer's own. */
+const districtWorksOf = (world: WorldState, index: number): TileWorks | null => {
+  const district = world.meta.settlements
+    .flatMap(({ holdings }) => holdings?.districts ?? [])
+    .find(({ tile }) => tile === index);
+  return { turnsLeft: district?.turnsLeft ?? 0, turnsTotal: district?.turnsTotal ?? 0 };
+};
+
 /**
  * The next district of a settlement next to the tile, one that can have it first. Only the viewer's
  * settlements have offers, so none is ever a rival's.
  */
-const districtOfferOf = (world: WorldState, coords: OffsetCoords): DistrictOffer | null => {
+const districtOfferOf = (world: WorldState, index: number): DistrictOffer | null => {
   const offers = world.meta.nations.find(({ id }) => id === world.meta.viewer)?.districtOffers ?? [];
-  const around = EDGES.map((edge) => neighborAcross(world, coords, edge)).flatMap((next) =>
-    next ? [tileIndex(world, next)] : [],
-  );
+  const around = neighborsOf(world, index);
   const near = offers.filter(({ settlement }) => {
     const seat = world.settlements.get(settlement);
     return seat !== undefined && around.includes(seat.tile);
@@ -197,12 +257,22 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
     visibility: world.visibility[index] as TileVisibility,
     owner: nationOf(world, world.tileOwner[index]),
     sphere: nationOf(world, world.tileSphere[index]),
-    settlement: settlement ? SETTLEMENT_STAGE_NAMES[settlement.stage as SettlementStage] : null,
+    settlement: settlement
+      ? {
+          id: settlement.id,
+          name: world.meta.settlements.find(({ id }) => id === settlement.id)?.name ?? "Settlement",
+          stage: settlement.stage as SettlementStage,
+        }
+      : null,
+    ground: settlementGroundOf(world, index),
     supplyNode: (flags & TileFlags.SupplyNode) !== 0,
     infrastructure: (flags & TileFlags.Infrastructure) !== 0,
     hasDeposit: (flags & TileFlags.Deposit) !== 0,
-    district: (flags & TileFlags.District) !== 0 ? { underWay: (flags & TileFlags.DistrictWorks) !== 0 } : null,
-    districtOffer: districtOfferOf(world, coords),
+    district:
+      (flags & TileFlags.District) !== 0
+        ? { works: (flags & TileFlags.DistrictWorks) !== 0 ? districtWorksOf(world, index) : null }
+        : null,
+    districtOffer: districtOfferOf(world, index),
     deposit:
       deposit && deposit.resource
         ? {
@@ -254,14 +324,14 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
       ? { state: "construction", building, turnsLeft: building.turnsLeft, turnsTotal: building.turnsTotal }
       : { state: "built", building };
   }
-  if (WATER.includes(details.terrain)) {
+  if (isWater(details.terrain)) {
     return { state: "none", reason: "Nothing can be built on water." };
   }
   if (!details.owner) {
     return { state: "none", reason: "Only the nation's own land can be built on." };
   }
-  if (details.district?.underWay) {
-    return { state: "none", reason: "A district is being laid out here: it takes a building once it is done." };
+  if (details.district?.works) {
+    return { state: "laying", ...details.district.works };
   }
   if (details.district || (details.deposit?.level ?? 0) > 0) {
     return { state: "free" };
@@ -280,6 +350,9 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
 /** Figures without the electricity, which is no stock to pay from nor to add to. */
 const storedOf = (amounts: ResourceAmounts | undefined): ResourceAmounts | undefined =>
   amounts && Object.fromEntries(Object.entries(amounts).filter(([resource]) => isStored(resource as Resource)));
+
+/** The turn at the end of which works complete: their last is the one they reach 1 on. */
+const endsTurnOf = (world: WorldState, turnsLeft: number): number => world.meta.turn + turnsLeft - 1;
 
 /**
  * What a slot's actions cost and give, read from the templates the meta carries.
@@ -301,6 +374,24 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   if (slot.state === "land") {
     return { district };
   }
+  if (slot.state === "settlement") {
+    const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;
+    const nextDistrict = world.meta.nations
+      .find(({ id }) => id === world.meta.viewer)
+      ?.districtOffers.find(({ settlement }) => settlement === slot.settlement.id);
+    return holdings
+      ? {
+          holding: {
+            own: holdings.own,
+            dark: grid.dark.includes(slot.settlement.id),
+            nextDistrict: nextDistrict ?? null,
+          },
+        }
+      : {};
+  }
+  if (slot.state === "laying") {
+    return { endsTurn: endsTurnOf(world, slot.turnsLeft) };
+  }
   if (slot.state === "free") {
     const deposit = details.deposit;
     // anything but an extractor needs the district
@@ -317,6 +408,8 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
           cost: first?.cost ?? {},
           turns: first?.turns ?? 0,
           favoured: deposit === null ? undefined : "Deposit",
+          output: storedOf(first?.production),
+          upkeep: storedOf(first?.maintenance),
           grid: effectOfWorks(grid, powerOf(first)),
         })),
     };
@@ -351,7 +444,6 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       grid: on ? effectOfWorks(grid, powerOf(next) - power) : undefined,
     },
     spent: underWay ? next?.cost : undefined,
-    // its last turn is the one it reaches 1 on
-    endsTurn: underWay ? world.meta.turn + building.turnsLeft - 1 : undefined,
+    endsTurn: underWay ? endsTurnOf(world, building.turnsLeft) : undefined,
   };
 };

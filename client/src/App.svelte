@@ -9,14 +9,15 @@
 
 <div class="relative size-full">
   {#if view === "game"}
-    <GameSessionView />
+    <GameSessionView>
+      {#snippet menu()}
+        <Button size="sm" variant="ghost" onclick={() => (view = "planets")}>Planet generator</Button>
+      {/snippet}
+    </GameSessionView>
   {:else}
     <PlanetGeneratorTestBench />
+    <div class="absolute bottom-3 left-3">
+      <Button size="sm" variant="ghost" onclick={() => (view = "game")}>Game</Button>
+    </div>
   {/if}
-
-  <div class="absolute bottom-3 left-3">
-    <Button size="sm" variant="ghost" onclick={() => (view = view === "game" ? "planets" : "game")}>
-      {view === "game" ? "Planet generator" : "Game"}
-    </Button>
-  </div>
 </div>

@@ -2,7 +2,6 @@ import type { MapDeposit } from "../../map/deposits";
 import type { MapConstruction } from "../../map/constructions";
 import type { MapEntity } from "../../map/entities";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
-import { isExplored } from "../../map/terrain";
 import { SvelteSet } from "svelte/reactivity";
 
 import { MAX_SEED } from "../../map/procgen/planetGenerator";
@@ -170,15 +169,15 @@ export type ActiveGame = {
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
   /**
-   * What a left click does: select one of the viewer's units on the tile, or inspect the tile. With
-   * the focus view open, the focus follows the click.
+   * What a left click does: select the viewer's unit on the tile, or inspect the tile. A click on the
+   * unit already selected inspects the ground under it, which it would otherwise hide.
    */
   selectOrInspect: (tile: OffsetCoords) => Promise<void>;
   /** What a right click does: order the selected unit onto the tile. Nothing without one selected. */
   orderMove: (tile: OffsetCoords) => Promise<void>;
-  /** The tile the tile panels describe, `null` when none is inspected. */
+  /** The tile the inspector describes, `null` when none is inspected. */
   readonly inspected: TileDetails | null;
-  /** Its building slot, as the panels draw it. */
+  /** Its building slot, as the inspector draws it. */
   readonly inspectedSlot: SlotView | null;
   /** What that slot's actions cost and give. */
   readonly inspectedFigures: SlotFigures | null;
@@ -190,20 +189,12 @@ export type ActiveGame = {
   orderDistrict: () => Promise<void>;
   /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
   orderSwitch: (buildings: readonly number[], on: boolean) => Promise<void>;
-  /** Whether the inspected tile is shown in the docked focus view rather than the compact panel. */
-  readonly focusOpen: boolean;
-  /** Show the inspected tile in the focus view. Nothing for a tile never explored. */
-  openFocus: () => void;
-  /** Inspect a tile, by its index, in the focus view straight away. */
-  openFocusOn: (tile: number) => void;
-  /** Back to the compact panel. */
-  closeFocus: () => void;
-  /** Stop inspecting: both panels close. */
+  /** Inspect a tile, by its index: what a panel naming it leads to. */
+  inspect: (tile: number) => void;
   closeInspection: () => void;
   deselectUnit: () => void;
   /**
-   * What Escape does: close the grid panel, else the focus view, else the compact panel, else deselect the unit,
-   * else the lens.
+   * What Escape does: close the grid panel, else the inspected tile, else deselect the unit, else the lens.
    */
   escape: () => void;
   /** The tile under the pointer, `null` once it leaves the map: what the path preview follows. */
@@ -257,7 +248,6 @@ export const createActiveGame = (): ActiveGame => {
   let log = $state<GameLogEntry[]>([]);
   let selectedUnit = $state<number | null>(null);
   let inspectedTile = $state<number | null>(null);
-  let focusOpen = $state(false);
   let gridOpen = $state(false);
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
@@ -408,7 +398,6 @@ export const createActiveGame = (): ActiveGame => {
     justExhausted.clear();
     focusTile = null;
     inspectedTile = null;
-    focusOpen = false;
     gridOpen = false;
     lens = NO_LENS;
     try {
@@ -516,9 +505,6 @@ export const createActiveGame = (): ActiveGame => {
       const details = tileDetailsOf(world, inspectedTile);
       return slotFiguresOf(world, details, slotOf(details, viewer));
     },
-    get focusOpen() {
-      return focusOpen;
-    },
     get phase() {
       return phase;
     },
@@ -584,18 +570,15 @@ export const createActiveGame = (): ActiveGame => {
         return;
       }
       const index = tile.row * world.columns + tile.col;
-      // the focus view only ever shows a tile something is known of: a click into the dark leaves it be
-      if (focusOpen && !isExplored(world.terrain[index])) {
-        return;
-      }
       const own = [...world.units.values()].find((unit) => unit.tile === index && unit.owner === viewer);
-      // with the focus view open, the focus follows every click; otherwise selecting a unit replaces
-      // the tile panel with the unit's
-      inspectedTile = own && !focusOpen ? null : index;
-      if (own && !resolving) {
+      if (own && !resolving && own.id !== selectedUnit) {
+        // selecting a unit replaces the tile inspected before it: its own is a second click away
+        inspectedTile = null;
         selectedUnit = own.id;
         await refreshReach();
+        return;
       }
+      inspectedTile = index;
     },
 
     orderBuild: async (template: string) => {
@@ -648,24 +631,10 @@ export const createActiveGame = (): ActiveGame => {
       await order({ type: "moveUnit", unit: selectedUnit, path });
     },
 
-    openFocus: () => {
-      if (world && inspectedTile !== null && isExplored(world.terrain[inspectedTile])) {
-        focusOpen = true;
-      }
-    },
-    openFocusOn: (tile: number) => {
-      if (world && isExplored(world.terrain[tile])) {
-        inspectedTile = tile;
-        focusOpen = true;
-      }
-    },
+    inspect: (tile: number) => (inspectedTile = tile),
     toggleGrid: () => (gridOpen = !gridOpen),
     closeGrid: () => (gridOpen = false),
-    closeFocus: () => (focusOpen = false),
-    closeInspection: () => {
-      inspectedTile = null;
-      focusOpen = false;
-    },
+    closeInspection: () => (inspectedTile = null),
     deselectUnit: () => {
       selectedUnit = null;
       reach = null;
@@ -673,8 +642,6 @@ export const createActiveGame = (): ActiveGame => {
     escape: () => {
       if (gridOpen) {
         gridOpen = false;
-      } else if (focusOpen) {
-        focusOpen = false;
       } else if (inspectedTile !== null) {
         inspectedTile = null;
       } else if (selectedUnit !== null) {
