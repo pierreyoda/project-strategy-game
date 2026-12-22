@@ -61,7 +61,7 @@ export const createFakeEntities = (map: HexMapData, density = 0.05): MapEntity[]
     } else if (roll < 2 * density) {
       const type = FAKE_BUILDINGS[Math.floor(entityRandom(tile, 4) * FAKE_BUILDINGS.length)];
       const level = 1 + Math.floor(entityRandom(tile, 5) * FAKE_LEVELS);
-      entities.push({ id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint });
+      entities.push({ id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint, emits: true });
     } else if (roll >= 2.5 * density) {
       entities.push({
         id: tile,

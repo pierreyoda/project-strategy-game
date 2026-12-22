@@ -9,8 +9,8 @@
   import type { HexMapData } from "../hexMap";
   import { DIMMED_ALPHA } from "../lensLook";
 
-  /** Over the entities, whose building the plate dims, and under the fog. See `GameView`. */
-  const CONSTRUCTIONS_Z_INDEX = 6;
+  /** Over the entities, whose building the plate dims, and what they give off, under the fog. See `GameView`. */
+  const CONSTRUCTIONS_Z_INDEX = 7;
   /** The plate's radius as a share of the hex's, leaving the tile's edge to its neighbors. */
   const PLATE_SCALE = 0.9;
   /** Width of the progress border, as a share of the hex's radius. */
