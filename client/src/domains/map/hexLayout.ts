@@ -111,6 +111,22 @@ export const wrapBounds = (layout: HexLayout, map: MapSize) => {
   return { period, minLeft: layout.width / 2, maxWidth: period - layout.width / 2 };
 };
 
+/**
+ * Centers of the hexes a path goes through, given as row-major tile indices: each beside the one before it,
+ * for a line through them to cross the east-west seam rather than run back over the whole map. Past the seam
+ * they are outside of the map, as if it repeated.
+ */
+export const pathCenters = (layout: HexLayout, map: MapSize, tiles: readonly number[]): Point[] => {
+  const { period } = wrapBounds(layout, map);
+  const centers: Point[] = [];
+  for (const tile of tiles) {
+    const { x, y } = hexCenter(layout, { col: tile % map.columns, row: Math.floor(tile / map.columns) });
+    const previous = centers.at(-1)?.x ?? x;
+    centers.push({ x: x - period * Math.round((x - previous) / period), y });
+  }
+  return centers;
+};
+
 /** Height of the map, from the top corners of its first row to the bottom corners of its last one. */
 export const mapHeight = (layout: HexLayout, map: MapSize): number =>
   layout.rowHeight * (map.rows - 1) + 2 * layout.size;

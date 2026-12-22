@@ -2,7 +2,7 @@
   import { Container, Graphics, GraphicsContext } from "pixi.js";
 
   import { type PixiContext, tokenColor } from "../../../shared/pixi";
-  import { type HexLayout, hexCenter, hexCorners, neighborAcross, wrapBounds } from "../../map/hexLayout";
+  import { type HexLayout, hexCenter, hexCorners, neighborAcross, pathCenters, wrapBounds } from "../../map/hexLayout";
   import { nationColor } from "../nations";
   import { NO_NATION, type ReachableData, TileVisibility } from "../session/protocol";
   import type { WorldState } from "../state/worldState";
@@ -40,6 +40,8 @@
     rows: readonly GraphicsContext[];
     /** Units and the selection outline: few enough to redraw whole, rather than tracked one by one. */
     entities: GraphicsContext;
+    /** The path preview, apart from them for it to have more copies: it may run past the map's edges. */
+    path: GraphicsContext;
     /** Whether the rows show who holds what, as the political lens does. */
     political: boolean;
   };
@@ -156,28 +158,34 @@
       hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.3, 4), color: accent, alpha: 0.25 });
       hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.08, 2), color: accent });
     }
-    if (orders.selectedTile !== null && orders.previewPath && orders.previewPath.length > 0) {
-      const { x, y } = centerOf(orders.selectedTile);
-      context.moveTo(x, y);
-      for (const step of orders.previewPath) {
-        const next = centerOf(step);
-        context.lineTo(next.x, next.y);
-      }
-      context.stroke({ width: Math.max(layout.size * 0.08, 1.5), color: PATH_COLOR, alpha: PATH_ALPHA });
-      const end = centerOf(orders.previewPath[orders.previewPath.length - 1]);
-      context.circle(end.x, end.y, layout.size * 0.14).fill({ color: PATH_COLOR, alpha: PATH_ALPHA });
-    }
     // settlements, buildings and units are not drawn here: `MapEntityRenderer` has their sprites,
     // one layer down
+  };
+
+  const paintPath = (drawn: DrawnOverlay, world: WorldState, layout: HexLayout, orders: Orders) => {
+    const context = drawn.path.clear();
+    if (orders.selectedTile === null || !orders.previewPath || orders.previewPath.length === 0) {
+      return;
+    }
+    const [start, ...steps] = pathCenters(layout, world, [orders.selectedTile, ...orders.previewPath]);
+    context.moveTo(start.x, start.y);
+    for (const { x, y } of steps) {
+      context.lineTo(x, y);
+    }
+    context.stroke({ width: Math.max(layout.size * 0.08, 1.5), color: PATH_COLOR, alpha: PATH_ALPHA });
+    const end = steps[steps.length - 1];
+    context.circle(end.x, end.y, layout.size * 0.14).fill({ color: PATH_COLOR, alpha: PATH_ALPHA });
   };
 
   const drawOverlay = (pixi: PixiContext, world: WorldState, layout: HexLayout, political: boolean): DrawnOverlay => {
     const layer = new Container({ label: "world-overlay", zIndex: OVERLAY_Z_INDEX });
     // drawn twice side by side to wrap around east-west, like the map under it
-    const copiesX = [0, wrapBounds(layout, world).period];
+    const { period } = wrapBounds(layout, world);
+    const copiesX = [0, period];
 
     const rows = Array.from({ length: world.rows }, () => new GraphicsContext());
     const entities = new GraphicsContext();
+    const path = new GraphicsContext();
     for (const x of copiesX) {
       const copy = layer.addChild(new Container({ label: "fog-and-borders", x }));
       for (const context of rows) {
@@ -187,8 +195,13 @@
     for (const x of copiesX) {
       layer.addChild(new Graphics({ context: entities, x }));
     }
+    // a path over the seam starts in one copy of the map and ends in the next: one more on either side,
+    // for the end of it that comes in from beyond the two
+    for (const x of [-period, ...copiesX, 2 * period]) {
+      layer.addChild(new Graphics({ context: path, x }));
+    }
 
-    const drawn: DrawnOverlay = { layer, rows, entities, political };
+    const drawn: DrawnOverlay = { layer, rows, entities, path, political };
     for (let row = 0; row < world.rows; row++) {
       paintRow(drawn, world, layout, row, political);
     }
@@ -259,6 +272,7 @@
         context.destroy();
       }
       currentDrawn.entities.destroy();
+      currentDrawn.path.destroy();
     };
   });
 
@@ -304,5 +318,6 @@
     }
     // entities are sparse: redrawing them whole costs less than tracking which ones moved
     paintEntities(currentDrawn, world, layout, orders);
+    paintPath(currentDrawn, world, layout, orders);
   });
 </script>
