@@ -18,6 +18,7 @@ import type {
   ProjectionMeta,
   ReachableData,
   TurnPhase,
+  TurnRefusal,
   WorldProjection,
 } from "../session/protocol";
 import {
@@ -48,7 +49,10 @@ const DEFAULT_MAP = { columns: 60, rows: 40, nations: 3 };
  * the logic is wording nobody finds when it needs changing.
  */
 export type GameLogEntry =
-  { kind: "event"; event: GameEvent } | { kind: "rejected"; rejection: CommandRejection } | { kind: "turnCancelled" };
+  | { kind: "event"; event: GameEvent }
+  | { kind: "rejected"; rejection: CommandRejection }
+  | { kind: "turnRefused"; refusal: TurnRefusal }
+  | { kind: "turnCancelled" };
 
 /** The viewer's unit the player is giving orders to, with what the panel shows of it. */
 export type SelectedUnit = {
@@ -148,7 +152,7 @@ export type ActiveGame = {
   /** Start a new game on a random seed. */
   startNewGame: () => Promise<void>;
   start: (settings: NewGameSettings) => Promise<void>;
-  /** Resolve a turn, and catch up with everything it changed. */
+  /** Resolve a turn, and catch up with everything it changed. A refusal to begin it lands in the turn log. */
   endTurn: () => Promise<void>;
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
@@ -512,9 +516,16 @@ export const createActiveGame = (): ActiveGame => {
       resolving = true;
       error = null;
       // what ran dry last turn has had its turn on the map
+      const exhausted = [...justExhausted];
       justExhausted.clear();
       try {
         const outcome = await session.endTurn();
+        if (outcome.type === "refused") {
+          // still the same turn
+          exhausted.forEach((deposit) => justExhausted.add(deposit));
+          record([{ kind: "turnRefused", refusal: outcome.refusal }]);
+          return;
+        }
         // a new turn: everyone can act again, the skipped included
         skipped.clear();
         // the version the client last drew: everything since is what it has to catch up with

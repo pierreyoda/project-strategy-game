@@ -51,7 +51,9 @@ export type GameCommand =
   /** The building's next level, one at a time. */
   | { type: "upgradeBuilding"; building: number }
   /** On a free land tile of the nation's own, next to the settlement. */
-  | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire };
+  | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
+  /** On or off, at once and for free: all of them or, if one cannot be, none. */
+  | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
 
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
@@ -71,6 +73,14 @@ export type CommandRejection = {
     | "noDistrict"
     | "districtRefused"
     | "notImplemented";
+  message: string;
+};
+
+/** Why a turn did not begin, like `TurnRefusal` in the `core` crate. */
+export type TurnRefusal = {
+  kind: "gridShort";
+  /** The buildings that would go without electricity: switched off, the turn can end. */
+  buildings: number[];
   message: string;
 };
 
@@ -421,6 +431,8 @@ export type GameSessionResponse =
   | { type: "events"; events: GameEvent[] }
   | { type: "turnComplete"; id: number; turn: number; version: number }
   | { type: "turnCancelled"; id: number }
+  /** It did not begin: nothing has changed. */
+  | { type: "turnRefused"; id: number; refusal: TurnRefusal }
   | { type: "projection"; id: number; projection: WorldProjection }
   /** `null` for a unit the viewer does not own. */
   | { type: "reachable"; id: number; reach: ReachableData | null }

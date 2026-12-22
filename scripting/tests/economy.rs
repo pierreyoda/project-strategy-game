@@ -193,7 +193,7 @@ fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u1
 
 /// Resolve a whole turn, and hand back what happened during it.
 fn end_turn(session: &mut GameSession) -> Vec<GameEvent> {
-    session.begin_turn();
+    session.begin_turn().expect("the player has no buildings");
     for _ in 0..256 {
         if let TurnProgress::Done { .. } = session.step(StepBudget::default()) {
             return session.drain_events();

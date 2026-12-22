@@ -104,6 +104,8 @@
         return describeEvent(entry.event, viewer);
       case "rejected":
         return entry.rejection.message;
+      case "turnRefused":
+        return `The turn cannot end: ${entry.refusal.message}.`;
       case "turnCancelled":
         return "The turn was interrupted.";
     }

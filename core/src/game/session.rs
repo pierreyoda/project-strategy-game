@@ -4,7 +4,7 @@
 //! else - no reference into the world, no entity handle - which is what keeps the boundary a
 //! command/event/buffer boundary rather than an object graph.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, fmt};
 
 use crate::{
     game::{
@@ -20,7 +20,7 @@ use crate::{
     },
     simulation::{
         economy,
-        ids::{EntityIndex, NationId, UnitId},
+        ids::{BuildingId, EntityIndex, NationId, UnitId},
         military,
         resources::ResourceDataStore,
     },
@@ -43,6 +43,31 @@ pub struct GameSession {
     command_log: Vec<LoggedCommand>,
     /// The resolution in progress, if any.
     turn_state: Option<TurnState>,
+}
+
+/// Why a turn cannot be ended as things stand.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TurnRefusal {
+    /// The player left more switched on than there is electricity for: these buildings would go
+    /// without. Which ones to switch off instead is theirs to choose.
+    GridShort { buildings: Vec<BuildingId> },
+}
+
+impl fmt::Display for TurnRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::GridShort { buildings } if buildings.len() == 1 => {
+                write!(f, "a building would go without electricity")
+            }
+            Self::GridShort { buildings } => {
+                write!(
+                    f,
+                    "{} buildings would go without electricity",
+                    buildings.len()
+                )
+            }
+        }
+    }
 }
 
 /// An accepted command, with what it needs to be replayed in the right place.
@@ -141,11 +166,31 @@ impl GameSession {
         self.events.drain()
     }
 
-    /// Start resolving a turn. Does nothing if one is already being resolved.
-    pub fn begin_turn(&mut self) {
+    /// Start resolving a turn, unless the player has to settle something first. Does nothing if one
+    /// is already being resolved: that is how an interrupted turn is resumed, whatever was ordered
+    /// meanwhile - what goes without electricity then halts, like an AI's.
+    ///
+    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`.
+    pub fn begin_turn(&mut self) -> Result<(), TurnRefusal> {
         if self.turn_state.is_some() {
-            return;
+            return Ok(());
         }
+        // a nation left to a controller plans once the turn has begun: refused, it never would
+        let played = !self
+            .controllers
+            .get(&self.local_player)
+            .is_some_and(ControllerSlot::is_ai);
+        if played {
+            let buildings = economy::forecast(&self.world, self.local_player).grid.short;
+            if !buildings.is_empty() {
+                return Err(TurnRefusal::GridShort { buildings });
+            }
+        }
+        self.start_resolving();
+        Ok(())
+    }
+
+    fn start_resolving(&mut self) {
         let ai_nations: Vec<NationId> = self
             .controllers
             .iter()
@@ -441,7 +486,7 @@ mod tests {
 
     use crate::simulation::ids::DepositId;
 
-    use super::{GameSession, fill_with_stub_ai, military};
+    use super::{GameSession, TurnRefusal, fill_with_stub_ai, military};
 
     const SEED: GameSeed = 20_260_129;
     const SCOUT: &str = "scout";
@@ -691,7 +736,17 @@ mod tests {
 
     /// Drive a whole turn the way the worker does, returning the phases it went through.
     fn resolve_turn(session: &mut GameSession) -> (Vec<String>, TurnProgress) {
-        session.begin_turn();
+        session.begin_turn().expect("nothing keeps it from ending");
+        finish_turn(session)
+    }
+
+    /// `resolve_turn`, whatever goes without electricity: what an AI's nation goes through.
+    fn resolve_turn_unguarded(session: &mut GameSession) -> (Vec<String>, TurnProgress) {
+        session.start_resolving();
+        finish_turn(session)
+    }
+
+    fn finish_turn(session: &mut GameSession) -> (Vec<String>, TurnProgress) {
         let mut phases = Vec::new();
         // a turn that needs this many steps is a turn that is not advancing
         for _ in 0..256 {
@@ -2592,7 +2647,7 @@ mod tests {
         assert_eq!((shown.supply, shown.demand, shown.balance()), (3, 5, -2));
         assert_eq!(shown.short, [other], "the mill took 2, the lamp the last");
 
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(halts(&mut session), [(other, HaltCause::Unpowered)]);
         assert_eq!(held(&session, first, Resource::Food), 2);
         let halt = |session: &GameSession, id| building(session, id).halt();
@@ -2600,11 +2655,11 @@ mod tests {
         assert_eq!(halt(&session, mill), None);
         assert_eq!(halt(&session, lamp), None);
 
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(halts(&mut session), [], "told once");
         set_power_supply(&mut session, first, 5);
         assert_eq!(grid(&session, first).short, [], "nothing left is enough");
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(halt(&session, other), None, "back to work");
     }
 
@@ -2635,14 +2690,14 @@ mod tests {
         built(&mut session, SOLAR, 1, 0);
 
         assert_eq!(grid(&session, first).short, [], "though the mill is older");
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(held(&session, first, Resource::Food), 1);
 
         // the plant's credit is spent: unpaid, it makes nothing for the mill to draw
         let shown = grid(&session, first);
         assert_eq!((shown.supply, shown.short), (0, vec![mill]));
         session.drain_events();
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(
             halts(&mut session),
             [
@@ -2685,7 +2740,7 @@ mod tests {
         let shown = grid(&session, first);
         assert_eq!((shown.demand, shown.settlements), (5, 2));
         assert_eq!((shown.short, shown.dark), (vec![mill], vec![]));
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(turns_left(&session), Some(1));
 
         // not even enough for the settlement: the lamp still takes what there is
@@ -2697,15 +2752,15 @@ mod tests {
             nation: first,
             settlement: landfall,
         };
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert!(session.drain_events().contains(&went_dark));
         assert_eq!(turns_left(&session), Some(1), "its works wait");
         assert!(!building(&session, lamp).halted());
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert!(!session.drain_events().contains(&went_dark), "told once");
 
         set_power_supply(&mut session, first, 2);
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(turns_left(&session), None, "and end once it has light");
     }
 
@@ -2738,20 +2793,20 @@ mod tests {
         let lamp = building_at(&session, 2, 0);
 
         switch(&mut session, &[solar, mill, lamp], false).expect("built or not");
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(credits(&session, first), 10);
         assert_eq!(held(&session, first, Resource::Food), 0);
         assert_eq!(halts(&mut session), [], "it wants for nothing");
         assert_eq!(building(&session, lamp).level(), 1, "its works went on");
 
         switch(&mut session, &[mill], true).unwrap();
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(halts(&mut session), [(mill, HaltCause::Unpowered)]);
         switch(&mut session, &[mill], false).unwrap();
         assert!(!building(&session, mill).halted(), "at once");
 
         switch(&mut session, &[solar, mill, lamp], true).unwrap();
-        resolve_turn(&mut session);
+        resolve_turn_unguarded(&mut session);
         assert_eq!(credits(&session, first), 9);
         assert_eq!(held(&session, first, Resource::Food), 2);
     }
@@ -2803,7 +2858,7 @@ mod tests {
         for _ in 0..4 {
             let expected = economy::forecast(session.world(), first);
             let before = shown_stocks(&session, first);
-            resolve_turn(&mut session);
+            resolve_turn_unguarded(&mut session);
             let went_without: Vec<BuildingId> = buildings
                 .into_iter()
                 .filter(|&id| building(&session, id).halt() == Some(HaltCause::Unpowered))
@@ -2816,6 +2871,87 @@ mod tests {
             shortages.push(went_without.len());
         }
         assert_eq!(shortages, [1, 1, 2, 2]);
+    }
+
+    #[test]
+    fn test_a_turn_ends_with_every_last_unit_of_electricity_drawn() {
+        let (mut session, first, _) = electric_session(0, 2);
+        built(&mut session, MILL, 2, 1);
+        assert_eq!(grid(&session, first).balance(), 0);
+        assert_eq!(session.begin_turn(), Ok(()));
+    }
+
+    #[test]
+    fn test_a_turn_does_not_end_while_a_building_would_go_without_electricity() {
+        let (mut session, first, _) = electric_session(0, 3);
+        let mill = built(&mut session, MILL, 2, 1);
+        let other = built(&mut session, MILL, 1, 0);
+        let (turn, version) = (session.turn(), session.version());
+
+        let refusal = TurnRefusal::GridShort {
+            buildings: vec![other],
+        };
+        assert_eq!(
+            refusal.to_string(),
+            "a building would go without electricity"
+        );
+        assert_eq!(session.begin_turn(), Err(refusal));
+        assert!(!session.is_resolving());
+        assert_eq!((session.turn(), session.version()), (turn, version));
+
+        // either of the two will do: which one is the player's to choose
+        switch(&mut session, &[mill], false).unwrap();
+        assert_eq!(session.begin_turn(), Ok(()));
+        finish_turn(&mut session);
+        assert!(!building(&session, other).halted());
+        assert_eq!(held(&session, first, Resource::Food), 1);
+    }
+
+    #[test]
+    fn test_a_turn_ends_once_nothing_is_left_to_switch_off() {
+        let (mut session, first, landfall) = electric_session(0, 0);
+        session.world.set_settlement_demand(SettlementDemand {
+            outpost: 1,
+            ..SettlementDemand::default()
+        });
+        let mill = built(&mut session, MILL, 2, 1);
+        assert!(session.begin_turn().is_err());
+
+        switch(&mut session, &[mill], false).unwrap();
+        let shown = grid(&session, first);
+        assert_eq!((shown.balance(), shown.dark), (-1, vec![landfall]));
+        assert_eq!(session.begin_turn(), Ok(()), "a settlement has no switch");
+    }
+
+    #[test]
+    fn test_a_turn_interrupted_is_resumed_whatever_was_switched_on_meanwhile() {
+        let (mut session, ..) = electric_session(0, 0);
+        let mill = built(&mut session, MILL, 2, 1);
+        switch(&mut session, &[mill], false).unwrap();
+        let turn = session.turn();
+        session.begin_turn().unwrap();
+        session.step(StepBudget::default());
+
+        // between two phases, before the economy's
+        switch(&mut session, &[mill], true).unwrap();
+        assert_eq!(session.begin_turn(), Ok(()), "it is under way");
+        finish_turn(&mut session);
+        assert_eq!(session.turn(), turn + 1);
+        assert_eq!(
+            building(&session, mill).halt(),
+            Some(HaltCause::Unpowered),
+            "it halts, like an AI's"
+        );
+        assert!(session.begin_turn().is_err(), "but the next is a new turn");
+    }
+
+    #[test]
+    fn test_a_turn_is_never_refused_to_a_nation_left_to_a_controller() {
+        let (mut session, first, _) = electric_session(0, 0);
+        built(&mut session, MILL, 2, 1);
+        assert!(session.begin_turn().is_err());
+        session.set_controller(first, crate::game::ai::stub_ai_for(SEED, first));
+        assert_eq!(session.begin_turn(), Ok(()));
     }
 
     /// What `viewer` is shown of a building: its state bits, turns left and total, and level.

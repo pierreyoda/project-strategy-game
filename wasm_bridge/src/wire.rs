@@ -19,6 +19,7 @@ use project_x_core::{
         projection::{
             BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SnapshotMeta,
         },
+        session::TurnRefusal,
     },
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
@@ -150,6 +151,8 @@ pub enum CommandWire {
         settlement: u32,
         tile: OffsetCoordsWire,
     },
+    #[serde(rename_all = "camelCase")]
+    SwitchBuildings { buildings: Vec<u32>, on: bool },
 }
 
 impl From<CommandWire> for GameCommand {
@@ -173,6 +176,13 @@ impl From<CommandWire> for GameCommand {
             CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
                 settlement: SettlementId::from_index(settlement as usize),
                 tile: tile.into(),
+            },
+            CommandWire::SwitchBuildings { buildings, on } => Self::SwitchBuildings {
+                buildings: buildings
+                    .into_iter()
+                    .map(|building| BuildingId::from_index(building as usize))
+                    .collect(),
+                on,
             },
         }
     }
@@ -210,6 +220,30 @@ impl From<&CommandRejection> for RejectionWire {
         Self {
             kind,
             message: value.to_string(),
+        }
+    }
+}
+
+/// Why a turn did not begin, like `TurnRefusal` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TurnRefusalWire {
+    #[serde(rename_all = "camelCase")]
+    GridShort {
+        /// The buildings that would go without electricity: switched off, the turn can end.
+        buildings: Vec<u32>,
+        /// Human-readable, straight from `TurnRefusal`'s `Display`.
+        message: String,
+    },
+}
+
+impl From<&TurnRefusal> for TurnRefusalWire {
+    fn from(value: &TurnRefusal) -> Self {
+        match value {
+            TurnRefusal::GridShort { buildings } => Self::GridShort {
+                buildings: buildings.iter().map(|building| building.raw()).collect(),
+                message: value.to_string(),
+            },
         }
     }
 }
