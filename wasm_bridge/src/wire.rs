@@ -154,6 +154,8 @@ pub enum CommandWire {
         tile: OffsetCoordsWire,
     },
     #[serde(rename_all = "camelCase")]
+    DemolishBuilding { building: u32 },
+    #[serde(rename_all = "camelCase")]
     UpgradeSettlement { settlement: u32 },
     #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
@@ -180,6 +182,9 @@ impl From<CommandWire> for GameCommand {
             CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
                 settlement: SettlementId::from_index(settlement as usize),
                 tile: tile.into(),
+            },
+            CommandWire::DemolishBuilding { building } => Self::DemolishBuilding {
+                building: BuildingId::from_index(building as usize),
             },
             CommandWire::UpgradeSettlement { settlement } => Self::UpgradeSettlement {
                 settlement: SettlementId::from_index(settlement as usize),
@@ -303,6 +308,8 @@ pub enum EventWire {
         cause: &'static str,
     },
     #[serde(rename_all = "camelCase")]
+    BuildingDemolished { nation: u16, building: u32 },
+    #[serde(rename_all = "camelCase")]
     SettlementUpgradeStarted {
         nation: u16,
         settlement: u32,
@@ -398,6 +405,10 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpaid => "unpaid",
                     HaltCause::Unpowered => "unpowered",
                 },
+            },
+            GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
+                nation: nation.raw(),
+                building: building.raw(),
             },
             GameEvent::FamineStarted { nation, settlement } => Self::FamineStarted {
                 nation: nation.raw(),

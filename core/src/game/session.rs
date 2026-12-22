@@ -468,7 +468,7 @@ mod tests {
             events::GameEvent,
             genesis::{Homeland, WorldGenesis},
             journal::TurnChanges,
-            projection::{BuildingShare, NO_NATION, Projection, tile_flags},
+            projection::{self, BuildingShare, NO_NATION, Projection, tile_flags},
             rng::GameSeed,
             state::{World, WorldMut},
             turn::{StepBudget, TurnProgress},
@@ -3195,6 +3195,87 @@ mod tests {
         assert_eq!(ids, session.snapshot(first).settlement_ids);
     }
 
+    fn demolish(session: &mut GameSession, building: BuildingId) -> Result<(), CommandRejection> {
+        session.submit(GameCommand::DemolishBuilding { building })
+    }
+
+    #[test]
+    fn test_a_building_demolished_leaves_its_district_free_and_the_client_told() {
+        let (mut session, first, _) = electric_session(10, 9);
+        let mill = built(&mut session, MILL, 2, 1);
+        construct(&mut session, LAMP, 1, 0).unwrap();
+        let lamp = building_at(&session, 1, 0);
+        let version = session.version();
+        session.drain_events();
+
+        demolish(&mut session, mill).expect("standing");
+        demolish(&mut session, lamp).expect("or still going up");
+        assert_eq!(
+            session.drain_events(),
+            [mill, lamp].map(|building| GameEvent::BuildingDemolished {
+                nation: first,
+                building
+            })
+        );
+        assert_eq!(credits(&session, first), 10, "for free");
+        assert_eq!(grid(&session, first).demand, 0);
+        assert!(district_at(&session, 2, 1).is_some_and(|district| district.is_laid_out()));
+        let Projection::Delta(delta) = session.project(first, version) else {
+            panic!("a demolition must not cost a full snapshot");
+        };
+        assert_eq!(delta.building_ids, []);
+        assert_eq!(delta.buildings_removed, [mill.raw(), lamp.raw()]);
+        let index = session.world().tile_index(at(2, 1)).unwrap() as usize;
+        let flags = session.snapshot(first).tile_flags[index];
+        assert_eq!(flags & tile_flags::BUILDING, 0);
+        assert_ne!(flags & tile_flags::DISTRICT, 0);
+
+        // what is built next may well take the ID of what is gone: it is there, not gone with it
+        construct(&mut session, MILL, 2, 1).expect("free again");
+        let Projection::Delta(delta) = session.project(first, version) else {
+            panic!("nor must a construction");
+        };
+        let next = building_at(&session, 2, 1);
+        assert_eq!(delta.building_ids, [next.raw()]);
+        assert!(!delta.buildings_removed.contains(&next.raw()));
+    }
+
+    #[test]
+    fn test_only_a_building_of_ones_own_is_demolished() {
+        let (mut session, _, _) = electric_session(0, 0);
+        let mut changes = TurnChanges::new();
+        let rivals =
+            WorldMut::new(&mut session.world, &mut changes).insert_building(Building::order(
+                SimulationID::new_abstract_id(MILL),
+                NationId::from_index(1),
+                SettlementId::from_index(0),
+                at(8, 6),
+                1,
+            ));
+        assert_eq!(
+            demolish(&mut session, rivals),
+            Err(CommandRejection::NotYours(EntityRef::Building(rivals)))
+        );
+        let nowhere = BuildingId::from_index(99);
+        assert_eq!(
+            demolish(&mut session, nowhere),
+            Err(CommandRejection::UnknownEntity(EntityRef::Building(
+                nowhere
+            )))
+        );
+        assert!(session.world().buildings().get(rivals).is_some());
+    }
+
+    #[test]
+    fn test_what_is_removed_untouched_leaves_the_clients_map_all_the_same() {
+        // like the unit that founds a settlement, which does nothing else first
+        let (mut session, first, _, own, _) = two_nation_session();
+        let mut changes = TurnChanges::new();
+        WorldMut::new(&mut session.world, &mut changes).remove_unit(own);
+        let delta = projection::delta(session.world(), first, &changes);
+        assert_eq!(delta.units_removed, [own.raw()]);
+    }
+
     const HABITAT: &str = "habitat";
     const DISTILLERY: &str = "distillery";
 
@@ -3417,8 +3498,15 @@ mod tests {
         );
         assert_eq!(people_of(&session, landfall), 1_050);
 
+        // demolished, it houses no one either
+        demolish(&mut session, habitat).unwrap();
+        assert_eq!(outlook(&session, landfall), (0, vec![Need::Housing]));
+        construct(&mut session, HABITAT, 2, 1).unwrap();
+        let habitat = building_at(&session, 2, 1);
+        finish_works(&mut session, habitat);
+        assert_eq!(outlook(&session, landfall), (105, vec![]));
+
         // without electricity, it is as good as switched off
-        switch(&mut session, &[habitat], true).unwrap();
         set_power_supply(&mut session, first, 1);
         assert_eq!(outlook(&session, landfall), (0, vec![Need::Housing]));
         set_power_supply(&mut session, first, 0);

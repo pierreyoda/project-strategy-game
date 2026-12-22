@@ -19,7 +19,7 @@ use crate::{
         districts::DistrictTerms,
         economy::{self, Share},
         fog::TileVisibility,
-        ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
+        ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
         power::{Consumer, Grid},
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
@@ -515,6 +515,16 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
     let mut units: Vec<UnitId> = changes.units().collect();
     let mut settlements: Vec<SettlementId> = changes.settlements().collect();
     let mut buildings: Vec<BuildingId> = changes.buildings().collect();
+    // what is gone was not necessarily touched before it went - unless something took its ID since,
+    // and is what the client has to be told of
+    for entity in changes.removed() {
+        match entity {
+            EntityRef::Unit(id) if !units.contains(&id) => units.push(id),
+            EntityRef::Settlement(id) if !settlements.contains(&id) => settlements.push(id),
+            EntityRef::Building(id) if !buildings.contains(&id) => buildings.push(id),
+            _ => {}
+        }
+    }
     for &index in &dirty_tiles {
         for (id, unit) in world.units().iter() {
             if world.tile_index(unit.position()) == Some(index) && !units.contains(&id) {

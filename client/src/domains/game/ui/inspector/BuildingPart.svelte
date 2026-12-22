@@ -7,6 +7,7 @@
   import { buildingStatus } from "../building/buildingStatus";
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import type { Choice } from "../building/choices";
+  import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import Pips from "../building/Pips.svelte";
@@ -29,6 +30,7 @@
     onChoose: (choice: Choice) => void;
     onUpgrade?: () => void;
     onSwitch?: (on: boolean) => void;
+    onDemolish?: () => void;
   };
   const {
     details,
@@ -42,6 +44,7 @@
     onChoose,
     onUpgrade,
     onSwitch,
+    onDemolish,
   }: BuildingPartProps = $props();
 
   const building = $derived(
@@ -72,6 +75,11 @@
     </div>
     {@render progress(turnsLeft, turnsTotal)}
   </div>
+{/snippet}
+
+<!-- asked of one building, never of the next one inspected -->
+{#snippet demolish(building: number)}
+  {#if onDemolish}{#key building}<DemolishButton {unavailable} {onDemolish} />{/key}{/if}
 {/snippet}
 
 {#snippet progress(turnsLeft: number, turnsTotal: number)}
@@ -148,9 +156,11 @@
         <GridEffectText effect={figures.switched} />
       </div>
     {/if}
+    {@render demolish(slot.building.id)}
   </div>
 {:else if slot.state === "construction"}
   {@render works(slot.building.name, "Level 1 under way", slot.turnsLeft, slot.turnsTotal)}
+  <div class="self-center">{@render demolish(slot.building.id)}</div>
 {:else if slot.state === "laying"}
   {@render works("District", "Being laid out", slot.turnsLeft, slot.turnsTotal)}
 {:else if slot.state === "free" || slot.state === "land"}

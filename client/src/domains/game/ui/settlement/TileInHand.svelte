@@ -19,6 +19,7 @@
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import Changes from "../building/Changes.svelte";
   import { type Choice, choiceKey, choicesOf } from "../building/choices";
+  import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import Pips from "../building/Pips.svelte";
@@ -66,6 +67,7 @@
     onDistrict: () => void;
     onUpgrade: () => void;
     onSwitch: (on: boolean) => void;
+    onDemolish: () => void;
   };
   const {
     tile,
@@ -77,6 +79,7 @@
     onDistrict,
     onUpgrade,
     onSwitch,
+    onDemolish,
   }: TileInHandProps = $props();
 
   const { details, slot, figures } = $derived(tile);
@@ -154,6 +157,11 @@
   <p class={["m-0 text-[13px] leading-[18px]", alarming ? "text-danger" : "text-fg-muted"]}>{text}</p>
 {/snippet}
 
+<!-- asked of one building, never of the next one in hand -->
+{#snippet demolish(building: TileBuilding)}
+  {#key building.id}<DemolishButton {unavailable} {onDemolish} />{/key}
+{/snippet}
+
 <!-- The tile in hand, under the settlement's seven: what it is, what it comes to, and the orders it takes. -->
 <section class="flex flex-col gap-3.5 text-sm" aria-label="Tile {details.coords.col}, {details.coords.row}">
   {#if slot.state === "built"}
@@ -225,6 +233,8 @@
         onclick={() => onSwitch(status.off)}
       />
       <GridEffectText effect={figures.switched} />
+      <span class="grow"></span>
+      {@render demolish(building)}
     </div>
   {:else if slot.state === "construction"}
     {@const { building } = slot}
@@ -247,6 +257,7 @@
       {@render row("Once built, each turn", value)}
     {/if}
     {@render deposit()}
+    <div>{@render demolish(building)}</div>
   {:else if slot.state === "laying"}
     {@render head(
       "District",

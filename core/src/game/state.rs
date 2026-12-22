@@ -600,6 +600,16 @@ impl<'a> WorldMut<'a> {
         id
     }
 
+    /// Take a building off the map: its tile is free again.
+    pub fn remove_building(&mut self, id: BuildingId) -> Option<Building> {
+        let building = self.world.buildings.remove(id)?;
+        self.changes.mark_removed(EntityRef::Building(id));
+        if let Some(tile) = self.tile_mut(building.position()) {
+            tile.artificial_mut().remove_building(id);
+        }
+        Some(building)
+    }
+
     /// A building, to raise it, run its works or settle its turn. Marks it for the next delta.
     pub fn building_mut(&mut self, id: BuildingId) -> Option<&mut Building> {
         let building = self.world.buildings.get_mut(id)?;

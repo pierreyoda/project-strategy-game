@@ -49,6 +49,9 @@ pub enum GameCommand {
         settlement: SettlementId,
         tile: CubeCoords,
     },
+    /// Pull down a building of the issuer's, standing or still going up: at once and for free, with
+    /// nothing of what it cost coming back. The district under it stays, to build on again.
+    DemolishBuilding { building: BuildingId },
     /// Raise one of the issuer's settlements to its next level, once it has the people for it: the
     /// scenario's cost is paid at once, then its turns pass, the settlement staying as it is
     /// meanwhile.
@@ -158,6 +161,9 @@ pub fn apply(
         }
         GameCommand::LayOutDistrict { settlement, tile } => {
             lay_out_district(*settlement, *tile, issuer, world, events)
+        }
+        GameCommand::DemolishBuilding { building } => {
+            demolish_building(*building, issuer, world, events)
         }
         GameCommand::UpgradeSettlement { settlement } => {
             upgrade_settlement(*settlement, issuer, world, events)
@@ -433,6 +439,30 @@ fn upgrade_building(
         nation: issuer,
         building,
         level,
+    });
+    Ok(())
+}
+
+fn demolish_building(
+    building: BuildingId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let entity = EntityRef::Building(building);
+    let owner = world
+        .world()
+        .buildings()
+        .get(building)
+        .map(Building::owner)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if owner != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    world.remove_building(building);
+    events.push(GameEvent::BuildingDemolished {
+        nation: issuer,
+        building,
     });
     Ok(())
 }

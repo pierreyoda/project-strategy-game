@@ -72,6 +72,8 @@
         return event.cause === "unpaid"
           ? "A building halted: its upkeep could not be paid."
           : "A building halted: there was no electricity left for it.";
+      case "buildingDemolished":
+        return event.nation === viewer ? "A building was demolished." : null;
       case "settlementUpgradeStarted":
         return event.nation === viewer
           ? `A settlement is being raised to a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
@@ -279,6 +281,7 @@
           onDistrict={() => void game.orderDistrict(index)}
           onUpgrade={() => void game.orderUpgrade(index)}
           onSwitch={(on) => switchBuilding(game.inHand, on)}
+          onDemolish={() => void game.orderDemolish(index)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
         />
@@ -383,6 +386,7 @@
               onDistrict={() => void game.orderDistrict(details.index)}
               onUpgrade={() => void game.orderUpgrade(details.index)}
               onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onDemolish={() => void game.orderDemolish(details.index)}
               onOpen={(id) => void openSettlement(id, details.index)}
               onClose={() => game.closeInspection()}
             />

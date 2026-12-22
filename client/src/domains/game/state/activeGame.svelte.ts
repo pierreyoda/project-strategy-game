@@ -189,6 +189,8 @@ export type ActiveGame = {
   orderBuild: (tile: number, template: string) => Promise<void>;
   /** Order the next level of a tile's building. A refusal lands in the turn log. */
   orderUpgrade: (tile: number) => Promise<void>;
+  /** Demolish the building on a tile. A refusal lands in the turn log. */
+  orderDemolish: (tile: number) => Promise<void>;
   /** Have the settlement next to a tile lay a district out on it. A refusal lands in the turn log. */
   orderDistrict: (tile: number) => Promise<void>;
   /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
@@ -624,6 +626,16 @@ export const createActiveGame = (): ActiveGame => {
       const building = tileDetailsOf(world, tile).building;
       if (building) {
         await order({ type: "upgradeBuilding", building: building.id });
+      }
+    },
+
+    orderDemolish: async (tile: number) => {
+      if (!world || resolving) {
+        return;
+      }
+      const building = tileDetailsOf(world, tile).building;
+      if (building) {
+        await order({ type: "demolishBuilding", building: building.id });
       }
     },
 

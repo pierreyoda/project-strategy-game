@@ -31,6 +31,7 @@
       onDistrict: fn(),
       onUpgrade: fn(),
       onSwitch: fn(),
+      onDemolish: fn(),
     },
   });
 

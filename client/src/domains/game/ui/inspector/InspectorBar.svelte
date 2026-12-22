@@ -52,6 +52,8 @@
     onUpgrade?: () => void;
     /** Switch the tile's building on, or off. */
     onSwitch?: (on: boolean) => void;
+    /** Demolish the tile's building. */
+    onDemolish?: () => void;
     /** Open the settlement of the viewer's the tile goes with. */
     onOpen?: (settlement: number) => void;
     onClose: () => void;
@@ -68,6 +70,7 @@
     onDistrict,
     onUpgrade,
     onSwitch,
+    onDemolish,
     onOpen,
     onClose,
   }: InspectorBarProps = $props();
@@ -171,6 +174,7 @@
           onChoose={choose}
           {onUpgrade}
           {onSwitch}
+          {onDemolish}
         />
       </div>
     {:else if !opens}

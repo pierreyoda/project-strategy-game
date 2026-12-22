@@ -44,6 +44,7 @@
     onDistrict: () => void;
     onUpgrade: () => void;
     onSwitch: (on: boolean) => void;
+    onDemolish: () => void;
     /** Bring the camera to the settlement. */
     onLocate: () => void;
     onClose: () => void;
@@ -61,6 +62,7 @@
     onDistrict,
     onUpgrade,
     onSwitch,
+    onDemolish,
     onLocate,
     onClose,
   }: SettlementDockProps = $props();
@@ -138,7 +140,18 @@
             </span>
           </div>
         </div>
-        <TileInHand tile={inHand} {viewer} {tint} {chain} {unavailable} {onBuild} {onDistrict} {onUpgrade} {onSwitch} />
+        <TileInHand
+          tile={inHand}
+          {viewer}
+          {tint}
+          {chain}
+          {unavailable}
+          {onBuild}
+          {onDistrict}
+          {onUpgrade}
+          {onSwitch}
+          {onDemolish}
+        />
       {:else}
         <SettlementBalance balance={settlement.balance} />
       {/if}

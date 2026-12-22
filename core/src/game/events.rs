@@ -69,6 +69,11 @@ pub enum GameEvent {
         building: BuildingId,
         cause: HaltCause,
     },
+    /// A building was demolished: it is gone from the world.
+    BuildingDemolished {
+        nation: NationId,
+        building: BuildingId,
+    },
     /// The works to raise a settlement to `stage` were ordered.
     SettlementUpgradeStarted {
         nation: NationId,

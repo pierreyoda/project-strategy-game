@@ -32,6 +32,7 @@
       onDistrict: fn(),
       onUpgrade: fn(),
       onSwitch: fn(),
+      onDemolish: fn(),
       onClose: fn(),
     },
     parameters: { layout: "fullscreen" },

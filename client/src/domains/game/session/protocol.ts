@@ -50,6 +50,8 @@ export type GameCommand =
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
   | { type: "upgradeBuilding"; building: number }
+  /** At once and for free, with nothing back: the district under it stays. */
+  | { type: "demolishBuilding"; building: number }
   /** On a free land tile of the nation's own, next to the settlement. */
   | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
   /** The settlement's next level, once it has the people for it. */
@@ -105,6 +107,7 @@ export type GameEvent =
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
   /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
+  | { type: "buildingDemolished"; nation: number; building: number }
   /** The works to raise it to `stage` were ordered. */
   | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
   /** Its works completed: it is at `stage` from now on. */

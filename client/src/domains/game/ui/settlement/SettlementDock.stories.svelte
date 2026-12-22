@@ -22,6 +22,7 @@
       onDistrict: fn(),
       onUpgrade: fn(),
       onSwitch: fn(),
+      onDemolish: fn(),
       onLocate: fn(),
       onClose: fn(),
     },
