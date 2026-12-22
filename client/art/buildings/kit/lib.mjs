@@ -815,4 +815,84 @@ export class Draw {
       }
     return { x, y, t: top[1] };
   }
+  /** Gabled block, its ridge along `a`. `glass` for a greenhouse over `beds`. */
+  gable(a, b, w, d, h, rise, o = {}) {
+    const z = o.z || 0,
+      m = b + d / 2;
+    if (!z) this.castPts([this.P(a, b), this.P(a + w, b), this.P(a + w, b + d), this.P(a, b + d)], h + rise * 0.7);
+    const [A, B, C, D] = [
+      this.P(a, b, z + h),
+      this.P(a + w, b, z + h),
+      this.P(a + w, b + d, z + h),
+      this.P(a, b + d, z + h),
+    ];
+    const [R0, R1] = [this.P(a, m, z + h + rise), this.P(a + w, m, z + h + rise)];
+    const g = o.glass;
+    if (g) {
+      this.flat(a, b, w, d, o.floor || mix("deep", "food", 0.35), {}, z);
+      g();
+    }
+    const G = (ps, fill, op) => this.poly(ps, g ? "accent" : fill, { opacity: g ? op : null });
+    G([A, B, R1, R0], "hi", 0.16);
+    G([D, C, this.P(a + w, b + d, z), this.P(a, b + d, z)], o.left || "lit", 0.26);
+    G([C, R1, B, this.P(a + w, b, z), this.P(a + w, b + d, z)], o.right || "mid", 0.36);
+    if (g) this.poly([C, R1, B, this.P(a + w, b, z), this.P(a + w, b + d, z)], "deep", { opacity: 0.28 });
+    G([D, C, R1, R0], o.roof || mix("hi", "lit", 0.35), 0.34);
+    if (g) this.poly([D, C, R1, R0], "#fff", { opacity: 0.1 });
+    const n = o.ribs || Math.round(w / 34),
+      st = g ? "hi" : "deep",
+      op = g ? 0.7 : 0.2;
+    for (let i = 0; i <= n; i++) {
+      const t = a + (w * i) / n;
+      this.line([this.P(t, b + d, z), this.P(t, b + d, z + h), this.P(t, m, z + h + rise)], st, g ? 3 : 2.5, {
+        opacity: op,
+      });
+    }
+    if (g) {
+      this.line([D, C], "hi", 4, { opacity: 0.85 });
+      this.line([this.P(a, b + d, z), this.P(a + w, b + d, z), this.P(a + w, b, z)], "hi", 6);
+      this.line([C, B], "lit", 3, { opacity: 0.7 });
+      this.line([this.P(a + w, m, z), R1], "lit", 3, { opacity: 0.6 });
+      this.line([C, R1, B], "hi", 4, { opacity: 0.8 });
+    }
+    this.line([R0, R1], "edge", g ? 5 : 4, { opacity: 0.9 });
+    if (!g) this.line([D, C], "edge", 2.5, { opacity: 0.45 });
+    return { a, b, w, d, z, h, t: z + h };
+  }
+  tree(x, y, s = 1, seed = 0) {
+    const G = ["#2f6b2c", "#3f8a38", "#5bab49", "#86cf6c"];
+    this.ell(x + 7 * s, y + 3 * s, 15 * s, 7 * s, "#000", { opacity: 0.22 });
+    this.line(
+      [
+        [x, y],
+        [x, y - 10 * s],
+      ],
+      "#5a4a36",
+      4 * s,
+    );
+    this.ell(x, y - 18 * s, 14 * s, 13 * s, G[0]);
+    this.ell(x - 2 * s, y - 21 * s, 11.5 * s, 10.5 * s, G[1]);
+    this.ell(x - 4 * s, y - 24 * s, 7.5 * s, 6.5 * s, G[2]);
+    if (seed % 2 === 0) this.ell(x - 6 * s, y - 26 * s, 3.4 * s, 2.8 * s, G[3]);
+  }
+  bush(x, y, s = 1, col = "food") {
+    this.ell(x, y, 11 * s, 7 * s, mix(col, "deep", 0.55));
+    this.ell(x - 1.5 * s, y - 2.5 * s, 8.5 * s, 5.5 * s, mix(col, "deep", 0.22));
+    this.ell(x - 3 * s, y - 4.5 * s, 4.5 * s, 3 * s, mix(col, "#ffffff", 0.22));
+  }
+  /** Rows of a crop, along `a`. */
+  crops(a, b, w, d, n, col = "food", o = {}) {
+    const z = o.z || 0;
+    this.flat(a, b, w, d, mix(col, "deep", 0.72), {}, z);
+    for (let i = 0; i < n; i++) {
+      const q = b + (d * (i + 0.5)) / n;
+      this.line([this.P(a + 5, q, z), this.P(a + w - 5, q, z)], mix(col, "deep", 0.4), (d / n) * 0.62);
+      this.line(
+        [this.P(a + 5, q, z + 2.5), this.P(a + w - 5, q, z + 2.5)],
+        i % 2 ? col : mix(col, "#ffffff", 0.14),
+        (d / n) * 0.34,
+        { "stroke-dasharray": `${r((d / n) * 0.5)} ${r((d / n) * 0.62)}` },
+      );
+    }
+  }
 }

@@ -139,6 +139,31 @@ scenario.define_building_template(#{
            maintenance: #{ credits: 9, electricity: 4 }, production: #{ metals: 8 } }
     ]
 });
+// It grows food out of water. It needs no deposit, but takes a district a workshop or a plant could.
+scenario.define_building_template(#{
+    id: "farm",
+    levels: [
+        #{ cost: #{ credits: 200, metals: 80 }, turns: 3,
+           maintenance: #{ credits: 2, water: 1, electricity: 1 }, production: #{ food: 6 } },
+        #{ cost: #{ credits: 300, metals: 120 }, turns: 4,
+           maintenance: #{ credits: 3, water: 2, electricity: 2 }, production: #{ food: 11 } },
+        #{ cost: #{ credits: 450, metals: 200 }, turns: 5,
+           maintenance: #{ credits: 5, water: 3, electricity: 3 }, production: #{ food: 17 } }
+    ]
+});
+// Homes for the people of its settlement, `housing` of them for as long as it works: switched off or
+// in the dark it houses nobody, and they leave little by little.
+scenario.define_building_template(#{
+    id: "habitat",
+    levels: [
+        #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
+           maintenance: #{ credits: 2, electricity: 1 }, housing: 2000 },
+        #{ cost: #{ credits: 400, metals: 200 }, turns: 4,
+           maintenance: #{ credits: 4, electricity: 2 }, housing: 5000 },
+        #{ cost: #{ credits: 650, metals: 350 }, turns: 5,
+           maintenance: #{ credits: 6, electricity: 3 }, housing: 10000 }
+    ]
+});
 
 // The levels of a settlement. It is founded an outpost, and raised when its nation orders it: that
 // takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,

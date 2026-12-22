@@ -6,8 +6,8 @@ settlement sprites documented on the "Settlements" and "Buildings" artboards of 
 - `gen.mjs` - the generator; run it from `client/` as `node art/buildings/gen.mjs art/buildings/svg`.
 - `svg/` - its output: `*_full.svg` (preview with nation colour), `*_base.svg` and `*_mark.svg` (the two frames
   the client loads), `*.frag.svg` (the drawing as an SVG fragment on the kit's CSS variables, for the canvas).
-- `kit/` - the same for the oil well, oil-fired plant, uranium mine, fission reactor, workshop and recycling plant:
-  a drawing library, a file per building, and their own generator, run as
+- `kit/` - the same for the oil well, oil-fired plant, uranium mine, fission reactor, workshop, recycling plant, farm
+  and habitat: a drawing library, a file per building, and their own generator, run as
   `node art/buildings/kit/gen.mjs art/buildings/svg`. It writes no `*.frag.svg`.
 
 No sprite has smoke, steam or flames drawn on it: the map animates them, from the points listed in

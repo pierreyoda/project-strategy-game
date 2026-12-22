@@ -81,9 +81,11 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         fission_reactor,
         workshop,
         recycling_plant,
+        farm,
+        habitat,
     ] = buildings.as_slice()
     else {
-        panic!("nine buildings, got {buildings:?}");
+        panic!("eleven buildings, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -205,6 +207,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     for (industry, id, made) in [
         (workshop, "workshop", Resource::Credits),
         (recycling_plant, "recycling_plant", Resource::Metals),
+        (farm, "farm", Resource::Food),
     ] {
         assert_eq!(industry.r#type(), id);
         assert_eq!(industry.deposit(), None, "it extracts nothing");
@@ -212,6 +215,41 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             level.production.get(&made).is_some_and(|&n| n > 0) && level.power_demand() > 0
         }));
     }
+
+    // a farm feeds, for some water; a habitat houses, and nothing else does
+    let figures = |template: &BuildingTemplate, resource| -> Vec<(u16, u32)> {
+        let levels = template.levels().iter();
+        levels
+            .map(|level| {
+                let made = level.production.get(&resource).copied().unwrap_or(0);
+                (made, level.housing)
+            })
+            .collect()
+    };
+    assert_eq!(figures(farm, Resource::Food), [(6, 0), (11, 0), (17, 0)]);
+    assert!(
+        farm.levels()
+            .iter()
+            .all(|level| level.maintenance.contains_key(&Resource::Water))
+    );
+    assert_eq!(habitat.r#type(), "habitat");
+    assert_eq!(habitat.deposit(), None);
+    assert_eq!(
+        figures(habitat, Resource::Food),
+        [(0, 2_000), (0, 5_000), (0, 10_000)]
+    );
+    assert!(
+        habitat
+            .levels()
+            .iter()
+            .all(|level| level.production.is_empty() && level.power_demand() > 0)
+    );
+    assert!(
+        buildings[..10]
+            .iter()
+            .flat_map(|template| template.levels())
+            .all(|level| level.housing == 0)
+    );
 
     for template in &buildings {
         assert_eq!(template.max_level(), 3, "{}", template.r#type());
