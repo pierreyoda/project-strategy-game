@@ -35,7 +35,7 @@ use crate::{
         logistics::SupplyNode,
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
-        people::{leaders::Leader, population::PopulationGroup},
+        people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
         resources::{ResourceDeposit, ResourceQuantity},
         settlements::{Settlement, SettlementLevels},
         store::EntityStore,
@@ -75,6 +75,8 @@ pub struct World {
     district_rules: Option<Box<dyn DistrictRules>>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
+    /// The scenario's figures for what people pay, eat and house themselves in.
+    people_rules: PeopleRules,
     fog: FogOfWar,
     /// How the world was generated; empty when it was not.
     genesis: WorldGenesis,
@@ -105,6 +107,7 @@ impl World {
             building_templates: BTreeMap::new(),
             district_rules: None,
             settlement_levels: SettlementLevels::default(),
+            people_rules: PeopleRules::default(),
             fog: FogOfWar::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
         }
@@ -335,6 +338,24 @@ impl World {
         &self.settlement_levels
     }
 
+    pub fn people_rules(&self) -> &PeopleRules {
+        &self.people_rules
+    }
+
+    /// The people a settlement houses itself and in the districts laid out around it: its buildings
+    /// are not counted, which house some only while they work.
+    pub fn housing_of(&self, id: SettlementId, settlement: &Settlement) -> u32 {
+        let districts = self
+            .districts_of(id)
+            .iter()
+            .filter(|(_, district)| district.is_laid_out())
+            .count() as u32;
+        self.settlement_levels
+            .of(settlement.stage())
+            .housing
+            .saturating_add(districts.saturating_mul(self.people_rules.district_housing))
+    }
+
     /// The electricity a settlement draws every turn, by its level.
     pub fn power_demand_of(&self, settlement: &Settlement) -> ResourceQuantity {
         self.settlement_levels.of(settlement.stage()).power_demand
@@ -421,6 +442,11 @@ impl World {
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
         self.settlement_levels = levels;
+    }
+
+    /// Set the scenario's figures for people. See `register_unit_template`.
+    pub fn set_people_rules(&mut self, rules: PeopleRules) {
+        self.people_rules = rules;
     }
 
     /// Add a nation before the game starts, with its fog record.

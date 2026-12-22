@@ -260,6 +260,10 @@ fn found_settlement(
 
     let tile_index = world.world().tile_index(position).unwrap_or_default();
     let settlement = world.insert_settlement(Settlement::found(name.to_string(), issuer, position));
+    let founders = world.world().people_rules().founders;
+    if founders > 0 {
+        world.set_population(settlement, founders);
+    }
     // the founding unit is spent
     world.remove_unit(founder);
 

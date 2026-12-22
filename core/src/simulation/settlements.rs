@@ -120,6 +120,8 @@ pub struct Settlement {
     works: Option<Works>,
     /// Whether it went without electricity the last time the economy ran.
     dark: bool,
+    /// Whether its people went unfed, likewise.
+    starving: bool,
 }
 
 impl Settlement {
@@ -134,6 +136,7 @@ impl Settlement {
             stage: SettlementStage::Outpost,
             works: None,
             dark: false,
+            starving: false,
         }
     }
 
@@ -199,6 +202,14 @@ impl Settlement {
 
     pub fn set_dark(&mut self, dark: bool) {
         self.dark = dark;
+    }
+
+    pub fn starving(&self) -> bool {
+        self.starving
+    }
+
+    pub fn set_starving(&mut self, starving: bool) {
+        self.starving = starving;
     }
 }
 

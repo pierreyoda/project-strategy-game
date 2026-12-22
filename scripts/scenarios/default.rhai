@@ -156,6 +156,19 @@ scenario.define_settlement_levels(#{
              housing: 20000, districts: 6, electricity: 8 }
 });
 
+// What people live by. A turn, a unit of food feeds `per_food` of them and one of water `per_water`,
+// a unit begun being used up; `per_credit` pay a credit between them. A settlement whose people are
+// fed, lit and have room grows by `growth` percent - on what the turn makes of food and water beyond
+// its use, never on the stock. One that cannot feed or house them all loses `leaving` percent. Either
+// way `fewest` at least come or go. A district houses `district_housing` once laid out, on top of
+// what its settlement's level and its buildings do; and `founders` settle a new outpost.
+// TODO: placeholder figures, to tune with the economy.
+scenario.define_population(#{
+    per_food: 1000, per_water: 2000, per_credit: 400,
+    growth: 4, leaving: 5, fewest: 10,
+    district_housing: 500, founders: 100
+});
+
 // What a settlement's next district costs and takes. A district is a building slot it lays out on
 // its land next to it, and any building but an extractor stands on one. `settlement` is
 // #{ districts, stage, capital, population }: the districts it has, those being laid out included;
@@ -184,7 +197,7 @@ fn nation(slot) {
         // TODO: placeholder: a few turns short of what a colony takes
         population: 800,
         stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
-        income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
+        income: #{ credits: 10, water: 4, food: 4, electricity: 4, metals: 2 }
     }
 }
 

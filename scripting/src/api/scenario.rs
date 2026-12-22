@@ -1,4 +1,5 @@
-//! What a scenario defines: the templates every nation builds from, and the levels of settlements.
+//! What a scenario defines: the templates every nation builds from, the levels of its
+//! settlements, and what their people live by.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -12,6 +13,7 @@ use project_x_core::simulation::{
     buildings::{BuildingLevel, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
+    people::rules::PeopleRules,
     resources::Resource,
     settlements::{SettlementLevel, SettlementLevels, SettlementStage},
     strength::{MAX_UNIT_COMPANIES, Recovery},
@@ -159,7 +161,14 @@ fn read_level(
     let fields = Fields::new(
         &what,
         definition,
-        &["cost", "turns", "maintenance", "production", "sprite"],
+        &[
+            "cost",
+            "turns",
+            "maintenance",
+            "production",
+            "housing",
+            "sprite",
+        ],
     )?;
     let turns: u16 = fields.number("turns")?;
     if turns == 0 {
@@ -181,6 +190,7 @@ fn read_level(
         turns,
         maintenance: fields.quantities("maintenance")?,
         production,
+        housing: fields.optional_number("housing")?.unwrap_or(0),
         // the naming the client's art follows, unless the level points at other art
         sprite: fields
             .optional_text("sprite")?
@@ -250,6 +260,43 @@ fn read_settlement_level(
     Ok(level)
 }
 
+/// The figures people live by. One left out is zero: people who eat nothing, pay nothing, and
+/// neither come nor leave.
+fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
+    let what = "the population";
+    let fields = Fields::new(
+        what,
+        definition,
+        &[
+            "per_food",
+            "per_water",
+            "per_credit",
+            "growth",
+            "leaving",
+            "fewest",
+            "district_housing",
+            "founders",
+        ],
+    )?;
+    let percent = |key: &str| -> ScriptResult<u8> {
+        match fields.optional_number::<u8>(key)?.unwrap_or(0) {
+            percent @ 0..=100 => Ok(percent),
+            percent => Err(format!("{what}'s `{key}` is in percent, not {percent}").into()),
+        }
+    };
+    let figure = |key: &str| -> ScriptResult<u32> { Ok(fields.optional_number(key)?.unwrap_or(0)) };
+    Ok(PeopleRules {
+        per_food: figure("per_food")?,
+        per_water: figure("per_water")?,
+        per_credit: figure("per_credit")?,
+        growth: percent("growth")?,
+        leaving: percent("leaving")?,
+        fewest: figure("fewest")?,
+        district_housing: figure("district_housing")?,
+        founders: figure("founders")?,
+    })
+}
+
 /// Everything a scenario defined, in the order it did.
 #[derive(Debug, Default)]
 pub struct Definitions {
@@ -257,6 +304,8 @@ pub struct Definitions {
     pub buildings: Vec<BuildingDefinition>,
     /// The levels of its settlements; none, and they stay the outposts they are founded as.
     pub settlement_levels: Option<SettlementLevels>,
+    /// The figures its people live by; none, and nothing becomes of them.
+    pub people_rules: Option<PeopleRules>,
 }
 
 /// The handle a scenario's top level defines through. Shared, like `Orders`.
@@ -312,6 +361,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the settlement levels are defined twice".into());
                 }
                 definitions.settlement_levels = Some(levels);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_population",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_people_rules(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.people_rules.is_some() {
+                    return Err("the population is defined twice".into());
+                }
+                definitions.people_rules = Some(rules);
                 Ok(())
             },
         );

@@ -4,6 +4,7 @@ use project_x_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
+    people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
     settlements::{SettlementLevels, SettlementStage},
     strength::Recovery,
@@ -150,11 +151,24 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ((20_000, 2_000, 1_000, 10), (20_000, 6, 8)),
         ]
     );
-    // each level holds the people the next one takes, or no settlement could be raised to it
+    let rules = scenario.people_rules();
+    assert_eq!(
+        rules,
+        PeopleRules {
+            per_food: 1_000,
+            per_water: 2_000,
+            per_credit: 400,
+            growth: 4,
+            leaving: 5,
+            fewest: 10,
+            district_housing: 500,
+            founders: 100,
+        }
+    );
+    // each level holds the people the next one takes, but for a city, which takes habitats
     for stage in SettlementStage::LEVELS {
         let level = levels.of(stage);
-        // TODO: what a district houses comes with the people's rules
-        let holds = level.housing + 500 * u32::from(level.districts);
+        let holds = level.housing + rules.district_housing * u32::from(level.districts);
         if let Some((next, terms)) = levels.after(stage) {
             assert!(
                 holds >= terms.people || next == SettlementStage::City,
@@ -308,7 +322,7 @@ fn test_the_default_scenario_answers_for_every_slot() {
     assert_eq!(crowded.capital, "Nation 21 capital");
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
-    assert_eq!(resources[&Resource::Food].income(), Some(6));
+    assert_eq!(resources[&Resource::Food].income(), Some(4));
     assert_eq!(setup.nation.power_supply(), 4);
     assert!(
         !resources.contains_key(&Resource::Electricity),
@@ -353,6 +367,11 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
         scenario.settlement_levels(),
         SettlementLevels::default(),
         "its settlements stay outposts, without limits"
+    );
+    assert_eq!(
+        scenario.people_rules(),
+        PeopleRules::default(),
+        "nothing becomes of its people"
     );
     let setup = scenario.nation(0).unwrap();
     assert_eq!(setup.nation.power_supply(), 0);
@@ -651,6 +670,27 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
              scenario.define_settlement_levels(levels);
              scenario.define_settlement_levels(levels)",
             "the settlement levels are defined twice",
+        ),
+        (
+            "scenario.define_population(#{ per_foods: 1000 })",
+            "the population has no `per_foods`; it takes per_food, per_water, per_credit, growth, \
+             leaving, fewest, district_housing, founders",
+        ),
+        (
+            "scenario.define_population(#{ growth: 101 })",
+            "the population's `growth` is in percent, not 101",
+        ),
+        (
+            "scenario.define_population(#{ per_food: -1 })",
+            "the population's `per_food` is out of range: -1",
+        ),
+        (
+            "scenario.define_population(#{}); scenario.define_population(#{})",
+            "the population is defined twice",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "hut", levels: [#{ turns: 1, housing: -5 }] })"#,
+            "level 1 of `hut`'s `housing` is out of range: -5",
         ),
     ] {
         let message = failure(load(&format!("{definition};\n{HOOKS}")));

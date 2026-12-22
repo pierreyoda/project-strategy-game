@@ -13,6 +13,7 @@ use crate::{
 use super::{
     buildings::{BuildingProduction, HaltCause},
     ids::{BuildingId, DepositId, NationId, SettlementId},
+    people::rules::{Lot, Need, Outlook, Surplus},
     power::{self, Consumer, Grid, Ledger},
     resources::{
         Resource, ResourceData, ResourceDataStorage, ResourceDataStore, ResourceDeposit,
@@ -46,6 +47,96 @@ pub fn take(stockpile: &mut ResourceDataStorage, bill: &BTreeMap<Resource, Resou
     for (&resource, &amount) in bill {
         stockpile.consume(resource, amount);
     }
+}
+
+/// One turn of a nation's people, settlement by settlement in ID order: each one's pay their taxes,
+/// then eat and drink, before anything else takes of the stockpile. All of them do or none does - as
+/// with electricity, less than it takes serves nothing, and is left to the next settlement.
+pub fn run_people(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+    for id in settlements_of(world.world(), nation) {
+        let household = household_of(world.world(), id);
+        let Some(payer) = world.nation_mut(nation) else {
+            return;
+        };
+        let starving = !household.settle(payer.resources_mut()).is_empty();
+        let was_starving = world
+            .world()
+            .settlements()
+            .get(id)
+            .is_some_and(|settlement| settlement.starving());
+        if starving == was_starving {
+            continue;
+        }
+        if let Some(settlement) = world.settlement_mut(id) {
+            settlement.set_starving(starving);
+        }
+        if starving {
+            events.push(GameEvent::FamineStarted {
+                nation,
+                settlement: id,
+            });
+        }
+    }
+}
+
+/// Have the people who come or leave do so, as a turn's `forecast` said.
+pub fn move_people(world: &mut WorldMut<'_>, outlooks: &[Outlook]) {
+    for outlook in outlooks.iter().filter(|outlook| outlook.change != 0) {
+        let people = outlook.people.saturating_add_signed(outlook.change);
+        world.set_population(outlook.settlement, people);
+    }
+}
+
+/// What the people of a settlement pay and take of a turn.
+struct Household {
+    people: u32,
+    taxes: ResourceQuantity,
+    meals: BTreeMap<Resource, ResourceQuantity>,
+}
+
+impl Household {
+    /// Have them pay, then eat and drink if there is enough for all of them. Returns what there was
+    /// too little of. The one place it is decided, for the turn and its forecast to agree.
+    fn settle(&self, stockpile: &mut ResourceDataStorage) -> Vec<Need> {
+        if self.taxes > 0 {
+            stockpile.replenish(Resource::Credits, self.taxes);
+        }
+        let missing: Vec<Need> = [(Resource::Food, Need::Food), (Resource::Water, Need::Water)]
+            .into_iter()
+            .filter(|(resource, _)| stockpile.quantity_of(*resource) < self.meal(*resource))
+            .map(|(_, need)| need)
+            .collect();
+        if missing.is_empty() {
+            take(stockpile, &self.meals);
+        }
+        missing
+    }
+
+    fn meal(&self, resource: Resource) -> ResourceQuantity {
+        self.meals.get(&resource).copied().unwrap_or(0)
+    }
+}
+
+fn household_of(world: &World, id: SettlementId) -> Household {
+    let people = world
+        .settlements()
+        .get(id)
+        .map_or(0, |settlement| world.population_of(settlement));
+    let rules = world.people_rules();
+    Household {
+        people,
+        taxes: rules.taxes(people),
+        meals: rules.meals(people),
+    }
+}
+
+fn settlements_of(world: &World, nation: NationId) -> Vec<SettlementId> {
+    world
+        .settlements()
+        .iter()
+        .filter(|(_, settlement)| settlement.owner() == nation)
+        .map(|(id, _)| id)
+        .collect()
 }
 
 /// One turn of a nation's buildings, in `power::settling_order`: each one that works pays its
@@ -149,6 +240,8 @@ pub struct NationForecast {
     /// What each of its settlements and operating buildings has to do with it, in the order they
     /// are settled in. The nation's own income, depletion and electricity are nobody's share.
     pub shares: Vec<Share>,
+    /// What becomes of the people of each of its settlements, in ID order.
+    pub people: Vec<Outlook>,
 }
 
 /// What one building or settlement changes of its nation's next turn.
@@ -156,8 +249,9 @@ pub struct NationForecast {
 pub struct Share {
     pub consumer: Consumer,
     /// What it makes less what it takes, by resource, without those it leaves as they were: nothing
-    /// for a building that is off or halts. Its electricity is there too, what it asks for being
-    /// counted served or not, as in `Grid::demand`.
+    /// for a building that is off or halts. A settlement's are its people's: their taxes, and what
+    /// they eat and drink when there is enough of it. Its electricity is there too, what it asks for
+    /// being counted served or not, as in `Grid::demand`.
     pub changes: BTreeMap<Resource, i32>,
 }
 
@@ -181,11 +275,13 @@ impl Share {
 /// What each of a nation's stockpiles gains and loses in its next economy phase, and what its
 /// electricity comes to, as things stand.
 ///
-/// The phase itself, played on a copy of the stockpile: its income and depletion, then its
-/// buildings and settlements in the order they are settled in - each building paid for and powered
-/// works and makes what its deposit yields; one that is not, halted or not, makes nothing. Played
-/// rather than summed, so that the figure the player is shown is the change the turn makes,
-/// shortfalls and all.
+/// The phase itself, played on a copy of the stockpile: its income and depletion, then its people's
+/// taxes and meals, then its buildings and settlements in the order they are settled in - each
+/// building paid for and powered works and makes what its deposit yields; one that is not, halted or
+/// not, makes nothing. Played rather than summed, so that the figure the player is shown is the
+/// change the turn makes, shortfalls and all.
+///
+/// Who comes and who leaves is read from it too, and the turn does as it says: see `move_people`.
 pub fn forecast(world: &World, nation: NationId) -> NationForecast {
     let Some(payer) = world.nations().get(nation) else {
         return NationForecast::default();
@@ -203,12 +299,42 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         entry.spent = entry.spent.saturating_add(depletion);
     });
 
+    // each with what its people missed, and what they are housed in - its buildings to come
+    let mut households: BTreeMap<SettlementId, (Household, Vec<Need>, u32)> = BTreeMap::new();
+    for id in settlements_of(world, nation) {
+        let household = household_of(world, id);
+        let missing = household.settle(&mut stockpile);
+        if household.taxes > 0 {
+            let entry = forecast.entry(Resource::Credits).or_default();
+            entry.gained = entry.gained.saturating_add(household.taxes);
+        }
+        if missing.is_empty() {
+            for (&resource, &amount) in &household.meals {
+                let entry = forecast.entry(resource).or_default();
+                entry.spent = entry.spent.saturating_add(amount);
+            }
+        }
+        let housing = world
+            .settlements()
+            .get(id)
+            .map_or(0, |settlement| world.housing_of(id, settlement));
+        households.insert(id, (household, missing, housing));
+    }
+
     let mut shares = Vec::new();
     for consumer in power::settling_order(world, nation) {
         let mut share = Share::of(consumer);
         let id = match consumer {
             Consumer::Building(id) => id,
             Consumer::Settlement(id) => {
+                if let Some((household, missing, _)) = households.get(&id) {
+                    share.add(Resource::Credits, i32::from(household.taxes));
+                    if missing.is_empty() {
+                        for (&resource, &amount) in &household.meals {
+                            share.add(resource, -i32::from(amount));
+                        }
+                    }
+                }
                 let demand = demand_of(world, id);
                 grid.settlements += u32::from(demand);
                 if !ledger.draw(demand) {
@@ -239,6 +365,13 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
             Resource::Electricity,
             i32::from(shift.power_supply) - i32::from(shift.power_demand),
         );
+        if let Some((.., housing)) = world
+            .buildings()
+            .get(id)
+            .and_then(|building| households.get_mut(&building.settlement()))
+        {
+            *housing = housing.saturating_add(shift.housing);
+        }
         take(&mut stockpile, &shift.maintenance);
         for (&resource, &amount) in &shift.maintenance {
             let entry = forecast.entry(resource).or_default();
@@ -266,10 +399,49 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         forecast.entry(resource).or_default();
     }
     grid.close(&ledger);
+
+    // what the turn makes beyond what it uses - a meal nobody got being wanted all the same, for no
+    // settlement to grow on the food another starves for
+    let spare = |resource: Resource| {
+        let wanted: i64 = households
+            .values()
+            .filter(|(_, missing, _)| !missing.is_empty())
+            .map(|(household, ..)| i64::from(household.meal(resource)))
+            .sum();
+        let turn = forecast.get(&resource).copied().unwrap_or_default();
+        i64::from(turn.gained) - i64::from(turn.spent) - wanted
+    };
+    let mut surplus = Surplus {
+        food: spare(Resource::Food),
+        water: spare(Resource::Water),
+    };
+    let people = households
+        .into_iter()
+        .map(|(settlement, (household, missing, housing))| {
+            let lot = Lot {
+                people: household.people,
+                housing,
+                missing,
+                dark: grid.dark.contains(&settlement),
+            };
+            let (change, wants) = world.people_rules().change(&lot, &mut surplus);
+            Outlook {
+                settlement,
+                people: lot.people,
+                housing: lot.housing,
+                change,
+                wants,
+                starving: !lot.missing.is_empty(),
+                taxes: household.taxes,
+                meals: household.meals,
+            }
+        })
+        .collect();
     NationForecast {
         stocks: forecast,
         grid,
         shares,
+        people,
     }
 }
 
@@ -281,6 +453,8 @@ struct Shift {
     production: BuildingProduction,
     power_supply: ResourceQuantity,
     power_demand: ResourceQuantity,
+    /// The people of its settlement it houses.
+    housing: u32,
     /// The resource it extracts, and the deposit of it on its tile.
     extracted: Option<(Resource, Option<DepositId>)>,
     switched_off: bool,
@@ -347,6 +521,7 @@ fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
         production: stored(&level.production),
         power_supply: level.power_supply(),
         power_demand: level.power_demand(),
+        housing: level.housing,
         extracted,
         switched_off: building.switched_off(),
         halt: building.halt(),

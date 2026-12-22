@@ -82,6 +82,8 @@
           : null;
       case "settlementDark":
         return event.nation === viewer ? "A settlement went dark: its works wait." : null;
+      case "famineStarted":
+        return event.nation === viewer ? "Famine: people leave a settlement that cannot feed them all." : null;
       case "depositExhausted":
         return event.nation === viewer ? "A deposit ran dry." : null;
       case "resourceShortage":

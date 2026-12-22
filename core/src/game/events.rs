@@ -87,6 +87,12 @@ pub enum GameEvent {
         nation: NationId,
         settlement: SettlementId,
     },
+    /// The people of a settlement went unfed: some leave every turn, until there is enough for the
+    /// rest. Told the turn it begins, once.
+    FamineStarted {
+        nation: NationId,
+        settlement: SettlementId,
+    },
     /// A deposit `nation` drew on ran dry.
     DepositExhausted {
         nation: NationId,

@@ -318,6 +318,8 @@ pub enum EventWire {
     #[serde(rename_all = "camelCase")]
     SettlementDark { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
+    FamineStarted { nation: u16, settlement: u32 },
+    #[serde(rename_all = "camelCase")]
     DepositExhausted { nation: u16, deposit: u32 },
     #[serde(rename_all = "camelCase")]
     ResourceShortage { nation: u16, resource: &'static str },
@@ -396,6 +398,10 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpaid => "unpaid",
                     HaltCause::Unpowered => "unpowered",
                 },
+            },
+            GameEvent::FamineStarted { nation, settlement } => Self::FamineStarted {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
             },
             GameEvent::SettlementUpgradeStarted {
                 nation,

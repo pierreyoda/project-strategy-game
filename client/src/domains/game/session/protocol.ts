@@ -111,6 +111,8 @@ export type GameEvent =
   | { type: "settlementUpgraded"; nation: number; settlement: number; stage: SettlementStage }
   /** It went without electricity: its works and its districts' wait. Told the turn it goes dark, once. */
   | { type: "settlementDark"; nation: number; settlement: number }
+  /** Its people went unfed: some leave every turn until there is enough for the rest. Told as it begins, once. */
+  | { type: "famineStarted"; nation: number; settlement: number }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }

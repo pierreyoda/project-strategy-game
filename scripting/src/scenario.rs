@@ -14,6 +14,7 @@ use project_x_core::simulation::{
     ids::SimulationID,
     military::UnitTemplate,
     nations::Nation,
+    people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
     settlements::SettlementLevels,
 };
@@ -85,6 +86,11 @@ impl Scenario {
             .settlement_levels
             .clone()
             .unwrap_or_default()
+    }
+
+    /// What its people pay, eat and house themselves in: nothing becomes of them, unless it says.
+    pub fn people_rules(&self) -> PeopleRules {
+        self.definitions.people_rules.unwrap_or_default()
     }
 
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,

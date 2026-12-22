@@ -28,6 +28,7 @@ use project_x_core::{
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        people::rules::PeopleRules,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         settlements::{Settlement, SettlementLevels},
     },
@@ -889,6 +890,8 @@ struct StartingContent {
     district_rules: Option<ScriptedDistrictRules>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
+    /// What people pay, eat and house themselves in.
+    people_rules: PeopleRules,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -905,6 +908,7 @@ impl StartingContent {
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
             settlement_levels: scenario.settlement_levels(),
+            people_rules: scenario.people_rules(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -925,6 +929,7 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
         world.set_district_rules(Box::new(rules));
     }
     world.set_settlement_levels(content.settlement_levels);
+    world.set_people_rules(content.people_rules);
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
