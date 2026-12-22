@@ -87,6 +87,7 @@ describe("the buildings on the grid", () => {
       buildings: new Map(buildings.map((building) => [building.id, building])),
       meta: {
         ...metaOf(grid),
+        settlements: [],
         buildingTemplates: [
           template("mine", levelOf(0, 1), levelOf(0, 2)),
           template("solar_plant", levelOf(3, 0)),

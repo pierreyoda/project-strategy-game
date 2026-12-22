@@ -20,6 +20,7 @@ const meta: ProjectionMeta = {
   viewer: 0,
   activeNation: 0,
   nations: [],
+  settlements: [],
   buildingTemplates: [],
   unitTemplates: [],
 };

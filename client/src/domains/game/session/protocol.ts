@@ -224,6 +224,30 @@ export type DistrictOffer = {
   refusal: string | null;
 };
 
+/** What a building or a settlement changes of each resource next turn: made less taken, zeros left out. */
+export type ResourceChanges = Partial<Record<Resource, number>>;
+
+/** A settlement the viewer knows of, like `SettlementWire` in the `wasm_bridge` crate. */
+export type SettlementMeta = {
+  id: number;
+  name: string;
+  /** What belongs to it. Only ever there for the viewer's own: what a rival's makes is not public knowledge. */
+  holdings: SettlementHoldings | null;
+};
+
+/**
+ * What belongs to a settlement, and what each part of it changes of the next turn, as core forecasts it:
+ * nothing for a building that is off or halts, but for the electricity one going without still asks for.
+ */
+export type SettlementHoldings = {
+  /** Its districts by row-major tile index, those being laid out included: their turns are zero once done. */
+  districts: { tile: number; turnsLeft: number; turnsTotal: number }[];
+  /** What it takes itself, its buildings aside. */
+  own: ResourceChanges;
+  /** Its buildings, those still being built included. */
+  buildings: { id: number; changes: ResourceChanges }[];
+};
+
 /** The small half of a projection, like `MetaWire` in the `wasm_bridge` crate. */
 export type ProjectionMeta = {
   version: number;
@@ -231,6 +255,8 @@ export type ProjectionMeta = {
   viewer: number;
   activeNation: number;
   nations: NationMeta[];
+  /** Those of `SettlementsBuffers`. */
+  settlements: SettlementMeta[];
   /** What `BuildingsBuffers.kinds` index into, like `BuildingTemplateWire` in the `wasm_bridge` crate. */
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */

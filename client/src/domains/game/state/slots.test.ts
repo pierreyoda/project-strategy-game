@@ -41,6 +41,7 @@ const meta: ProjectionMeta = {
   viewer: VIEWER,
   activeNation: VIEWER,
   nations: [],
+  settlements: [],
   buildingTemplates: [
     {
       id: "mine",

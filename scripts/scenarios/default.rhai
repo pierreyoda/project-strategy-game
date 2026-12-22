@@ -157,13 +157,19 @@ fn district(settlement) {
     #{ cost: #{ credits: 100 + 50 * n, metals: 40 + 20 * n }, turns: 2 + n / 2 }
 }
 
+// What a slot's capital is called. A scenario with more slots than names numbers the rest.
+fn capital_name(slot) {
+    let names = ["Landfall", "Meridian", "Highwater", "Cinder Reach", "Northlight", "Saltmarch", "Verge", "Ironvale"];
+    if slot < names.len() { names[slot] } else { `Nation ${slot + 1} capital` }
+}
+
 // Who lives in a slot, counting from 0: the local player's is the first. The electricity of its
 // income is what it has every turn without a plant; it holds none in its stockpile.
 fn nation(slot) {
     #{
         definition: `nation_${slot}`,
         name: `Nation ${slot + 1}`,
-        capital: `Nation ${slot + 1} capital`,
+        capital: capital_name(slot),
         stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
         income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
     }

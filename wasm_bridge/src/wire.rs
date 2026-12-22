@@ -17,7 +17,8 @@ use project_x_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SnapshotMeta,
+            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SettlementMeta,
+            SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -417,6 +418,8 @@ pub struct MetaWire {
     pub viewer: u16,
     pub active_nation: u16,
     pub nations: Vec<NationWire>,
+    /// Those of the `settlementIds` buffers.
+    pub settlements: Vec<SettlementWire>,
     /// What the `buildingKinds` buffers index into.
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
@@ -450,7 +453,7 @@ pub struct BuildingLevelWire {
 }
 
 /// Figures by the names the client knows the resources by, as on the rest of the wire.
-fn named(figures: &BTreeMap<Resource, u16>) -> BTreeMap<&'static str, u16> {
+fn named<T: Copy>(figures: &BTreeMap<Resource, T>) -> BTreeMap<&'static str, T> {
     figures
         .iter()
         .map(|(&resource, &amount)| (resource_name(resource), amount))
@@ -497,6 +500,45 @@ pub struct NationWire {
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
     pub district_offers: Vec<DistrictOfferWire>,
+}
+
+/// A settlement the viewer knows of, like `projection::SettlementMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementWire {
+    pub id: u32,
+    pub name: String,
+    /// The viewer's own only: `null` for a rival's.
+    pub holdings: Option<SettlementHoldingsWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementHoldingsWire {
+    /// Its districts, those being laid out included.
+    pub districts: Vec<DistrictWire>,
+    /// What it takes itself next turn, its buildings aside.
+    pub own: BTreeMap<&'static str, i32>,
+    /// Its buildings, those still being built included.
+    pub buildings: Vec<BuildingShareWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictWire {
+    /// Row-major index of its tile.
+    pub tile: u32,
+    /// Zero once it is laid out, like `turns_total`.
+    pub turns_left: u16,
+    pub turns_total: u16,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingShareWire {
+    pub id: u32,
+    /// What it changes of the next turn, as `economy::Share` in the `core` crate counts it.
+    pub changes: BTreeMap<&'static str, i32>,
 }
 
 /// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
@@ -551,6 +593,7 @@ impl From<&SnapshotMeta> for MetaWire {
             viewer: value.viewer,
             active_nation: value.active_nation,
             nations: value.nations.iter().map(NationWire::from).collect(),
+            settlements: value.settlements.iter().map(SettlementWire::from).collect(),
             building_templates: value
                 .building_templates
                 .iter()
@@ -582,6 +625,38 @@ impl From<&NationMeta> for NationWire {
                 .iter()
                 .map(DistrictOfferWire::from)
                 .collect(),
+        }
+    }
+}
+
+impl From<&SettlementMeta> for SettlementWire {
+    fn from(value: &SettlementMeta) -> Self {
+        Self {
+            id: value.id,
+            name: value.name.clone(),
+            holdings: value
+                .holdings
+                .as_ref()
+                .map(|holdings| SettlementHoldingsWire {
+                    districts: holdings
+                        .districts
+                        .iter()
+                        .map(|district| DistrictWire {
+                            tile: district.tile,
+                            turns_left: district.turns_left,
+                            turns_total: district.turns_total,
+                        })
+                        .collect(),
+                    own: named(&holdings.own),
+                    buildings: holdings
+                        .buildings
+                        .iter()
+                        .map(|building| BuildingShareWire {
+                            id: building.id,
+                            changes: named(&building.changes),
+                        })
+                        .collect(),
+                }),
         }
     }
 }

@@ -454,7 +454,7 @@ mod tests {
             events::GameEvent,
             genesis::{Homeland, WorldGenesis},
             journal::TurnChanges,
-            projection::{NO_NATION, Projection, tile_flags},
+            projection::{BuildingShare, NO_NATION, Projection, tile_flags},
             rng::GameSeed,
             state::{World, WorldMut},
             turn::{StepBudget, TurnProgress},
@@ -479,7 +479,7 @@ mod tests {
             nations::Nation,
             power::{Grid, SettlementDemand},
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-            settlements::SettlementStage,
+            settlements::{Settlement, SettlementStage},
             strength::{Damage, Recovery, StrengthOutcome},
         },
     };
@@ -2091,11 +2091,21 @@ mod tests {
         let index = session.world().tile_index(at(2, 0)).unwrap() as usize;
         let both = tile_flags::DISTRICT | tile_flags::DISTRICT_WORKS;
         let flags = |session: &GameSession| session.snapshot(first).tile_flags[index] & both;
-        assert_eq!(flags(&session), 0);
+        // and with its settlement, which knows how long it still takes
+        let turns = |session: &GameSession| {
+            let settlement = session.snapshot(first).meta.settlements.remove(0);
+            let districts = settlement.holdings.expect("the viewer's own").districts;
+            let ours = districts
+                .into_iter()
+                .find(|district| district.tile as usize == index);
+            ours.map(|district| (district.turns_left, district.turns_total))
+        };
+        assert_eq!((flags(&session), turns(&session)), (0, None));
         let version = session.version();
 
         lay_out(&mut session, landfall, 2, 0).unwrap();
         assert_eq!(flags(&session), both, "being laid out");
+        assert_eq!(turns(&session), Some((2, 2)));
         let Projection::Delta(delta) = session.project(first, version) else {
             panic!("a district must not cost a full snapshot");
         };
@@ -2107,8 +2117,10 @@ mod tests {
         assert_eq!(delta.tile_flags[position] & both, both);
 
         resolve_turn(&mut session);
+        assert_eq!(turns(&session), Some((1, 2)));
         resolve_turn(&mut session);
         assert_eq!(flags(&session), tile_flags::DISTRICT, "laid out");
+        assert_eq!(turns(&session), Some((0, 0)));
     }
 
     #[test]
@@ -2871,6 +2883,121 @@ mod tests {
             shortages.push(went_without.len());
         }
         assert_eq!(shortages, [1, 1, 2, 2]);
+    }
+
+    #[test]
+    fn test_what_a_settlement_is_shown_to_hold_adds_up_to_what_the_turn_changes() {
+        // a mill switched off, a plant paid for a turn, a mill, a lamp left short, a mill rising
+        let (mut session, first, landfall) = electric_session(1, 0);
+        session.world.set_settlement_demand(SettlementDemand {
+            outpost: 1,
+            ..SettlementDemand::default()
+        });
+        let [off, solar, mill, lamp] = [(MILL, 2, 1), (SOLAR, 1, 0), (MILL, 1, 2), (LAMP, 2, 2)]
+            .map(|(template, col, row)| {
+                construct(&mut session, template, col, row).unwrap();
+                building_at(&session, col, row)
+            });
+        switch(&mut session, &[off], false).unwrap();
+        resolve_turn_unguarded(&mut session);
+        construct(&mut session, MILL, 2, 0).unwrap();
+        let rising = building_at(&session, 2, 0);
+
+        // the nation has no income of its own: its settlement is all there is to its turn
+        let holdings_adding_up = |session: &GameSession| {
+            let settlements = session.snapshot(first).meta.settlements;
+            assert_eq!(settlements.len(), 1);
+            assert_eq!(settlements[0].id, landfall.raw());
+            assert_eq!(settlements[0].name, "Landfall");
+            let holdings = settlements[0].holdings.clone().expect("the viewer's own");
+            let total = |resource| -> i32 {
+                let shares = holdings.buildings.iter().map(|share| &share.changes);
+                shares
+                    .chain([&holdings.own])
+                    .filter_map(|changes| changes.get(&resource))
+                    .sum()
+            };
+            for (resource, (_, change)) in shown_stocks(session, first) {
+                assert_eq!(total(resource), change, "{resource:?}");
+            }
+            let balance = grid(session, first).balance();
+            assert_eq!(i64::from(total(Resource::Electricity)), balance);
+            holdings
+        };
+        let share = |id: BuildingId, changes: &[(Resource, i32)]| BuildingShare {
+            id: id.raw(),
+            changes: changes.iter().copied().collect(),
+        };
+        let electricity = |change| (Resource::Electricity, change);
+
+        let holdings = holdings_adding_up(&session);
+        assert_eq!(holdings.districts.len(), 5, "all around but on the water");
+        assert_eq!(holdings.own, [electricity(-1)].into());
+        assert_eq!(
+            holdings.buildings,
+            [
+                share(off, &[]),
+                share(solar, &[(Resource::Credits, -1), electricity(3)]),
+                share(mill, &[(Resource::Food, 1), electricity(-2)]),
+                // nothing is left for it: it makes nothing, and still asks
+                share(lamp, &[electricity(-1)]),
+                share(rising, &[]),
+            ]
+        );
+        assert_eq!(grid(&session, first).short, [lamp]);
+
+        // its credit spent, the plant halts and takes everything else down with it
+        resolve_turn_unguarded(&mut session);
+        let holdings = holdings_adding_up(&session);
+        assert_eq!(
+            holdings.buildings,
+            [
+                share(off, &[]),
+                share(solar, &[]),
+                share(mill, &[electricity(-2)]),
+                share(lamp, &[electricity(-1)]),
+                share(rising, &[electricity(-2)]),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_rivals_settlement_is_named_once_explored_and_what_it_holds_never_shown() {
+        let (mut session, first, second, landfall) = builders_session(0);
+        let mut changes = TurnChanges::new();
+        let rival = WorldMut::new(&mut session.world, &mut changes)
+            .insert_settlement(Settlement::found("Meridian".to_string(), second, at(8, 2)));
+        let named = |session: &GameSession, viewer| -> Vec<(u32, String, bool)> {
+            session
+                .snapshot(viewer)
+                .meta
+                .settlements
+                .into_iter()
+                .map(|settlement| {
+                    (
+                        settlement.id,
+                        settlement.name,
+                        settlement.holdings.is_some(),
+                    )
+                })
+                .collect()
+        };
+        let own = (landfall.raw(), "Landfall".to_string(), true);
+        assert_eq!(
+            named(&session, first),
+            std::slice::from_ref(&own),
+            "never seen"
+        );
+
+        let index = session.world.tile_index(at(8, 2)).unwrap() as usize;
+        WorldMut::new(&mut session.world, &mut changes)
+            .fog_mut(first)
+            .unwrap()
+            .reveal(index);
+        let shown = named(&session, first);
+        assert_eq!(shown, [own, (rival.raw(), "Meridian".to_string(), false)]);
+        let ids: Vec<u32> = shown.into_iter().map(|(id, ..)| id).collect();
+        assert_eq!(ids, session.snapshot(first).settlement_ids);
     }
 
     #[test]

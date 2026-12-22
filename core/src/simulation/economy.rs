@@ -122,6 +122,36 @@ pub struct NationForecast {
     pub stocks: BTreeMap<Resource, Forecast>,
     /// Its electricity, which is no stockpile.
     pub grid: Grid,
+    /// What each of its settlements and operating buildings has to do with it, in the order they
+    /// are settled in. The nation's own income, depletion and electricity are nobody's share.
+    pub shares: Vec<Share>,
+}
+
+/// What one building or settlement changes of its nation's next turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Share {
+    pub consumer: Consumer,
+    /// What it makes less what it takes, by resource, without those it leaves as they were: nothing
+    /// for a building that is off or halts. Its electricity is there too, what it asks for being
+    /// counted served or not, as in `Grid::demand`.
+    pub changes: BTreeMap<Resource, i32>,
+}
+
+impl Share {
+    fn of(consumer: Consumer) -> Self {
+        Self {
+            consumer,
+            changes: BTreeMap::new(),
+        }
+    }
+
+    fn add(&mut self, resource: Resource, change: i32) {
+        let total = self.changes.entry(resource).or_default();
+        *total += change;
+        if *total == 0 {
+            self.changes.remove(&resource);
+        }
+    }
 }
 
 /// What each of a nation's stockpiles gains and loses in its next economy phase, and what its
@@ -149,7 +179,9 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         entry.spent = entry.spent.saturating_add(depletion);
     });
 
+    let mut shares = Vec::new();
     for consumer in power::settling_order(world, nation) {
+        let mut share = Share::of(consumer);
         let id = match consumer {
             Consumer::Building(id) => id,
             Consumer::Settlement(id) => {
@@ -158,6 +190,8 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                 if !ledger.draw(demand) {
                     grid.dark.push(id);
                 }
+                share.add(Resource::Electricity, -i32::from(demand));
+                shares.push(share);
                 continue;
             }
         };
@@ -166,16 +200,26 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         };
         match shift.judge(&stockpile, &mut ledger) {
             Verdict::Works => {}
-            Verdict::Off | Verdict::Halts(HaltCause::Unpaid) => continue,
+            Verdict::Off | Verdict::Halts(HaltCause::Unpaid) => {
+                shares.push(share);
+                continue;
+            }
             Verdict::Halts(HaltCause::Unpowered) => {
                 grid.short.push(id);
+                share.add(Resource::Electricity, -i32::from(shift.power_demand));
+                shares.push(share);
                 continue;
             }
         }
+        share.add(
+            Resource::Electricity,
+            i32::from(shift.power_supply) - i32::from(shift.power_demand),
+        );
         take(&mut stockpile, &shift.maintenance);
         for (&resource, &amount) in &shift.maintenance {
             let entry = forecast.entry(resource).or_default();
             entry.spent = entry.spent.saturating_add(amount);
+            share.add(resource, -i32::from(amount));
         }
         let made = output(&shift, |deposit, wanted| {
             world
@@ -189,8 +233,10 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                 stockpile.replenish(resource, amount);
                 let entry = forecast.entry(resource).or_default();
                 entry.gained = entry.gained.saturating_add(amount);
+                share.add(resource, i32::from(amount));
             }
         }
+        shares.push(share);
     }
     for &resource in stockpile.keys() {
         forecast.entry(resource).or_default();
@@ -199,6 +245,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
     NationForecast {
         stocks: forecast,
         grid,
+        shares,
     }
 }
 
