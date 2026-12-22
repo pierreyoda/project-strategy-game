@@ -14,6 +14,8 @@
     turns?: number;
     /** Why the order cannot be given, as its tooltip; `null` lets it be. */
     unavailable?: string | null;
+    /** As wide as its panel, what it costs at the other end from its name. */
+    wide?: boolean;
     onclick?: () => void;
     class?: string;
   };
@@ -24,17 +26,25 @@
     cost,
     turns,
     unavailable = null,
+    wide = false,
     onclick,
     class: className,
   }: OrderButtonProps = $props();
 </script>
 
 {#snippet button(disabled: boolean)}
-  <Button size="sm" {variant} {icon} {disabled} class={["tabular-nums", className]} {onclick}>
-    <span class="inline-flex items-center gap-1.5">
-      {label}
+  <Button
+    size={wide ? "md" : "sm"}
+    {variant}
+    {icon}
+    {disabled}
+    class={["tabular-nums", wide && "w-full", className]}
+    {onclick}
+  >
+    <span class={["inline-flex items-center gap-1.5", wide && "grow"]}>
+      <span class={[wide && "mr-auto"]}>{label}</span>
       {#if turns !== undefined}
-        <span aria-hidden="true">·</span>
+        {#if !wide}<span aria-hidden="true">·</span>{/if}
         <Amounts amounts={cost} plain={variant === "primary"} />
         <span class="normal-case">· {turns} {turns === 1 ? "turn" : "turns"}</span>
       {/if}

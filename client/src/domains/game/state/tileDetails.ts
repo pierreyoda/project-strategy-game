@@ -151,8 +151,16 @@ export type SlotFigures = {
   short?: boolean;
   /** What switching it does to the viewer's electricity: off when it is on, on when it is off. */
   switched?: GridEffect;
-  /** The next level's, left out at the last. */
-  upgrade?: { cost: ResourceAmounts; turns: number; grid?: GridEffect };
+  /** The next level's, left out at the last: the first's, for a building still going up. */
+  upgrade?: {
+    cost: ResourceAmounts;
+    turns: number;
+    /** What the building would come to at that level, each turn. */
+    output?: ResourceAmounts;
+    upkeep?: ResourceAmounts;
+    power: number;
+    grid?: GridEffect;
+  };
   /** What the works under way were paid. */
   spent?: ResourceAmounts;
   /** What cancelling them would give back. Nothing cancels in the simulation yet. */
@@ -441,9 +449,21 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     upgrade: next && {
       cost: next.cost,
       turns: next.turns,
+      output: storedOf(next.production),
+      upkeep: storedOf(next.maintenance),
+      power: powerOf(next),
       grid: on ? effectOfWorks(grid, powerOf(next) - power) : undefined,
     },
     spent: underWay ? next?.cost : undefined,
     endsTurn: underWay ? endsTurnOf(world, building.turnsLeft) : undefined,
   };
+};
+
+/** A tile as the inspector and the settlement dock are given it. */
+export type TileView = { details: TileDetails; slot: SlotView; figures: SlotFigures };
+
+export const tileViewOf = (world: WorldState, index: number, viewer: number): TileView => {
+  const details = tileDetailsOf(world, index);
+  const slot = slotOf(details, viewer);
+  return { details, slot, figures: slotFiguresOf(world, details, slot) };
 };

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Viewport } from "pixi-viewport";
   import { Application } from "pixi.js";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
 
   import DepositLensRenderer from "../../map/components/DepositLensRenderer.svelte";
   import DepositRenderer from "../../map/components/DepositRenderer.svelte";
@@ -10,11 +10,13 @@
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
   import TileConstructionTurnsOverlay from "../../map/components/TileConstructionTurnsOverlay.svelte";
+  import TilePictureRenderer from "../../map/components/TilePictureRenderer.svelte";
   import type { MapConstruction } from "../../map/constructions";
   import type { MapDeposit } from "../../map/deposits";
   import type { MapEntity } from "../../map/entities";
   import { createHexLayout, hexCenter, mapHeight, wrapBounds } from "../../map/hexLayout";
   import type { HexMapData, OffsetCoords } from "../../map/hexMap";
+  import type { GroundPicture, MapGround } from "../../map/mapGround";
   import type { MapLook } from "../../map/mapLook";
   import type { PlanetNations } from "../../map/procgen/planetGenerator";
   import type { PixiContext } from "../../../shared/pixi";
@@ -59,12 +61,20 @@
     onTileClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
-    /** Centre the camera on a tile, at the zoom the player left it at. A new object centres it again. */
-    framing?: { tile: number } | null;
+    /**
+     * Bring the camera to a tile and those around it, at the zoom the player left it at. A new object brings
+     * it again. `insetLeft` is how much of the view a panel covers on the left, in CSS pixels. With
+     * `unlessShown`, the camera only moves when that panel hides them, and no further than it takes.
+     */
+    framing?: { tile: number; insetLeft: number; unlessShown?: boolean } | null;
     /** Row-major index of the tile whose unit is selected, outlined over the map. */
     selectedTile?: number | null;
     /** Row-major index of the tile the inspector describes, outlined as the selection is. */
     inspectedTile?: number | null;
+    /** Row-major index of the tile in hand in the settlement dock, outlined in the accent. */
+    handTile?: number | null;
+    /** The tiles of the settlement open in that dock, faintly outlined: a click on them stays in it. */
+    openTiles?: readonly number[];
     /** Where the selected unit can get to, as the simulation answered; tinted over the map. */
     reach?: ReachableData | null;
     /** The steps to the hovered tile, previewed from the selected tile. */
@@ -81,6 +91,10 @@
      * it, stills its smoke and draws the deposits as chips, the political lens draws who holds what.
      */
     lens?: Lens;
+    /** A piece of the ground to picture for a panel, painted again whenever the world changes. */
+    picture?: GroundPicture | null;
+    /** Called with each picture, `null` while there is none. */
+    onPicture?: (picture: HTMLCanvasElement | null) => void;
   };
   const {
     map,
@@ -98,11 +112,15 @@
     framing = null,
     selectedTile = null,
     inspectedTile = null,
+    handTile = null,
+    openTiles = [],
     reach = null,
     previewPath = null,
     viewer = null,
     focusTile = null,
     lens = NO_LENS,
+    picture = null,
+    onPicture,
   }: GameViewProps = $props();
 
   const muted = $derived(lens.kind !== "none");
@@ -118,6 +136,7 @@
   let camera = $state.raw<Viewport | null>(null);
   let pixi = $state.raw<PixiContext | null>(null);
   let screenWidth = $state(0);
+  let ground = $state.raw<MapGround | null>(null);
 
   onMount(() => {
     let isMounted = true;
@@ -216,16 +235,63 @@
     keepWrapped(camera);
   });
 
+  /** How long the camera takes to get somewhere, in milliseconds: enough to see where the map went. */
+  const SLIDE_DURATION = 260;
+  /** Room left between a panel and what it hid, in CSS pixels. */
+  const SLIDE_MARGIN = 24;
+
+  /** Move the camera by this much of the world, over a moment. Returns what stops it. */
+  const slide = ({ app }: PixiContext, viewport: Viewport, by: { x: number; y: number }): (() => void) => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = performance.now();
+    let done = 0;
+    const step = () => {
+      const elapsed = still ? 1 : Math.min((performance.now() - start) / SLIDE_DURATION, 1);
+      const eased = 1 - (1 - elapsed) ** 3;
+      // by steps rather than to a place: the player may be dragging the map meanwhile, and wrapping it around
+      // moves the camera by a whole map
+      viewport.left += by.x * (eased - done);
+      viewport.top += by.y * (eased - done);
+      done = eased;
+      keepWrapped(viewport);
+      if (elapsed === 1) {
+        app.ticker.remove(step);
+      }
+    };
+    app.ticker.add(step);
+    return () => app.ticker.remove(step);
+  };
+
   // where a panel sends the player: opening a tile by a click never moves the camera
   $effect(() => {
     const frame = framing;
-    if (!camera || !frame) {
+    if (!camera || !pixi || !frame) {
       return;
     }
-    const { x, y } = hexCenter(layout, { col: frame.tile % map.columns, row: Math.floor(frame.tile / map.columns) });
-    camera.moveCenter(x, y);
-    // moved by hand rather than by the player, so the wrapping around east-west is not triggered
-    keepWrapped(camera);
+    const viewport = camera;
+    // only when sent there: not again with each new map
+    const currentMap = untrack(() => map);
+    const { period } = wrapBounds(layout, currentMap);
+    const { columns } = currentMap;
+    const { x, y } = hexCenter(layout, { col: frame.tile % columns, row: Math.floor(frame.tile / columns) });
+    const scale = viewport.scale.x;
+    // the middle of what the panel leaves of the view
+    const middle = { x: viewport.left + (viewport.screenWidth + frame.insetLeft) / (2 * scale), y: viewport.center.y };
+    // the nearest of the tile's copies, the map repeating east-west
+    const east = x - middle.x;
+    const by = { x: east - period * Math.round(east / period), y: y - middle.y };
+    if (frame.unlessShown) {
+      // how far the western edge of the tiles is into the panel, on the screen
+      const west = (middle.x + by.x - 1.5 * layout.width - viewport.left) * scale;
+      const hidden = frame.insetLeft + SLIDE_MARGIN - west;
+      if (hidden <= SLIDE_MARGIN) {
+        return;
+      }
+      // brought out from under it, and no further than the middle
+      by.x = Math.max(-hidden / scale, by.x);
+      by.y = 0;
+    }
+    return slide(pixi, viewport, by);
   });
 
   // zoomed out, the camera shows the whole height of the map at most
@@ -257,6 +323,7 @@
       {onTileHover}
       {onTileClick}
       {onTileOrder}
+      onGround={(drawn) => (ground = drawn)}
     />
     <DepositRenderer {pixi} {map} {layout} {deposits} {muted} hidden={resourceLens} />
     <MapEntityRenderer {pixi} {map} {layout} {entities} dimmed={resourceLens} />
@@ -270,6 +337,8 @@
         {dirtyTiles}
         {selectedTile}
         {inspectedTile}
+        {handTile}
+        {openTiles}
         {reach}
         {previewPath}
         {viewer}
@@ -278,6 +347,9 @@
     {/if}
     {#if lens.kind === "resources"}
       <DepositLensRenderer {pixi} {map} {layout} deposits={filteredDeposits(deposits, lens.filter)} />
+    {/if}
+    {#if picture && onPicture}
+      <TilePictureRenderer {pixi} {ground} wanted={picture} {dirtyTiles} {onPicture} />
     {/if}
     {#if nations}
       <NationsOverlayRenderer {pixi} {map} {nations} {layout} />

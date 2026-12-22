@@ -33,8 +33,9 @@ import {
 } from "./lens";
 import { mapDepositsOf } from "./mapDeposits";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
-import { type SlotFigures, type SlotView, type TileDetails, slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
+import { type SettlementView, settlementViewOf } from "./settlement";
 import { stocksOf } from "./stocks";
+import { type TileView, tileDetailsOf, tileViewOf } from "./tileDetails";
 import { type UnitView, type WorldState, applyProjection, toHexMapData } from "./worldState";
 
 /** How many entries of the turn log are kept. */
@@ -169,32 +170,39 @@ export type ActiveGame = {
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
   /**
-   * What a left click does: select the viewer's unit on the tile, or inspect the tile. A click on the
-   * unit already selected inspects the ground under it, which it would otherwise hide.
+   * What a left click does: select the viewer's unit on the tile, or show the tile, as `showTile` does. A
+   * click on the unit already selected shows the ground under it, which it would otherwise hide.
    */
   selectOrInspect: (tile: OffsetCoords) => Promise<void>;
   /** What a right click does: order the selected unit onto the tile. Nothing without one selected. */
   orderMove: (tile: OffsetCoords) => Promise<void>;
-  /** The tile the inspector describes, `null` when none is inspected. */
-  readonly inspected: TileDetails | null;
-  /** Its building slot, as the inspector draws it. */
-  readonly inspectedSlot: SlotView | null;
-  /** What that slot's actions cost and give. */
-  readonly inspectedFigures: SlotFigures | null;
-  /** Order a building of `template` on the inspected tile. A refusal lands in the turn log. */
-  orderBuild: (template: string) => Promise<void>;
-  /** Order the next level of the inspected tile's building. A refusal lands in the turn log. */
-  orderUpgrade: () => Promise<void>;
-  /** Have the settlement next to the inspected tile lay a district out on it. A refusal lands in the turn log. */
-  orderDistrict: () => Promise<void>;
+  /** The tile the inspector bar describes, `null` when none is inspected. */
+  readonly inspected: TileView | null;
+  /** The settlement of the viewer's open in the dock, `null` while it is closed. */
+  readonly settlement: SettlementView | null;
+  /** Which of that settlement's seven tiles is in hand: described under them, and what its orders are for. */
+  readonly inHand: TileView | null;
+  /** Open one of the viewer's settlements in the dock, with one of its tiles in hand: its own, by default. */
+  openSettlement: (settlement: number, tile?: number) => void;
+  closeSettlement: () => void;
+  /** Order a building of `template` on a tile. A refusal lands in the turn log. */
+  orderBuild: (tile: number, template: string) => Promise<void>;
+  /** Order the next level of a tile's building. A refusal lands in the turn log. */
+  orderUpgrade: (tile: number) => Promise<void>;
+  /** Have the settlement next to a tile lay a district out on it. A refusal lands in the turn log. */
+  orderDistrict: (tile: number) => Promise<void>;
   /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
   orderSwitch: (buildings: readonly number[], on: boolean) => Promise<void>;
-  /** Inspect a tile, by its index: what a panel naming it leads to. */
-  inspect: (tile: number) => void;
+  /**
+   * Show a tile, by its index: in the dock when it is one of the open settlement's, in the inspector bar
+   * otherwise.
+   */
+  showTile: (tile: number) => void;
   closeInspection: () => void;
   deselectUnit: () => void;
   /**
-   * What Escape does: close the grid panel, else the inspected tile, else deselect the unit, else the lens.
+   * What Escape does, the last thing opened first: close the grid panel, else the inspected tile, else the
+   * settlement, else deselect the unit, else the lens.
    */
   escape: () => void;
   /** The tile under the pointer, `null` once it leaves the map: what the path preview follows. */
@@ -248,11 +256,19 @@ export const createActiveGame = (): ActiveGame => {
   let log = $state<GameLogEntry[]>([]);
   let selectedUnit = $state<number | null>(null);
   let inspectedTile = $state<number | null>(null);
+  let openId = $state<number | null>(null);
+  let handTile = $state<number | null>(null);
   let gridOpen = $state(false);
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
   let hoveredIndex = $state<number | null>(null);
   let lens = $state.raw<Lens>(NO_LENS);
+
+  // a delta patches the world in place: the projection's fresh `meta` is what says these may have changed
+  const inspected = $derived(inspectedTile !== null && world && meta ? tileViewOf(world, inspectedTile, viewer) : null);
+  const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
+  const inHand = $derived(settlement?.ring.find(({ details }) => details.index === handTile) ?? null);
+
   /** Units set aside by the player this turn. Cleared when the turn ends, like their points refill. */
   const skipped = new SvelteSet<number>();
   /**
@@ -348,6 +364,15 @@ export const createActiveGame = (): ActiveGame => {
     await refreshReach();
   };
 
+  const showTile = (tile: number) => {
+    if (settlement?.ring.some(({ details }) => details.index === tile)) {
+      handTile = tile;
+      inspectedTile = null;
+    } else {
+      inspectedTile = tile;
+    }
+  };
+
   const unsubscribe = session.subscribe((notification) => {
     switch (notification.type) {
       case "progress":
@@ -398,6 +423,8 @@ export const createActiveGame = (): ActiveGame => {
     justExhausted.clear();
     focusTile = null;
     inspectedTile = null;
+    openId = null;
+    handTile = null;
     gridOpen = false;
     lens = NO_LENS;
     try {
@@ -486,24 +513,13 @@ export const createActiveGame = (): ActiveGame => {
       return focusTile;
     },
     get inspected() {
-      // read `meta` for the same reason as `selected`: a delta may have changed the tile in place
-      if (inspectedTile === null || !world || !meta) {
-        return null;
-      }
-      return tileDetailsOf(world, inspectedTile);
+      return inspected;
     },
-    get inspectedSlot() {
-      if (inspectedTile === null || !world || !meta) {
-        return null;
-      }
-      return slotOf(tileDetailsOf(world, inspectedTile), viewer);
+    get settlement() {
+      return settlement;
     },
-    get inspectedFigures() {
-      if (inspectedTile === null || !world || !meta) {
-        return null;
-      }
-      const details = tileDetailsOf(world, inspectedTile);
-      return slotFiguresOf(world, details, slotOf(details, viewer));
+    get inHand() {
+      return inHand;
     },
     get phase() {
       return phase;
@@ -572,37 +588,40 @@ export const createActiveGame = (): ActiveGame => {
       const index = tile.row * world.columns + tile.col;
       const own = [...world.units.values()].find((unit) => unit.tile === index && unit.owner === viewer);
       if (own && !resolving && own.id !== selectedUnit) {
-        // selecting a unit replaces the tile inspected before it: its own is a second click away
+        // selecting a unit replaces the tile inspected before it: its own is a second click away, but in the
+        // dock, which has room for both
         inspectedTile = null;
+        if (settlement?.ring.some(({ details }) => details.index === index)) {
+          handTile = index;
+        }
         selectedUnit = own.id;
         await refreshReach();
         return;
       }
-      inspectedTile = index;
+      showTile(index);
     },
 
-    orderBuild: async (template: string) => {
-      if (!world || !meta || resolving || inspectedTile === null) {
-        return;
+    orderBuild: async (tile: number, template: string) => {
+      if (world && !resolving) {
+        await order({ type: "constructBuilding", template, tile: tileDetailsOf(world, tile).coords });
       }
-      await order({ type: "constructBuilding", template, tile: tileDetailsOf(world, inspectedTile).coords });
     },
 
-    orderDistrict: async () => {
-      if (!world || !meta || resolving || inspectedTile === null) {
+    orderDistrict: async (tile: number) => {
+      if (!world || resolving) {
         return;
       }
-      const { coords, districtOffer } = tileDetailsOf(world, inspectedTile);
+      const { coords, districtOffer } = tileDetailsOf(world, tile);
       if (districtOffer) {
         await order({ type: "layOutDistrict", settlement: districtOffer.settlement, tile: coords });
       }
     },
 
-    orderUpgrade: async () => {
-      if (!world || !meta || resolving || inspectedTile === null) {
+    orderUpgrade: async (tile: number) => {
+      if (!world || resolving) {
         return;
       }
-      const building = tileDetailsOf(world, inspectedTile).building;
+      const building = tileDetailsOf(world, tile).building;
       if (building) {
         await order({ type: "upgradeBuilding", building: building.id });
       }
@@ -631,7 +650,18 @@ export const createActiveGame = (): ActiveGame => {
       await order({ type: "moveUnit", unit: selectedUnit, path });
     },
 
-    inspect: (tile: number) => (inspectedTile = tile),
+    showTile,
+    openSettlement: (id: number, tile?: number) => {
+      const seat = world?.settlements.get(id)?.tile;
+      if (seat === undefined) {
+        return;
+      }
+      openId = id;
+      handTile = tile ?? seat;
+      // the dock shows it now
+      inspectedTile = null;
+    },
+    closeSettlement: () => (openId = null),
     toggleGrid: () => (gridOpen = !gridOpen),
     closeGrid: () => (gridOpen = false),
     closeInspection: () => (inspectedTile = null),
@@ -644,6 +674,8 @@ export const createActiveGame = (): ActiveGame => {
         gridOpen = false;
       } else if (inspectedTile !== null) {
         inspectedTile = null;
+      } else if (settlement) {
+        openId = null;
       } else if (selectedUnit !== null) {
         selectedUnit = null;
         reach = null;

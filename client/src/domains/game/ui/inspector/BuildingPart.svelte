@@ -53,7 +53,6 @@
   );
   const sprite = $derived(building && (buildingDrawing(building.sprite, building.level)?.sprite ?? null));
   const status = $derived(slot.state === "built" ? buildingStatus(slot.building, figures.short === true) : null);
-  const working = $derived(status !== null && !status.idle);
   const only = $derived(choices.length === 1 ? choices[0] : null);
 </script>
 
@@ -96,16 +95,20 @@
       />
       {#if status.badge}<Badge tone={status.badge.tone} size="sm">{status.badge.text}</Badge>{/if}
     </div>
-    <!-- struck through while it makes nothing: what it would, were it running -->
+    <!-- struck through while it stands idle: what it would, were it running -->
     <div class="flex flex-wrap items-center gap-x-1.5 font-display text-sm leading-[18px] font-semibold text-fg-muted">
-      <span class={["inline-flex gap-1.5 empty:hidden", working ? "text-success" : "text-fg-subtle line-through"]}>
+      <span class={["inline-flex gap-1.5 empty:hidden", status.idle ? "idle" : "text-success"]}>
         <Amounts amounts={figures.output} sign={1} />
         {#if (figures.power ?? 0) > 0}<Amounts amounts={{ electricity: figures.power }} sign={1} />{/if}
       </span>
-      <span class={["inline-flex gap-1.5 empty:hidden", status.off ? "text-fg-subtle line-through" : "text-danger"]}>
+      <span class={["inline-flex gap-1.5 empty:hidden", status.idle ? "idle" : "text-danger"]}>
         <Amounts amounts={figures.upkeep} sign={-1} />
-        {#if (figures.power ?? 0) < 0}<Amounts amounts={{ electricity: -figures.power! }} sign={-1} />{/if}
       </span>
+      {#if (figures.power ?? 0) < 0}
+        <span class={["inline-flex", status.drawing ? "text-danger" : "idle"]}>
+          <Amounts amounts={{ electricity: -figures.power! }} sign={-1} />
+        </span>
+      {/if}
       <span>/ turn</span>
     </div>
     {#if status.note}
@@ -251,3 +254,10 @@
     {slot.reason}
   </p>
 {/if}
+
+<style>
+  .idle {
+    color: var(--color-fg-subtle);
+    text-decoration: line-through;
+  }
+</style>

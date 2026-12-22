@@ -1,0 +1,60 @@
+<script module lang="ts">
+  import { defineMeta } from "@storybook/addon-svelte-csf";
+  import type { ComponentProps } from "svelte";
+  import { fn, userEvent, within } from "storybook/test";
+
+  import { YOU } from "../tile/tileSamples";
+  import SettlementDock from "./SettlementDock.svelte";
+  import { LANDFALL, RING } from "./settlementSamples";
+
+  const { Story } = defineMeta({
+    title: "Game/Settlement dock",
+    component: SettlementDock,
+    tags: ["autodocs"],
+    args: {
+      settlement: LANDFALL,
+      // no map to picture the ground of: the terrain's colours stand in for it
+      picture: null,
+      viewer: YOU.nation,
+      tint: YOU.color,
+      onPick: fn(),
+      onBuild: fn(),
+      onDistrict: fn(),
+      onUpgrade: fn(),
+      onSwitch: fn(),
+      onLocate: fn(),
+      onClose: fn(),
+    },
+    parameters: { layout: "fullscreen" },
+  });
+</script>
+
+<!-- along the left edge, the height of what the toolbar leaves of the game's window -->
+{#snippet docked(args: ComponentProps<typeof SettlementDock>)}
+  <div class="h-[852px] bg-[#3d5236]">
+    <SettlementDock {...args} />
+  </div>
+{/snippet}
+
+<Story name="A building in hand" args={{ inHand: RING[1] }} template={docked} />
+
+<Story name="The settlement itself" args={{ inHand: RING[0] }} template={docked} />
+
+<!-- The choices are longer than the dock: they scroll, under its header. -->
+<Story name="A free district" args={{ inHand: RING[2] }} template={docked} />
+
+<Story
+  name="Without electricity"
+  args={{ settlement: { ...LANDFALL, dark: true }, inHand: RING[4] }}
+  template={docked}
+/>
+
+<!-- What it makes and takes next turn, building by building. -->
+<Story
+  name="Balance"
+  args={{ inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Balance" }));
+  }}
+/>

@@ -156,6 +156,16 @@
   template={docked}
 />
 
+<!-- The nation's own settlement, or a tile of its ring: the way into the settlement dock. -->
+<Story
+  name="Opens a settlement"
+  args={{
+    ...tile({ ...HILLS, movementCost: undefined, defense: undefined, ground: PLOT.ground }, FIGURES),
+    onOpen: fn(),
+  }}
+  template={docked}
+/>
+
 <Story
   name="Settlement without electricity"
   args={tile(

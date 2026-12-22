@@ -9,8 +9,10 @@ export type BuildingStatus = {
   /** Whether its owner switched it off. */
   off: boolean;
   upgrading: boolean;
-  /** Whether it makes nothing next turn, as things stand. */
+  /** Whether it makes nothing next turn, as things stand, and takes none of its upkeep either. */
   idle: boolean;
+  /** Whether it still asks for its electricity: not when it is off, nor when its upkeep cannot be paid. */
+  drawing: boolean;
 };
 
 /**
@@ -28,13 +30,21 @@ export const buildingStatus = ({ state }: Pick<TileBuilding, "state">, short: bo
       off,
       upgrading,
       idle: true,
+      drawing: false,
     };
   }
   if (short || is(BuildingState.Unpowered)) {
     const text = short
       ? "There is not enough electricity for it: the turn ends once enough is switched off."
       : "It went without electricity last turn.";
-    return { badge: { text: "No power", tone: "danger" }, note: { text, alarming: true }, off, upgrading, idle: short };
+    return {
+      badge: { text: "No power", tone: "danger" },
+      note: { text, alarming: true },
+      off,
+      upgrading,
+      idle: short,
+      drawing: true,
+    };
   }
   if (is(BuildingState.Halted)) {
     return {
@@ -43,6 +53,7 @@ export const buildingStatus = ({ state }: Pick<TileBuilding, "state">, short: bo
       off,
       upgrading,
       idle: true,
+      drawing: false,
     };
   }
   return {
@@ -51,5 +62,6 @@ export const buildingStatus = ({ state }: Pick<TileBuilding, "state">, short: bo
     off,
     upgrading,
     idle: false,
+    drawing: true,
   };
 };

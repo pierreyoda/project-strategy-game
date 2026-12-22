@@ -154,7 +154,14 @@ describe("a building's figures", () => {
       power: -1,
       short: false,
       switched: { from: 0, to: 1 },
-      upgrade: { cost: { credits: 300 }, turns: 4, grid: { from: 0, to: -2 } },
+      upgrade: {
+        cost: { credits: 300 },
+        turns: 4,
+        output: { metals: 8 },
+        upkeep: { credits: 4 },
+        power: -3,
+        grid: { from: 0, to: -2 },
+      },
       spent: undefined,
       endsTurn: undefined,
     });

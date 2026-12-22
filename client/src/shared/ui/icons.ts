@@ -14,6 +14,7 @@ import FlaskConical from "@lucide/svelte/icons/flask-conical";
 import Footprints from "@lucide/svelte/icons/footprints";
 import Fuel from "@lucide/svelte/icons/fuel";
 import Heart from "@lucide/svelte/icons/heart";
+import Hexagon from "@lucide/svelte/icons/hexagon";
 import Hourglass from "@lucide/svelte/icons/hourglass";
 import Info from "@lucide/svelte/icons/info";
 import LocateFixed from "@lucide/svelte/icons/locate-fixed";
@@ -26,6 +27,7 @@ import Plus from "@lucide/svelte/icons/plus";
 import Power from "@lucide/svelte/icons/power";
 import Radiation from "@lucide/svelte/icons/radiation";
 import Route from "@lucide/svelte/icons/route";
+import Scale from "@lucide/svelte/icons/scale";
 import Settings from "@lucide/svelte/icons/settings";
 import Shield from "@lucide/svelte/icons/shield";
 import Swords from "@lucide/svelte/icons/swords";
@@ -66,6 +68,8 @@ export const icons = {
   upgrade: ArrowUp,
   demolish: Trash2,
   switch: Power,
+  district: Hexagon,
+  balance: Scale,
   // the map's lenses
   deposits: Pickaxe,
   territory: Flag,

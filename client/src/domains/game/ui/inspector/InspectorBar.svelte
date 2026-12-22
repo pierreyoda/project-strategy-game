@@ -3,35 +3,18 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import { RESOURCE_NAMES, formatChange, formatQuantity } from "../../resources";
   import { DEPOSIT_LEVELS, TileVisibility } from "../../session/protocol";
-  import {
-    type SlotFigures,
-    type SlotView,
-    type TileDeposit,
-    type TileDetails,
-    isWater,
-  } from "../../state/tileDetails";
+  import { type SlotFigures, type SlotView, type TileDetails, isWater } from "../../state/tileDetails";
   import { type Choice, choicesOf } from "../building/choices";
   import Pips from "../building/Pips.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import TileHex from "../tile/TileHex.svelte";
-  import { ownershipColor, ownershipText } from "../tile/tileText";
+  import { depositText, ownershipColor, ownershipText } from "../tile/tileText";
   import BuildingChoices from "./BuildingChoices.svelte";
   import BuildingPart from "./BuildingPart.svelte";
 
   /** How many choices fit in the bar itself; any more open as a tray above it. */
   const CHOICES_IN_BAR = 3;
-
-  /** What is left of a deposit, and for how long. */
-  const depositText = ({ level, left, recharge, turnsLeft }: TileDeposit): string => {
-    if (level === 0) {
-      return "Exhausted";
-    }
-    if (recharge) {
-      return `${formatChange(recharge)} per turn, springs back`;
-    }
-    return `${formatQuantity(left)} left · ${turnsLeft === null ? "not exploited" : `${turnsLeft} turns`}`;
-  };
 
   /**
    * Whether the building part has anything to say: on water or on nobody's land nothing can be built, which
@@ -69,6 +52,8 @@
     onUpgrade?: () => void;
     /** Switch the tile's building on, or off. */
     onSwitch?: (on: boolean) => void;
+    /** Open the settlement of the viewer's the tile goes with. */
+    onOpen?: (settlement: number) => void;
     onClose: () => void;
   };
   const {
@@ -83,11 +68,14 @@
     onDistrict,
     onUpgrade,
     onSwitch,
+    onOpen,
     onClose,
   }: InspectorBarProps = $props();
 
   const ownership = $derived(ownershipText(details, viewer));
   const choices = $derived(slot.state === "free" || slot.state === "land" ? choicesOf(figures) : []);
+  /** The settlement to open from here, if any. */
+  const opens = $derived(onOpen ? details.ground : null);
   const inTray = $derived(choices.length > CHOICES_IN_BAR);
 
   const choose = ({ order }: Choice) => (order === "district" ? onDistrict?.() : onBuild?.(order.template));
@@ -170,7 +158,7 @@
     {/if}
 
     {#if hasBuildingPart(details, slot, viewer)}
-      <div class="part grow flex-wrap pr-11!">
+      <div class={["part grow flex-wrap", !opens && "pr-11!"]}>
         <BuildingPart
           {details}
           {slot}
@@ -185,9 +173,18 @@
           {onSwitch}
         />
       </div>
-    {:else}
-      <!-- room for the close button, which the building part leaves by itself -->
+    {:else if !opens}
+      <!-- room for the close button, which the last part leaves by itself -->
       <div class="w-9 shrink-0"></div>
+    {/if}
+
+    {#if opens}
+      <div class="part grow pr-11!">
+        <Button size="sm" onclick={() => onOpen?.(opens.settlement)}>
+          Open {opens.name}
+          <Icon name="chevron-right" size="sm" />
+        </Button>
+      </div>
     {/if}
 
     <Button

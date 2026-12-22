@@ -150,5 +150,12 @@ export const FIGURES: SlotFigures = {
   upkeep: { credits: 3 },
   power: -2,
   switched: { from: 2, to: 4 },
-  upgrade: { cost: { credits: 450, metals: 250 }, turns: 5, grid: { from: 2, to: 1 } },
+  upgrade: {
+    cost: { credits: 450, metals: 250 },
+    turns: 5,
+    output: { metals: 12 },
+    upkeep: { credits: 5 },
+    power: -3,
+    grid: { from: 2, to: 1 },
+  },
 };

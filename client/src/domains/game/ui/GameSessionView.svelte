@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { type Snippet, onDestroy, onMount } from "svelte";
+  import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
 
   import Button from "../../../shared/ui/Button.svelte";
   import type { OffsetCoords } from "../../map/hexMap";
@@ -7,7 +7,7 @@
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import { lensForKey } from "../state/lens";
-  import { tileDetailsOf } from "../state/tileDetails";
+  import { type TileView, tileDetailsOf } from "../state/tileDetails";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
@@ -17,6 +17,8 @@
   import LensPanel from "./LensPanel.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
+  import { RING_SIZE } from "./settlement/ringSize";
+  import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
   import UnitPanel from "./UnitPanel.svelte";
@@ -124,12 +126,35 @@
   let hoveredTile = $state<OffsetCoords | null>(null);
 
   /** Where a panel last sent the camera: a new object each time, for it to go there again. */
-  let framing = $state.raw<{ tile: number } | null>(null);
+  let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
+  let dockWidth = $state(0);
+
+  const settlement = $derived(game.settlement);
+  // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
+  const seat = $derived(settlement?.tile ?? null);
+  const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
+  const wanted = $derived(seat === null ? null : { tile: seat, ...RING_SIZE });
+  let picture = $state.raw<HTMLCanvasElement | null>(null);
+
+  const switchBuilding = (tile: TileView | null, on: boolean) => {
+    if (tile?.details.building) {
+      void game.orderSwitch([tile.details.building.id], on);
+    }
+  };
+
+  /** Open a settlement in the dock, the map making way for it when the dock would hide it. */
+  const openSettlement = async (id: number, tile: number) => {
+    game.openSettlement(id, tile);
+    // the dock's width is known once it is there
+    await tick();
+    if (game.settlement) {
+      framing = { tile: game.settlement.tile, insetLeft: dockWidth, unlessShown: true };
+    }
+  };
 
   /**
-   * Escape closes the deepest thing open: a concept card first, which the chain does on its own -
-   * read here before it does, in the capture phase - then the grid panel, the inspected tile, the
-   * unit, and the lens last. The lenses have a key each.
+   * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
+   * before it does, in the capture phase - then what `escape` says. The lenses have a key each.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -215,12 +240,38 @@
         onTileClick={(tile) => void game.selectOrInspect(tile)}
         onTileOrder={(tile) => void game.orderMove(tile)}
         {framing}
-        inspectedTile={game.inspected?.index ?? null}
+        inspectedTile={game.inspected?.details.index ?? null}
+        handTile={game.inHand?.details.index ?? null}
+        {openTiles}
+        picture={wanted}
+        onPicture={(painted) => (picture = painted)}
       />
     {:else}
       <p class="grid size-full place-items-center text-fg-muted">
         {game.starting ? "Generating the planet…" : "No game."}
       </p>
+    {/if}
+
+    {#if settlement && game.inHand}
+      {@const { index } = game.inHand.details}
+      <div class="dock" bind:clientWidth={dockWidth}>
+        <SettlementDock
+          {settlement}
+          inHand={game.inHand}
+          {picture}
+          viewer={game.viewer}
+          tint={nationColor(game.viewer)}
+          chain={concepts}
+          unavailable={game.resolving ? WHILE_RESOLVING : null}
+          onPick={(tile) => game.showTile(tile)}
+          onBuild={(template) => void game.orderBuild(index, template)}
+          onDistrict={() => void game.orderDistrict(index)}
+          onUpgrade={() => void game.orderUpgrade(index)}
+          onSwitch={(on) => switchBuilding(game.inHand, on)}
+          onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
+          onClose={() => game.closeSettlement()}
+        />
+      </div>
     {/if}
 
     {#if game.world && game.gridOpen}
@@ -231,8 +282,8 @@
           unavailable={game.resolving ? WHILE_RESOLVING : null}
           onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
           onShow={(tile) => {
-            game.inspect(tile);
-            framing = { tile };
+            game.showTile(tile);
+            framing = { tile, insetLeft: settlement ? dockWidth : 0 };
           }}
           onClose={() => game.closeGrid()}
         />
@@ -240,7 +291,11 @@
     {/if}
 
     <!-- one stack along the bottom: whatever opens under the rest lifts it, rather than covering it -->
-    <div class="bottom">
+    <div
+      class="bottom"
+      class:docked={settlement !== null}
+      style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}
+    >
       <div class="aside">
         {#if lines.length > 0}
           <ul class="log" aria-label="Turn log">
@@ -280,7 +335,10 @@
               <span class="text-danger">{game.error}</span>
             {:else if game.selected}
               <span class="text-fg-muted">
-                Right-click a highlighted tile to move the unit · Click it again for its tile · Esc to deselect
+                Right-click a highlighted tile to move the unit · Click it again for its tile{settlement ||
+                game.inspected
+                  ? ""
+                  : " · Esc to deselect"}
               </span>
             {:else if hovered}
               <span class="text-fg-muted tabular-nums">
@@ -299,25 +357,22 @@
           </div>
         </div>
 
-        {#if game.inspected && game.inspectedSlot}
+        {#if game.inspected}
+          {@const { details, slot, figures } = game.inspected}
           <div class="inspector">
             <InspectorBar
-              details={game.inspected}
-              slot={game.inspectedSlot}
-              figures={game.inspectedFigures ?? undefined}
+              {details}
+              {slot}
+              {figures}
               viewer={game.viewer}
               tint={nationColor(game.viewer)}
               chain={concepts}
               unavailable={game.resolving ? WHILE_RESOLVING : null}
-              onBuild={(template) => void game.orderBuild(template)}
-              onDistrict={() => void game.orderDistrict()}
-              onUpgrade={() => void game.orderUpgrade()}
-              onSwitch={(on) => {
-                const building = game.inspected?.building;
-                if (building) {
-                  void game.orderSwitch([building.id], on);
-                }
-              }}
+              onBuild={(template) => void game.orderBuild(details.index, template)}
+              onDistrict={() => void game.orderDistrict(details.index)}
+              onUpgrade={() => void game.orderUpgrade(details.index)}
+              onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onOpen={(id) => void openSettlement(id, details.index)}
               onClose={() => game.closeInspection()}
             />
           </div>
@@ -372,7 +427,7 @@
   }
 
   .aside {
-    @apply flex items-end gap-3;
+    @apply flex flex-wrap items-end gap-3;
   }
   .log {
     @apply flex max-w-96 min-w-0 flex-col gap-0.5 text-fg-muted;
@@ -380,14 +435,17 @@
       @apply bg-surface/70 px-2 py-0.5 backdrop-blur-sm;
     }
   }
-  /* on a short window, the inspected tile takes the room of the older lines */
+  /* beside the dock, or on a short window with a tile inspected, the older lines make room for the map */
+  .bottom.docked .log li:nth-last-child(n + 4) {
+    @apply hidden;
+  }
   @media (height < 48rem) {
     .bottom:has(.inspecting) .log li:nth-last-child(n + 4) {
       @apply hidden;
     }
   }
   .corner {
-    @apply ml-auto flex shrink-0 items-end gap-3;
+    @apply ml-auto flex flex-wrap items-end justify-end gap-3;
   }
 
   /* the line of hints and the turn's controls, and between them the inspected tile when there is one: in the middle of
@@ -426,6 +484,26 @@
         "line controls" auto
         "inspector inspector" auto / minmax(0, 1fr) auto;
     }
+  }
+  /* one over the other, off the middle of the map: that is where the unit just clicked often is */
+  @container (width < 60rem) {
+    .corner {
+      @apply flex-col;
+    }
+  }
+  /* what the dock leaves of a small window: everything one under the other, and only the last line of the log */
+  @container (width < 36rem) {
+    .edge,
+    .edge.inspecting {
+      grid-template: "line" auto "controls" auto "inspector" auto / minmax(0, 1fr);
+    }
+    .bottom.docked .log li:nth-last-child(n + 2) {
+      @apply hidden;
+    }
+  }
+
+  .dock {
+    @apply absolute inset-y-0 left-0 z-5 max-w-full;
   }
 
   /* over the corner's panels when it is tall: what it asks comes first */

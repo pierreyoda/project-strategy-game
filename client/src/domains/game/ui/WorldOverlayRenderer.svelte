@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { Container, Graphics, GraphicsContext } from "pixi.js";
 
-  import type { PixiContext } from "../../../shared/pixi";
+  import { type PixiContext, tokenColor } from "../../../shared/pixi";
   import { type HexLayout, hexCenter, hexCorners, neighborAcross, wrapBounds } from "../../map/hexLayout";
   import { nationColor } from "../nations";
   import { NO_NATION, type ReachableData, TileVisibility } from "../session/protocol";
@@ -20,6 +20,8 @@
   /** The tiles the selected unit can reach: a tint and a thin edge, both in the viewer's colour. */
   const REACH_TINT_ALPHA = 0.28;
   const REACH_EDGE_ALPHA = 0.6;
+  /** Opacity of the outlines of an open settlement's tiles. */
+  const OPEN_EDGE_ALPHA = 0.34;
   /** The path preview: a line through the hex centres, a dot on the destination. */
   const PATH_COLOR = 0xffffff;
   const PATH_ALPHA = 0.85;
@@ -106,6 +108,10 @@
     selectedTile: number | null;
     /** The tile the inspector describes, outlined as the selection is. */
     inspectedTile: number | null;
+    /** The tile in hand in the settlement dock, outlined in the accent: distinct from the selection's white. */
+    handTile: number | null;
+    /** The tiles of the settlement open in that dock. */
+    openTiles: readonly number[];
     reach: ReachableData | null;
     previewPath: readonly number[] | null;
     /** The viewer's nation, whose colour tints the reach. */
@@ -135,11 +141,20 @@
         }
       }
     }
+    for (const tile of orders.openTiles) {
+      hexAt(tile).stroke({ width: Math.max(layout.size * 0.04, 1), color: 0xffffff, alpha: OPEN_EDGE_ALPHA });
+    }
     // a unit and the ground it stands on are one outline
     for (const tile of new Set([orders.selectedTile, orders.inspectedTile])) {
       if (tile !== null) {
         hexAt(tile).stroke({ width: Math.max(layout.size * 0.1, 2), color: 0xffffff });
       }
+    }
+    if (orders.handTile !== null) {
+      // a soft glow under a crisp line, like the construction overlay's border
+      const accent = tokenColor("--color-accent");
+      hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.3, 4), color: accent, alpha: 0.25 });
+      hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.08, 2), color: accent });
     }
     if (orders.selectedTile !== null && orders.previewPath && orders.previewPath.length > 0) {
       const { x, y } = centerOf(orders.selectedTile);
@@ -198,6 +213,10 @@
     selectedTile?: number | null;
     /** Row-major index of the tile the inspector describes, outlined likewise. */
     inspectedTile?: number | null;
+    /** Row-major index of the tile in hand in the settlement dock, outlined in the accent. */
+    handTile?: number | null;
+    /** The tiles of the settlement open in that dock, faintly outlined. */
+    openTiles?: readonly number[];
     /** Where the selected unit can get to, tinted in the viewer's colour. */
     reach?: ReachableData | null;
     /** The steps to the hovered tile, drawn as a line from the selected tile. */
@@ -214,6 +233,8 @@
     dirtyTiles = null,
     selectedTile = null,
     inspectedTile = null,
+    handTile = null,
+    openTiles = [],
     reach = null,
     previewPath = null,
     viewer = null,
@@ -257,7 +278,7 @@
   // and row by row when a delta says which tiles moved
   $effect(() => {
     const changed = dirtyTiles;
-    const orders: Orders = { selectedTile, inspectedTile, reach, previewPath, viewer };
+    const orders: Orders = { selectedTile, inspectedTile, handTile, openTiles, reach, previewPath, viewer };
     const currentDrawn = drawn;
     if (!currentDrawn) {
       return;
