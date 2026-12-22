@@ -23,6 +23,7 @@ export const HILLS: TileDetails = {
   infrastructure: true,
   hasDeposit: true,
   district: null,
+  districtOffer: null,
   building: {
     id: 0,
     template: "mine",
@@ -56,6 +57,7 @@ export const SPARSE: TileDetails = {
   infrastructure: false,
   hasDeposit: false,
   district: null,
+  districtOffer: null,
   building: null,
 };
 
@@ -68,6 +70,7 @@ export const FIGURES: SlotFigures = {
       cost: { credits: 200, metals: 100 },
       turns: 3,
       favoured: "Deposit",
+      grid: { from: 2, to: -1 },
     },
     {
       template: "solar_plant",
@@ -75,11 +78,14 @@ export const FIGURES: SlotFigures = {
       sprite: "solar_plant_1",
       cost: { credits: 500, metals: 250 },
       turns: 4,
+      grid: { from: 2, to: 5 },
     },
   ],
   output: { metals: 8 },
   upkeep: { credits: 3 },
-  upgrade: { cost: { credits: 450, metals: 250 }, turns: 5 },
+  power: -2,
+  switched: { from: 2, to: 4 },
+  upgrade: { cost: { credits: 450, metals: 250 }, turns: 5, grid: { from: 2, to: 1 } },
   spent: { credits: 200, metals: 100 },
   refund: { credits: 100, metals: 50 },
   endsTurn: 44,

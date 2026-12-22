@@ -36,7 +36,8 @@ use crate::{
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
         people::{leaders::Leader, population::PopulationGroup},
-        resources::ResourceDeposit,
+        power::SettlementDemand,
+        resources::{ResourceDeposit, ResourceQuantity},
         settlements::{Settlement, SettlementStage},
         store::EntityStore,
     },
@@ -73,6 +74,8 @@ pub struct World {
     /// Behaviour rather than data, unlike the rest of the world: a save will have to set it up
     /// again from its scenario, like the templates.
     district_rules: Option<Box<dyn DistrictRules>>,
+    /// The scenario's figures for what settlements draw of electricity.
+    settlement_demand: SettlementDemand,
     fog: FogOfWar,
     /// How the world was generated; empty when it was not.
     genesis: WorldGenesis,
@@ -102,6 +105,7 @@ impl World {
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
             district_rules: None,
+            settlement_demand: SettlementDemand::default(),
             fog: FogOfWar::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
         }
@@ -321,6 +325,13 @@ impl World {
         Ok(terms)
     }
 
+    /// The electricity a settlement draws every turn, by its size.
+    pub fn power_demand_of(&self, settlement: &Settlement) -> ResourceQuantity {
+        self.settlement_demand.of(SettlementStage::for_population(
+            self.population_of(settlement),
+        ))
+    }
+
     pub fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {
         self.unit_templates.get(id)
     }
@@ -396,6 +407,11 @@ impl World {
     /// Set the scenario's rule for what a district costs. See `register_unit_template`.
     pub fn set_district_rules(&mut self, rules: Box<dyn DistrictRules>) {
         self.district_rules = Some(rules);
+    }
+
+    /// Set the scenario's figures for what settlements draw. See `register_unit_template`.
+    pub fn set_settlement_demand(&mut self, demand: SettlementDemand) {
+        self.settlement_demand = demand;
     }
 
     /// Add a nation before the game starts, with its fog record.

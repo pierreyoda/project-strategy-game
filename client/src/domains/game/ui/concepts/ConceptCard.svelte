@@ -18,7 +18,7 @@
     open?: boolean;
     /** Opened by keyboard: the hints speak of keys. */
     byKeyboard?: boolean;
-    /** A figure beside the title - "128 stored" - in place of the concept's kind. */
+    /** A figure beside the title - "1,240 stored" - in place of the concept's kind. */
     meta?: string;
     /** The chain the card belongs to. Without one, the card stands still, as in a story. */
     chain?: ConceptChain;

@@ -8,7 +8,7 @@
  * travels as typed arrays, see `projection.ts` in `core`.
  */
 
-import type { Resource } from "../resources";
+import type { Resource, StoredResource } from "../resources";
 
 /** Offset coordinates, like `OffsetCoordsWire` in the `wasm_bridge` crate. */
 export type OffsetCoordsWire = {
@@ -49,7 +49,11 @@ export type GameCommand =
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
-  | { type: "upgradeBuilding"; building: number };
+  | { type: "upgradeBuilding"; building: number }
+  /** On a free land tile of the nation's own, next to the settlement. */
+  | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
+  /** On or off, at once and for free: all of them or, if one cannot be, none. */
+  | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
 
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
@@ -72,6 +76,14 @@ export type CommandRejection = {
   message: string;
 };
 
+/** Why a turn did not begin, like `TurnRefusal` in the `core` crate. */
+export type TurnRefusal = {
+  kind: "gridShort";
+  /** The buildings that would go without electricity: switched off, the turn can end. */
+  buildings: number[];
+  message: string;
+};
+
 /** Something that happened during a turn, like `GameEvent` in the `core` crate. */
 export type GameEvent =
   | { type: "turnStarted"; turn: number }
@@ -88,8 +100,10 @@ export type GameEvent =
   | { type: "upgradeStarted"; nation: number; building: number; level: number }
   /** Its works completed: it works at `level` from the next turn on. */
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
-  /** It stopped for want of its maintenance; told the turn it stops, once. */
-  | { type: "buildingHalted"; nation: number; building: number }
+  /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
+  | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
+  /** It went without electricity: the works on its districts wait. Told the turn it goes dark, once. */
+  | { type: "settlementDark"; nation: number; settlement: number }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }
@@ -162,7 +176,7 @@ export const NO_NATION = 0xffff;
  * turn does to it - its buildings' production and maintenance included, forecast by core.
  */
 export type ResourceMeta = {
-  resource: Resource;
+  resource: StoredResource;
   quantity: number;
   /** Gained next turn. */
   income: number;
@@ -176,6 +190,38 @@ export type NationMeta = {
   name: string;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
+  /** Its electricity. Only ever there for the viewer, likewise. */
+  grid: GridMeta | null;
+  /** What each of its settlements' next district asks. Only ever filled for the viewer, likewise. */
+  districtOffers: DistrictOffer[];
+};
+
+/**
+ * What a nation's electricity comes to next turn, like `GridWire` in the `wasm_bridge` crate: forecast by
+ * core, which settles plants first, then settlements, then the other buildings, the first built first.
+ */
+export type GridMeta = {
+  supply: number;
+  /** What its settlements and its buildings ask for, served or not. */
+  demand: number;
+  /** How much of `demand` is its settlements'. */
+  settlements: number;
+  /** How much the balance changes by once the works under way complete. */
+  coming: number;
+  /** The buildings going without. The turn does not end while there are any: switched off, it does. */
+  short: number[];
+  /** The settlements going without, which have no switch: the works on their districts wait. */
+  dark: number[];
+};
+
+/**
+ * A settlement's next district, like `DistrictOfferWire` in the `wasm_bridge` crate: its terms, by the
+ * scenario's rules, or the reason it cannot have one - always one of the two.
+ */
+export type DistrictOffer = {
+  settlement: number;
+  terms: { cost: ResourceAmounts; turns: number } | null;
+  refusal: string | null;
 };
 
 /** The small half of a projection, like `MetaWire` in the `wasm_bridge` crate. */
@@ -263,7 +309,7 @@ export type BuildingsBuffers = {
   kinds: Uint8Array;
   /** 0 while a building is first being built. */
   levels: Uint8Array;
-  /** `BuildingState` bits: its works, and for the viewer's own whether it is halted. */
+  /** `BuildingState` bits: its works, and for the viewer's own whether it runs. */
   states: Uint8Array;
   /** Turns its works have left, and take in all: zero without works, and for a rival's. */
   turnsLeft: Uint16Array;
@@ -276,8 +322,12 @@ export const BuildingState = {
   UnderConstruction: 1 << 0,
   /** An upgrade is under way: it works at its level meanwhile. */
   Upgrading: 1 << 1,
-  /** Its upkeep went unpaid: it makes nothing. Never set for a rival's. */
+  /** Its upkeep went unpaid: it makes nothing. Never set for a rival's, like the next two. */
   Halted: 1 << 2,
+  /** Its owner switched it off: it pays, makes and draws nothing. */
+  SwitchedOff: 1 << 3,
+  /** It went without electricity: it makes nothing. */
+  Unpowered: 1 << 4,
 } as const;
 
 /** A building whose template is unknown, like `projection::UNKNOWN_BUILDING_KIND` in the `core` crate. */
@@ -405,6 +455,8 @@ export type GameSessionResponse =
   | { type: "events"; events: GameEvent[] }
   | { type: "turnComplete"; id: number; turn: number; version: number }
   | { type: "turnCancelled"; id: number }
+  /** It did not begin: nothing has changed. */
+  | { type: "turnRefused"; id: number; refusal: TurnRefusal }
   | { type: "projection"; id: number; projection: WorldProjection }
   /** `null` for a unit the viewer does not own. */
   | { type: "reachable"; id: number; reach: ReachableData | null }

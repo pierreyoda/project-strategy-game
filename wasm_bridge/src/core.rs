@@ -28,6 +28,7 @@ use project_x_core::{
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        power::SettlementDemand,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         settlements::Settlement,
     },
@@ -40,7 +41,9 @@ use project_x_procgen::{
 };
 use project_x_scripting::{NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules};
 
-use crate::wire::{CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire};
+use crate::wire::{
+    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, TurnRefusalWire,
+};
 
 /// Terrain of a tile the viewer has never explored.
 ///
@@ -204,10 +207,17 @@ impl GameSession {
         }
     }
 
-    /// Start resolving a turn. Does nothing if one is already being resolved.
+    /// Start resolving a turn. `Ok(None)` means it began, or that one was already being resolved,
+    /// and `Ok(Some(json))` that the player has to settle something first (a `TurnRefusalWire`).
     #[wasm_bindgen(js_name = beginTurn)]
-    pub fn begin_turn(&mut self) {
-        self.inner.begin_turn();
+    pub fn begin_turn(&mut self) -> Result<Option<String>, JsError> {
+        match self.inner.begin_turn() {
+            Ok(()) => Ok(None),
+            Err(refusal) => {
+                let wire = TurnRefusalWire::from(&refusal);
+                Ok(Some(serde_json::to_string(&wire).map_err(to_js_error)?))
+            }
+        }
     }
 
     /// Do one bounded slice of turn resolution, and report where it got to.
@@ -878,6 +888,8 @@ struct StartingContent {
     building_templates: Vec<BuildingTemplate>,
     /// What a district costs; none, and the game has no districts.
     district_rules: Option<ScriptedDistrictRules>,
+    /// What settlements draw of electricity.
+    settlement_demand: SettlementDemand,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -893,6 +905,7 @@ impl StartingContent {
             unit_templates: scenario.unit_templates().collect(),
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
+            settlement_demand: scenario.settlement_demand(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -912,6 +925,7 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     if let Some(rules) = content.district_rules {
         world.set_district_rules(Box::new(rules));
     }
+    world.set_settlement_demand(content.settlement_demand);
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
@@ -1061,7 +1075,7 @@ mod tests {
     }
 
     fn resolve_turn(session: &mut GameSession) {
-        session.begin_turn();
+        assert_eq!(session.begin_turn().ok(), Some(None), "nothing in the way");
         for _ in 0..256 {
             if session.step().done() {
                 return;
@@ -1312,6 +1326,196 @@ mod tests {
             }),
             "the default scenario's first district"
         );
+
+        // and the viewer is told of it, but nothing of what its rival's would ask
+        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        assert_eq!(
+            meta["nations"][0]["districtOffers"],
+            serde_json::json!([{
+                "settlement": capital.index(),
+                "terms": { "cost": { "credits": 100, "metals": 40 }, "turns": 2 },
+                "refusal": null,
+            }])
+        );
+        assert_eq!(meta["nations"][1]["districtOffers"], serde_json::json!([]));
+    }
+
+    /// A game where each nation has 2 electricity a turn, its capital draws 1, and a lamp, free and
+    /// built in a turn on a district as free, draws 1 more.
+    fn start_dim_game() -> GameSession {
+        let source = r#"
+            scenario.define_building_template(#{
+                id: "lamp", levels: [#{ turns: 1, maintenance: #{ electricity: 1 } }]
+            });
+            scenario.define_settlement_demand(#{ outpost: 1, colony: 1, town: 1, city: 1 });
+            fn district(settlement) { #{ turns: 1 } }
+            fn nation(slot) {
+                #{ definition: `nation_${slot}`, name: `Nation ${slot}`, income: #{ electricity: 2 } }
+            }
+            fn starting_units(slot) { [] }
+        "#;
+        let settings = settings(serde_json::json!({
+            "scripts": [{ "name": "dim", "kind": "scenario", "source": source }],
+        }));
+        GameSession::new_game(&settings).expect("the settings are valid")
+    }
+
+    /// Order something as the client does, and expect it to be taken.
+    fn order(session: &mut GameSession, command: serde_json::Value) {
+        assert_eq!(
+            session.submit(&command.to_string()).ok(),
+            Some(None),
+            "{command}"
+        );
+    }
+
+    /// Lay `lamps` districts out around the player's capital, and have a lamp built on each.
+    fn light_lamps(session: &mut GameSession, lamps: usize) {
+        use project_x_core::{
+            hex_map::coordinates::OffsetCoords,
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let player = NationId::from_index(0);
+        let world = session.inner.world();
+        let capital = world.nations().get(player).unwrap().capital().unwrap();
+        let seat = world.settlements().get(capital).unwrap().position();
+        let sites: Vec<serde_json::Value> = world
+            .shape()
+            .neighbors(seat)
+            .filter(|&coords| {
+                let tile = world.tile(coords).unwrap();
+                tile.artificial().owner() == Some(player) && !tile.natural().terrain().is_water()
+            })
+            .take(lamps)
+            .map(|coords| {
+                let offset = OffsetCoords::from(coords);
+                serde_json::json!({ "col": offset.col(), "row": offset.row() })
+            })
+            .collect();
+        assert_eq!(sites.len(), lamps, "land enough around the capital");
+        for tile in &sites {
+            order(
+                session,
+                serde_json::json!({
+                    "type": "layOutDistrict", "settlement": capital.index(), "tile": tile,
+                }),
+            );
+        }
+        resolve_turn(session);
+        for tile in &sites {
+            order(
+                session,
+                serde_json::json!({ "type": "constructBuilding", "template": "lamp", "tile": tile }),
+            );
+        }
+        resolve_turn(session);
+    }
+
+    #[test]
+    fn test_a_viewer_is_only_shown_its_own_grid() {
+        let mut session = start_dim_game();
+        light_lamps(&mut session, 2);
+        let grids = |viewer| -> Vec<serde_json::Value> {
+            let meta: serde_json::Value =
+                serde_json::from_str(&session.snapshot(viewer).meta()).unwrap();
+            let nations = meta["nations"].as_array().unwrap();
+            nations
+                .iter()
+                .map(|nation| nation["grid"].clone())
+                .collect()
+        };
+        assert_eq!(
+            grids(0),
+            [
+                serde_json::json!({
+                    "supply": 2, "demand": 3, "settlements": 1, "coming": 0,
+                    "short": [1], "dark": [],
+                }),
+                serde_json::Value::Null,
+            ]
+        );
+        assert_eq!(
+            grids(1),
+            [
+                serde_json::Value::Null,
+                serde_json::json!({
+                    "supply": 2, "demand": 1, "settlements": 1, "coming": 0,
+                    "short": [], "dark": [],
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_a_turn_refused_names_the_buildings_that_switched_off_let_it_begin() {
+        let mut session = start_dim_game();
+        light_lamps(&mut session, 2);
+
+        let refusal = session.begin_turn().ok().flatten().expect("refused");
+        let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
+        assert_eq!(
+            refusal,
+            serde_json::json!({
+                "kind": "gridShort",
+                "buildings": [1],
+                "message": "a building would go without electricity",
+            }),
+            "the capital and the first lamp take the 2 there are"
+        );
+        order(
+            &mut session,
+            serde_json::json!({
+                "type": "switchBuildings", "buildings": refusal["buildings"], "on": false,
+            }),
+        );
+        resolve_turn(&mut session);
+    }
+
+    #[test]
+    fn test_the_client_lays_a_district_out_next_to_its_capital() {
+        use project_x_core::{
+            game::projection::tile_flags,
+            hex_map::coordinates::OffsetCoords,
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let mut session = start_game();
+        let (capital, site) = {
+            let world = session.inner.world();
+            let capital = world
+                .nations()
+                .get(NationId::from_index(0))
+                .and_then(|nation| nation.capital())
+                .expect("the player starts with a capital");
+            let seat = world.settlements().get(capital).unwrap().position();
+            let site = world
+                .shape()
+                .neighbors(seat)
+                .find(|&coords| {
+                    let tile = world.tile(coords).unwrap();
+                    tile.artificial().owner() == Some(NationId::from_index(0))
+                        && !tile.natural().terrain().is_water()
+                })
+                .expect("some land next to the capital");
+            (capital, site)
+        };
+        let offset = OffsetCoords::from(site);
+        let order = serde_json::json!({
+            "type": "layOutDistrict",
+            "settlement": capital.index(),
+            "tile": { "col": offset.col(), "row": offset.row() },
+        })
+        .to_string();
+
+        assert_eq!(session.submit(&order).ok(), Some(None), "taken");
+        let index = session.inner.world().tile_index(site).unwrap() as usize;
+        let flags = session.snapshot(0).tile_flags()[index];
+        assert_ne!(flags & tile_flags::DISTRICT_WORKS, 0, "under way");
+
+        // the same tile again is a refusal, not an error
+        let refusal = session.submit(&order).ok().flatten().expect("refused");
+        assert!(refusal.contains("illegalPlacement"), "{refusal}");
     }
 
     #[test]
@@ -1573,6 +1777,10 @@ mod tests {
         let meta = session.snapshot(0).meta();
         // the viewer's nation carries its resources, the other one's are not public knowledge
         assert!(meta.contains(r#""id":0"#) && meta.contains(r#""resource":"credits""#));
+        assert!(
+            !meta.contains(r#""resource":"electricity""#),
+            "which is no stockpile: see the grid"
+        );
         assert!(
             meta.contains(r#""id":1,"name":"Nation 2","resources":[]"#),
             "{meta}"

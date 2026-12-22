@@ -43,6 +43,8 @@ pub struct Settlement {
     position: CubeCoords,
     leader: Option<LeaderId>,
     population: Vec<PopulationGroupId>,
+    /// Whether it went without electricity the last time the economy ran.
+    dark: bool,
 }
 
 impl Settlement {
@@ -53,6 +55,7 @@ impl Settlement {
             position,
             leader: None,
             population: Vec::new(),
+            dark: false,
         }
     }
 
@@ -82,6 +85,14 @@ impl Settlement {
 
     pub fn add_population_group(&mut self, group: PopulationGroupId) {
         self.population.push(group);
+    }
+
+    pub fn dark(&self) -> bool {
+        self.dark
+    }
+
+    pub fn set_dark(&mut self, dark: bool) {
+        self.dark = dark;
     }
 }
 

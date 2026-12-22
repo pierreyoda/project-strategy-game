@@ -5,7 +5,8 @@
 //   it has - extractors first, then the lowest level - or failing that builds an extractor on a
 //   deposit of its own land, or failing that any other building on a district laid out and free, or
 //   failing that lays out a district next to a settlement, off the deposits it can extract. Never
-//   what would leave it without `reserve_turns()` turns of its upkeep in hand once paid for.
+//   what would leave it without `reserve_turns()` turns of its upkeep in hand once paid for, nor
+//   what there would not be enough electricity to run - which leaves it to raise or build a plant.
 // - scouting: every unit walks to the reachable tile bordering the most ground its nation has never
 //   seen, ties drawn at random. No two units head for - or through - the same tile in a turn: the
 //   second order would be refused, since the first unit stands there by the time it is judged.
@@ -60,15 +61,28 @@ fn upkeep(view, templates) {
 }
 
 // Whether it can pay `cost` and still hold `reserve_turns()` turns of `upkeep` - its upkeep with
-// whatever the order adds to it.
+// whatever the order adds to it. Electricity is not held but drawn: `powered` answers for it.
 fn affordable(stockpile, cost, upkeep) {
     for resource in cost.keys() + upkeep.keys() {
+        if resource == "electricity" {
+            continue;
+        }
         let left = amount(stockpile, resource) - amount(cost, resource);
         if left < reserve_turns() * amount(upkeep, resource) {
             return false;
         }
     }
     true
+}
+
+// What a building's level adds to its nation's electricity: below zero, what it draws.
+fn power_of(level) {
+    amount(level.production, "electricity") - amount(level.maintenance, "electricity")
+}
+
+// Whether there is electricity for an order adding `change` to its balance, once done.
+fn powered(view, change) {
+    change >= 0 || view.power.balance + view.power.coming + change >= 0
 }
 
 fn economy(view, orders, rng) {
@@ -108,7 +122,8 @@ fn economy(view, orders, rng) {
         let levels = templates[building.template].levels;
         let current = levels[building.level - 1];
         let next = levels[building.level];
-        if affordable(stockpile, next.cost, adjusted(upkeep, next.maintenance, current.maintenance)) {
+        if powered(view, power_of(next) - power_of(current))
+            && affordable(stockpile, next.cost, adjusted(upkeep, next.maintenance, current.maintenance)) {
             orders.upgrade_building(building.id);
             return;
         }
@@ -152,7 +167,8 @@ fn economy(view, orders, rng) {
                 continue;
             }
             let first = template.levels[0];
-            if affordable(stockpile, first.cost, adjusted(upkeep, first.maintenance, #{})) {
+            if powered(view, power_of(first))
+                && affordable(stockpile, first.cost, adjusted(upkeep, first.maintenance, #{})) {
                 orders.construct_building(template.id, site.tile);
                 return;
             }
@@ -181,7 +197,8 @@ fn economy(view, orders, rng) {
     if !free.is_empty() {
         for template in others {
             let first = template.levels[0];
-            if affordable(stockpile, first.cost, adjusted(upkeep, first.maintenance, #{})) {
+            if powered(view, power_of(first))
+                && affordable(stockpile, first.cost, adjusted(upkeep, first.maintenance, #{})) {
                 orders.construct_building(template.id, free[rng.range(0, free.len())]);
                 return;
             }

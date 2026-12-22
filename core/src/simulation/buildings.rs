@@ -32,6 +32,24 @@ pub struct BuildingLevel {
     pub sprite: String,
 }
 
+impl BuildingLevel {
+    /// The electricity it makes: written among its production, but never stored.
+    pub fn power_supply(&self) -> ResourceQuantity {
+        self.production
+            .get(&Resource::Electricity)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// The electricity it draws while it works: written among its maintenance, likewise.
+    pub fn power_demand(&self) -> ResourceQuantity {
+        self.maintenance
+            .get(&Resource::Electricity)
+            .copied()
+            .unwrap_or(0)
+    }
+}
+
 /// Template of a building, as defined by a script: a list of levels.
 #[derive(Debug)]
 pub struct BuildingTemplate {
@@ -59,6 +77,20 @@ impl BuildingTemplate {
         assert!(
             levels.iter().all(|level| level.turns >= 1),
             "reaching a level takes at least a turn"
+        );
+        // electricity is a balance of each turn: nothing holds any to pay with or to dig out
+        assert!(
+            deposit.is_none_or(Resource::is_stored)
+                && levels
+                    .iter()
+                    .all(|level| level.cost.keys().all(|resource| resource.is_stored())),
+            "electricity is neither extracted nor paid with"
+        );
+        assert!(
+            levels
+                .iter()
+                .all(|level| level.power_supply() == 0 || level.power_demand() == 0),
+            "a level makes electricity or draws it, not both"
         );
         Self {
             id,
@@ -135,6 +167,15 @@ impl Works {
     }
 }
 
+/// Why a building its owner left switched on does not work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HaltCause {
+    /// Its maintenance could not be paid.
+    Unpaid,
+    /// There was not enough electricity left for it.
+    Unpowered,
+}
+
 /// A building somewhere on the world map. Not supposed to be moved.
 #[derive(Debug)]
 pub struct Building {
@@ -149,8 +190,10 @@ pub struct Building {
     level: u8,
     /// The construction or upgrade under way, towards `level + 1`: one level at a time.
     works: Option<Works>,
-    /// Whether its maintenance went unpaid the last time the economy ran.
-    halted: bool,
+    /// Why it did not work the last time the economy ran, if it did not.
+    halt: Option<HaltCause>,
+    /// Whether its owner switched it off: it neither costs, makes nor draws anything.
+    switched_off: bool,
 }
 
 impl Building {
@@ -170,7 +213,8 @@ impl Building {
             health_points: u16::MAX,
             level: 0,
             works: Some(Works::new(turns)),
-            halted: false,
+            halt: None,
+            switched_off: false,
         }
     }
 
@@ -209,11 +253,28 @@ impl Building {
     }
 
     pub fn halted(&self) -> bool {
-        self.halted
+        self.halt.is_some()
     }
 
-    pub fn set_halted(&mut self, halted: bool) {
-        self.halted = halted;
+    pub fn halt(&self) -> Option<HaltCause> {
+        self.halt
+    }
+
+    pub fn set_halt(&mut self, halt: Option<HaltCause>) {
+        self.halt = halt;
+    }
+
+    pub fn switched_off(&self) -> bool {
+        self.switched_off
+    }
+
+    /// Switch it on or off. Its works go on either way. Switched off, it wants for nothing: it is
+    /// no longer halted.
+    pub fn switch(&mut self, on: bool) {
+        self.switched_off = !on;
+        if !on {
+            self.halt = None;
+        }
     }
 
     /// Start the works towards its next level. Whether it may - its owner's order, a level left

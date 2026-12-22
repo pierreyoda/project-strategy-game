@@ -20,6 +20,14 @@ pub enum Resource {
     // TODO: CustomResource for scripts
 }
 
+impl Resource {
+    /// Whether what is not used is kept for the next turn. Electricity is not: it is a balance,
+    /// struck every turn (see `power`).
+    pub fn is_stored(self) -> bool {
+        self != Self::Electricity
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ResourceData {
     quantity: ResourceQuantity,
@@ -161,6 +169,10 @@ impl ResourceDeposit {
     ) -> Self {
         assert!(matches!(definition, SimulationID::Abstract(_)));
         assert!(scale > 0, "a deposit's scale is what its level divides by");
+        assert!(
+            resources.keys().all(|resource| resource.is_stored()),
+            "no deposit holds electricity"
+        );
         Self {
             definition,
             position,

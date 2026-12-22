@@ -204,7 +204,7 @@ export const createConceptChain = () => {
 /**
  * Make an element the owner of a concept: resting the pointer on it, or focusing it, opens the chain.
  *
- * Usage: `<button {@attach conceptOwner(chain, "electricity")}>128</button>`.
+ * Usage: `<button {@attach conceptOwner(chain, "credits")}>1,240</button>`.
  */
 export const conceptOwner =
   (chain: ConceptChain, id: ConceptId): Attachment<HTMLElement> =>

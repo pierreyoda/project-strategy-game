@@ -13,6 +13,7 @@ pub mod military;
 pub mod movement;
 pub mod nations;
 pub mod people;
+pub mod power;
 pub mod properties;
 pub mod resources;
 pub mod settlements;

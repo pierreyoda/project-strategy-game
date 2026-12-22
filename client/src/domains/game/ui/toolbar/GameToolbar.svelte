@@ -1,22 +1,32 @@
 <script lang="ts">
-  import { RESOURCES, type Resource, type ResourceStock } from "../../resources";
+  import { RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
+  import type { GridMeta } from "../../session/protocol";
   import type { ConceptChain } from "../concepts/chain.svelte";
+  import GameToolbarGrid from "./GameToolbarGrid.svelte";
   import GameToolbarResource from "./GameToolbarResource.svelte";
 
   type GameToolbarProps = {
     turn: number;
-    resources: Record<Resource, ResourceStock>;
+    resources: Record<StoredResource, ResourceStock>;
+    /** The electricity, which is no stock. */
+    grid: GridMeta;
     /** The chain the resources open their cards in. Without one, the figures only show. */
     concepts?: ConceptChain;
+    /** What a click on the electricity does: open the grid panel, or close it. */
+    onGrid?: () => void;
   };
-  const { turn, resources, concepts }: GameToolbarProps = $props();
+  const { turn, resources, grid, concepts, onGrid }: GameToolbarProps = $props();
 </script>
 
 <header>
   <ul aria-label="Resources">
     {#each RESOURCES as resource (resource)}
       <li>
-        <GameToolbarResource {resource} stock={resources[resource]} {concepts} />
+        {#if resource === "electricity"}
+          <GameToolbarGrid {grid} {concepts} onclick={onGrid} />
+        {:else}
+          <GameToolbarResource {resource} stock={resources[resource]} {concepts} />
+        {/if}
       </li>
     {/each}
   </ul>

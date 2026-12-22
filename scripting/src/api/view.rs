@@ -18,6 +18,7 @@ use project_x_core::{
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         movement::Reachable,
+        power::Grid,
         resources::{Resource, ResourceQuantity},
         strength::Strength,
     },
@@ -68,6 +69,8 @@ struct Knowledge {
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
     /// figure its player is shown. Only those that change.
     income: BTreeMap<Resource, i32>,
+    /// What its electricity comes to next turn, which is no stockpile and no part of `income`.
+    power: Grid,
 }
 
 #[derive(Debug)]
@@ -86,6 +89,7 @@ struct OwnBuilding {
     template: ImmutableString,
     level: u8,
     halted: bool,
+    switched_off: bool,
     /// Turns left, and in all.
     works: Option<(u16, u16)>,
 }
@@ -220,6 +224,7 @@ impl ScriptView {
                 template: template_name(building.template()),
                 level: building.level(),
                 halted: building.halted(),
+                switched_off: building.switched_off(),
                 works: building
                     .works()
                     .map(|works| (works.turns_left(), works.turns_total())),
@@ -242,8 +247,9 @@ impl ScriptView {
                     .collect()
             })
             .unwrap_or_default();
-        let income = view
-            .forecast()
+        let forecast = view.forecast();
+        let income = forecast
+            .stocks
             .into_iter()
             .map(|(resource, forecast)| {
                 let change = i32::from(forecast.gained) - i32::from(forecast.spent);
@@ -269,6 +275,7 @@ impl ScriptView {
             templates,
             stockpile,
             income,
+            power: forecast.grid,
         }))
     }
 }
@@ -457,6 +464,16 @@ pub fn register(engine: &mut Engine) {
                     (resource_name(resource).into(), INT::from(change).into())
                 })
                 .collect()
+        })
+        // its electricity next turn: `coming` is what its works under way add to the balance once done
+        .register_get("power", |view: &mut ScriptView| -> Map {
+            let grid = &view.0.power;
+            let mut power = Map::new();
+            power.insert("supply".into(), INT::from(grid.supply).into());
+            power.insert("demand".into(), INT::from(grid.demand).into());
+            power.insert("balance".into(), grid.balance().into());
+            power.insert("coming".into(), INT::from(grid.coming).into());
+            power
         });
 }
 
@@ -480,6 +497,7 @@ impl OwnBuilding {
         building.insert("template".into(), self.template.clone().into());
         building.insert("level".into(), INT::from(self.level).into());
         building.insert("halted".into(), self.halted.into());
+        building.insert("switched_off".into(), self.switched_off.into());
         building.insert("works".into(), works(self.works));
         Dynamic::from_map(building)
     }

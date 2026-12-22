@@ -14,7 +14,8 @@ use project_x_core::simulation::{
     ids::SimulationID,
     military::UnitTemplate,
     nations::Nation,
-    resources::ResourceDataStore,
+    power::SettlementDemand,
+    resources::{Resource, ResourceDataStore},
     settlements::SettlementStage,
 };
 
@@ -26,7 +27,7 @@ use crate::{
 /// What one nation starts as, as the scenario decided it for its slot.
 #[derive(Debug)]
 pub struct NationSetup {
-    /// Identity, name, stockpile and income.
+    /// Identity, name, stockpile, income and the electricity it has without a plant.
     pub nation: Nation,
     /// What its capital is called.
     pub capital: String,
@@ -77,6 +78,11 @@ impl Scenario {
             .map(|building| building.template())
     }
 
+    /// What its settlements draw of electricity: nothing, unless it says.
+    pub fn settlement_demand(&self) -> SettlementDemand {
+        self.definitions.settlement_demand.unwrap_or_default()
+    }
+
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,
     /// and then the game has no districts.
     pub fn district_rules(&self) -> Option<ScriptedDistrictRules> {
@@ -115,10 +121,10 @@ impl Scenario {
             SimulationID::new_abstract_id(&fields.text("definition")?),
             name,
         );
-        let (stockpile, income) = (
-            fields.quantities("stockpile")?,
-            fields.quantities("income")?,
-        );
+        let stockpile = fields.stocks("stockpile")?;
+        let mut income = fields.quantities("income")?;
+        // the one income that does not flow into a stockpile: it is there every turn, and gone
+        setup.set_power_supply(income.remove(&Resource::Electricity).unwrap_or(0));
         let resources = setup.resources_mut();
         // an income needs a stockpile to flow into, if only an empty one
         for resource in stockpile
@@ -255,7 +261,7 @@ impl ScriptedDistrictRules {
         let checked = || -> Result<DistrictTerms, Box<EvalAltResult>> {
             let fields = Fields::new("a district's terms", &terms, &["cost", "turns"])?;
             Ok(DistrictTerms {
-                cost: fields.quantities("cost")?,
+                cost: fields.stocks("cost")?,
                 turns: fields.number("turns")?,
             })
         };

@@ -16,11 +16,16 @@ use project_x_core::{
     game::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
-        projection::{BuildingTemplateMeta, NationMeta, ResourceMeta, SnapshotMeta},
+        projection::{
+            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SnapshotMeta,
+        },
+        session::TurnRefusal,
     },
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
-        ids::{BuildingId, EntityIndex, SimulationID, UnitId},
+        buildings::HaltCause,
+        ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        power::Grid,
         resources::Resource,
     },
 };
@@ -142,6 +147,13 @@ pub enum CommandWire {
     },
     #[serde(rename_all = "camelCase")]
     UpgradeBuilding { building: u32 },
+    #[serde(rename_all = "camelCase")]
+    LayOutDistrict {
+        settlement: u32,
+        tile: OffsetCoordsWire,
+    },
+    #[serde(rename_all = "camelCase")]
+    SwitchBuildings { buildings: Vec<u32>, on: bool },
 }
 
 impl From<CommandWire> for GameCommand {
@@ -161,6 +173,17 @@ impl From<CommandWire> for GameCommand {
             },
             CommandWire::UpgradeBuilding { building } => Self::UpgradeBuilding {
                 building: BuildingId::from_index(building as usize),
+            },
+            CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
+                settlement: SettlementId::from_index(settlement as usize),
+                tile: tile.into(),
+            },
+            CommandWire::SwitchBuildings { buildings, on } => Self::SwitchBuildings {
+                buildings: buildings
+                    .into_iter()
+                    .map(|building| BuildingId::from_index(building as usize))
+                    .collect(),
+                on,
             },
         }
     }
@@ -198,6 +221,30 @@ impl From<&CommandRejection> for RejectionWire {
         Self {
             kind,
             message: value.to_string(),
+        }
+    }
+}
+
+/// Why a turn did not begin, like `TurnRefusal` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TurnRefusalWire {
+    #[serde(rename_all = "camelCase")]
+    GridShort {
+        /// The buildings that would go without electricity: switched off, the turn can end.
+        buildings: Vec<u32>,
+        /// Human-readable, straight from `TurnRefusal`'s `Display`.
+        message: String,
+    },
+}
+
+impl From<&TurnRefusal> for TurnRefusalWire {
+    fn from(value: &TurnRefusal) -> Self {
+        match value {
+            TurnRefusal::GridShort { buildings } => Self::GridShort {
+                buildings: buildings.iter().map(|building| building.raw()).collect(),
+                message: value.to_string(),
+            },
         }
     }
 }
@@ -242,7 +289,14 @@ pub enum EventWire {
         level: u8,
     },
     #[serde(rename_all = "camelCase")]
-    BuildingHalted { nation: u16, building: u32 },
+    BuildingHalted {
+        nation: u16,
+        building: u32,
+        /// `"unpaid"` or `"unpowered"`.
+        cause: &'static str,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementDark { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     DepositExhausted { nation: u16, deposit: u32 },
     #[serde(rename_all = "camelCase")]
@@ -311,9 +365,21 @@ impl From<&GameEvent> for EventWire {
                 building: building.raw(),
                 level: *level,
             },
-            GameEvent::BuildingHalted { nation, building } => Self::BuildingHalted {
+            GameEvent::BuildingHalted {
+                nation,
+                building,
+                cause,
+            } => Self::BuildingHalted {
                 nation: nation.raw(),
                 building: building.raw(),
+                cause: match cause {
+                    HaltCause::Unpaid => "unpaid",
+                    HaltCause::Unpowered => "unpowered",
+                },
+            },
+            GameEvent::SettlementDark { nation, settlement } => Self::SettlementDark {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
             },
             GameEvent::DepositExhausted { nation, deposit } => Self::DepositExhausted {
                 nation: nation.raw(),
@@ -383,15 +449,16 @@ pub struct BuildingLevelWire {
     pub production: BTreeMap<&'static str, u16>,
 }
 
+/// Figures by the names the client knows the resources by, as on the rest of the wire.
+fn named(figures: &BTreeMap<Resource, u16>) -> BTreeMap<&'static str, u16> {
+    figures
+        .iter()
+        .map(|(&resource, &amount)| (resource_name(resource), amount))
+        .collect()
+}
+
 impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
     fn from(value: &BuildingTemplateMeta) -> Self {
-        // resources by the names the client knows them by, as on the rest of the wire
-        let named = |figures: &BTreeMap<Resource, u16>| {
-            figures
-                .iter()
-                .map(|(&resource, &amount)| (resource_name(resource), amount))
-                .collect()
-        };
         Self {
             id: value.id.clone(),
             r#type: value.r#type.clone(),
@@ -427,6 +494,42 @@ pub struct NationWire {
     pub id: u16,
     pub name: String,
     pub resources: Vec<ResourceWire>,
+    /// The viewer's only, like the resources: `null` for a rival.
+    pub grid: Option<GridWire>,
+    pub district_offers: Vec<DistrictOfferWire>,
+}
+
+/// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridWire {
+    pub supply: u32,
+    pub demand: u32,
+    /// How much of `demand` is its settlements'.
+    pub settlements: u32,
+    /// How much the balance changes by once the works under way complete.
+    pub coming: i32,
+    /// The buildings going without, which keep the turn from ending.
+    pub short: Vec<u32>,
+    /// The settlements going without.
+    pub dark: Vec<u32>,
+}
+
+/// A settlement's next district, like `projection::DistrictOfferMeta` in the `core` crate: its
+/// `terms`, or the reason it cannot have one.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictOfferWire {
+    pub settlement: u32,
+    pub terms: Option<DistrictTermsWire>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictTermsWire {
+    pub cost: BTreeMap<&'static str, u16>,
+    pub turns: u16,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -473,6 +576,42 @@ impl From<&NationMeta> for NationWire {
             id: value.id,
             name: value.name.clone(),
             resources: value.resources.iter().map(ResourceWire::from).collect(),
+            grid: value.grid.as_ref().map(GridWire::from),
+            district_offers: value
+                .district_offers
+                .iter()
+                .map(DistrictOfferWire::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&Grid> for GridWire {
+    fn from(value: &Grid) -> Self {
+        Self {
+            supply: value.supply,
+            demand: value.demand,
+            settlements: value.settlements,
+            coming: value.coming,
+            short: value.short.iter().map(|building| building.raw()).collect(),
+            dark: value
+                .dark
+                .iter()
+                .map(|settlement| settlement.raw())
+                .collect(),
+        }
+    }
+}
+
+impl From<&DistrictOfferMeta> for DistrictOfferWire {
+    fn from(value: &DistrictOfferMeta) -> Self {
+        Self {
+            settlement: value.settlement,
+            terms: value.terms.as_ref().ok().map(|terms| DistrictTermsWire {
+                cost: named(&terms.cost),
+                turns: terms.turns,
+            }),
+            refusal: value.terms.as_ref().err().cloned(),
         }
     }
 }

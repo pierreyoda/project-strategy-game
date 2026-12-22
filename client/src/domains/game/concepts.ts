@@ -132,7 +132,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
   water: resource("water", "Drawn for the [[population]] and for farming [[food]]."),
   electricity: resource(
     "electricity",
-    "Powers [[settlement|settlements]] and [[research]]. A [[shortage]] halts production.",
+    "Made and used within the turn, never stored. [[settlement|Settlements]] draw it first, then buildings, the oldest first: in a [[shortage]], the last ones go without.",
   ),
   metals: resource("metals", "Mined from [[deposit|deposits]]; what buildings and units are made of."),
   oil: resource(
@@ -149,7 +149,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     icon: "warning",
     summary: conceptText(
-      "A turn that ends with less than nothing of a resource. Whatever it fed stops: production, growth, reactors.",
+      "Less of a resource than is asked of it. Whatever it fed stops: production, growth, reactors. Short of [[electricity]], a turn does not end until enough is switched off.",
     ),
   },
   supply: {
@@ -179,7 +179,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "settlement",
     summary: conceptText(
-      "Where a [[nation]]'s [[population]] lives and works, from outpost to capital. Draws [[electricity]] every turn.",
+      "Where a [[nation]]'s [[population]] lives and works, from outpost to capital. Draws [[electricity]] every turn, more as it grows; in the dark, works on its districts wait.",
     ),
   },
   "fission-reactor": {

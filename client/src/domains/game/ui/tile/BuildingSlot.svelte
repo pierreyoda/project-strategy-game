@@ -9,9 +9,11 @@
   import { buildingDrawing } from "../../../map/entities";
   import { RESOURCES, formatChange, formatQuantity } from "../../resources";
   import { BuildingState, type ResourceAmounts } from "../../session/protocol";
+  import type { GridEffect } from "../../state/grid";
   import { type SlotFigures, type SlotView, buildingName } from "../../state/tileDetails";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
+  import { effectText } from "../grid/gridText";
 
   /** The socket's hexagon, pointy-top in a 100 × 115.5 box, clockwise from its top corner. */
   const HEX = "50,3 97,30 97,85.5 50,112.5 3,85.5 3,30";
@@ -42,6 +44,10 @@
     /** Order one of the free slot's options, by its template. */
     onBuild?: (template: string) => void;
     onUpgrade?: () => void;
+    /** Lay a district out on the tile, for it to take a building. */
+    onDistrict?: () => void;
+    /** Switch the building on, or off. */
+    onSwitch?: (on: boolean) => void;
     onDemolish?: () => void;
     onCancel?: () => void;
   };
@@ -53,6 +59,8 @@
     figures = {},
     onBuild,
     onUpgrade,
+    onDistrict,
+    onSwitch,
     onDemolish,
     onCancel,
   }: BuildingSlotProps = $props();
@@ -68,8 +76,14 @@
   /** The share done, as the map's construction overlay computes it. */
   const progress = $derived(slot.state === "construction" ? constructionProgress(slot) : 0);
   const options = $derived(figures.options ?? []);
-  const halted = $derived(slot.state === "built" && (slot.building.state & BuildingState.Halted) !== 0);
-  const upgrading = $derived(slot.state === "built" && (slot.building.state & BuildingState.Upgrading) !== 0);
+  const is = (state: number) => slot.state === "built" && (slot.building.state & state) !== 0;
+  const halted = $derived(is(BuildingState.Halted));
+  const upgrading = $derived(is(BuildingState.Upgrading));
+  const off = $derived(is(BuildingState.SwitchedOff));
+  /** It went without electricity last turn, or will next turn. */
+  const unpowered = $derived(is(BuildingState.Unpowered) || figures.short === true);
+  /** Whether it makes nothing next turn, as things stand. */
+  const idle = $derived(halted || off || figures.short === true);
 </script>
 
 {#snippet action(
@@ -87,8 +101,10 @@
         {icon}
         class={extra}
         aria-label={label ? undefined : (unavailable ?? NOT_YET)}
-        disabled>{label}</Button
+        disabled
       >
+        {label}
+      </Button>
     </Tooltip>
   {:else}
     <Button size="sm" {variant} {icon} class={extra} {onclick}>{label}</Button>
@@ -106,6 +122,30 @@
       />
     </span>
   {/each}
+{/snippet}
+
+<!-- what an order does to the electricity, before it is given -->
+{#snippet onGrid(effect: GridEffect | undefined, when: string)}
+  {#if effect}
+    <span class="flex items-center gap-1 text-xs whitespace-nowrap text-fg-subtle tabular-nums">
+      <Icon name="electricity" size="xs" label="Electricity" style="color: var(--color-resource-electricity)" />
+      <span class:text-danger={effect.to < 0}>{effectText(effect)}</span>
+      {when}
+    </span>
+  {/if}
+{/snippet}
+
+{#snippet district(figures: NonNullable<SlotFigures["district"]>, variant: "primary" | "secondary")}
+  <div class="flex items-center gap-2.5 py-1">
+    <div class="flex min-w-0 flex-1 flex-col">
+      <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase">District</b>
+      <span class="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle tabular-nums">
+        {@render amounts(figures.cost, 0)}
+        <span>· {figures.turns} {figures.turns === 1 ? "turn" : "turns"}</span>
+      </span>
+    </div>
+    {@render action("Lay out", undefined, variant, onDistrict)}
+  </div>
 {/snippet}
 
 {#snippet pips(level: number, levels: number)}
@@ -152,6 +192,8 @@
       <div class="absolute inset-0 flex flex-col items-center justify-center">
         {#if slot.state === "free"}
           <Icon name="plus" size="xl" class="text-accent" />
+        {:else if slot.state === "land"}
+          <Icon name="plus" size="xl" class="text-fg-subtle" />
         {:else if slot.state === "construction"}
           <span class="font-display text-[34px] leading-[30px] font-bold text-fg tabular-nums">{slot.turnsLeft}</span>
           <span class="font-display text-[10px] font-semibold tracking-[.12em] text-fg-subtle uppercase">
@@ -172,6 +214,7 @@
       <div class="flex items-center gap-2">
         <b class="font-display text-[17px] font-semibold tracking-wide text-fg uppercase">
           {#if slot.state === "free"}Free slot
+          {:else if slot.state === "land"}No district
           {:else if slot.state === "construction" || slot.state === "built"}{slot.building.name}
           {:else if slot.state === "foreign"}Not yours
           {:else if slot.state === "none"}No slot
@@ -183,7 +226,11 @@
           <Badge tone="accent" size="sm">Under construction</Badge>
         {:else if slot.state === "built"}
           {@render pips(slot.building.level, slot.building.levels)}
-          {#if halted}
+          {#if off}
+            <Badge size="sm">Off</Badge>
+          {:else if unpowered}
+            <Badge tone="danger" size="sm">No power</Badge>
+          {:else if halted}
             <Badge tone="danger" size="sm">Halted</Badge>
           {:else if upgrading}
             <Badge tone="accent" size="sm">Upgrading</Badge>
@@ -197,6 +244,8 @@
       <p class="m-0 text-[13px] leading-[18px] text-fg-muted">
         {#if slot.state === "free"}
           One building fits this tile.
+        {:else if slot.state === "land"}
+          Laid out as a district, this tile takes any building.
         {:else if slot.state === "construction"}
           Level {slot.building.level + 1} under way.{figures.endsTurn
             ? ` Completes at the end of turn ${figures.endsTurn}.`
@@ -215,7 +264,7 @@
     </div>
   </div>
 
-  {#if slot.state === "free" || slot.state === "construction" || slot.state === "built" || slot.state === "foreign"}
+  {#if slot.state === "free" || slot.state === "land" || slot.state === "construction" || slot.state === "built" || slot.state === "foreign"}
     <div
       class="flex flex-col gap-1.5 rounded-tl-cut-md rounded-br-cut-md border border-line bg-surface-sunken p-2 text-sm chamfer"
     >
@@ -231,16 +280,19 @@
               <EntityPortrait sprite={art.sprite} {tint} width={34} height={39} class="shrink-0" />
             {/if}
             <div class="flex min-w-0 flex-1 flex-col">
-              <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase"
-                >{buildingName(option.type)}</b
-              >
+              <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase">
+                {buildingName(option.type)}
+              </b>
               {#if option.cost !== undefined}
                 <span class="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle tabular-nums">
                   {@render amounts(option.cost, 0)}
-                  {#if option.turns !== undefined}<span>· {option.turns} {option.turns === 1 ? "turn" : "turns"}</span
-                    >{/if}
+                  {#if option.turns !== undefined}<span>
+                      · {option.turns}
+                      {option.turns === 1 ? "turn" : "turns"}
+                    </span>{/if}
                 </span>
               {/if}
+              {@render onGrid(option.grid, "once built")}
             </div>
             {#if option.favoured}
               <Badge tone="success" size="sm">{option.favoured}</Badge>
@@ -253,6 +305,14 @@
             )}
           </div>
         {/each}
+        {#if figures.district}
+          {@render district(figures.district, "secondary")}
+        {/if}
+      {:else if slot.state === "land"}
+        <div class="font-display text-[11px] font-semibold tracking-[.08em] text-fg-subtle uppercase">Lay out here</div>
+        {#if figures.district}
+          {@render district(figures.district, "primary")}
+        {/if}
       {:else if slot.state === "construction"}
         <div class="flex justify-between gap-4">
           <span>Turns left</span><span class="num text-fg">{slot.turnsLeft} of {slot.turnsTotal}</span>
@@ -262,29 +322,37 @@
         </div>
         {#if named(figures.spent).length > 0}
           <div class="flex justify-between gap-4">
-            <span>Spent</span><span class="num flex items-center gap-1.5 text-fg"
-              >{@render amounts(figures.spent, 0)}</span
-            >
+            <span>Spent</span><span class="num flex items-center gap-1.5 text-fg">
+              {@render amounts(figures.spent, 0)}
+            </span>
           </div>
         {/if}
         {#if named(figures.refund).length > 0}
           <div class="flex justify-between gap-4">
-            <span>Refund</span><span class="num flex items-center gap-1.5 text-fg"
-              >{@render amounts(figures.refund, 0)}</span
-            >
+            <span>Refund</span><span class="num flex items-center gap-1.5 text-fg">
+              {@render amounts(figures.refund, 0)}
+            </span>
           </div>
         {/if}
         <div class="mt-1 flex">
           {@render action("Cancel", "close", "ghost", onCancel, "text-danger!")}
         </div>
       {:else if slot.state === "built"}
-        {#if halted}
+        {#if off}
+          <p class="m-0 text-xs text-fg-subtle">Switched off: it makes nothing and costs nothing.</p>
+        {:else if figures.short}
+          <p class="m-0 text-xs text-danger">
+            There is not enough electricity for it: the turn ends once enough is switched off.
+          </p>
+        {:else if unpowered}
+          <p class="m-0 text-xs text-danger">It went without electricity last turn.</p>
+        {:else if halted}
           <p class="m-0 text-xs text-danger">Its upkeep could not be paid: it makes nothing until it is.</p>
         {/if}
         {#if named(figures.output).length > 0}
           <div class="flex justify-between gap-4">
             <span>Output</span>
-            <span class={["num flex items-center gap-1.5", halted ? "text-fg-subtle line-through" : "text-success"]}>
+            <span class={["num flex items-center gap-1.5", idle ? "text-fg-subtle line-through" : "text-success"]}>
               {@render amounts(figures.output, 1)} / turn
             </span>
           </div>
@@ -292,7 +360,23 @@
         {#if named(figures.upkeep).length > 0}
           <div class="flex justify-between gap-4">
             <ConceptTerm id="upkeep" {chain} />
-            <span class="num flex items-center gap-1.5 text-danger">{@render amounts(figures.upkeep, -1)} / turn</span>
+            <span class={["num flex items-center gap-1.5", off ? "text-fg-subtle line-through" : "text-danger"]}>
+              {@render amounts(figures.upkeep, -1)} / turn
+            </span>
+          </div>
+        {/if}
+        {#if figures.power}
+          {@const makes = figures.power > 0}
+          <div class="flex justify-between gap-4">
+            <ConceptTerm id="electricity" {chain} />
+            <span
+              class={[
+                "num flex items-center gap-1.5",
+                off || (makes && idle) ? "text-fg-subtle line-through" : makes ? "text-success" : "text-danger",
+              ]}
+            >
+              {@render amounts({ electricity: Math.abs(figures.power) }, makes ? 1 : -1)} / turn
+            </span>
           </div>
         {/if}
         {#if upgrading}
@@ -310,12 +394,15 @@
               {@render amounts(figures.upgrade.cost, 0)}<span>· {figures.upgrade.turns} t</span>
             </span>
           </div>
+          <div class="flex justify-end">{@render onGrid(figures.upgrade.grid, "once finished")}</div>
         {/if}
-        <div class="mt-1 flex items-center gap-1.5">
+        <div class="mt-1 flex flex-wrap items-center gap-1.5">
           {#if !upgrading && slot.building.level < slot.building.levels}
             {@render action(`Level ${slot.building.level + 1}`, "upgrade", "primary", onUpgrade)}
           {/if}
-          {@render action(undefined, "demolish", "ghost", onDemolish, "text-danger!")}
+          {@render action(off ? "Switch on" : "Switch off", "switch", "secondary", onSwitch && (() => onSwitch(off)))}
+          {@render onGrid(figures.switched, "")}
+          {@render action(undefined, "demolish", "ghost", onDemolish, "ml-auto text-danger!")}
         </div>
       {:else if slot.state === "foreign"}
         <div class="flex justify-between gap-4">
@@ -330,9 +417,9 @@
         </div>
         {#if slot.building}
           <div class="flex justify-between gap-4">
-            <span>Their building</span><span class="num text-fg"
-              >{slot.building.name} · {slot.building.level === 0 ? "being built" : `lvl ${slot.building.level}`}</span
-            >
+            <span>Their building</span><span class="num text-fg">
+              {slot.building.name} · {slot.building.level === 0 ? "being built" : `lvl ${slot.building.level}`}
+            </span>
           </div>
         {/if}
       {/if}

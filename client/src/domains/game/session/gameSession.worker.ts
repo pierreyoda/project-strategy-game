@@ -8,6 +8,7 @@ import type {
   ReachableData,
   SettlementsBuffers,
   TurnPhase,
+  TurnRefusal,
   UnitsBuffers,
   WorldDeltaData,
   WorldProjection,
@@ -317,7 +318,11 @@ const flushEvents = (current: Session) => {
 const resolveTurn = async (id: number) => {
   const current = requireSession();
   cancelRequested = false;
-  current.beginTurn();
+  const refusal = current.beginTurn();
+  if (refusal !== undefined) {
+    respond({ type: "turnRefused", id, refusal: JSON.parse(refusal) as TurnRefusal });
+    return;
+  }
 
   for (;;) {
     const step = current.step();

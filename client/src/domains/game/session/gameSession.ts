@@ -7,6 +7,7 @@ import type {
   NewGameSettings,
   ReachableData,
   TurnPhase,
+  TurnRefusal,
   WorldProjection,
 } from "./protocol";
 
@@ -22,7 +23,9 @@ export type GameSessionListener = (notification: GameSessionNotification) => voi
 export type TurnOutcome =
   | { type: "complete"; turn: number; version: number }
   /** Stopped between two phases. Ending the turn again resumes where it stopped. */
-  | { type: "cancelled" };
+  | { type: "cancelled" }
+  /** It never began: the player has something to settle first. */
+  | { type: "refused"; refusal: TurnRefusal };
 
 export type GameSessionHandle = {
   /** Start a new game, replacing the one in progress if any. */
@@ -139,6 +142,9 @@ export const createGameSession = (): GameSessionHandle => {
       const response = await request((id) => ({ type: "endTurn", id }));
       if (response.type === "turnComplete") {
         return { type: "complete", turn: response.turn, version: response.version };
+      }
+      if (response.type === "turnRefused") {
+        return { type: "refused", refusal: response.refusal };
       }
       return response.type === "turnCancelled" ? { type: "cancelled" } : unexpected(response);
     },
