@@ -8,6 +8,7 @@ import {
   BuildingState,
   type ProjectionMeta,
   TileFlags,
+  TileVisibility,
   UNKNOWN_BUILDING_KIND,
   type WorldSnapshotData,
 } from "../session/protocol";
@@ -127,6 +128,54 @@ describe("buildings on the map", () => {
       { id: 0, tile: 0, turnsLeft: 2, turnsTotal: 3 },
       { id: 1, tile: 1, turnsLeft: 1, turnsTotal: 4 },
     ]);
+  });
+});
+
+describe("buildings at work on the map", () => {
+  const { Halted, SwitchedOff, Unpowered } = BuildingState;
+  /** The tiles whose building gives off smoke, for buildings in the given states, one a tile. */
+  const emitting = (states: number[], changes: Partial<WorldSnapshotData> = {}) => {
+    const rows = states.map((state, tile): Parameters<typeof buildings>[number] => [tile, tile % 2, 0, 2, state, 0, 0]);
+    const state = applyProjection(null, {
+      kind: "full",
+      snapshot: { ...snapshot(), buildings: buildings(...rows), ...changes },
+    }).state;
+    return mapEntitiesOf(state)
+      .filter(({ emits }) => emits)
+      .map(({ tile }) => tile);
+  };
+
+  it("are those making something, an upgrade under way or not", () => {
+    expect(emitting([0, Upgrading, UnderConstruction])).toStrictEqual([0, 1]);
+    expect(emitting([Halted, SwitchedOff, Unpowered, Upgrading | Unpowered])).toStrictEqual([]);
+  });
+
+  it("are told of only where the viewer can see", () => {
+    const { Unexplored, Fogged, Visible } = TileVisibility;
+    expect(
+      emitting([0, 0, 0], { visibility: new Uint8Array([Visible, Fogged, Unexplored, Visible, Visible]) }),
+    ).toStrictEqual([0]);
+  });
+
+  it("are not when a counter or a settlement is drawn over them", () => {
+    const at = (tile: number) => ({
+      ids: new Uint32Array([0]),
+      tiles: new Uint32Array([tile]),
+      owners: new Uint16Array([0]),
+    });
+    expect(
+      emitting([0, 0, 0], {
+        settlements: { ...at(0), stages: new Uint8Array([0]) },
+        units: {
+          ...at(1),
+          companies: new Uint8Array([4]),
+          suppressed: new Uint8Array([0]),
+          lost: new Uint8Array([0]),
+          kinds: new Uint8Array([0]),
+          movementLeft: new Uint8Array([2]),
+        },
+      }),
+    ).toStrictEqual([2]);
   });
 });
 

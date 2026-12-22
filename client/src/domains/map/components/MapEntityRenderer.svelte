@@ -7,6 +7,7 @@
     type CompanyState,
     type EntityStrength,
     type MapEntity,
+    SPRITE_FRAME,
     companyRows,
     companyStates,
     entityCoords,
@@ -28,11 +29,10 @@
   const ENTITIES_Z_INDEX = 5;
   /** Corner radius of a token, as a share of its side. */
   const TOKEN_CORNER = 0.2;
-  /** The sprites' frame, in which a counter's card ends at y 835 (see the Units artboard). */
-  const SPRITE_FRAME = { width: 1110, height: 1280 };
   /**
    * A counter's companies, in the sprites' frame: circles of `radius` centred on the card's bottom
-   * edge, half on the card and half over the ground, `gap` apart, the lines wrapping `lineGap` apart.
+   * edge - y 835, see the Units artboard - half on the card and half over the ground, `gap` apart, the
+   * lines wrapping `lineGap` apart.
    */
   const COMPANY_ROW = { y: 835, radius: 46, gap: 12, lineGap: 8 };
   /** The design system's tokens a company is drawn with - `--color-ground`, `--color-line-strong`, `--color-warning` - and its light. */

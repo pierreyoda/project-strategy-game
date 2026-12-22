@@ -71,8 +71,19 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         ]
     );
     let buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
-    let [mine, water_pump, solar_plant] = buildings.as_slice() else {
-        panic!("a mine, a water pump and a solar plant, got {buildings:?}");
+    let [
+        mine,
+        water_pump,
+        solar_plant,
+        oil_well,
+        oil_plant,
+        uranium_mine,
+        fission_reactor,
+        workshop,
+        recycling_plant,
+    ] = buildings.as_slice()
+    else {
+        panic!("nine buildings, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -129,7 +140,42 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
 
     assert_eq!(solar_plant.deposit(), None, "it extracts nothing");
     assert_eq!(solar_plant.max_level(), 3);
-    for template in [mine, water_pump, solar_plant] {
+
+    // what else comes out of the ground, for the plants that burn it
+    for (extractor, id, resource) in [
+        (oil_well, "oil_well", Resource::Oil),
+        (uranium_mine, "uranium_mine", Resource::Uranium),
+    ] {
+        assert_eq!(extractor.r#type(), id);
+        assert_eq!(extractor.deposit(), Some(resource), "it extracts");
+        assert!(extractor.levels().iter().all(|level| {
+            level.production.get(&resource).is_some_and(|&n| n > 0) && level.power_demand() > 0
+        }));
+    }
+    for (plant, id, fuel) in [
+        (oil_plant, "oil_plant", Resource::Oil),
+        (fission_reactor, "fission_reactor", Resource::Uranium),
+    ] {
+        assert_eq!(plant.r#type(), id);
+        assert_eq!(plant.deposit(), None, "it extracts nothing");
+        assert!(plant.levels().iter().all(|level| {
+            level.maintenance.get(&fuel).is_some_and(|&n| n > 0) && level.power_supply() > 0
+        }));
+    }
+    // and what turns electricity into something else
+    for (industry, id, made) in [
+        (workshop, "workshop", Resource::Credits),
+        (recycling_plant, "recycling_plant", Resource::Metals),
+    ] {
+        assert_eq!(industry.r#type(), id);
+        assert_eq!(industry.deposit(), None, "it extracts nothing");
+        assert!(industry.levels().iter().all(|level| {
+            level.production.get(&made).is_some_and(|&n| n > 0) && level.power_demand() > 0
+        }));
+    }
+
+    for template in &buildings {
+        assert_eq!(template.max_level(), 3, "{}", template.r#type());
         let sprites: Vec<&str> = template
             .levels()
             .iter()
@@ -231,7 +277,7 @@ fn test_the_default_scenario_answers_for_every_slot() {
     );
     assert_eq!(setup.capital, "Nation 3 capital");
     let resources = setup.nation.resources();
-    assert_eq!(resources.quantity_of(Resource::Credits), 250);
+    assert_eq!(resources.quantity_of(Resource::Credits), 1000);
     assert_eq!(resources[&Resource::Food].income(), Some(6));
     assert_eq!(setup.nation.power_supply(), 4);
     assert!(

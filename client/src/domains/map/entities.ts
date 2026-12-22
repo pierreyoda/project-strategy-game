@@ -27,6 +27,9 @@ export type EntitySprite = {
   mark?: string;
 };
 
+/** The frame every sprite is drawn in, in pixels: fitted to the hex it stands on, whose centre is its own. */
+export const SPRITE_FRAME = { width: 1110, height: 1280 };
+
 /**
  * The shape standing in for a sprite while hexes are too small on screen to read one.
  *
@@ -60,6 +63,8 @@ export type MapEntity = {
   spent?: boolean;
   /** Whether it is still being built, which fades it as the panels' portraits are. */
   ghost?: boolean;
+  /** Whether it is seen at work, and gives off the smoke, steam or flames its art has a place for. */
+  emits?: boolean;
 };
 
 /**
@@ -124,6 +129,12 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   mine: "Mine",
   water_pump: "Water pump",
   solar_plant: "Solar power plant",
+  oil_well: "Oil well",
+  oil_plant: "Oil-fired plant",
+  uranium_mine: "Uranium mine",
+  fission_reactor: "Fission reactor",
+  workshop: "Workshop",
+  recycling_plant: "Recycling plant",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */

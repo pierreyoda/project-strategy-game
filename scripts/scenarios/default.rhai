@@ -65,6 +65,80 @@ scenario.define_building_template(#{
            maintenance: #{ credits: 10 }, production: #{ electricity: 8 } }
     ]
 });
+// It brings oil up, for a plant to burn.
+scenario.define_building_template(#{
+    id: "oil_well",
+    deposit: "oil",
+    levels: [
+        #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
+           maintenance: #{ credits: 2, electricity: 1 }, production: #{ oil: 4 } },
+        #{ cost: #{ credits: 375, metals: 180 }, turns: 4,
+           maintenance: #{ credits: 3, electricity: 2 }, production: #{ oil: 7 } },
+        #{ cost: #{ credits: 550, metals: 300 }, turns: 5,
+           maintenance: #{ credits: 5, electricity: 3 }, production: #{ oil: 10 } }
+    ]
+});
+// More electricity than the sun gives, for less - as long as there is oil to burn.
+scenario.define_building_template(#{
+    id: "oil_plant",
+    levels: [
+        #{ cost: #{ credits: 350, metals: 180 }, turns: 3,
+           maintenance: #{ credits: 3, oil: 2 }, production: #{ electricity: 5 } },
+        #{ cost: #{ credits: 500, metals: 260 }, turns: 4,
+           maintenance: #{ credits: 4, oil: 4 }, production: #{ electricity: 9 } },
+        #{ cost: #{ credits: 750, metals: 400 }, turns: 5,
+           maintenance: #{ credits: 6, oil: 6 }, production: #{ electricity: 14 } }
+    ]
+});
+// Little comes out of it, and a reactor needs no more.
+scenario.define_building_template(#{
+    id: "uranium_mine",
+    deposit: "uranium",
+    levels: [
+        #{ cost: #{ credits: 400, metals: 200 }, turns: 4,
+           maintenance: #{ credits: 4, electricity: 2 }, production: #{ uranium: 1 } },
+        #{ cost: #{ credits: 600, metals: 300 }, turns: 5,
+           maintenance: #{ credits: 6, electricity: 3 }, production: #{ uranium: 2 } },
+        #{ cost: #{ credits: 900, metals: 450 }, turns: 6,
+           maintenance: #{ credits: 9, electricity: 4 }, production: #{ uranium: 3 } }
+    ]
+});
+// The strongest plant there is, and the longest to build: it burns uranium and boils water off.
+scenario.define_building_template(#{
+    id: "fission_reactor",
+    levels: [
+        #{ cost: #{ credits: 1200, metals: 600 }, turns: 8,
+           maintenance: #{ credits: 12, uranium: 1, water: 2 }, production: #{ electricity: 14 } },
+        #{ cost: #{ credits: 1700, metals: 850 }, turns: 9,
+           maintenance: #{ credits: 16, uranium: 2, water: 3 }, production: #{ electricity: 24 } },
+        #{ cost: #{ credits: 2400, metals: 1200 }, turns: 10,
+           maintenance: #{ credits: 22, uranium: 3, water: 4 }, production: #{ electricity: 36 } }
+    ]
+});
+// It turns metals into goods, and goods into credits.
+scenario.define_building_template(#{
+    id: "workshop",
+    levels: [
+        #{ cost: #{ credits: 300, metals: 150 }, turns: 3,
+           maintenance: #{ metals: 2, electricity: 2 }, production: #{ credits: 12 } },
+        #{ cost: #{ credits: 450, metals: 225 }, turns: 4,
+           maintenance: #{ metals: 4, electricity: 3 }, production: #{ credits: 22 } },
+        #{ cost: #{ credits: 675, metals: 350 }, turns: 5,
+           maintenance: #{ metals: 6, electricity: 4 }, production: #{ credits: 34 } }
+    ]
+});
+// Metals without a deposit: fewer than a mine digs up, but they never run out.
+scenario.define_building_template(#{
+    id: "recycling_plant",
+    levels: [
+        #{ cost: #{ credits: 300, metals: 100 }, turns: 3,
+           maintenance: #{ credits: 4, electricity: 2 }, production: #{ metals: 3 } },
+        #{ cost: #{ credits: 450, metals: 150 }, turns: 4,
+           maintenance: #{ credits: 6, electricity: 3 }, production: #{ metals: 5 } },
+        #{ cost: #{ credits: 675, metals: 225 }, turns: 5,
+           maintenance: #{ credits: 9, electricity: 4 }, production: #{ metals: 8 } }
+    ]
+});
 
 // What a settlement draws of electricity every turn, by its size. It is served before any building
 // but the plants, and cannot be switched off: one left in the dark lays no district out.

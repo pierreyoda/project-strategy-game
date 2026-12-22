@@ -6,14 +6,21 @@ import { ENTITY_SETS, type EntitySet, type EntitySprite } from "./entities";
 /** The frames of every entity set, by set and by frame name. */
 export type EntityTextures = Record<EntitySet, Record<string, Texture>>;
 
+/**
+ * Every frame of a set's sprite sheet. AssetPack splits a set too large for one image over several, each
+ * with a sheet of its own that Pixi loads along with the first and links to it - at the resolution that
+ * needs it only, so that a frame missed here would be missing on some screens and not on others.
+ */
+const sheetTextures = ({ textures, linkedSheets }: Spritesheet): Record<string, Texture> =>
+  Object.assign({}, textures, ...linkedSheets.map((linked) => linked.textures));
+
 /** Load the textures of the entities, from the sprite sheets of their entity sets. */
 export const loadEntityTextures = async (): Promise<EntityTextures> => {
   await initializeAssets();
   await Assets.loadBundle(ENTITY_SETS);
 
   const entries = ENTITY_SETS.map((entitySet) => {
-    const { textures } = Assets.get<Spritesheet>(`entities/${entitySet}`);
-    return [entitySet, textures];
+    return [entitySet, sheetTextures(Assets.get<Spritesheet>(`entities/${entitySet}`))];
   });
   return Object.fromEntries(entries);
 };

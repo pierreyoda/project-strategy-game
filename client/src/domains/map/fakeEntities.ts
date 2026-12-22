@@ -39,7 +39,17 @@ const entityRandom = (tile: number, salt: number): number => {
  * the test bench scatters around. The game itself draws whatever its scripts name (see
  * `buildingDrawing`); the fakes only follow the naming scripts default to, `{type}_{level}`.
  */
-const FAKE_BUILDINGS = ["mine", "solar_plant"] as const;
+const FAKE_BUILDINGS = [
+  "mine",
+  "water_pump",
+  "solar_plant",
+  "oil_well",
+  "oil_plant",
+  "uranium_mine",
+  "fission_reactor",
+  "workshop",
+  "recycling_plant",
+] as const;
 const FAKE_LEVELS = 3;
 
 /**
@@ -61,7 +71,7 @@ export const createFakeEntities = (map: HexMapData, density = 0.05): MapEntity[]
     } else if (roll < 2 * density) {
       const type = FAKE_BUILDINGS[Math.floor(entityRandom(tile, 4) * FAKE_BUILDINGS.length)];
       const level = 1 + Math.floor(entityRandom(tile, 5) * FAKE_LEVELS);
-      entities.push({ id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint });
+      entities.push({ id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint, emits: true });
     } else if (roll >= 2.5 * density) {
       entities.push({
         id: tile,

@@ -8,7 +8,7 @@ import {
   unitDrawing,
 } from "../../map/entities";
 import { nationColor } from "../nations";
-import { BuildingState, TileFlags } from "../session/protocol";
+import { BuildingState, TileFlags, TileVisibility } from "../session/protocol";
 import type { WorldState } from "./worldState";
 
 /**
@@ -42,6 +42,8 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
       ghost: (flags & TileFlags.DistrictWorks) !== 0,
     });
   });
+  // a counter or a settlement is drawn over the building of its tile, chimneys and all
+  const covered = new Set([...world.settlements.values(), ...world.units.values()].map(({ tile }) => tile));
   for (const { id, tile, owner, sprite, level, state } of world.buildings.values()) {
     const drawing = buildingDrawing(sprite, level);
     if (drawing) {
@@ -52,6 +54,8 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         tint: nationColor(owner),
         // still going up: faded, a rival's as much as the viewer's - scaffolding shows from afar
         ghost: (state & BuildingState.UnderConstruction) !== 0,
+        // seen at work: what the viewer last saw of a tile in the fog says nothing of what goes on there
+        emits: (state & IDLE_STATES) === 0 && world.visibility[tile] === TileVisibility.Visible && !covered.has(tile),
       });
     }
   }
@@ -89,6 +93,13 @@ export const constructionsOf = (world: WorldState): MapConstruction[] =>
   [...world.buildings.values()]
     .filter(({ turnsTotal }) => turnsTotal > 0)
     .map(({ id, tile, turnsLeft, turnsTotal }) => ({ id, tile, turnsLeft, turnsTotal }));
+
+/**
+ * What a building makes nothing in. One being upgraded still works at the level it has. A rival's is only
+ * ever known to be going up: that it stopped is not the viewer's to see, so it is drawn as if at work.
+ */
+const IDLE_STATES =
+  BuildingState.UnderConstruction | BuildingState.Halted | BuildingState.SwitchedOff | BuildingState.Unpowered;
 
 /** Keep the sets' entity ids apart: each is a dense index from 0 in the simulation, a tile's for a district. */
 const BUILDING_ID_OFFSET = 1 << 24;

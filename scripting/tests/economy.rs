@@ -95,6 +95,20 @@ fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
 /// a plant is built in 1 for 300, upkeep 1; a district is laid out in 1 for 100. A mine draws `draw`
 /// electricity per level, a plant makes 2, and the scripted nation has `base` without one.
 fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u16) -> Game {
+    game_offering(credits, deposit, laid_out, draw, base, vec![], None)
+}
+
+/// `powered_game` whose scenario offers `more` buildings, the scripted nation holding 100 of a
+/// resource and making `income` of it every turn.
+fn game_offering(
+    credits: u16,
+    deposit: bool,
+    laid_out: bool,
+    draw: u16,
+    base: u16,
+    more: Vec<BuildingTemplate>,
+    income: Option<(Resource, u16)>,
+) -> Game {
     let shape = RectangularHexMapShape::new(12, 10);
     let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
     for coords in shape.coords() {
@@ -124,6 +138,9 @@ fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u1
         None,
         vec![level(300, 1, 1, (Resource::Electricity, 2))],
     ));
+    for template in more {
+        world.register_building_template(template);
+    }
 
     let player = world.register_nation(Nation::new(
         SimulationID::new_abstract_id("player"),
@@ -166,6 +183,10 @@ fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u1
     let nation = gate.nation_mut(ai).unwrap();
     nation.set_power_supply(base);
     nation.resources_mut().replenish(Resource::Credits, credits);
+    if let Some((resource, income)) = income {
+        nation.resources_mut().replenish(resource, 100);
+        nation.resources_mut().set_income(resource, income);
+    }
 
     world.register_unit_template(scout);
     world.set_district_rules(Box::new(FlatDistricts));
@@ -360,6 +381,99 @@ fn test_it_builds_a_mine_it_can_power_without_holding_any_electricity() {
         orders_over(&mut session, ai, 4),
         ["construct mine", "construct plant", "upgrade mine"]
     );
+}
+
+fn on_a_district(id: &str, level: BuildingLevel) -> BuildingTemplate {
+    BuildingTemplate::new(
+        SimulationID::new_abstract_id(id),
+        id.to_string(),
+        None,
+        vec![level],
+    )
+}
+
+/// A workshop and a recycling plant, built in a turn for 100 credits and drawing 1 electricity each.
+fn industries() -> Vec<BuildingTemplate> {
+    vec![
+        on_a_district(
+            "workshop",
+            drawing(1, level(100, 1, 1, (Resource::Credits, 5))),
+        ),
+        on_a_district(
+            "recycling_plant",
+            drawing(1, level(100, 1, 1, (Resource::Metals, 3))),
+        ),
+    ]
+}
+
+/// A plant burning 2 oil a turn for 5 electricity, built in a turn for 300 credits: a better one than
+/// the plant every game here offers.
+fn oil_plant() -> BuildingTemplate {
+    let mut level = level(300, 1, 1, (Resource::Electricity, 5));
+    level.maintenance.insert(Resource::Oil, 2);
+    on_a_district("oil_plant", level)
+}
+
+#[test]
+fn test_with_electricity_to_spare_it_builds_what_uses_it_what_earns_credits_first() {
+    let Game {
+        mut session, ai, ..
+    } = game_offering(10_000, false, true, 0, 2, industries(), None);
+    // and a plant only once there is none left for the next one
+    assert_eq!(
+        orders_over(&mut session, ai, 4),
+        [
+            "construct workshop",
+            "construct recycling_plant",
+            "construct plant",
+            "construct workshop"
+        ]
+    );
+}
+
+#[test]
+fn test_it_builds_one_of_each_before_it_raises_any() {
+    let Game {
+        mut session, ai, ..
+    } = game_offering(10_000, true, true, 1, 10, industries(), None);
+    // the mine takes two turns
+    assert_eq!(
+        orders_over(&mut session, ai, 5),
+        [
+            "construct mine",
+            "construct workshop",
+            "construct recycling_plant",
+            "upgrade mine"
+        ]
+    );
+}
+
+#[test]
+fn test_short_of_electricity_it_builds_a_plant_first() {
+    let Game {
+        mut session, ai, ..
+    } = game_offering(10_000, false, true, 0, 0, industries(), None);
+    assert_eq!(
+        orders_over(&mut session, ai, 2),
+        ["construct plant", "construct workshop"]
+    );
+}
+
+#[test]
+fn test_it_builds_the_strongest_plant_its_income_can_feed() {
+    for (oil, plant) in [
+        (None, "construct plant"),
+        // it would burn what is in stock, then go out
+        (Some((Resource::Oil, 1)), "construct plant"),
+        (Some((Resource::Oil, 2)), "construct oil_plant"),
+    ] {
+        let mut offered = industries();
+        offered.push(oil_plant());
+        let Game {
+            mut session, ai, ..
+        } = game_offering(10_000, false, true, 0, 0, offered, oil);
+        assert_eq!(orders_over(&mut session, ai, 1), [plant], "{oil:?}");
+    }
 }
 
 #[test]

@@ -7,6 +7,7 @@
   import DepositRenderer from "../../map/components/DepositRenderer.svelte";
   import HexMapRenderer from "../../map/components/HexMapRenderer.svelte";
   import MapEntityRenderer from "../../map/components/MapEntityRenderer.svelte";
+  import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
   import TileConstructionTurnsOverlay from "../../map/components/TileConstructionTurnsOverlay.svelte";
   import type { MapConstruction } from "../../map/constructions";
@@ -80,7 +81,7 @@
     focusTile?: number | null;
     /**
      * How the map is looked at. Any lens greys the ground; the resource lens also dims what stands on
-     * it and draws the deposits as chips, the political lens draws who holds what.
+     * it, stills its smoke and draws the deposits as chips, the political lens draws who holds what.
      */
     lens?: Lens;
   };
@@ -264,6 +265,7 @@
     />
     <DepositRenderer {pixi} {map} {layout} {deposits} {muted} hidden={resourceLens} />
     <MapEntityRenderer {pixi} {map} {layout} {entities} dimmed={resourceLens} />
+    <MapParticleRenderer {pixi} {map} {layout} {entities} hidden={resourceLens} />
     <TileConstructionTurnsOverlay {pixi} {map} {layout} {constructions} dimmed={resourceLens} />
     {#if world}
       <WorldOverlayRenderer
