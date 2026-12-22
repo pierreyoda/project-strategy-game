@@ -30,6 +30,7 @@ const meta: ProjectionMeta = {
   viewer: 0,
   activeNation: 0,
   nations: [],
+  settlements: [],
   buildingTemplates: [
     { id: "mine", type: "mine", deposit: "metals", levels: [level("mine_1"), level("mine_2"), level("mine_2")] },
   ],

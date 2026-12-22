@@ -275,7 +275,9 @@ fn test_the_default_scenario_answers_for_every_slot() {
         setup.nation.definition(),
         &SimulationID::new_abstract_id("nation_2")
     );
-    assert_eq!(setup.capital, "Nation 3 capital");
+    assert_eq!(setup.capital, "Highwater");
+    let crowded = scenario.nation(20).expect("more slots than names");
+    assert_eq!(crowded.capital, "Nation 21 capital");
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
     assert_eq!(resources[&Resource::Food].income(), Some(6));

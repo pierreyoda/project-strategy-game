@@ -100,7 +100,7 @@ impl Grid {
 }
 
 /// Something a nation's turn settles the electricity of.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Consumer {
     Building(BuildingId),
     Settlement(SettlementId),

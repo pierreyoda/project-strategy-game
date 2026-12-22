@@ -1,145 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { TerrainKind } from "../../map/terrain";
-import { Vegetation } from "../../map/vegetation";
-import { RESOURCES } from "../resources";
-import {
-  type BuildingLevelMeta,
-  BuildingState,
-  type DistrictOffer,
-  type GridMeta,
-  type ProjectionMeta,
-  type ResourceAmounts,
-  TileFlags,
-  type WorldSnapshotData,
-} from "../session/protocol";
+import { BuildingState, type DistrictOffer, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
-import { slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
-import { applyProjection } from "./worldState";
-
-const VIEWER = 0;
-const RIVAL = 1;
-const NOBODY = 0xffff;
-
-const level = (
-  cost: ResourceAmounts,
-  turns: number,
-  production: ResourceAmounts,
-  electricity?: number,
-): BuildingLevelMeta => ({
-  sprite: "",
-  cost,
-  turns,
-  maintenance: electricity ? { credits: turns, electricity } : { credits: turns },
-  production,
-});
-
-/** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
-const meta: ProjectionMeta = {
-  version: 1,
-  turn: 5,
-  viewer: VIEWER,
-  activeNation: VIEWER,
-  nations: [],
-  buildingTemplates: [
-    {
-      id: "mine",
-      type: "mine",
-      deposit: "metals",
-      levels: [level({ credits: 200 }, 3, { metals: 5 }, 1), level({ credits: 300 }, 4, { metals: 8 }, 3)],
-    },
-    { id: "plant", type: "plant", deposit: null, levels: [level({ metals: 50 }, 2, { electricity: 3 })] },
-  ],
-  unitTemplates: [],
-};
-
-type Tile = {
-  terrain?: TerrainKind;
-  owner?: number;
-  /** `[resource, level]` of the deposit on it. */
-  deposit?: [(typeof RESOURCES)[number], number];
-  /** `[kind, level, state, turnsLeft, turnsTotal]` of the building on it. */
-  building?: [number, number, number, number, number];
-  district?: "laid out" | "under way";
-  /** Whether a settlement of the owner's stands on it, numbered by its tile. */
-  settlement?: boolean;
-};
-
-const flagsOf = ({ deposit, district }: Tile) =>
-  (deposit ? TileFlags.Deposit : 0) |
-  (district ? TileFlags.District : 0) |
-  (district === "under way" ? TileFlags.DistrictWorks : 0);
-
-/** A one-row world of the given tiles, the viewer's settlements offering `districtOffers`. */
-const worldOffering = (districtOffers: DistrictOffer[], ...tiles: Tile[]) =>
-  worldOf({ districtOffers, grid: NO_GRID }, ...tiles);
-
-/** A one-row world of the given tiles, every one of them in sight, with what the viewer is told of its own nation. */
-const worldOf = (viewer: { districtOffers: DistrictOffer[]; grid: GridMeta }, ...tiles: Tile[]) => {
-  const columns = tiles.length;
-  const settled = tiles.flatMap((tile, index) => (tile.settlement ? [{ index, owner: tile.owner ?? NOBODY }] : []));
-  const built = tiles.flatMap((tile, index) => (tile.building ? [{ index, row: tile.building }] : []));
-  const mined = tiles.flatMap((tile, index) => (tile.deposit ? [{ index, row: tile.deposit }] : []));
-  const snapshot: WorldSnapshotData = {
-    meta: { ...meta, nations: [{ id: VIEWER, name: "Viewer", resources: [], ...viewer }] },
-    columns,
-    rows: 1,
-    terrain: new Uint8Array(tiles.map(({ terrain = TerrainKind.Flat }) => terrain)),
-    vegetation: new Uint8Array(columns).fill(Vegetation.None),
-    elevations: new Int16Array(columns),
-    visibility: new Uint8Array(columns).fill(2),
-    tileOwner: new Uint16Array(tiles.map(({ owner = NOBODY }) => owner)),
-    tileSphere: new Uint16Array(columns).fill(NOBODY),
-    tileFlags: new Uint8Array(tiles.map(flagsOf)),
-    units: {
-      ids: new Uint32Array(),
-      tiles: new Uint32Array(),
-      owners: new Uint16Array(),
-      companies: new Uint8Array(),
-      suppressed: new Uint8Array(),
-      lost: new Uint8Array(),
-      kinds: new Uint8Array(),
-      movementLeft: new Uint8Array(),
-    },
-    settlements: {
-      ids: new Uint32Array(settled.map(({ index }) => index)),
-      tiles: new Uint32Array(settled.map(({ index }) => index)),
-      owners: new Uint16Array(settled.map(({ owner }) => owner)),
-      stages: new Uint8Array(settled.length),
-    },
-    buildings: {
-      ids: new Uint32Array(built.map((_, id) => id)),
-      tiles: new Uint32Array(built.map(({ index }) => index)),
-      owners: new Uint16Array(built.map(({ index }) => tiles[index].owner ?? NOBODY)),
-      kinds: new Uint8Array(built.map(({ row: [kind] }) => kind)),
-      levels: new Uint8Array(built.map(({ row: [, buildingLevel] }) => buildingLevel)),
-      states: new Uint8Array(built.map(({ row: [, , state] }) => state)),
-      turnsLeft: new Uint16Array(built.map(({ row: [, , , turnsLeft] }) => turnsLeft)),
-      turnsTotal: new Uint16Array(built.map(({ row: [, , , , turnsTotal] }) => turnsTotal)),
-    },
-    deposits: {
-      ids: new Uint32Array(mined.map((_, id) => id)),
-      tiles: new Uint32Array(mined.map(({ index }) => index)),
-      resources: new Uint8Array(mined.map(({ row: [resource] }) => RESOURCES.indexOf(resource))),
-      levels: new Uint8Array(mined.map(({ row: [, depositLevel] }) => depositLevel)),
-      quantities: new Uint16Array(mined.map(({ row: [, depositLevel] }) => depositLevel * 100)),
-      recharges: new Uint16Array(mined.length),
-      turnsLeft: new Uint16Array(mined.length).fill(0xffff),
-    },
-  };
-  return applyProjection(null, { kind: "full", snapshot }).state;
-};
+import { MINE, PLANT, RIVAL, type TestTile, VIEWER, worldOf } from "./testWorld";
+import { settlementGroundOf, slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
 
 /** The slot of a world's only tile, and its figures, with `grid` for the viewer's electricity. */
-const slotOfOnly = (tile: Tile, grid = NO_GRID) => {
-  const state = worldOf({ districtOffers: [], grid }, tile);
+const slotOfOnly = (tile: TestTile, grid = NO_GRID) => {
+  const state = worldOf(1, { grid }, [tile]);
   const details = tileDetailsOf(state, 0);
   const slot = slotOf(details, VIEWER);
   return { slot, figures: slotFiguresOf(state, details, slot) };
 };
 
-const MINE = 0;
-const PLANT = 1;
 const { UnderConstruction, Upgrading, Halted, SwitchedOff, Unpowered } = BuildingState;
 
 describe("a tile's building slot", () => {
@@ -163,10 +37,7 @@ describe("a tile's building slot", () => {
     });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 2] }).slot).toStrictEqual({ state: "free" });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 0] }).slot.state, "run dry").toBe("none");
-    expect(slotOfOnly({ owner: VIEWER, district: "under way", deposit: ["metals", 2] }).slot).toStrictEqual({
-      state: "none",
-      reason: "A district is being laid out here: it takes a building once it is done.",
-    });
+    expect(slotOfOnly({ owner: VIEWER, district: "under way", deposit: ["metals", 2] }).slot.state).toBe("laying");
   });
 
   it("shows works under way from the building's state, built otherwise", () => {
@@ -185,10 +56,11 @@ describe("land without a district", () => {
   const OFFER: DistrictOffer = { settlement: 0, terms: TERMS, refusal: null };
 
   /** The slot of `tile`, `distance` tiles east of a settlement of the viewer's with `offers`. */
-  const slotNear = (offers: DistrictOffer[], distance: number, tile: Tile) => {
-    const between: Tile[] = Array.from({ length: distance - 1 }, () => ({ owner: VIEWER }));
+  const slotNear = (offers: DistrictOffer[], distance: number, tile: TestTile) => {
+    const between: TestTile[] = Array.from({ length: distance - 1 }, () => ({ owner: VIEWER }));
     // room enough east of the tile for the map not to bring it next to the settlement by wrapping round
-    const state = worldOffering(offers, { owner: VIEWER, settlement: true }, ...between, tile, {}, {}, {});
+    const row = [{ owner: VIEWER, settlement: true }, ...between, tile, {}, {}, {}];
+    const state = worldOf(row.length, { districtOffers: offers }, row);
     const details = tileDetailsOf(state, distance);
     const slot = slotOf(details, VIEWER);
     return { slot, figures: slotFiguresOf(state, details, slot) };
@@ -223,8 +95,8 @@ describe("land without a district", () => {
 });
 
 describe("a free slot's options", () => {
-  const options = (tile: Tile, grid = NO_GRID) => slotOfOnly({ owner: VIEWER, ...tile }, grid).figures.options;
-  const templates = (tile: Tile) => options(tile)?.map(({ template }) => template);
+  const options = (tile: TestTile, grid = NO_GRID) => slotOfOnly({ owner: VIEWER, ...tile }, grid).figures.options;
+  const templates = (tile: TestTile) => options(tile)?.map(({ template }) => template);
 
   it("offer an extractor on a deposit of what it extracts, favoured, with its first level's cost", () => {
     expect(options({ deposit: ["metals", 2], district: "laid out" })).toStrictEqual([
@@ -235,6 +107,8 @@ describe("a free slot's options", () => {
         cost: { credits: 200 },
         turns: 3,
         favoured: "Deposit",
+        output: { metals: 5 },
+        upkeep: { credits: 3 },
         grid: { from: 0, to: -1 },
       },
       {
@@ -244,6 +118,8 @@ describe("a free slot's options", () => {
         cost: { metals: 50 },
         turns: 2,
         favoured: undefined,
+        output: {},
+        upkeep: { credits: 2 },
         grid: { from: 0, to: 3 },
       },
     ]);
@@ -278,7 +154,14 @@ describe("a building's figures", () => {
       power: -1,
       short: false,
       switched: { from: 0, to: 1 },
-      upgrade: { cost: { credits: 300 }, turns: 4, grid: { from: 0, to: -2 } },
+      upgrade: {
+        cost: { credits: 300 },
+        turns: 4,
+        output: { metals: 8 },
+        upkeep: { credits: 4 },
+        power: -3,
+        grid: { from: 0, to: -2 },
+      },
       spent: undefined,
       endsTurn: undefined,
     });
@@ -313,5 +196,69 @@ describe("a building's figures", () => {
     expect(mine(Halted).figures.switched).toBeUndefined();
     // its ID is 0, the first of the only tile's
     expect(mine(0, { ...grid, short: [0] }).figures.short).toBe(true);
+  });
+});
+
+describe("the settlement a tile goes with", () => {
+  /** One of the viewer's settlements, on `tile`, with districts laid out on others. */
+  const settled = (tile: number, name: string, districts: number[] = [], buildings: number[] = []): SettlementMeta => ({
+    id: tile,
+    name,
+    holdings: {
+      districts: districts.map((district) => ({ tile: district, turnsLeft: 0, turnsTotal: 0 })),
+      own: { electricity: -1 },
+      buildings: buildings.map((id) => ({ id, changes: {} })),
+    },
+  });
+  const land: TestTile = { owner: VIEWER };
+  const seat: TestTile = { owner: VIEWER, settlement: true };
+
+  it("is the one on it, the one its district belongs to, or the one it lies next to", () => {
+    const tiles = [seat, land, { owner: VIEWER, district: "laid out" as const }, land, land, land];
+    // the row wraps around: the last tile is next to the first
+    const world = worldOf(6, { settlements: [settled(0, "Landfall", [1])] }, tiles);
+    expect(settlementGroundOf(world, 0)).toStrictEqual({ settlement: 0, name: "Landfall", as: "seat" });
+    expect(settlementGroundOf(world, 1)).toStrictEqual({ settlement: 0, name: "Landfall", as: "district" });
+    expect(settlementGroundOf(world, 5)).toStrictEqual({ settlement: 0, name: "Landfall", as: "land" });
+    expect(settlementGroundOf(world, 3), "too far").toBeNull();
+  });
+
+  it("is, of two next to it, the one the simulation gives what stands there to", () => {
+    const row = (between: TestTile, second: SettlementMeta) =>
+      worldOf(6, { settlements: [settled(0, "Landfall"), second] }, [seat, between, seat, land, land, land]);
+    const mine: TestTile = { owner: VIEWER, deposit: ["metals", 2], building: [MINE, 1, 0, 0, 0] };
+
+    expect(settlementGroundOf(row(land, settled(2, "Meridian")), 1)?.name, "the first of the two").toBe("Landfall");
+    expect(settlementGroundOf(row(land, settled(2, "Meridian", [1])), 1)?.name, "its district").toBe("Meridian");
+    expect(settlementGroundOf(row(mine, settled(2, "Meridian", [], [0])), 1)?.name, "its mine").toBe("Meridian");
+  });
+
+  it("is never a rival's, which is only named where it stands", () => {
+    const rivals = { id: 0, name: "Meridian", holdings: null };
+    const world = worldOf(4, { settlements: [rivals] }, [{ owner: RIVAL, settlement: true }, land, land, land]);
+    expect(settlementGroundOf(world, 0)).toBeNull();
+    expect(settlementGroundOf(world, 1)).toBeNull();
+    const details = tileDetailsOf(world, 0);
+    expect(details.settlement).toStrictEqual({ id: 0, name: "Meridian", stage: 0 });
+    expect(slotFiguresOf(world, details, slotOf(details, VIEWER))).toStrictEqual({});
+  });
+
+  it("tells how long a district of its own still takes, and what the settlement itself comes to", () => {
+    const landfall = settled(0, "Landfall");
+    landfall.holdings!.districts = [{ tile: 1, turnsLeft: 2, turnsTotal: 3 }];
+    const offer: DistrictOffer = { settlement: 0, terms: { cost: { credits: 150 }, turns: 2 }, refusal: null };
+    const world = worldOf(
+      4,
+      { settlements: [landfall], districtOffers: [offer], grid: { ...NO_GRID, demand: 1, settlements: 1, dark: [0] } },
+      [seat, { owner: VIEWER, district: "under way" }, land, land],
+    );
+    const at = (index: number) => {
+      const details = tileDetailsOf(world, index);
+      const slot = slotOf(details, VIEWER);
+      return { slot, figures: slotFiguresOf(world, details, slot) };
+    };
+    // turn 5: this turn and the next
+    expect(at(1)).toStrictEqual({ slot: { state: "laying", turnsLeft: 2, turnsTotal: 3 }, figures: { endsTurn: 6 } });
+    expect(at(0).figures.holding).toStrictEqual({ own: { electricity: -1 }, dark: true, nextDistrict: offer });
   });
 });

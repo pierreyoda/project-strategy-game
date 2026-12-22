@@ -1,11 +1,11 @@
 import { TerrainKind } from "../../../map/terrain";
 import { nationColor } from "../../nations";
 import { TileVisibility } from "../../session/protocol";
-import type { SlotFigures, TileDetails, TileNation } from "../../state/tileDetails";
+import type { SlotFigures, SlotOption, TileBuilding, TileDetails, TileNation } from "../../state/tileDetails";
 
-/** Tiles for the stories, as the UI kit's Tile focus board draws them. */
+/** Tiles for the stories, as the UI kit's Tile inspector board draws them. */
 
-export const YOU: TileNation = { nation: 0, name: "Landfall", color: nationColor(0) };
+export const YOU: TileNation = { nation: 0, name: "Nation 1", color: nationColor(0) };
 export const RIVAL: TileNation = { nation: 1, name: "Nation 2", color: nationColor(1) };
 
 /** The board's tile: hills with a level 2 mine, every row the projection does not carry yet filled in. */
@@ -19,6 +19,7 @@ export const HILLS: TileDetails = {
   owner: YOU,
   sphere: YOU,
   settlement: null,
+  ground: null,
   supplyNode: true,
   infrastructure: true,
   hasDeposit: true,
@@ -38,7 +39,7 @@ export const HILLS: TileDetails = {
   },
   movementCost: 2,
   defense: 0.25,
-  deposit: { resource: "metals", left: 340, turnsLeft: 113 },
+  deposit: { resource: "metals", left: 340, level: 2, turnsLeft: 43 },
   yields: { metals: 3 },
 };
 
@@ -53,6 +54,7 @@ export const SPARSE: TileDetails = {
   owner: null,
   sphere: YOU,
   settlement: null,
+  ground: null,
   supplyNode: false,
   infrastructure: false,
   hasDeposit: false,
@@ -61,32 +63,99 @@ export const SPARSE: TileDetails = {
   building: null,
 };
 
+/** The nation's own flat land next to its capital, with nothing on it. */
+export const PLOT: TileDetails = {
+  ...SPARSE,
+  coords: { col: 16, row: 9 },
+  visibility: TileVisibility.Visible,
+  owner: YOU,
+  ground: { settlement: 0, name: "Landfall", as: "land" },
+};
+
+/** A building as the panels get it, with nothing under way unless the story says otherwise. */
+export const building = (
+  type: string,
+  name: string,
+  level: number,
+  overrides: Partial<TileBuilding> = {},
+): TileBuilding => ({
+  id: 0,
+  template: type,
+  type,
+  name,
+  level,
+  sprite: `${type}_${Math.max(level, 1)}`,
+  levels: 3,
+  state: 0,
+  turnsLeft: 0,
+  turnsTotal: 0,
+  ...overrides,
+});
+
+const option = (
+  type: string,
+  figures: Pick<SlotOption, "cost" | "turns" | "output" | "upkeep" | "grid" | "favoured">,
+): SlotOption => ({ template: type, type, sprite: `${type}_1`, ...figures });
+
+export const MINE_OPTION = option("mine", {
+  cost: { credits: 200, metals: 100 },
+  turns: 3,
+  favoured: "Deposit",
+  output: { metals: 5 },
+  upkeep: { credits: 2 },
+  grid: { from: 2, to: 1 },
+});
+
+/** What a district takes, as in the default scenario. */
+export const DISTRICT_OPTIONS: SlotOption[] = [
+  option("solar_plant", {
+    cost: { credits: 500, metals: 250 },
+    turns: 4,
+    upkeep: { credits: 2 },
+    grid: { from: 2, to: 5 },
+  }),
+  option("oil_plant", {
+    cost: { credits: 350, metals: 200 },
+    turns: 3,
+    upkeep: { credits: 3, oil: 2 },
+    grid: { from: 2, to: 8 },
+  }),
+  option("fission_reactor", {
+    cost: { credits: 1200, metals: 600 },
+    turns: 8,
+    upkeep: { credits: 12, water: 4, uranium: 1 },
+    grid: { from: 2, to: 22 },
+  }),
+  option("workshop", {
+    cost: { credits: 250, metals: 120 },
+    turns: 3,
+    output: { credits: 12 },
+    upkeep: { metals: 2 },
+    grid: { from: 2, to: 0 },
+  }),
+  option("recycling_plant", {
+    cost: { credits: 300, metals: 100 },
+    turns: 3,
+    output: { metals: 3 },
+    upkeep: { credits: 3 },
+    grid: { from: 2, to: -1 },
+  }),
+];
+
+export const DISTRICT_TERMS = { settlement: 0, cost: { credits: 150, metals: 60 }, turns: 2 };
+
+/** A level 2 mine's. */
 export const FIGURES: SlotFigures = {
-  options: [
-    {
-      template: "mine",
-      type: "mine",
-      sprite: "mine_1",
-      cost: { credits: 200, metals: 100 },
-      turns: 3,
-      favoured: "Deposit",
-      grid: { from: 2, to: -1 },
-    },
-    {
-      template: "solar_plant",
-      type: "solar_plant",
-      sprite: "solar_plant_1",
-      cost: { credits: 500, metals: 250 },
-      turns: 4,
-      grid: { from: 2, to: 5 },
-    },
-  ],
   output: { metals: 8 },
   upkeep: { credits: 3 },
   power: -2,
   switched: { from: 2, to: 4 },
-  upgrade: { cost: { credits: 450, metals: 250 }, turns: 5, grid: { from: 2, to: 1 } },
-  spent: { credits: 200, metals: 100 },
-  refund: { credits: 100, metals: 50 },
-  endsTurn: 44,
+  upgrade: {
+    cost: { credits: 450, metals: 250 },
+    turns: 5,
+    output: { metals: 12 },
+    upkeep: { credits: 5 },
+    power: -3,
+    grid: { from: 2, to: 1 },
+  },
 };

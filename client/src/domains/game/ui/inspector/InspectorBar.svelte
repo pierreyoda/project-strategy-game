@@ -1,0 +1,247 @@
+<script lang="ts" module>
+  import Button from "../../../../shared/ui/Button.svelte";
+  import Icon from "../../../../shared/ui/Icon.svelte";
+  import { RESOURCE_NAMES, formatChange, formatQuantity } from "../../resources";
+  import { DEPOSIT_LEVELS, TileVisibility } from "../../session/protocol";
+  import { type SlotFigures, type SlotView, type TileDetails, isWater } from "../../state/tileDetails";
+  import { type Choice, choicesOf } from "../building/choices";
+  import Pips from "../building/Pips.svelte";
+  import type { ConceptChain } from "../concepts/chain.svelte";
+  import ConceptTerm from "../concepts/ConceptTerm.svelte";
+  import TileHex from "../tile/TileHex.svelte";
+  import { depositText, ownershipColor, ownershipText } from "../tile/tileText";
+  import BuildingChoices from "./BuildingChoices.svelte";
+  import BuildingPart from "./BuildingPart.svelte";
+
+  /** How many choices fit in the bar itself; any more open as a tray above it. */
+  const CHOICES_IN_BAR = 3;
+
+  /**
+   * Whether the building part has anything to say: on water or on nobody's land nothing can be built, which
+   * goes without saying, and so does a rival's empty tile.
+   */
+  const hasBuildingPart = (details: TileDetails, slot: SlotView, viewer: number): boolean => {
+    switch (slot.state) {
+      case "foreign":
+        return slot.building !== null;
+      case "none":
+        return details.terrain === null || (details.owner?.nation === viewer && !isWater(details.terrain));
+      default:
+        return true;
+    }
+  };
+</script>
+
+<script lang="ts">
+  type InspectorBarProps = {
+    details: TileDetails;
+    slot: SlotView;
+    figures?: SlotFigures;
+    /** The nation being played: "yours", and whose orders these are. */
+    viewer: number;
+    /** The colour of the viewer's nation, for the marks of its buildings. */
+    tint: number;
+    chain?: ConceptChain;
+    /** Why no order can be given, as the buttons' tooltip; `null` lets them be. */
+    unavailable?: string | null;
+    /** Order a building on the tile, by its template. */
+    onBuild?: (template: string) => void;
+    /** Have the settlement next to the tile lay a district out on it. */
+    onDistrict?: () => void;
+    /** Order the next level of the tile's building. */
+    onUpgrade?: () => void;
+    /** Switch the tile's building on, or off. */
+    onSwitch?: (on: boolean) => void;
+    /** Open the settlement of the viewer's the tile goes with. */
+    onOpen?: (settlement: number) => void;
+    onClose: () => void;
+  };
+  const {
+    details,
+    slot,
+    figures = {},
+    viewer,
+    tint,
+    chain,
+    unavailable = null,
+    onBuild,
+    onDistrict,
+    onUpgrade,
+    onSwitch,
+    onOpen,
+    onClose,
+  }: InspectorBarProps = $props();
+
+  const ownership = $derived(ownershipText(details, viewer));
+  const choices = $derived(slot.state === "free" || slot.state === "land" ? choicesOf(figures) : []);
+  /** The settlement to open from here, if any. */
+  const opens = $derived(onOpen ? details.ground : null);
+  const inTray = $derived(choices.length > CHOICES_IN_BAR);
+
+  const choose = ({ order }: Choice) => (order === "district" ? onDistrict?.() : onBuild?.(order.template));
+</script>
+
+{#snippet fact(label: string, value: string, tone = "")}
+  <div class="flex flex-col gap-0.5">
+    <span class="label">{label}</span>
+    <b class={["font-display text-base leading-5 font-semibold whitespace-nowrap tabular-nums", tone]}>{value}</b>
+  </div>
+{/snippet}
+
+<!--
+  Everything known of the tile the player clicked, on one line along the bottom of the map, and the orders it
+  takes: one click each, the map whole behind it.
+-->
+<div class="flex max-w-310 min-w-0 flex-col items-center gap-2">
+  {#if inTray}
+    <div class="glass flex w-full flex-wrap items-center gap-2 p-2">
+      <BuildingChoices {choices} {tint} {unavailable} onChoose={choose} />
+    </div>
+  {/if}
+
+  <section class="bar glass" aria-label="Tile {details.coords.col}, {details.coords.row}">
+    <div class="part">
+      <TileHex {details} {tint} width={48} />
+      <div class="flex min-w-0 flex-col gap-px">
+        <h2 class="m-0 font-display text-xl leading-[22px] font-bold tracking-wide uppercase">{details.terrainName}</h2>
+        <div class="text-xs text-fg-subtle tabular-nums">
+          Tile {details.coords.col}, {details.coords.row}
+          {#if details.visibility === TileVisibility.Fogged}
+            · <ConceptTerm id="fog-of-war" text="as last seen" {chain} />
+          {/if}
+        </div>
+        {#if ownership}
+          <div class="flex items-center gap-1.5 text-xs text-fg-subtle">
+            <i class="inline-block size-[9px] shrink-0 rounded-[2px]" style:background={ownershipColor(details)}></i>
+            {ownership}
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    {#if details.terrain !== null}
+      <div class="part gap-5!">
+        {@render fact("Elevation", `${formatQuantity(details.elevation)} m`)}
+        {#if details.movementCost !== undefined}
+          {@render fact("Move", String(details.movementCost))}
+        {/if}
+        {#if details.defense !== undefined}
+          {@render fact(
+            "Defense",
+            `${formatChange(Math.round(details.defense * 100))}%`,
+            details.defense > 0 ? "text-success" : details.defense < 0 ? "text-danger" : "",
+          )}
+        {/if}
+        {#if details.supplyNode}
+          {@render fact("Supply", "Node")}
+        {/if}
+        {#if details.infrastructure}
+          {@render fact("Infrastructure", "Built")}
+        {/if}
+      </div>
+    {/if}
+
+    {#if details.deposit}
+      {@const deposit = details.deposit}
+      <div class="part">
+        <Icon name={deposit.resource} size="lg" style="color: var(--color-resource-{deposit.resource})" />
+        <div class="flex flex-col gap-px">
+          <div class="flex items-center gap-2 font-medium whitespace-nowrap">
+            <span>{RESOURCE_NAMES[deposit.resource]} <ConceptTerm id="deposit" text="deposit" {chain} /></span>
+            {#if deposit.level !== undefined}
+              <Pips count={deposit.level} of={DEPOSIT_LEVELS} label="Richness {deposit.level} of {DEPOSIT_LEVELS}" />
+            {/if}
+          </div>
+          <div class="text-xs text-fg-subtle tabular-nums">{depositText(deposit)}</div>
+        </div>
+      </div>
+    {/if}
+
+    {#if hasBuildingPart(details, slot, viewer)}
+      <div class={["part grow flex-wrap", !opens && "pr-11!"]}>
+        <BuildingPart
+          {details}
+          {slot}
+          {figures}
+          {choices}
+          {inTray}
+          {tint}
+          {chain}
+          {unavailable}
+          onChoose={choose}
+          {onUpgrade}
+          {onSwitch}
+        />
+      </div>
+    {:else if !opens}
+      <!-- room for the close button, which the last part leaves by itself -->
+      <div class="w-9 shrink-0"></div>
+    {/if}
+
+    {#if opens}
+      <div class="part grow pr-11!">
+        <Button size="sm" onclick={() => onOpen?.(opens.settlement)}>
+          Open {opens.name}
+          <Icon name="chevron-right" size="sm" />
+        </Button>
+      </div>
+    {/if}
+
+    <Button
+      variant="ghost"
+      size="sm"
+      icon="close"
+      class="absolute top-1 right-1"
+      aria-label="Close"
+      onclick={onClose}
+    />
+  </section>
+</div>
+
+<style>
+  .glass {
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-cut-lg) 0;
+    corner-shape: bevel;
+    background: color-mix(in oklab, var(--color-surface) 86%, transparent);
+    backdrop-filter: blur(12px);
+  }
+  /* its parts are ruled apart on their left and top edges, the outer ones hidden under the bar's own: so
+     that a bar too narrow for one line wraps with its rules where they should be */
+  .bar {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-height: 84px;
+    overflow: hidden;
+  }
+  .part {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    margin: -1px 0 0 -1px;
+    padding: 10px 16px;
+    border-top: 1px solid var(--color-line);
+    border-left: 1px solid var(--color-line);
+  }
+  /* its top rule carried on to the bar's end, past a row's last part */
+  .part::after {
+    position: absolute;
+    top: -1px;
+    left: 100%;
+    width: 100vw;
+    height: 1px;
+    background: var(--color-line);
+    content: "";
+    pointer-events: none;
+  }
+  .label {
+    font: 600 11px/16px var(--font-display);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--color-fg-subtle);
+  }
+</style>

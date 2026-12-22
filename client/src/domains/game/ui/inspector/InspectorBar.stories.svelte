@@ -1,0 +1,211 @@
+<script module lang="ts">
+  import { defineMeta } from "@storybook/addon-svelte-csf";
+  import type { ComponentProps } from "svelte";
+  import { fn } from "storybook/test";
+
+  import { SettlementStage } from "../../../map/entities";
+  import { TerrainKind } from "../../../map/terrain";
+  import { BuildingState, TileVisibility } from "../../session/protocol";
+  import { type SlotFigures, type TileBuilding, type TileDetails, slotOf } from "../../state/tileDetails";
+  import {
+    DISTRICT_OPTIONS,
+    DISTRICT_TERMS,
+    FIGURES,
+    HILLS,
+    MINE_OPTION,
+    PLOT,
+    RIVAL,
+    SPARSE,
+    YOU,
+    building,
+  } from "../tile/tileSamples";
+  import InspectorBar from "./InspectorBar.svelte";
+
+  const { Story } = defineMeta({
+    title: "Game/Inspector bar",
+    component: InspectorBar,
+    tags: ["autodocs"],
+    args: {
+      viewer: YOU.nation,
+      tint: YOU.color,
+      onBuild: fn(),
+      onDistrict: fn(),
+      onUpgrade: fn(),
+      onSwitch: fn(),
+      onClose: fn(),
+    },
+    parameters: { layout: "fullscreen" },
+  });
+
+  /** A tile with its slot read as the game reads it. */
+  const tile = (details: TileDetails, figures?: SlotFigures) => ({
+    details,
+    slot: slotOf(details, YOU.nation),
+    figures,
+  });
+  const mine = (level: number, overrides: Partial<TileBuilding>) => ({
+    ...HILLS,
+    building: building("mine", "Mine", level, overrides),
+  });
+  const DISTRICT: TileDetails = {
+    ...PLOT,
+    district: { works: null },
+    ground: { settlement: 0, name: "Landfall", as: "district" },
+  };
+</script>
+
+<!-- centred on the bottom edge, as the game holds it; the column narrows the way a small window does -->
+{#snippet docked(args: ComponentProps<typeof InspectorBar>)}
+  <div class="flex min-h-60 items-end justify-center bg-[#3d5236] p-4">
+    <InspectorBar {...args} />
+  </div>
+{/snippet}
+
+<!-- The board's tile, with the figures the projection does not carry yet: movement and defense. -->
+<Story name="Built" args={tile(HILLS, FIGURES)} template={docked} />
+
+<Story
+  name="Free, on a deposit"
+  args={tile(
+    { ...HILLS, building: null, deposit: { resource: "metals", left: 600, level: 3, turnsLeft: null } },
+    { options: [MINE_OPTION] },
+  )}
+  template={docked}
+/>
+
+<!-- A deposit next to a settlement: an extractor, or a district for anything else. -->
+<Story
+  name="Two choices"
+  args={tile(
+    { ...HILLS, building: null, ground: PLOT.ground, movementCost: undefined, defense: undefined },
+    { options: [MINE_OPTION], district: DISTRICT_TERMS },
+  )}
+  template={docked}
+/>
+
+<Story
+  name="No district"
+  args={{ ...tile(PLOT, { district: DISTRICT_TERMS }), slot: { state: "land" } }}
+  template={docked}
+/>
+
+<!-- More choices than the bar has room for: they open as a tray above it. -->
+<Story name="Free district" args={tile(DISTRICT, { options: DISTRICT_OPTIONS })} template={docked} />
+
+<Story
+  name="District being laid out"
+  args={tile({ ...DISTRICT, district: { works: { turnsLeft: 1, turnsTotal: 2 } } }, { endsTurn: 42 })}
+  template={docked}
+/>
+
+<Story
+  name="Under construction"
+  args={tile(mine(0, { state: BuildingState.UnderConstruction, turnsLeft: 2, turnsTotal: 3 }), { endsTurn: 43 })}
+  template={docked}
+/>
+
+<Story
+  name="Upgrading"
+  args={tile(mine(2, { state: BuildingState.Upgrading, turnsLeft: 4, turnsTotal: 5 }), FIGURES)}
+  template={docked}
+/>
+
+<Story name="Halted" args={tile(mine(2, { state: BuildingState.Halted }), FIGURES)} template={docked} />
+
+<!-- There is not enough electricity for it next turn: what keeps the turn from ending. -->
+<Story
+  name="No power"
+  args={tile(HILLS, {
+    ...FIGURES,
+    short: true,
+    switched: { from: -1, to: 1 },
+    upgrade: { ...FIGURES.upgrade!, grid: { from: -1, to: -2 } },
+  })}
+  template={docked}
+/>
+
+<Story
+  name="Switched off"
+  args={tile(mine(2, { state: BuildingState.SwitchedOff }), {
+    ...FIGURES,
+    switched: { from: 1, to: -1 },
+    upgrade: { ...FIGURES.upgrade!, grid: undefined },
+  })}
+  template={docked}
+/>
+
+<Story
+  name="Highest level"
+  args={tile(
+    { ...DISTRICT, building: building("solar_plant", "Solar power plant", 3) },
+    { upkeep: { credits: 6 }, power: 9, switched: { from: 2, to: -7 } },
+  )}
+  template={docked}
+/>
+
+<Story
+  name="Settlement"
+  args={tile(
+    {
+      ...PLOT,
+      settlement: { id: 0, name: "Landfall", stage: SettlementStage.Capital },
+      ground: { settlement: 0, name: "Landfall", as: "seat" },
+    },
+    { holding: { own: { electricity: -1 }, dark: false, nextDistrict: null } },
+  )}
+  template={docked}
+/>
+
+<!-- The nation's own settlement, or a tile of its ring: the way into the settlement dock. -->
+<Story
+  name="Opens a settlement"
+  args={{
+    ...tile({ ...HILLS, movementCost: undefined, defense: undefined, ground: PLOT.ground }, FIGURES),
+    onOpen: fn(),
+  }}
+  template={docked}
+/>
+
+<Story
+  name="Settlement without electricity"
+  args={tile(
+    { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } },
+    { holding: { own: { electricity: -4 }, dark: true, nextDistrict: null } },
+  )}
+  template={docked}
+/>
+
+<Story
+  name="A rival's building"
+  args={tile({ ...HILLS, owner: RIVAL, building: building("solar_plant", "Solar power plant", 1) })}
+  template={docked}
+/>
+
+<!-- Why the nation's own land takes nothing: a settlement is too far for a district. -->
+<Story name="Out of reach" args={tile({ ...PLOT, ground: null })} template={docked} />
+
+<!-- Nothing can be built on it, which goes without saying: no building part. -->
+<Story
+  name="Water"
+  args={tile({ ...SPARSE, terrain: TerrainKind.ShallowWater, terrainName: "Shallow water" })}
+  template={docked}
+/>
+
+<Story
+  name="Unexplored"
+  args={tile({
+    ...SPARSE,
+    terrain: null,
+    terrainName: "Unexplored",
+    visibility: TileVisibility.Unexplored,
+    sphere: null,
+  })}
+  template={docked}
+/>
+
+<!-- While a turn resolves: the orders are the next turn's, so every one says why it waits. -->
+<Story
+  name="Orders waiting"
+  args={{ ...tile(HILLS, FIGURES), unavailable: "Wait for the turn to resolve" }}
+  template={docked}
+/>

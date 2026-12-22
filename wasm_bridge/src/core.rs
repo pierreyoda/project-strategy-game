@@ -1448,6 +1448,39 @@ mod tests {
     }
 
     #[test]
+    fn test_a_viewer_is_told_what_its_settlements_hold_and_who_they_are_for_all_it_knows() {
+        let mut session = start_dim_game();
+        light_lamps(&mut session, 2);
+        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        let settlements = meta["settlements"].as_array().unwrap();
+        let own = settlements
+            .iter()
+            .find(|settlement| !settlement["holdings"].is_null())
+            .expect("its own");
+        assert_eq!(own["name"], "Nation 0 capital");
+        assert_eq!(own["holdings"]["districts"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            own["holdings"]["own"],
+            serde_json::json!({ "electricity": -1 })
+        );
+        assert_eq!(
+            own["holdings"]["buildings"],
+            serde_json::json!([
+                { "id": 0, "changes": { "electricity": -1 } },
+                { "id": 1, "changes": { "electricity": -1 } },
+            ]),
+            "the second goes without, and is counted as asking"
+        );
+    }
+
+    #[test]
+    fn test_the_default_scenario_names_the_players_capital() {
+        let meta: serde_json::Value =
+            serde_json::from_str(&start_game().snapshot(0).meta()).unwrap();
+        assert_eq!(meta["settlements"][0]["name"], "Landfall");
+    }
+
+    #[test]
     fn test_a_turn_refused_names_the_buildings_that_switched_off_let_it_begin() {
         let mut session = start_dim_game();
         light_lamps(&mut session, 2);

@@ -1,0 +1,49 @@
+import { DISTRICT_SPRITE, type EntitySprite, buildingDrawing } from "../../../map/entities";
+import type { ResourceAmounts } from "../../session/protocol";
+import type { GridEffect } from "../../state/grid";
+import { type SlotFigures, type SlotOption, buildingName } from "../../state/tileDetails";
+
+/** Something a tile can take, building or district alike, as the panels offer it. */
+export type Choice = {
+  /** What it is ordered by: a template, or the district. */
+  order: { template: string } | "district";
+  name: string;
+  sprite: EntitySprite | null;
+  cost: ResourceAmounts;
+  turns: number;
+  favoured?: string;
+  output?: ResourceAmounts;
+  upkeep?: ResourceAmounts;
+  grid?: GridEffect;
+};
+
+const ofOption = (option: SlotOption): Choice => ({
+  order: { template: option.template },
+  name: buildingName(option.type),
+  sprite: buildingDrawing(option.sprite, 1)?.sprite ?? null,
+  cost: option.cost ?? {},
+  turns: option.turns ?? 0,
+  favoured: option.favoured,
+  output: option.output,
+  upkeep: option.upkeep,
+  grid: option.grid,
+});
+
+/** Everything the tile can take, what suits it best first: the extractor of its deposit. */
+export const choicesOf = ({ options = [], district }: SlotFigures): Choice[] => [
+  ...options.filter(({ favoured }) => favoured !== undefined).map(ofOption),
+  ...options.filter(({ favoured }) => favoured === undefined).map(ofOption),
+  ...(district
+    ? [
+        {
+          order: "district" as const,
+          name: "District",
+          sprite: DISTRICT_SPRITE,
+          cost: district.cost,
+          turns: district.turns,
+        },
+      ]
+    : []),
+];
+
+export const choiceKey = ({ order }: Choice): string => (order === "district" ? "district" : order.template);

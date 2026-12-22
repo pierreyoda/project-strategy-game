@@ -17,11 +17,11 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingLevel, HaltCause},
         districts::DistrictTerms,
-        economy,
+        economy::{self, Share},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
-        power::Grid,
+        power::{Consumer, Grid},
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
         settlements::{Settlement, SettlementStage},
     },
@@ -125,6 +125,41 @@ pub struct DistrictOfferMeta {
     pub terms: Result<DistrictTerms, String>,
 }
 
+/// A settlement the viewer knows of: its name, and for the viewer's own what it is made of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettlementMeta {
+    pub id: u32,
+    pub name: String,
+    /// Only for the viewer's own: what a rival's settlement makes is not public knowledge.
+    pub holdings: Option<SettlementHoldings>,
+}
+
+/// What belongs to a settlement, and what each part of it changes of the next turn (see
+/// `economy::Share`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettlementHoldings {
+    /// Its districts in tile order, those being laid out included.
+    pub districts: Vec<DistrictMeta>,
+    /// What it takes itself, its buildings aside.
+    pub own: BTreeMap<Resource, i32>,
+    /// Its buildings in ID order, those still being built included.
+    pub buildings: Vec<BuildingShare>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DistrictMeta {
+    pub tile: TileIndex,
+    /// Turns its works have left, and take in all; zero once it is laid out, as for a building.
+    pub turns_left: u16,
+    pub turns_total: u16,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildingShare {
+    pub id: u32,
+    pub changes: BTreeMap<Resource, i32>,
+}
+
 /// The small, irregular part of a projection, which travels as JSON rather than as a buffer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotMeta {
@@ -133,6 +168,8 @@ pub struct SnapshotMeta {
     pub viewer: u16,
     pub active_nation: u16,
     pub nations: Vec<NationMeta>,
+    /// The settlements on explored tiles, in ID order: those of the `settlement_ids` buffers.
+    pub settlements: Vec<SettlementMeta>,
     /// The registered building templates, in the fixed order the `building_kinds` buffers index
     /// into. Templates are script-defined, so the list is the game's rather than a hardcoded enum;
     /// it is small and never changes during a playthrough.
@@ -740,7 +777,59 @@ fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
         .collect()
 }
 
+/// The settlements the viewer knows of, `shares` being what its own forecast is made of.
+fn settlements_of(world: &World, viewer: NationId, shares: Vec<Share>) -> Vec<SettlementMeta> {
+    let shares: BTreeMap<Consumer, BTreeMap<Resource, i32>> = shares
+        .into_iter()
+        .map(|share| (share.consumer, share.changes))
+        .collect();
+    let share_of = |consumer| shares.get(&consumer).cloned().unwrap_or_default();
+    let holdings = |id: SettlementId| SettlementHoldings {
+        districts: world
+            .districts_of(id)
+            .into_iter()
+            .filter_map(|(coords, district)| {
+                let works = district.works();
+                Some(DistrictMeta {
+                    tile: world.tile_index(coords)?,
+                    turns_left: works.map_or(0, |works| works.turns_left()),
+                    turns_total: works.map_or(0, |works| works.turns_total()),
+                })
+            })
+            .collect(),
+        own: share_of(Consumer::Settlement(id)),
+        buildings: world
+            .buildings()
+            .iter()
+            .filter(|(_, building)| building.settlement() == id)
+            .map(|(id, _)| BuildingShare {
+                id: id.raw(),
+                changes: share_of(Consumer::Building(id)),
+            })
+            .collect(),
+    };
+    world
+        .settlements()
+        .iter()
+        .filter(|(_, settlement)| {
+            world
+                .tile_index(settlement.position())
+                .is_some_and(|index| {
+                    visibility_of(world, viewer, index as usize) != TileVisibility::Unexplored
+                })
+        })
+        .map(|(id, settlement)| SettlementMeta {
+            id: id.raw(),
+            name: settlement.name().to_string(),
+            holdings: (settlement.owner() == viewer).then(|| holdings(id)),
+        })
+        .collect()
+}
+
 fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta {
+    // the viewer's alone: what a rival holds is not public knowledge
+    let mut forecast = economy::forecast(world, viewer);
+    let settlements = settlements_of(world, viewer, std::mem::take(&mut forecast.shares));
     SnapshotMeta {
         version,
         turn: world.turn(),
@@ -757,25 +846,24 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     grid: None,
                     district_offers: Vec::new(),
                 };
-                // the rest is the viewer's own: what a rival holds is not public knowledge
                 if id == viewer {
-                    let forecast = economy::forecast(world, id);
                     meta.resources = forecast
                         .stocks
-                        .into_iter()
-                        .map(|(resource, forecast)| ResourceMeta {
+                        .iter()
+                        .map(|(&resource, forecast)| ResourceMeta {
                             resource,
                             quantity: nation.resources().quantity_of(resource),
                             income: forecast.gained,
                             depletion: forecast.spent,
                         })
                         .collect();
-                    meta.grid = Some(forecast.grid);
+                    meta.grid = Some(forecast.grid.clone());
                     meta.district_offers = district_offers(world, id);
                 }
                 meta
             })
             .collect(),
+        settlements,
         building_templates: world
             .building_templates()
             .map(|(id, template)| BuildingTemplateMeta {

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { onDestroy, onMount } from "svelte";
+  import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
 
   import Button from "../../../shared/ui/Button.svelte";
   import type { OffsetCoords } from "../../map/hexMap";
@@ -7,7 +7,7 @@
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import { lensForKey } from "../state/lens";
-  import { tileDetailsOf } from "../state/tileDetails";
+  import { type TileView, tileDetailsOf } from "../state/tileDetails";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
@@ -16,16 +16,15 @@
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
   import { nationColor } from "../nations";
+  import InspectorBar from "./inspector/InspectorBar.svelte";
+  import { RING_SIZE } from "./settlement/ringSize";
+  import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
-  import TileFocusPanel from "./tile/TileFocusPanel.svelte";
-  import TilePanel from "./tile/TilePanel.svelte";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
   import UnitPanel from "./UnitPanel.svelte";
 
   /** How many lines of the turn log are shown at once. */
   const LOG_SHOWN = 8;
-  /** Width of the docked tile focus panel, which the camera frames its tile beside (`w-96`). */
-  const FOCUS_PANEL_WIDTH = 384;
   /** Why a panel's orders wait: the turn is being resolved, and orders are the next turn's. */
   const WHILE_RESOLVING = "Wait for the turn to resolve";
 
@@ -114,25 +113,48 @@
 </script>
 
 <script lang="ts">
+  type GameSessionViewProps = {
+    /** What leads out of the game, in the corner across from the turn's controls. */
+    menu?: Snippet;
+  };
+  const { menu }: GameSessionViewProps = $props();
+
   const game = createActiveGame();
   /** The concept cards of the whole view: one chain, whatever opened it. */
   const concepts = createConceptChain();
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
-  // a primitive, so that the camera frames again when the focus moves, not on every projection
-  const focusedIndex = $derived(game.focusOpen ? (game.inspected?.index ?? null) : null);
-  /** Bumped by the focus panel's centre button, for the camera to frame its tile again. */
-  let recentre = $state(0);
-  const framing = $derived.by(() => {
-    void recentre;
-    return focusedIndex === null ? null : { tile: focusedIndex, minZoom: 2, insetLeft: FOCUS_PANEL_WIDTH };
-  });
+  /** Where a panel last sent the camera: a new object each time, for it to go there again. */
+  let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
+  let dockWidth = $state(0);
+
+  const settlement = $derived(game.settlement);
+  // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
+  const seat = $derived(settlement?.tile ?? null);
+  const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
+  const wanted = $derived(seat === null ? null : { tile: seat, ...RING_SIZE });
+  let picture = $state.raw<HTMLCanvasElement | null>(null);
+
+  const switchBuilding = (tile: TileView | null, on: boolean) => {
+    if (tile?.details.building) {
+      void game.orderSwitch([tile.details.building.id], on);
+    }
+  };
+
+  /** Open a settlement in the dock, the map making way for it when the dock would hide it. */
+  const openSettlement = async (id: number, tile: number) => {
+    game.openSettlement(id, tile);
+    // the dock's width is known once it is there
+    await tick();
+    if (game.settlement) {
+      framing = { tile: game.settlement.tile, insetLeft: dockWidth, unlessShown: true };
+    }
+  };
 
   /**
-   * Escape closes the deepest thing open: a concept card first, which the chain does on its own -
-   * read here before it does, in the capture phase - then the grid panel, the focus view, the tile
-   * panel, the unit, and the lens last. The lenses have a key each.
+   * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
+   * before it does, in the capture phase - then what `escape` says. The lenses have a key each.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -218,7 +240,11 @@
         onTileClick={(tile) => void game.selectOrInspect(tile)}
         onTileOrder={(tile) => void game.orderMove(tile)}
         {framing}
-        focusedTile={focusedIndex}
+        inspectedTile={game.inspected?.details.index ?? null}
+        handTile={game.inHand?.details.index ?? null}
+        {openTiles}
+        picture={wanted}
+        onPicture={(painted) => (picture = painted)}
       />
     {:else}
       <p class="grid size-full place-items-center text-fg-muted">
@@ -226,37 +252,24 @@
       </p>
     {/if}
 
-    {#if game.inspected && game.inspectedSlot && game.focusOpen}
-      <div class="focus-panel">
-        <TileFocusPanel
-          details={game.inspected}
-          slot={game.inspectedSlot}
+    {#if settlement && game.inHand}
+      {@const { index } = game.inHand.details}
+      <div class="dock" bind:clientWidth={dockWidth}>
+        <SettlementDock
+          {settlement}
+          inHand={game.inHand}
+          {picture}
           viewer={game.viewer}
           tint={nationColor(game.viewer)}
           chain={concepts}
-          figures={game.inspectedFigures ?? undefined}
           unavailable={game.resolving ? WHILE_RESOLVING : null}
-          onBuild={(template) => void game.orderBuild(template)}
-          onUpgrade={() => void game.orderUpgrade()}
-          onDistrict={() => void game.orderDistrict()}
-          onSwitch={(on) => {
-            const building = game.inspected?.building;
-            if (building) {
-              void game.orderSwitch([building.id], on);
-            }
-          }}
-          onCentre={() => recentre++}
-          onClose={() => game.closeFocus()}
-        />
-      </div>
-    {:else if game.inspected}
-      <div class="tile-panel">
-        <TilePanel
-          details={game.inspected}
-          viewer={game.viewer}
-          chain={concepts}
-          onDetails={() => game.openFocus()}
-          onClose={() => game.closeInspection()}
+          onPick={(tile) => game.showTile(tile)}
+          onBuild={(template) => void game.orderBuild(index, template)}
+          onDistrict={() => void game.orderDistrict(index)}
+          onUpgrade={() => void game.orderUpgrade(index)}
+          onSwitch={(on) => switchBuilding(game.inHand, on)}
+          onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
+          onClose={() => game.closeSettlement()}
         />
       </div>
     {/if}
@@ -269,77 +282,118 @@
           unavailable={game.resolving ? WHILE_RESOLVING : null}
           onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
           onShow={(tile) => {
-            game.openFocusOn(tile);
-            // the camera frames it again, were it the tile already in focus
-            recentre++;
+            game.showTile(tile);
+            framing = { tile, insetLeft: settlement ? dockWidth : 0 };
           }}
           onClose={() => game.closeGrid()}
         />
       </div>
     {/if}
 
-    <!-- above the turn's controls: the lenses in the corner, the unit's panel beside them -->
-    <div class="corner">
-      {#if game.selected}
-        <UnitPanel
-          selected={game.selected}
-          viewer={game.viewer}
-          hasNext={game.hasNextUnit}
-          onSkip={() => game.skipUnit()}
-          onNext={() => game.nextUnit()}
-        />
-      {/if}
-      {#if game.world}
-        <LensPanel
-          lens={game.lens}
-          nations={game.knownNations}
-          viewer={game.viewer}
-          onToggle={(kind) => game.toggleLens(kind)}
-          onFilter={(filter) => game.filterResources(filter)}
-        />
-      {/if}
-    </div>
-
-    {#if lines.length > 0}
-      <ul class="log" class:beside-focus={game.focusOpen} aria-label="Turn log">
-        {#each lines as line, index (`${index}-${line}`)}
-          <li>{line}</li>
-        {/each}
-      </ul>
-    {/if}
-
-    <div class="controls">
-      {#if game.error}
-        <span class="text-danger">{game.error}</span>
-      {:else if game.selected}
-        <span class="text-fg-muted">Right-click a highlighted tile to move the unit · Esc to deselect</span>
-      {:else if hovered}
-        <span class="text-fg-muted tabular-nums">
-          ({hovered.coords.col}, {hovered.coords.row}) · {hovered.terrain} · {hovered.elevation} m ·
-          {hovered.visibility}
-          {#if hovered.owner !== NO_NATION}
-            · Nation {hovered.owner + 1}
-          {:else if hovered.sphere !== NO_NATION}
-            · sphere of Nation {hovered.sphere + 1}
+    <!-- one stack along the bottom: whatever opens under the rest lifts it, rather than covering it -->
+    <div
+      class="bottom"
+      class:docked={settlement !== null}
+      style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}
+    >
+      <div class="aside">
+        {#if lines.length > 0}
+          <ul class="log" aria-label="Turn log">
+            {#each lines as line, index (`${index}-${line}`)}
+              <li>{line}</li>
+            {/each}
+          </ul>
+        {/if}
+        <!-- the lenses in the corner, the unit's panel beside them -->
+        <div class="corner">
+          {#if game.selected}
+            <UnitPanel
+              selected={game.selected}
+              viewer={game.viewer}
+              hasNext={game.hasNextUnit}
+              onSkip={() => game.skipUnit()}
+              onNext={() => game.nextUnit()}
+            />
           {/if}
-          {#if hovered.deposit}
-            · <span class="text-fg">{hovered.deposit}</span>
+          {#if game.world}
+            <LensPanel
+              lens={game.lens}
+              nations={game.knownNations}
+              viewer={game.viewer}
+              onToggle={(kind) => game.toggleLens(kind)}
+              onFilter={(filter) => game.filterResources(filter)}
+            />
           {/if}
-        </span>
-      {/if}
-      {#if game.resolving}
-        <span class="text-fg-muted">
-          {game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"} · {game.percent}%
-        </span>
-        <Button size="sm" onclick={() => game.cancelTurn()}>Interrupt</Button>
-      {:else}
-        <Button variant="primary" size="sm" icon="turn" disabled={!game.world} onclick={() => void game.endTurn()}>
-          End turn
-        </Button>
-      {/if}
-      <Button size="sm" disabled={game.starting || game.resolving} onclick={() => void game.startNewGame()}>
-        New game
-      </Button>
+        </div>
+      </div>
+
+      <div class="edge" class:inspecting={game.inspected !== null}>
+        <div class="line">
+          {@render menu?.()}
+          <div class="hint">
+            {#if game.error}
+              <span class="text-danger">{game.error}</span>
+            {:else if game.selected}
+              <span class="text-fg-muted">
+                Right-click a highlighted tile to move the unit · Click it again for its tile{settlement ||
+                game.inspected
+                  ? ""
+                  : " · Esc to deselect"}
+              </span>
+            {:else if hovered}
+              <span class="text-fg-muted tabular-nums">
+                ({hovered.coords.col}, {hovered.coords.row}) · {hovered.terrain} · {hovered.elevation} m ·
+                {hovered.visibility}
+                {#if hovered.owner !== NO_NATION}
+                  · Nation {hovered.owner + 1}
+                {:else if hovered.sphere !== NO_NATION}
+                  · sphere of Nation {hovered.sphere + 1}
+                {/if}
+                {#if hovered.deposit}
+                  · <span class="text-fg">{hovered.deposit}</span>
+                {/if}
+              </span>
+            {/if}
+          </div>
+        </div>
+
+        {#if game.inspected}
+          {@const { details, slot, figures } = game.inspected}
+          <div class="inspector">
+            <InspectorBar
+              {details}
+              {slot}
+              {figures}
+              viewer={game.viewer}
+              tint={nationColor(game.viewer)}
+              chain={concepts}
+              unavailable={game.resolving ? WHILE_RESOLVING : null}
+              onBuild={(template) => void game.orderBuild(details.index, template)}
+              onDistrict={() => void game.orderDistrict(details.index)}
+              onUpgrade={() => void game.orderUpgrade(details.index)}
+              onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onOpen={(id) => void openSettlement(id, details.index)}
+              onClose={() => game.closeInspection()}
+            />
+          </div>
+        {/if}
+
+        <div class="controls">
+          {#if game.resolving}
+            <span class="text-fg-muted">
+              {game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"} · {game.percent}%
+            </span>
+            <Button size="sm" onclick={() => game.cancelTurn()}>Interrupt</Button>
+          {:else}
+            <Button variant="primary" size="sm" icon="turn" disabled={!game.world} onclick={() => void game.endTurn()}>
+              End turn
+            </Button>
+          {/if}
+          <Button size="sm" disabled={game.starting || game.resolving} onclick={() => void game.startNewGame()}>
+            New game
+          </Button>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -359,37 +413,101 @@
 <style lang="postcss">
   @reference "../../../index.css";
 
+  /* over the map, which stays the pointer's everywhere but on what the stack holds */
+  .bottom {
+    @apply pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-3 text-sm;
+    container-type: inline-size;
+  }
+  .corner > :global(*),
+  .log,
+  .inspector,
+  .line > :global(button),
+  .controls {
+    @apply pointer-events-auto;
+  }
+
+  .aside {
+    @apply flex flex-wrap items-end gap-3;
+  }
   .log {
-    @apply absolute bottom-14 left-3 flex max-w-96 flex-col gap-0.5 text-sm text-fg-muted;
+    @apply flex max-w-96 min-w-0 flex-col gap-0.5 text-fg-muted;
     li {
       @apply bg-surface/70 px-2 py-0.5 backdrop-blur-sm;
     }
   }
-
-  .controls {
-    @apply absolute right-3 bottom-3 left-3 flex items-center justify-end gap-3 text-sm;
+  /* beside the dock, or on a short window with a tile inspected, the older lines make room for the map */
+  .bottom.docked .log li:nth-last-child(n + 4) {
+    @apply hidden;
   }
-
-  .corner {
-    @apply pointer-events-none absolute right-3 bottom-14 flex items-end gap-3;
-    > :global(*) {
-      @apply pointer-events-auto;
+  @media (height < 48rem) {
+    .bottom:has(.inspecting) .log li:nth-last-child(n + 4) {
+      @apply hidden;
     }
   }
-  .tile-panel {
-    @apply absolute top-3 left-3;
+  .corner {
+    @apply ml-auto flex flex-wrap items-end justify-end gap-3;
+  }
+
+  /* the line of hints and the turn's controls, and between them the inspected tile when there is one: in the middle of
+     the edge when there is room, else under them for the whole width */
+  .edge {
+    @apply grid items-end gap-x-3 gap-y-2;
+    grid-template: "line controls" auto / minmax(0, 1fr) auto;
+  }
+  .edge.inspecting {
+    grid-template:
+      "line line line" auto
+      ". inspector controls" auto / minmax(0, 1fr) auto minmax(max-content, 1fr);
+  }
+  .line {
+    @apply flex items-center gap-3 self-center;
+    grid-area: line;
+  }
+  .hint {
+    @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;
+  }
+  /* over the three columns, it must not widen any: that room is the inspected tile's */
+  .edge.inspecting .line {
+    @apply w-0 min-w-full;
+  }
+  .inspector {
+    @apply min-w-0;
+    grid-area: inspector;
+  }
+  .controls {
+    @apply flex items-center justify-end gap-3;
+    grid-area: controls;
+  }
+  @container (width < 68rem) {
+    .edge.inspecting {
+      grid-template:
+        "line controls" auto
+        "inspector inspector" auto / minmax(0, 1fr) auto;
+    }
+  }
+  /* one over the other, off the middle of the map: that is where the unit just clicked often is */
+  @container (width < 60rem) {
+    .corner {
+      @apply flex-col;
+    }
+  }
+  /* what the dock leaves of a small window: everything one under the other, and only the last line of the log */
+  @container (width < 36rem) {
+    .edge,
+    .edge.inspecting {
+      grid-template: "line" auto "controls" auto "inspector" auto / minmax(0, 1fr);
+    }
+    .bottom.docked .log li:nth-last-child(n + 2) {
+      @apply hidden;
+    }
+  }
+
+  .dock {
+    @apply absolute inset-y-0 left-0 z-5 max-w-full;
   }
 
   /* over the corner's panels when it is tall: what it asks comes first */
   .grid-panel {
     @apply absolute top-3 right-3 z-10 flex max-h-[calc(100%-4.5rem)];
-  }
-
-  .focus-panel {
-    @apply absolute inset-y-0 left-0 z-10;
-  }
-
-  .log.beside-focus {
-    @apply left-99;
   }
 </style>

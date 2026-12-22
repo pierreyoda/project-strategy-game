@@ -1,0 +1,219 @@
+<script lang="ts" module>
+  import Badge from "../../../../shared/ui/Badge.svelte";
+  import Button from "../../../../shared/ui/Button.svelte";
+  import Icon from "../../../../shared/ui/Icon.svelte";
+  import type { IconName } from "../../../../shared/ui/icons";
+  import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
+  import type { SettlementView } from "../../state/settlement";
+  import type { TileView } from "../../state/tileDetails";
+  import Changes from "../building/Changes.svelte";
+  import type { ConceptChain } from "../concepts/chain.svelte";
+  import { cssColor } from "../tile/tileText";
+  import SettlementBalance from "./SettlementBalance.svelte";
+  import SettlementRing from "./SettlementRing.svelte";
+  import { districtsText } from "./settlementText";
+  import TileInHand from "./TileInHand.svelte";
+
+  /**
+   * The sides of a settlement, one entry of the rail each. A later one joins with its feature: no entry
+   * stands empty or locked before that.
+   */
+  const SECTIONS = [
+    { id: "districts", name: "Districts", icon: "district" },
+    { id: "balance", name: "Balance", icon: "balance" },
+  ] as const satisfies readonly { id: string; name: string; icon: IconName }[];
+  type SectionId = (typeof SECTIONS)[number]["id"];
+</script>
+
+<script lang="ts">
+  type SettlementDockProps = {
+    settlement: SettlementView;
+    /** Which of its tiles is in hand. */
+    inHand: TileView;
+    /** The map's ground under its tiles, `null` until it is pictured. */
+    picture: HTMLCanvasElement | null;
+    /** The nation being played. */
+    viewer: number;
+    /** The colour of that nation, for its flag and the marks of its buildings. */
+    tint: number;
+    chain?: ConceptChain;
+    /** Why no order can be given, as the buttons' tooltip; `null` lets them be. */
+    unavailable?: string | null;
+    onPick: (tile: number) => void;
+    onBuild: (template: string) => void;
+    onDistrict: () => void;
+    onUpgrade: () => void;
+    onSwitch: (on: boolean) => void;
+    /** Bring the camera to the settlement. */
+    onLocate: () => void;
+    onClose: () => void;
+  };
+  const {
+    settlement,
+    inHand,
+    picture,
+    viewer,
+    tint,
+    chain,
+    unavailable = null,
+    onPick,
+    onBuild,
+    onDistrict,
+    onUpgrade,
+    onSwitch,
+    onLocate,
+    onClose,
+  }: SettlementDockProps = $props();
+
+  const inHandIndex = $derived(inHand.details.index);
+  // back to the tiles whenever another one is taken in hand, from the map too
+  let section = $derived.by<SectionId>(() => {
+    void inHandIndex;
+    return "districts";
+  });
+
+  const electricity = $derived(settlement.balance.total.electricity ?? 0);
+  const stored = $derived({ ...settlement.balance.total, electricity: 0 });
+  const moves = $derived(Object.values(stored).some((change) => change !== 0));
+</script>
+
+{#snippet fact(name: string)}
+  <span class="font-display text-2xs font-semibold tracking-widest text-fg-subtle uppercase">{name}</span>
+{/snippet}
+
+<!--
+  One of the viewer's settlements, along the left edge for as long as it is open: the map beside it stays in use,
+  and so do the turns.
+-->
+<section class="dock" aria-label={settlement.name}>
+  <header>
+    <i class="flag" style:background={cssColor(tint)}></i>
+    <h2 class="m-0 truncate font-display text-[22px] leading-[26px] font-bold tracking-wide uppercase">
+      {settlement.name}
+    </h2>
+    <Badge tone="accent" size="sm">{SETTLEMENT_STAGE_NAMES[settlement.stage]}</Badge>
+    {#if settlement.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
+    <div class="ml-auto flex">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="locate"
+        aria-label="Centre the camera on {settlement.name}"
+        onclick={onLocate}
+      />
+      <Button variant="ghost" size="sm" icon="close" aria-label="Close" onclick={onClose} />
+    </div>
+  </header>
+
+  <div class="flex min-h-0 grow">
+    <nav aria-label="Sections">
+      {#each SECTIONS as { id, name, icon } (id)}
+        <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
+          <Icon name={icon} size="lg" />
+          {name}
+        </button>
+      {/each}
+    </nav>
+
+    <div class="flex min-w-0 grow flex-col gap-3 overflow-y-auto px-4 py-3.5">
+      {#if section === "districts"}
+        <SettlementRing ring={settlement.ring} {picture} inHand={inHandIndex} {tint} {onPick} />
+        <div class="flex justify-between gap-3 border-b border-line pb-3">
+          <div class="flex flex-col gap-px">
+            {@render fact("Districts")}
+            <b class="figures">{districtsText(settlement.districts)}</b>
+          </div>
+          <div class="flex flex-col gap-px">
+            {@render fact("Each turn")}
+            <span class="figures">
+              {#if moves}<Changes changes={stored} />{:else}<span class="text-fg-muted">Nothing</span>{/if}
+            </span>
+          </div>
+          <div class="flex flex-col gap-px">
+            {@render fact("Electricity")}
+            <span class="figures">
+              {#if electricity === 0}<span class="text-fg-muted">Even</span>{:else}<Changes
+                  changes={{ electricity }}
+                />{/if}
+            </span>
+          </div>
+        </div>
+        <TileInHand tile={inHand} {viewer} {tint} {chain} {unavailable} {onBuild} {onDistrict} {onUpgrade} {onSwitch} />
+      {:else}
+        <SettlementBalance balance={settlement.balance} />
+      {/if}
+    </div>
+  </div>
+</section>
+
+<style>
+  .dock {
+    display: flex;
+    flex-direction: column;
+    width: 441px;
+    max-width: 100%;
+    height: 100%;
+    border-right: 1px solid var(--color-line-strong);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-overlay);
+  }
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 8px 0 16px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .flag {
+    flex: none;
+    width: 10px;
+    height: 20px;
+    border-radius: var(--radius-cut-sm) 0;
+    corner-shape: bevel;
+  }
+  nav {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    width: 72px;
+    padding: 8px 0;
+    border-right: 1px solid var(--color-line);
+    background: var(--color-surface-sunken);
+  }
+  nav button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 60px;
+    color: var(--color-fg-muted);
+    font: 600 12px/1 var(--font-display);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    cursor: pointer;
+  }
+  nav button:hover {
+    background: var(--color-surface-raised);
+    color: var(--color-fg);
+  }
+  nav button[aria-pressed="true"] {
+    background: var(--color-surface);
+    box-shadow: inset 3px 0 0 var(--color-accent);
+    color: var(--color-accent);
+  }
+  nav button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: -2px;
+  }
+  .figures {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+    font: 600 16px/20px var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+</style>

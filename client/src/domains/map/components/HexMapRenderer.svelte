@@ -6,7 +6,9 @@
     Geometry,
     Graphics,
     GraphicsContext,
+    Matrix,
     Mesh,
+    RenderTexture,
     type Shader,
     Sprite,
     Texture,
@@ -22,6 +24,7 @@
   import type { HexMapData, OffsetCoords } from "../hexMap";
   import { DEFAULT_MAP_LOOK, type MapLook } from "../mapLook";
   import { createMutedFilter } from "../lensLook";
+  import type { GroundPicture, MapGround } from "../mapGround";
   import { TERRAIN_COLORS, isExplored } from "../terrain";
   import { type TerrainTextures, loadTerrainTextures } from "../terrainTextures";
   import {
@@ -33,6 +36,9 @@
     pickTileVariant,
   } from "../tileset";
   import { isForest } from "../vegetation";
+
+  /** How far the pointer may slip between its press and its release for that to be a click, in CSS pixels. */
+  const CLICK_SLACK = 5;
 
   /** Heights of a hex on screen, in pixels, over which the textured tiles fade in over the flat colors. */
   const TEXTURES_FADE_IN = { from: 16, to: 32 };
@@ -229,6 +235,40 @@
     pixi.world.addChild(layer);
     return drawn;
   };
+
+  /** Draw a piece of the map once more, off the screen: see `MapGround`. */
+  const pictureOf = (
+    { app }: PixiContext,
+    { layer, texturedTiles }: DrawnMap,
+    map: HexMapData,
+    layout: HexLayout,
+    { tile, width, height, hexHeight }: GroundPicture,
+  ): HTMLCanvasElement => {
+    const scale = hexHeight / (2 * layout.size);
+    const center = hexCenter(layout, { col: tile % map.columns, row: Math.floor(tile / map.columns) });
+    // from the map's second copy where the first has nothing west of the tile
+    const { period, minLeft } = wrapBounds(layout, map);
+    const x = center.x - width / (2 * scale) < minLeft ? center.x + period : center.x;
+    const texture = RenderTexture.create({ width, height, resolution: app.renderer.resolution });
+    // what a lens and the zoom do to the map on the screen is not the ground's own look
+    const { filters } = layer;
+    const { alpha, visible } = texturedTiles;
+    layer.filters = [];
+    texturedTiles.alpha = 1;
+    texturedTiles.visible = true;
+    app.renderer.render({
+      container: layer,
+      target: texture,
+      transform: new Matrix(scale, 0, 0, scale, width / 2 - x * scale, height / 2 - center.y * scale),
+      clearColor: [0, 0, 0, 0],
+    });
+    layer.filters = [...(filters ?? [])];
+    texturedTiles.alpha = alpha;
+    texturedTiles.visible = visible;
+    const picture = app.renderer.texture.generateCanvas(texture) as HTMLCanvasElement;
+    texture.destroy(true);
+    return picture;
+  };
 </script>
 
 <script lang="ts">
@@ -253,6 +293,8 @@
     onTileClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
+    /** Called with the ground once it is drawn whole, and with `null` when it goes. */
+    onGround?: (ground: MapGround | null) => void;
   };
   const {
     pixi,
@@ -265,6 +307,7 @@
     onTileHover,
     onTileClick,
     onTileOrder,
+    onGround,
   }: HexMapRendererProps = $props();
 
   let textures = $state.raw<TerrainTextures | null>(null);
@@ -324,9 +367,17 @@
     };
     const tileUnder = (event: FederatedPointerEvent) =>
       wrapHex(currentMap, hexAt(layout, event.getLocalPosition(currentDrawn.layer)));
+    let pressedAt = { x: 0, y: 0 };
+    const onPointerDown = ({ global }: FederatedPointerEvent) => {
+      pressedAt = { x: global.x, y: global.y };
+    };
     const onPointerTap = (event: FederatedPointerEvent) => {
       // a right click taps as well: it is an order, and only that
       if (event.button !== 0) {
+        return;
+      }
+      // and so does letting go of the map after dragging it, wherever that is
+      if (Math.hypot(event.global.x - pressedAt.x, event.global.y - pressedAt.y) > CLICK_SLACK) {
         return;
       }
       const tile = tileUnder(event);
@@ -343,6 +394,7 @@
     pixi.world
       .on("pointermove", onPointerMove)
       .on("pointerleave", onPointerLeave)
+      .on("pointerdown", onPointerDown)
       .on("pointertap", onPointerTap)
       .on("rightclick", onRightClick);
 
@@ -351,6 +403,7 @@
       pixi.world
         .off("pointermove", onPointerMove)
         .off("pointerleave", onPointerLeave)
+        .off("pointerdown", onPointerDown)
         .off("pointertap", onPointerTap)
         .off("rightclick", onRightClick);
       drawn = null;
@@ -369,6 +422,16 @@
       }
       hoverOutline.destroy();
     };
+  });
+
+  // without its textures yet, the map is no picture of anything
+  $effect(() => {
+    if (!drawn || !textures || !grounds) {
+      return;
+    }
+    const currentDrawn = drawn;
+    onGround?.({ picture: (wanted) => pictureOf(pixi, currentDrawn, map, layout, wanted) });
+    return () => onGround?.(null);
   });
 
   // a lens greys the whole map, textured and flat alike; the filter outlives the maps it is set on

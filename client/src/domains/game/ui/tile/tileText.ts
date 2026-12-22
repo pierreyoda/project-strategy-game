@@ -1,19 +1,23 @@
-import { TileVisibility } from "../../session/protocol";
-import type { TileDetails } from "../../state/tileDetails";
+import { formatChange, formatQuantity } from "../../resources";
+import type { TileDeposit, TileDetails } from "../../state/tileDetails";
 
 /** A colour of the nation table, as CSS takes it. */
 export const cssColor = (color: number): string => `#${color.toString(16).padStart(6, "0")}`;
 
-export const VISIBILITY_NAMES: Record<TileVisibility, string> = {
-  [TileVisibility.Unexplored]: "Unexplored",
-  [TileVisibility.Fogged]: "Out of sight",
-  [TileVisibility.Visible]: "In sight",
+/** Which settlement of the viewer's a tile of its own goes with: " · next to Landfall". */
+const groundText = ({ ground, settlement }: TileDetails): string => {
+  if (!ground || settlement) {
+    return "";
+  }
+  return ground.as === "district" ? ` · district of ${ground.name}` : ` · next to ${ground.name}`;
 };
 
 /** Whose the tile is, from the viewer's side: theirs, someone's, or within someone's reach. */
 export const ownershipText = (details: TileDetails, viewer: number): string | null => {
   if (details.owner) {
-    return details.owner.nation === viewer ? "Your territory" : `Territory of ${details.owner.name}`;
+    return details.owner.nation === viewer
+      ? `Your territory${groundText(details)}`
+      : `Territory of ${details.owner.name}`;
   }
   if (details.sphere) {
     return details.sphere.nation === viewer ? "Within your sphere" : `Sphere of ${details.sphere.name}`;
@@ -25,4 +29,15 @@ export const ownershipText = (details: TileDetails, viewer: number): string | nu
 export const ownershipColor = (details: TileDetails): string | null => {
   const nation = details.owner ?? details.sphere;
   return nation ? cssColor(nation.color) : null;
+};
+
+/** What is left of a deposit, and for how long. */
+export const depositText = ({ level, left, recharge, turnsLeft }: TileDeposit): string => {
+  if (level === 0) {
+    return "Exhausted";
+  }
+  if (recharge) {
+    return `${formatChange(recharge)} per turn, springs back`;
+  }
+  return `${formatQuantity(left)} left · ${turnsLeft === null ? "not exploited" : `${turnsLeft} turns`}`;
 };
