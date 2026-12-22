@@ -34,6 +34,9 @@
   } from "../tileset";
   import { isForest } from "../vegetation";
 
+  /** How far the pointer may slip between its press and its release for that to be a click, in CSS pixels. */
+  const CLICK_SLACK = 5;
+
   /** Heights of a hex on screen, in pixels, over which the textured tiles fade in over the flat colors. */
   const TEXTURES_FADE_IN = { from: 16, to: 32 };
   /**
@@ -324,9 +327,17 @@
     };
     const tileUnder = (event: FederatedPointerEvent) =>
       wrapHex(currentMap, hexAt(layout, event.getLocalPosition(currentDrawn.layer)));
+    let pressedAt = { x: 0, y: 0 };
+    const onPointerDown = ({ global }: FederatedPointerEvent) => {
+      pressedAt = { x: global.x, y: global.y };
+    };
     const onPointerTap = (event: FederatedPointerEvent) => {
       // a right click taps as well: it is an order, and only that
       if (event.button !== 0) {
+        return;
+      }
+      // and so does letting go of the map after dragging it, wherever that is
+      if (Math.hypot(event.global.x - pressedAt.x, event.global.y - pressedAt.y) > CLICK_SLACK) {
         return;
       }
       const tile = tileUnder(event);
@@ -343,6 +354,7 @@
     pixi.world
       .on("pointermove", onPointerMove)
       .on("pointerleave", onPointerLeave)
+      .on("pointerdown", onPointerDown)
       .on("pointertap", onPointerTap)
       .on("rightclick", onRightClick);
 
@@ -351,6 +363,7 @@
       pixi.world
         .off("pointermove", onPointerMove)
         .off("pointerleave", onPointerLeave)
+        .off("pointerdown", onPointerDown)
         .off("pointertap", onPointerTap)
         .off("rightclick", onRightClick);
       drawn = null;
