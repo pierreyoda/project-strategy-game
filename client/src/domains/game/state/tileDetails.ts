@@ -1,11 +1,19 @@
 import { BUILDING_TYPE_NAMES, SETTLEMENT_STAGE_NAMES, type SettlementStage } from "../../map/entities";
+import { neighborAcross } from "../../map/hexLayout";
 import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
 import { nationColor } from "../nations";
 import type { Resource } from "../resources";
-import { BuildingState, NO_NATION, type ResourceAmounts, TileFlags, TileVisibility } from "../session/protocol";
-import type { WorldState } from "./worldState";
+import {
+  BuildingState,
+  type DistrictOffer,
+  NO_NATION,
+  type ResourceAmounts,
+  TileFlags,
+  TileVisibility,
+} from "../session/protocol";
+import { type WorldState, tileIndex } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
 export type TileNation = { nation: number; name: string; color: number };
@@ -61,6 +69,8 @@ export type TileDetails = {
   hasDeposit: boolean;
   /** The building slot a settlement laid out on the tile, if any: see `slotOf`. */
   district: { underWay: boolean } | null;
+  /** The district a settlement of the viewer's next to the tile could lay out on it, if any. */
+  districtOffer: DistrictOffer | null;
   building: TileBuilding | null;
   movementCost?: number;
   /** As a share: 0.25 is +25%. */
@@ -84,6 +94,8 @@ export type TileDeposit = {
 /** The tile's building slot, as the panels draw it. */
 export type SlotView =
   | { state: "free" }
+  /** No slot yet, but a settlement next to the tile can lay a district out on it. */
+  | { state: "land" }
   | { state: "construction"; building: TileBuilding; turnsLeft: number; turnsTotal: number }
   | { state: "built"; building: TileBuilding }
   | { state: "foreign"; owner: TileNation; building: TileBuilding | null }
@@ -106,6 +118,8 @@ export type SlotOption = {
 /** What a slot's actions cost and give, read from its templates. */
 export type SlotFigures = {
   options?: SlotOption[];
+  /** What laying a district out on the tile asks. */
+  district?: { settlement: number; cost: ResourceAmounts; turns: number };
   /** Per turn, at the level the building works at. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
@@ -133,6 +147,25 @@ const nationOf = (world: WorldState, nation: number): TileNation | null =>
 export const buildingName = (type: string | null): string =>
   type === null ? "Unknown building" : (BUILDING_TYPE_NAMES[type] ?? type);
 
+/** The edges of a hex, as `neighborAcross` numbers them. */
+const EDGES = [0, 1, 2, 3, 4, 5];
+
+/**
+ * The next district of a settlement next to the tile, one that can have it first. Only the viewer's
+ * settlements have offers, so none is ever a rival's.
+ */
+const districtOfferOf = (world: WorldState, coords: OffsetCoords): DistrictOffer | null => {
+  const offers = world.meta.nations.find(({ id }) => id === world.meta.viewer)?.districtOffers ?? [];
+  const around = EDGES.map((edge) => neighborAcross(world, coords, edge)).flatMap((next) =>
+    next ? [tileIndex(world, next)] : [],
+  );
+  const near = offers.filter(({ settlement }) => {
+    const seat = world.settlements.get(settlement);
+    return seat !== undefined && around.includes(seat.tile);
+  });
+  return near.find(({ terms }) => terms !== null) ?? near[0] ?? null;
+};
+
 /** Gather what the projection says of the tile at `index`. */
 export const tileDetailsOf = (world: WorldState, index: number): TileDetails => {
   const terrain = world.terrain[index];
@@ -144,9 +177,10 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
     .filter(({ tile, resource }) => tile === index && resource !== null)
     .sort((first, second) => second.level - first.level)[0];
   const settlement = [...world.settlements.values()].find(({ tile }) => tile === index);
+  const coords = { col: index % world.columns, row: Math.floor(index / world.columns) };
   return {
     index,
-    coords: { col: index % world.columns, row: Math.floor(index / world.columns) },
+    coords,
     terrain: isExplored(terrain) ? terrain : null,
     terrainName: isExplored(terrain) ? groundName(terrain, forest) : "Unexplored",
     forest,
@@ -159,6 +193,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
     infrastructure: (flags & TileFlags.Infrastructure) !== 0,
     hasDeposit: (flags & TileFlags.Deposit) !== 0,
     district: (flags & TileFlags.District) !== 0 ? { underWay: (flags & TileFlags.DistrictWorks) !== 0 } : null,
+    districtOffer: districtOfferOf(world, coords),
     deposit:
       deposit && deposit.resource
         ? {
@@ -219,30 +254,45 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.district?.underWay) {
     return { state: "none", reason: "A district is being laid out here: it takes a building once it is done." };
   }
-  if (!details.district && !((details.deposit?.level ?? 0) > 0)) {
-    return {
-      state: "none",
-      reason: "No district is laid out here: without one, only an extractor on its deposit can be built.",
-    };
+  if (details.district || (details.deposit?.level ?? 0) > 0) {
+    return { state: "free" };
   }
-  return { state: "free" };
+  if (details.districtOffer?.terms) {
+    return { state: "land" };
+  }
+  return {
+    state: "none",
+    reason: details.districtOffer?.refusal
+      ? `No district can be laid out here: ${details.districtOffer.refusal}.`
+      : "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.",
+  };
 };
 
 /**
  * What a slot's actions cost and give, read from the templates the meta carries.
  *
  * A free slot offers every template the tile can take: an extractor only on a deposit of what it
- * extracts, with something left. A building shows its level's output and upkeep, and the next
+ * extracts, with something left. Land without a district offers one, a deposit's tile included - for
+ * a deposit nothing extracts, that is all it can be used for. A building shows its level's output and upkeep, and the next
  * level's cost; works under way, what they were paid and when they complete.
  */
 export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: SlotView): SlotFigures => {
   const templates = world.meta.buildingTemplates;
+  const terms = details.districtOffer?.terms;
+  const district =
+    terms && details.districtOffer && !details.district
+      ? { settlement: details.districtOffer.settlement, ...terms }
+      : undefined;
+  if (slot.state === "land") {
+    return { district };
+  }
   if (slot.state === "free") {
     const deposit = details.deposit;
     // anything but an extractor needs the district
     const takes = (resource: Resource | null) =>
       resource === null ? details.district !== null : deposit?.resource === resource && (deposit.level ?? 0) > 0;
     return {
+      district,
       options: templates
         .filter(({ deposit }) => takes(deposit))
         .map(({ id, type, deposit, levels: [first] }) => ({

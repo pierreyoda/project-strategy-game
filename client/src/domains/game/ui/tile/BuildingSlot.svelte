@@ -42,6 +42,8 @@
     /** Order one of the free slot's options, by its template. */
     onBuild?: (template: string) => void;
     onUpgrade?: () => void;
+    /** Lay a district out on the tile, for it to take a building. */
+    onDistrict?: () => void;
     onDemolish?: () => void;
     onCancel?: () => void;
   };
@@ -53,6 +55,7 @@
     figures = {},
     onBuild,
     onUpgrade,
+    onDistrict,
     onDemolish,
     onCancel,
   }: BuildingSlotProps = $props();
@@ -87,8 +90,10 @@
         {icon}
         class={extra}
         aria-label={label ? undefined : (unavailable ?? NOT_YET)}
-        disabled>{label}</Button
+        disabled
       >
+        {label}
+      </Button>
     </Tooltip>
   {:else}
     <Button size="sm" {variant} {icon} class={extra} {onclick}>{label}</Button>
@@ -106,6 +111,19 @@
       />
     </span>
   {/each}
+{/snippet}
+
+{#snippet district(figures: NonNullable<SlotFigures["district"]>, variant: "primary" | "secondary")}
+  <div class="flex items-center gap-2.5 py-1">
+    <div class="flex min-w-0 flex-1 flex-col">
+      <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase">District</b>
+      <span class="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle tabular-nums">
+        {@render amounts(figures.cost, 0)}
+        <span>· {figures.turns} {figures.turns === 1 ? "turn" : "turns"}</span>
+      </span>
+    </div>
+    {@render action("Lay out", undefined, variant, onDistrict)}
+  </div>
 {/snippet}
 
 {#snippet pips(level: number, levels: number)}
@@ -152,6 +170,8 @@
       <div class="absolute inset-0 flex flex-col items-center justify-center">
         {#if slot.state === "free"}
           <Icon name="plus" size="xl" class="text-accent" />
+        {:else if slot.state === "land"}
+          <Icon name="plus" size="xl" class="text-fg-subtle" />
         {:else if slot.state === "construction"}
           <span class="font-display text-[34px] leading-[30px] font-bold text-fg tabular-nums">{slot.turnsLeft}</span>
           <span class="font-display text-[10px] font-semibold tracking-[.12em] text-fg-subtle uppercase">
@@ -172,6 +192,7 @@
       <div class="flex items-center gap-2">
         <b class="font-display text-[17px] font-semibold tracking-wide text-fg uppercase">
           {#if slot.state === "free"}Free slot
+          {:else if slot.state === "land"}No district
           {:else if slot.state === "construction" || slot.state === "built"}{slot.building.name}
           {:else if slot.state === "foreign"}Not yours
           {:else if slot.state === "none"}No slot
@@ -197,6 +218,8 @@
       <p class="m-0 text-[13px] leading-[18px] text-fg-muted">
         {#if slot.state === "free"}
           One building fits this tile.
+        {:else if slot.state === "land"}
+          Laid out as a district, this tile takes any building.
         {:else if slot.state === "construction"}
           Level {slot.building.level + 1} under way.{figures.endsTurn
             ? ` Completes at the end of turn ${figures.endsTurn}.`
@@ -215,7 +238,7 @@
     </div>
   </div>
 
-  {#if slot.state === "free" || slot.state === "construction" || slot.state === "built" || slot.state === "foreign"}
+  {#if slot.state === "free" || slot.state === "land" || slot.state === "construction" || slot.state === "built" || slot.state === "foreign"}
     <div
       class="flex flex-col gap-1.5 rounded-tl-cut-md rounded-br-cut-md border border-line bg-surface-sunken p-2 text-sm chamfer"
     >
@@ -231,14 +254,16 @@
               <EntityPortrait sprite={art.sprite} {tint} width={34} height={39} class="shrink-0" />
             {/if}
             <div class="flex min-w-0 flex-1 flex-col">
-              <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase"
-                >{buildingName(option.type)}</b
-              >
+              <b class="font-display text-sm font-semibold tracking-wide text-fg uppercase">
+                {buildingName(option.type)}
+              </b>
               {#if option.cost !== undefined}
                 <span class="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle tabular-nums">
                   {@render amounts(option.cost, 0)}
-                  {#if option.turns !== undefined}<span>· {option.turns} {option.turns === 1 ? "turn" : "turns"}</span
-                    >{/if}
+                  {#if option.turns !== undefined}<span>
+                      · {option.turns}
+                      {option.turns === 1 ? "turn" : "turns"}
+                    </span>{/if}
                 </span>
               {/if}
             </div>
@@ -253,6 +278,14 @@
             )}
           </div>
         {/each}
+        {#if figures.district}
+          {@render district(figures.district, "secondary")}
+        {/if}
+      {:else if slot.state === "land"}
+        <div class="font-display text-[11px] font-semibold tracking-[.08em] text-fg-subtle uppercase">Lay out here</div>
+        {#if figures.district}
+          {@render district(figures.district, "primary")}
+        {/if}
       {:else if slot.state === "construction"}
         <div class="flex justify-between gap-4">
           <span>Turns left</span><span class="num text-fg">{slot.turnsLeft} of {slot.turnsTotal}</span>
@@ -262,16 +295,16 @@
         </div>
         {#if named(figures.spent).length > 0}
           <div class="flex justify-between gap-4">
-            <span>Spent</span><span class="num flex items-center gap-1.5 text-fg"
-              >{@render amounts(figures.spent, 0)}</span
-            >
+            <span>Spent</span><span class="num flex items-center gap-1.5 text-fg">
+              {@render amounts(figures.spent, 0)}
+            </span>
           </div>
         {/if}
         {#if named(figures.refund).length > 0}
           <div class="flex justify-between gap-4">
-            <span>Refund</span><span class="num flex items-center gap-1.5 text-fg"
-              >{@render amounts(figures.refund, 0)}</span
-            >
+            <span>Refund</span><span class="num flex items-center gap-1.5 text-fg">
+              {@render amounts(figures.refund, 0)}
+            </span>
           </div>
         {/if}
         <div class="mt-1 flex">
@@ -330,9 +363,9 @@
         </div>
         {#if slot.building}
           <div class="flex justify-between gap-4">
-            <span>Their building</span><span class="num text-fg"
-              >{slot.building.name} · {slot.building.level === 0 ? "being built" : `lvl ${slot.building.level}`}</span
-            >
+            <span>Their building</span><span class="num text-fg">
+              {slot.building.name} · {slot.building.level === 0 ? "being built" : `lvl ${slot.building.level}`}
+            </span>
           </div>
         {/if}
       {/if}

@@ -28,6 +28,8 @@
     onBuild?: (template: string) => void;
     /** Order the next level of the tile's building. */
     onUpgrade?: () => void;
+    /** Have the settlement next to the tile lay a district out on it. */
+    onDistrict?: () => void;
     onCentre: () => void;
     onClose: () => void;
   };
@@ -41,6 +43,7 @@
     figures,
     onBuild,
     onUpgrade,
+    onDistrict,
     onCentre,
     onClose,
   }: TileFocusPanelProps = $props();
@@ -119,7 +122,7 @@
       </div>
     </div>
 
-    <BuildingSlot {slot} tint={portraitTint} {chain} {unavailable} {figures} {onBuild} {onUpgrade} />
+    <BuildingSlot {slot} tint={portraitTint} {chain} {unavailable} {figures} {onBuild} {onUpgrade} {onDistrict} />
 
     {#if details.terrain !== null}
       <div class="flex flex-col gap-1.5">

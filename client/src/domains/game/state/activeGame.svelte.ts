@@ -11,6 +11,7 @@ import { DEFAULT_SCRIPTS } from "../scripts";
 import { type GameSessionHandle, createGameSession } from "../session/gameSession";
 import type {
   CommandRejection,
+  GameCommand,
   GameEvent,
   NationMeta,
   NewGameSettings,
@@ -168,6 +169,8 @@ export type ActiveGame = {
   orderBuild: (template: string) => Promise<void>;
   /** Order the next level of the inspected tile's building. A refusal lands in the turn log. */
   orderUpgrade: () => Promise<void>;
+  /** Have the settlement next to the inspected tile lay a district out on it. A refusal lands in the turn log. */
+  orderDistrict: () => Promise<void>;
   /** Whether the inspected tile is shown in the docked focus view rather than the compact panel. */
   readonly focusOpen: boolean;
   /** Show the inspected tile in the focus view. Nothing for a tile never explored. */
@@ -349,6 +352,18 @@ export const createActiveGame = (): ActiveGame => {
         break;
     }
   });
+
+  /** Give an order, and catch up with what it changed - or tell the turn log why it was refused. */
+  const order = async (command: GameCommand) => {
+    const rejection = await session.submit(command);
+    if (rejection) {
+      record([{ kind: "rejected", rejection }]);
+      return;
+    }
+    if (meta) {
+      await catchUp(meta.version);
+    }
+  };
 
   const start = async (settings: NewGameSettings) => {
     starting = true;
@@ -541,17 +556,17 @@ export const createActiveGame = (): ActiveGame => {
       if (!world || !meta || resolving || inspectedTile === null) {
         return;
       }
-      const columns = world.columns;
-      const rejection = await session.submit({
-        type: "constructBuilding",
-        template,
-        tile: { col: inspectedTile % columns, row: Math.floor(inspectedTile / columns) },
-      });
-      if (rejection) {
-        record([{ kind: "rejected", rejection }]);
+      await order({ type: "constructBuilding", template, tile: tileDetailsOf(world, inspectedTile).coords });
+    },
+
+    orderDistrict: async () => {
+      if (!world || !meta || resolving || inspectedTile === null) {
         return;
       }
-      await catchUp(meta.version);
+      const { coords, districtOffer } = tileDetailsOf(world, inspectedTile);
+      if (districtOffer) {
+        await order({ type: "layOutDistrict", settlement: districtOffer.settlement, tile: coords });
+      }
     },
 
     orderUpgrade: async () => {
@@ -559,15 +574,9 @@ export const createActiveGame = (): ActiveGame => {
         return;
       }
       const building = tileDetailsOf(world, inspectedTile).building;
-      if (!building) {
-        return;
+      if (building) {
+        await order({ type: "upgradeBuilding", building: building.id });
       }
-      const rejection = await session.submit({ type: "upgradeBuilding", building: building.id });
-      if (rejection) {
-        record([{ kind: "rejected", rejection }]);
-        return;
-      }
-      await catchUp(meta.version);
     },
 
     orderMove: async (tile: OffsetCoords) => {
@@ -584,16 +593,7 @@ export const createActiveGame = (): ActiveGame => {
         steps && steps.length > 0
           ? steps.map((step) => ({ col: step % columns, row: Math.floor(step / columns) }))
           : [{ col: tile.col, row: tile.row }];
-      const rejection = await session.submit({
-        type: "moveUnit",
-        unit: selectedUnit,
-        path,
-      });
-      if (rejection) {
-        record([{ kind: "rejected", rejection }]);
-        return;
-      }
-      await catchUp(meta.version);
+      await order({ type: "moveUnit", unit: selectedUnit, path });
     },
 
     openFocus: () => {

@@ -37,6 +37,7 @@
       figures: FIGURES,
       onBuild: () => {},
       onUpgrade: () => {},
+      onDistrict: () => {},
       onCancel: () => {},
       onDemolish: () => {},
     },
@@ -106,13 +107,36 @@
 
 <Story name="No slot" args={{ slot: { state: "none", reason: "Nothing can be built on water." } }} template={frame} />
 
-<!-- The nation's own land, but no district laid out on it: as `slotOf` words it -->
+<!-- The nation's own land next to a settlement, without a district yet. -->
 <Story
   name="No district"
   args={{
+    slot: { state: "land" },
+    figures: { district: { settlement: 0, cost: { credits: 100, metals: 40 }, turns: 2 } },
+  }}
+  template={frame}
+/>
+
+<!-- A deposit's tile next to a settlement: an extractor, or a district. -->
+<Story
+  name="Free, without a district"
+  args={{
+    slot: { state: "free" },
+    figures: {
+      options: FIGURES.options?.slice(0, 1),
+      district: { settlement: 0, cost: { credits: 100, metals: 40 }, turns: 2 },
+    },
+  }}
+  template={frame}
+/>
+
+<!-- The nation's own land, too far from a settlement for a district: as `slotOf` words it -->
+<Story
+  name="Out of reach"
+  args={{
     slot: {
       state: "none",
-      reason: "No district is laid out here: without one, only an extractor on its deposit can be built.",
+      reason: "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.",
     },
   }}
   template={frame}

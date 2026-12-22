@@ -25,7 +25,6 @@
   const LOG_SHOWN = 8;
   /** Width of the docked tile focus panel, which the camera frames its tile beside (`w-96`). */
   const FOCUS_PANEL_WIDTH = 384;
-  /** Why a tile's building slot cannot be acted on: the simulation has no slots yet. */
   /** Why the slot's orders wait: the turn is being resolved, and orders are the next turn's. */
   const SLOT_WHILE_RESOLVING = "Wait for the turn to resolve";
 
@@ -223,6 +222,7 @@
           unavailable={game.resolving ? SLOT_WHILE_RESOLVING : null}
           onBuild={(template) => void game.orderBuild(template)}
           onUpgrade={() => void game.orderUpgrade()}
+          onDistrict={() => void game.orderDistrict()}
           onCentre={() => recentre++}
           onClose={() => game.closeFocus()}
         />

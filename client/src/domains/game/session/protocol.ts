@@ -49,7 +49,9 @@ export type GameCommand =
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
-  | { type: "upgradeBuilding"; building: number };
+  | { type: "upgradeBuilding"; building: number }
+  /** On a free land tile of the nation's own, next to the settlement. */
+  | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire };
 
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
@@ -176,6 +178,18 @@ export type NationMeta = {
   name: string;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
+  /** What each of its settlements' next district asks. Only ever filled for the viewer, likewise. */
+  districtOffers: DistrictOffer[];
+};
+
+/**
+ * A settlement's next district, like `DistrictOfferWire` in the `wasm_bridge` crate: its terms, by the
+ * scenario's rules, or the reason it cannot have one - always one of the two.
+ */
+export type DistrictOffer = {
+  settlement: number;
+  terms: { cost: ResourceAmounts; turns: number } | null;
+  refusal: string | null;
 };
 
 /** The small half of a projection, like `MetaWire` in the `wasm_bridge` crate. */

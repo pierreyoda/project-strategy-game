@@ -16,11 +16,13 @@ use project_x_core::{
     game::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
-        projection::{BuildingTemplateMeta, NationMeta, ResourceMeta, SnapshotMeta},
+        projection::{
+            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SnapshotMeta,
+        },
     },
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
-        ids::{BuildingId, EntityIndex, SimulationID, UnitId},
+        ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         resources::Resource,
     },
 };
@@ -142,6 +144,11 @@ pub enum CommandWire {
     },
     #[serde(rename_all = "camelCase")]
     UpgradeBuilding { building: u32 },
+    #[serde(rename_all = "camelCase")]
+    LayOutDistrict {
+        settlement: u32,
+        tile: OffsetCoordsWire,
+    },
 }
 
 impl From<CommandWire> for GameCommand {
@@ -161,6 +168,10 @@ impl From<CommandWire> for GameCommand {
             },
             CommandWire::UpgradeBuilding { building } => Self::UpgradeBuilding {
                 building: BuildingId::from_index(building as usize),
+            },
+            CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
+                settlement: SettlementId::from_index(settlement as usize),
+                tile: tile.into(),
             },
         }
     }
@@ -383,15 +394,16 @@ pub struct BuildingLevelWire {
     pub production: BTreeMap<&'static str, u16>,
 }
 
+/// Figures by the names the client knows the resources by, as on the rest of the wire.
+fn named(figures: &BTreeMap<Resource, u16>) -> BTreeMap<&'static str, u16> {
+    figures
+        .iter()
+        .map(|(&resource, &amount)| (resource_name(resource), amount))
+        .collect()
+}
+
 impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
     fn from(value: &BuildingTemplateMeta) -> Self {
-        // resources by the names the client knows them by, as on the rest of the wire
-        let named = |figures: &BTreeMap<Resource, u16>| {
-            figures
-                .iter()
-                .map(|(&resource, &amount)| (resource_name(resource), amount))
-                .collect()
-        };
         Self {
             id: value.id.clone(),
             r#type: value.r#type.clone(),
@@ -427,6 +439,24 @@ pub struct NationWire {
     pub id: u16,
     pub name: String,
     pub resources: Vec<ResourceWire>,
+    pub district_offers: Vec<DistrictOfferWire>,
+}
+
+/// A settlement's next district, like `projection::DistrictOfferMeta` in the `core` crate: its
+/// `terms`, or the reason it cannot have one.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictOfferWire {
+    pub settlement: u32,
+    pub terms: Option<DistrictTermsWire>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictTermsWire {
+    pub cost: BTreeMap<&'static str, u16>,
+    pub turns: u16,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -473,6 +503,24 @@ impl From<&NationMeta> for NationWire {
             id: value.id,
             name: value.name.clone(),
             resources: value.resources.iter().map(ResourceWire::from).collect(),
+            district_offers: value
+                .district_offers
+                .iter()
+                .map(DistrictOfferWire::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&DistrictOfferMeta> for DistrictOfferWire {
+    fn from(value: &DistrictOfferMeta) -> Self {
+        Self {
+            settlement: value.settlement,
+            terms: value.terms.as_ref().ok().map(|terms| DistrictTermsWire {
+                cost: named(&terms.cost),
+                turns: terms.turns,
+            }),
+            refusal: value.terms.as_ref().err().cloned(),
         }
     }
 }

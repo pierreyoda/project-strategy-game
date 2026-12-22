@@ -23,6 +23,7 @@ export const HILLS: TileDetails = {
   infrastructure: true,
   hasDeposit: true,
   district: null,
+  districtOffer: null,
   building: {
     id: 0,
     template: "mine",
@@ -56,6 +57,7 @@ export const SPARSE: TileDetails = {
   infrastructure: false,
   hasDeposit: false,
   district: null,
+  districtOffer: null,
   building: null,
 };
 

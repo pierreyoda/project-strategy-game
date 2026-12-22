@@ -6,6 +6,7 @@ import { RESOURCES } from "../resources";
 import {
   type BuildingLevelMeta,
   BuildingState,
+  type DistrictOffer,
   type ProjectionMeta,
   type ResourceAmounts,
   TileFlags,
@@ -53,6 +54,8 @@ type Tile = {
   /** `[kind, level, state, turnsLeft, turnsTotal]` of the building on it. */
   building?: [number, number, number, number, number];
   district?: "laid out" | "under way";
+  /** Whether a settlement of the owner's stands on it, numbered by its tile. */
+  settlement?: boolean;
 };
 
 const flagsOf = ({ deposit, district }: Tile) =>
@@ -61,12 +64,16 @@ const flagsOf = ({ deposit, district }: Tile) =>
   (district === "under way" ? TileFlags.DistrictWorks : 0);
 
 /** A one-row world of the given tiles, every one of them in sight. */
-const world = (...tiles: Tile[]) => {
+const world = (...tiles: Tile[]) => worldOffering([], ...tiles);
+
+/** `world`, the viewer's settlements offering `districtOffers`. */
+const worldOffering = (districtOffers: DistrictOffer[], ...tiles: Tile[]) => {
   const columns = tiles.length;
+  const settled = tiles.flatMap((tile, index) => (tile.settlement ? [{ index, owner: tile.owner ?? NOBODY }] : []));
   const built = tiles.flatMap((tile, index) => (tile.building ? [{ index, row: tile.building }] : []));
   const mined = tiles.flatMap((tile, index) => (tile.deposit ? [{ index, row: tile.deposit }] : []));
   const snapshot: WorldSnapshotData = {
-    meta,
+    meta: { ...meta, nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers }] },
     columns,
     rows: 1,
     terrain: new Uint8Array(tiles.map(({ terrain = TerrainKind.Flat }) => terrain)),
@@ -87,10 +94,10 @@ const world = (...tiles: Tile[]) => {
       movementLeft: new Uint8Array(),
     },
     settlements: {
-      ids: new Uint32Array(),
-      tiles: new Uint32Array(),
-      owners: new Uint16Array(),
-      stages: new Uint8Array(),
+      ids: new Uint32Array(settled.map(({ index }) => index)),
+      tiles: new Uint32Array(settled.map(({ index }) => index)),
+      owners: new Uint16Array(settled.map(({ owner }) => owner)),
+      stages: new Uint8Array(settled.length),
     },
     buildings: {
       ids: new Uint32Array(built.map((_, id) => id)),
@@ -144,7 +151,7 @@ describe("a tile's building slot", () => {
   it("takes a district laid out, or a deposit for an extractor", () => {
     expect(slotOfOnly({ owner: VIEWER }).slot).toStrictEqual({
       state: "none",
-      reason: "No district is laid out here: without one, only an extractor on its deposit can be built.",
+      reason: "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.",
     });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 2] }).slot).toStrictEqual({ state: "free" });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 0] }).slot.state, "run dry").toBe("none");
@@ -162,6 +169,48 @@ describe("a tile's building slot", () => {
       const standing = slotOfOnly({ owner: VIEWER, building: [MINE, 1, state, 0, 0] }).slot;
       expect(standing.state).toBe("built");
     }
+  });
+});
+
+describe("land without a district", () => {
+  const TERMS = { cost: { credits: 100 }, turns: 2 };
+  const OFFER: DistrictOffer = { settlement: 0, terms: TERMS, refusal: null };
+
+  /** The slot of `tile`, `distance` tiles east of a settlement of the viewer's with `offers`. */
+  const slotNear = (offers: DistrictOffer[], distance: number, tile: Tile) => {
+    const between: Tile[] = Array.from({ length: distance - 1 }, () => ({ owner: VIEWER }));
+    // room enough east of the tile for the map not to bring it next to the settlement by wrapping round
+    const state = worldOffering(offers, { owner: VIEWER, settlement: true }, ...between, tile, {}, {}, {});
+    const details = tileDetailsOf(state, distance);
+    const slot = slotOf(details, VIEWER);
+    return { slot, figures: slotFiguresOf(state, details, slot) };
+  };
+
+  it("takes one next to a settlement of the viewer's, at the settlement's terms", () => {
+    const { slot, figures } = slotNear([OFFER], 1, { owner: VIEWER });
+    expect(slot).toStrictEqual({ state: "land" });
+    expect(figures).toStrictEqual({ district: { settlement: 0, ...TERMS } });
+
+    expect(slotNear([OFFER], 2, { owner: VIEWER }).slot.state, "too far").toBe("none");
+    expect(slotNear([], 1, { owner: VIEWER }).slot.state, "nothing offered").toBe("none");
+    expect(slotNear([OFFER], 1, { owner: VIEWER, terrain: TerrainKind.DeepWater }).slot.state, "water").toBe("none");
+    expect(slotNear([OFFER], 1, { owner: RIVAL }).slot.state).toBe("foreign");
+  });
+
+  it("offers one beside the extractors on a deposit's tile, and none where one stands", () => {
+    const onDeposit = slotNear([OFFER], 1, { owner: VIEWER, deposit: ["oil", 3] });
+    expect(onDeposit.slot).toStrictEqual({ state: "free" });
+    expect(onDeposit.figures).toStrictEqual({ options: [], district: { settlement: 0, ...TERMS } });
+
+    expect(slotNear([OFFER], 1, { owner: VIEWER, district: "laid out" }).figures.district).toBeUndefined();
+  });
+
+  it("says why the settlement cannot have another", () => {
+    const refused = { settlement: 0, terms: null, refusal: "it has six already" };
+    expect(slotNear([refused], 1, { owner: VIEWER }).slot).toStrictEqual({
+      state: "none",
+      reason: "No district can be laid out here: it has six already.",
+    });
   });
 });
 

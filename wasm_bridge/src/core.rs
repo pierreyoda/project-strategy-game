@@ -1312,6 +1312,64 @@ mod tests {
             }),
             "the default scenario's first district"
         );
+
+        // and the viewer is told of it, but nothing of what its rival's would ask
+        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        assert_eq!(
+            meta["nations"][0]["districtOffers"],
+            serde_json::json!([{
+                "settlement": capital.index(),
+                "terms": { "cost": { "credits": 100, "metals": 40 }, "turns": 2 },
+                "refusal": null,
+            }])
+        );
+        assert_eq!(meta["nations"][1]["districtOffers"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn test_the_client_lays_a_district_out_next_to_its_capital() {
+        use project_x_core::{
+            game::projection::tile_flags,
+            hex_map::coordinates::OffsetCoords,
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let mut session = start_game();
+        let (capital, site) = {
+            let world = session.inner.world();
+            let capital = world
+                .nations()
+                .get(NationId::from_index(0))
+                .and_then(|nation| nation.capital())
+                .expect("the player starts with a capital");
+            let seat = world.settlements().get(capital).unwrap().position();
+            let site = world
+                .shape()
+                .neighbors(seat)
+                .find(|&coords| {
+                    let tile = world.tile(coords).unwrap();
+                    tile.artificial().owner() == Some(NationId::from_index(0))
+                        && !tile.natural().terrain().is_water()
+                })
+                .expect("some land next to the capital");
+            (capital, site)
+        };
+        let offset = OffsetCoords::from(site);
+        let order = serde_json::json!({
+            "type": "layOutDistrict",
+            "settlement": capital.index(),
+            "tile": { "col": offset.col(), "row": offset.row() },
+        })
+        .to_string();
+
+        assert_eq!(session.submit(&order).ok(), Some(None), "taken");
+        let index = session.inner.world().tile_index(site).unwrap() as usize;
+        let flags = session.snapshot(0).tile_flags()[index];
+        assert_ne!(flags & tile_flags::DISTRICT_WORKS, 0, "under way");
+
+        // the same tile again is a refusal, not an error
+        let refusal = session.submit(&order).ok().flatten().expect("refused");
+        assert!(refusal.contains("illegalPlacement"), "{refusal}");
     }
 
     #[test]

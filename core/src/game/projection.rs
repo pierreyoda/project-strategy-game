@@ -16,6 +16,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingLevel},
+        districts::DistrictTerms,
         economy,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
@@ -105,6 +106,16 @@ pub struct NationMeta {
     pub name: String,
     /// Stockpiles, only for the viewer: what another nation holds is not public knowledge.
     pub resources: Vec<ResourceMeta>,
+    /// What each of its settlements' next district asks. Only for the viewer, likewise.
+    pub district_offers: Vec<DistrictOfferMeta>,
+}
+
+/// What one settlement's next district costs and takes, by the scenario's rules - or why it cannot
+/// have one: the terms its order will be judged by.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DistrictOfferMeta {
+    pub settlement: u32,
+    pub terms: Result<DistrictTerms, String>,
 }
 
 /// The small, irregular part of a projection, which travels as JSON rather than as a buffer.
@@ -704,6 +715,19 @@ fn flags_of(world: &World, coords: crate::hex_map::coordinates::CubeCoords) -> u
     flags
 }
 
+/// The next district of each of a nation's settlements, in ID order.
+fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
+    world
+        .settlements()
+        .iter()
+        .filter(|(_, settlement)| settlement.owner() == nation)
+        .map(|(id, _)| DistrictOfferMeta {
+            settlement: id.raw(),
+            terms: world.district_terms(id),
+        })
+        .collect()
+}
+
 fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta {
     SnapshotMeta {
         version,
@@ -727,6 +751,11 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                             depletion: forecast.spent,
                         })
                         .collect()
+                } else {
+                    Vec::new()
+                },
+                district_offers: if id == viewer {
+                    district_offers(world, id)
                 } else {
                     Vec::new()
                 },
