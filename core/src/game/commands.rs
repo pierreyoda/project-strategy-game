@@ -49,6 +49,10 @@ pub enum GameCommand {
         settlement: SettlementId,
         tile: CubeCoords,
     },
+    /// Raise one of the issuer's settlements to its next level, once it has the people for it: the
+    /// scenario's cost is paid at once, then its turns pass, the settlement staying as it is
+    /// meanwhile.
+    UpgradeSettlement { settlement: SettlementId },
     /// Switch buildings of the issuer's on or off, at once and for free: one switched off neither
     /// costs, makes nor draws anything until it is switched on again, while its works go on. All of
     /// them or, if one cannot be, none.
@@ -87,8 +91,12 @@ pub enum CommandRejection {
     /// A building needs a settlement to belong to, and the issuer has none.
     NoSettlement,
     AtMaxLevel,
-    /// Works are already under way on the building: one level at a time.
+    /// Works are already under way on the building or the settlement: one level at a time.
     WorksUnderWay,
+    /// The settlement's next level takes more people than it has.
+    TooFewPeople {
+        missing: u32,
+    },
     /// A building that extracts nothing stands on a laid-out district, and the tile has none.
     NoDistrict,
     /// The scenario's rules give the settlement no district: none defined, or none for it now.
@@ -114,8 +122,9 @@ impl std::fmt::Display for CommandRejection {
                 write!(f, "it needs a {resource:?} deposit to stand on")
             }
             Self::NoSettlement => write!(f, "a building needs a settlement to belong to"),
-            Self::AtMaxLevel => write!(f, "the building is at its last level"),
+            Self::AtMaxLevel => write!(f, "it is at its last level"),
             Self::WorksUnderWay => write!(f, "works are already under way"),
+            Self::TooFewPeople { missing } => write!(f, "{missing} more people needed"),
             Self::NoDistrict => write!(f, "it needs a district laid out on the tile"),
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
@@ -149,6 +158,9 @@ pub fn apply(
         }
         GameCommand::LayOutDistrict { settlement, tile } => {
             lay_out_district(*settlement, *tile, issuer, world, events)
+        }
+        GameCommand::UpgradeSettlement { settlement } => {
+            upgrade_settlement(*settlement, issuer, world, events)
         }
         GameCommand::SwitchBuildings { buildings, on } => {
             switch_buildings(buildings, *on, issuer, world)
@@ -489,6 +501,55 @@ fn lay_out_district(
     events.push(GameEvent::Log {
         nation: Some(issuer),
         message: format!("{name} lays out a district."),
+    });
+    Ok(())
+}
+
+fn upgrade_settlement(
+    settlement: SettlementId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let (stage, cost, turns) = {
+        let state = world.world();
+        let seat = state
+            .settlements()
+            .get(settlement)
+            .ok_or(CommandRejection::UnknownEntity(EntityRef::Settlement(
+                settlement,
+            )))?;
+        if seat.owner() != issuer {
+            return Err(CommandRejection::NotYours(EntityRef::Settlement(
+                settlement,
+            )));
+        }
+        if seat.works().is_some() {
+            return Err(CommandRejection::WorksUnderWay);
+        }
+        let (stage, next) = state
+            .settlement_levels()
+            .after(seat.stage())
+            .ok_or(CommandRejection::AtMaxLevel)?;
+        let people = state.population_of(seat);
+        if people < next.people {
+            return Err(CommandRejection::TooFewPeople {
+                missing: next.people - people,
+            });
+        }
+        affordable(state, issuer, &next.cost)?;
+        (stage, next.cost.clone(), next.turns)
+    };
+
+    pay(world, issuer, &cost);
+    if let Some(seat) = world.settlement_mut(settlement) {
+        seat.start_upgrade(turns);
+    }
+
+    events.push(GameEvent::SettlementUpgradeStarted {
+        nation: issuer,
+        settlement,
+        stage,
     });
     Ok(())
 }

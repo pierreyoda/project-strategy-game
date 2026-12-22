@@ -1,4 +1,4 @@
-//! What a scenario defines: the templates every nation builds from, and what settlements draw.
+//! What a scenario defines: the templates every nation builds from, and the levels of settlements.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -12,8 +12,8 @@ use project_x_core::simulation::{
     buildings::{BuildingLevel, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
-    power::SettlementDemand,
     resources::Resource,
+    settlements::{SettlementLevel, SettlementLevels, SettlementStage},
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
 
@@ -195,19 +195,59 @@ fn read_level(
     Ok(level)
 }
 
-/// What settlements draw of electricity, by their size: every size, so that none is forgotten.
-fn read_settlement_demand(definition: &Map) -> ScriptResult<SettlementDemand> {
+/// The levels of settlements, by name: every one of them, so that none is forgotten.
+fn read_settlement_levels(definition: &Map) -> ScriptResult<SettlementLevels> {
+    let stages = SettlementStage::LEVELS;
     let fields = Fields::new(
-        "the settlements' demand",
+        "the table of settlement levels",
         definition,
-        &["outpost", "colony", "town", "city"],
+        &stages.map(SettlementStage::name),
     )?;
-    Ok(SettlementDemand {
-        outpost: fields.number("outpost")?,
-        colony: fields.number("colony")?,
-        town: fields.number("town")?,
-        city: fields.number("city")?,
-    })
+    let levels = stages
+        .iter()
+        .map(|&stage| read_settlement_level(stage, &fields.map(stage.name())?))
+        .collect::<ScriptResult<_>>()?;
+    Ok(SettlementLevels::new(levels))
+}
+
+fn read_settlement_level(
+    stage: SettlementStage,
+    definition: &Map,
+) -> ScriptResult<SettlementLevel> {
+    let what = format!("settlement level `{}`", stage.name());
+    // left out, a level houses anyone, takes any number of districts and draws nothing
+    let given = ["housing", "districts", "electricity"];
+    let reached = ["people", "cost", "turns"];
+    let founded = stage == SettlementStage::Outpost;
+    // a settlement is founded an outpost: there is nothing to reach, so nothing to say of it
+    let known: Vec<&str> = if founded {
+        given.to_vec()
+    } else {
+        reached.into_iter().chain(given).collect()
+    };
+    let fields = Fields::new(&what, definition, &known)?;
+    let open = SettlementLevel::default();
+    let mut level = SettlementLevel {
+        housing: fields.optional_number("housing")?.unwrap_or(open.housing),
+        districts: fields
+            .optional_number("districts")?
+            .unwrap_or(open.districts),
+        power_demand: fields
+            .optional_number("electricity")?
+            .unwrap_or(open.power_demand),
+        ..open
+    };
+    if !founded {
+        level.people = fields.number("people")?;
+        level.cost = fields.stocks("cost")?;
+        level.turns = fields.number("turns")?;
+        if level.turns == 0 {
+            return Err(
+                format!("{what} takes no turns; reaching a level takes at least one").into(),
+            );
+        }
+    }
+    Ok(level)
 }
 
 /// Everything a scenario defined, in the order it did.
@@ -215,8 +255,8 @@ fn read_settlement_demand(definition: &Map) -> ScriptResult<SettlementDemand> {
 pub struct Definitions {
     pub units: Vec<UnitDefinition>,
     pub buildings: Vec<BuildingDefinition>,
-    /// What its settlements draw; none, and they draw nothing.
-    pub settlement_demand: Option<SettlementDemand>,
+    /// The levels of its settlements; none, and they stay the outposts they are founded as.
+    pub settlement_levels: Option<SettlementLevels>,
 }
 
 /// The handle a scenario's top level defines through. Shared, like `Orders`.
@@ -264,14 +304,14 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
-            "define_settlement_demand",
+            "define_settlement_levels",
             |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
-                let demand = read_settlement_demand(&definition)?;
+                let levels = read_settlement_levels(&definition)?;
                 let mut definitions = scenario.0.borrow_mut();
-                if definitions.settlement_demand.is_some() {
-                    return Err("the settlements' demand is defined twice".into());
+                if definitions.settlement_levels.is_some() {
+                    return Err("the settlement levels are defined twice".into());
                 }
-                definitions.settlement_demand = Some(demand);
+                definitions.settlement_levels = Some(levels);
                 Ok(())
             },
         );

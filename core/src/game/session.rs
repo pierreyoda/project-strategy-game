@@ -342,7 +342,7 @@ impl GameSession {
             }
             // its income is in: its buildings pay and make on top of it
             economy::run_buildings(&mut world, nation, &mut self.events);
-            economy::run_districts(&mut world, nation, &mut self.events);
+            economy::run_settlement_works(&mut world, nation, &mut self.events);
         }
         state.advance_cursor(end - start.min(end));
         end >= nations.len()
@@ -477,9 +477,9 @@ mod tests {
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
-            power::{Grid, SettlementDemand},
+            power::Grid,
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-            settlements::{Settlement, SettlementStage},
+            settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
             strength::{Damage, Recovery, StrengthOutcome},
         },
     };
@@ -2181,6 +2181,180 @@ mod tests {
         );
     }
 
+    fn upgrade_settlement(
+        session: &mut GameSession,
+        settlement: SettlementId,
+    ) -> Result<(), CommandRejection> {
+        session.submit(GameCommand::UpgradeSettlement { settlement })
+    }
+
+    fn populate(session: &mut GameSession, settlement: SettlementId, people: u32) {
+        let mut changes = TurnChanges::new();
+        WorldMut::new(&mut session.world, &mut changes).set_population(settlement, people);
+    }
+
+    fn stage_of(session: &GameSession, settlement: SettlementId) -> SettlementStage {
+        session
+            .world()
+            .settlements()
+            .get(settlement)
+            .unwrap()
+            .stage()
+    }
+
+    /// `districts_session`, its settlements taking 2 districts as outposts and 3 as colonies, which
+    /// takes 500 people, 40 credits and 2 turns, and draws 2 electricity rather than 1.
+    fn colony_session(credits: u16, base: u16) -> (GameSession, NationId, SettlementId) {
+        let (mut session, first, landfall) = districts_session(credits);
+        session
+            .world
+            .set_settlement_levels(SettlementLevels::new(vec![
+                SettlementLevel {
+                    districts: 2,
+                    power_demand: 1,
+                    ..SettlementLevel::default()
+                },
+                SettlementLevel {
+                    people: 500,
+                    cost: [(Resource::Credits, 40)].into(),
+                    turns: 2,
+                    districts: 3,
+                    power_demand: 2,
+                    ..SettlementLevel::default()
+                },
+            ]));
+        set_power_supply(&mut session, first, base);
+        (session, first, landfall)
+    }
+
+    #[test]
+    fn test_a_settlement_with_the_people_for_it_is_raised_a_level_which_lets_more_districts_in() {
+        let (mut session, first, landfall) = colony_session(100, 2);
+        assert_eq!(
+            lay_out(&mut session, landfall, 2, 0),
+            Err(CommandRejection::DistrictRefused(
+                "its level, outpost, takes 2 districts at most".to_string()
+            ))
+        );
+        populate(&mut session, landfall, 499);
+        assert_eq!(
+            upgrade_settlement(&mut session, landfall),
+            Err(CommandRejection::TooFewPeople { missing: 1 })
+        );
+
+        populate(&mut session, landfall, 500);
+        session.drain_events();
+        upgrade_settlement(&mut session, landfall).expect("enough people, enough credits");
+        assert_eq!(credits(&session, first), 60, "paid at once");
+        assert_eq!(
+            session.drain_events(),
+            [GameEvent::SettlementUpgradeStarted {
+                nation: first,
+                settlement: landfall,
+                stage: SettlementStage::Colony,
+            }]
+        );
+        assert_eq!(
+            upgrade_settlement(&mut session, landfall),
+            Err(CommandRejection::WorksUnderWay)
+        );
+        assert_eq!(grid(&session, first).coming, -1, "a colony draws one more");
+
+        resolve_turn(&mut session);
+        assert_eq!(stage_of(&session, landfall), SettlementStage::Outpost);
+        // it takes the people to start, not to go on
+        populate(&mut session, landfall, 0);
+        session.drain_events();
+        resolve_turn(&mut session);
+        assert_eq!(stage_of(&session, landfall), SettlementStage::Colony);
+        let raised = GameEvent::SettlementUpgraded {
+            nation: first,
+            settlement: landfall,
+            stage: SettlementStage::Colony,
+        };
+        assert!(session.drain_events().contains(&raised));
+        assert_eq!(grid(&session, first).settlements, 2);
+        assert_eq!(
+            session.world().district_site(landfall).unwrap().stage,
+            SettlementStage::Colony
+        );
+
+        lay_out(&mut session, landfall, 2, 0).expect("a third, 50 credits");
+        assert_eq!(
+            upgrade_settlement(&mut session, landfall),
+            Err(CommandRejection::AtMaxLevel)
+        );
+    }
+
+    #[test]
+    fn test_raising_a_settlement_takes_what_it_costs_and_being_its_owner() {
+        let (mut session, first, landfall) = colony_session(39, 2);
+        populate(&mut session, landfall, 500);
+        assert_eq!(
+            upgrade_settlement(&mut session, landfall),
+            Err(CommandRejection::InsufficientResources {
+                resource: Resource::Credits,
+                missing: 1,
+            })
+        );
+        assert_eq!(credits(&session, first), 39);
+
+        let mut changes = TurnChanges::new();
+        let rivals = WorldMut::new(&mut session.world, &mut changes).insert_settlement(
+            Settlement::found("Meridian".to_string(), NationId::from_index(1), at(8, 2)),
+        );
+        assert_eq!(
+            upgrade_settlement(&mut session, rivals),
+            Err(CommandRejection::NotYours(EntityRef::Settlement(rivals)))
+        );
+        let nowhere = SettlementId::from_index(99);
+        assert_eq!(
+            upgrade_settlement(&mut session, nowhere),
+            Err(CommandRejection::UnknownEntity(EntityRef::Settlement(
+                nowhere
+            )))
+        );
+    }
+
+    #[test]
+    fn test_a_settlement_in_the_dark_is_raised_once_it_has_light() {
+        let (mut session, first, landfall) = colony_session(40, 0);
+        populate(&mut session, landfall, 500);
+        upgrade_settlement(&mut session, landfall).unwrap();
+        for _ in 0..3 {
+            resolve_turn_unguarded(&mut session);
+        }
+        let turns_left = |session: &GameSession| {
+            let settlement = session.world().settlements().get(landfall).unwrap();
+            settlement.works().map(|works| works.turns_left())
+        };
+        assert_eq!(turns_left(&session), Some(2), "its works wait");
+
+        set_power_supply(&mut session, first, 1);
+        resolve_turn(&mut session);
+        resolve_turn(&mut session);
+        assert_eq!(stage_of(&session, landfall), SettlementStage::Colony);
+    }
+
+    #[test]
+    fn test_a_settlements_people_are_one_group_however_often_they_are_counted() {
+        let (mut session, _, landfall) = colony_session(0, 0);
+        let count = |session: &GameSession| {
+            let world = session.world();
+            let settlement = world.settlements().get(landfall).unwrap();
+            (
+                world.population_of(settlement),
+                settlement.population().len(),
+            )
+        };
+        assert_eq!(count(&session), (0, 0));
+        populate(&mut session, landfall, 800);
+        populate(&mut session, landfall, 832);
+        assert_eq!(count(&session), (832, 1));
+        populate(&mut session, SettlementId::from_index(99), 5);
+        assert_eq!(count(&session), (832, 1), "no such settlement");
+    }
+
     const WORKSHOP: &str = "workshop";
     const PUMP: &str = "pump";
 
@@ -2585,6 +2759,16 @@ mod tests {
         (session, first, settlement)
     }
 
+    /// Outposts drawing `demand`, and nothing past them.
+    fn outposts_draw(session: &mut GameSession, demand: u16) {
+        session
+            .world
+            .set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+                power_demand: demand,
+                ..SettlementLevel::default()
+            }]));
+    }
+
     fn set_power_supply(session: &mut GameSession, nation: NationId, base: u16) {
         let mut changes = TurnChanges::new();
         WorldMut::new(&mut session.world, &mut changes)
@@ -2723,10 +2907,7 @@ mod tests {
     #[test]
     fn test_settlements_draw_before_buildings_and_one_in_the_dark_lays_no_district_out() {
         let (mut session, first, landfall) = electric_session(100, 3);
-        session.world.set_settlement_demand(SettlementDemand {
-            outpost: 2,
-            ..SettlementDemand::default()
-        });
+        outposts_draw(&mut session, 2);
         session.world.set_district_rules(Box::new(Districts {
             credits: 0,
             step: 0,
@@ -2856,10 +3037,7 @@ mod tests {
     fn test_what_a_short_grid_is_shown_to_come_to_is_what_the_turn_makes_of_it() {
         // credits for the plant to run twice and then stop, halfway through
         let (mut session, first, _) = electric_session(2, 2);
-        session.world.set_settlement_demand(SettlementDemand {
-            outpost: 1,
-            ..SettlementDemand::default()
-        });
+        outposts_draw(&mut session, 1);
         let buildings = [
             built(&mut session, MILL, 2, 1),
             built(&mut session, LAMP, 1, 0),
@@ -2889,10 +3067,7 @@ mod tests {
     fn test_what_a_settlement_is_shown_to_hold_adds_up_to_what_the_turn_changes() {
         // a mill switched off, a plant paid for a turn, a mill, a lamp left short, a mill rising
         let (mut session, first, landfall) = electric_session(1, 0);
-        session.world.set_settlement_demand(SettlementDemand {
-            outpost: 1,
-            ..SettlementDemand::default()
-        });
+        outposts_draw(&mut session, 1);
         let [off, solar, mill, lamp] = [(MILL, 2, 1), (SOLAR, 1, 0), (MILL, 1, 2), (LAMP, 2, 2)]
             .map(|(template, col, row)| {
                 construct(&mut session, template, col, row).unwrap();
@@ -3037,10 +3212,7 @@ mod tests {
     #[test]
     fn test_a_turn_ends_once_nothing_is_left_to_switch_off() {
         let (mut session, first, landfall) = electric_session(0, 0);
-        session.world.set_settlement_demand(SettlementDemand {
-            outpost: 1,
-            ..SettlementDemand::default()
-        });
+        outposts_draw(&mut session, 1);
         let mill = built(&mut session, MILL, 2, 1);
         assert!(session.begin_turn().is_err());
 

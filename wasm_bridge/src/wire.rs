@@ -154,6 +154,8 @@ pub enum CommandWire {
         tile: OffsetCoordsWire,
     },
     #[serde(rename_all = "camelCase")]
+    UpgradeSettlement { settlement: u32 },
+    #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
 }
 
@@ -178,6 +180,9 @@ impl From<CommandWire> for GameCommand {
             CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
                 settlement: SettlementId::from_index(settlement as usize),
                 tile: tile.into(),
+            },
+            CommandWire::UpgradeSettlement { settlement } => Self::UpgradeSettlement {
+                settlement: SettlementId::from_index(settlement as usize),
             },
             CommandWire::SwitchBuildings { buildings, on } => Self::SwitchBuildings {
                 buildings: buildings
@@ -215,6 +220,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::NoSettlement => "noSettlement",
             CommandRejection::AtMaxLevel => "atMaxLevel",
             CommandRejection::WorksUnderWay => "worksUnderWay",
+            CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::NotImplemented(_) => "notImplemented",
@@ -297,6 +303,19 @@ pub enum EventWire {
         cause: &'static str,
     },
     #[serde(rename_all = "camelCase")]
+    SettlementUpgradeStarted {
+        nation: u16,
+        settlement: u32,
+        /// Discriminant of `SettlementStage`, like `stage` below.
+        stage: u8,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementUpgraded {
+        nation: u16,
+        settlement: u32,
+        stage: u8,
+    },
+    #[serde(rename_all = "camelCase")]
     SettlementDark { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     DepositExhausted { nation: u16, deposit: u32 },
@@ -377,6 +396,24 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpaid => "unpaid",
                     HaltCause::Unpowered => "unpowered",
                 },
+            },
+            GameEvent::SettlementUpgradeStarted {
+                nation,
+                settlement,
+                stage,
+            } => Self::SettlementUpgradeStarted {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+                stage: *stage as u8,
+            },
+            GameEvent::SettlementUpgraded {
+                nation,
+                settlement,
+                stage,
+            } => Self::SettlementUpgraded {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+                stage: *stage as u8,
             },
             GameEvent::SettlementDark { nation, settlement } => Self::SettlementDark {
                 nation: nation.raw(),

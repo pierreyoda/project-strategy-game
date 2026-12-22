@@ -36,9 +36,8 @@ use crate::{
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
         people::{leaders::Leader, population::PopulationGroup},
-        power::SettlementDemand,
         resources::{ResourceDeposit, ResourceQuantity},
-        settlements::{Settlement, SettlementStage},
+        settlements::{Settlement, SettlementLevels},
         store::EntityStore,
     },
 };
@@ -74,8 +73,8 @@ pub struct World {
     /// Behaviour rather than data, unlike the rest of the world: a save will have to set it up
     /// again from its scenario, like the templates.
     district_rules: Option<Box<dyn DistrictRules>>,
-    /// The scenario's figures for what settlements draw of electricity.
-    settlement_demand: SettlementDemand,
+    /// The scenario's table of what each level of a settlement takes and gives.
+    settlement_levels: SettlementLevels,
     fog: FogOfWar,
     /// How the world was generated; empty when it was not.
     genesis: WorldGenesis,
@@ -105,7 +104,7 @@ impl World {
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
             district_rules: None,
-            settlement_demand: SettlementDemand::default(),
+            settlement_levels: SettlementLevels::default(),
             fog: FogOfWar::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
         }
@@ -295,28 +294,34 @@ impl World {
     /// A settlement, as the scenario's district rules weigh it.
     pub fn district_site(&self, settlement: SettlementId) -> Option<DistrictSite> {
         let seat = self.settlements.get(settlement)?;
-        let population = self.population_of(seat);
         Some(DistrictSite {
             settlement,
-            stage: SettlementStage::for_population(population),
+            stage: seat.stage(),
             capital: self
                 .nations
                 .get(seat.owner())
                 .is_some_and(|nation| nation.capital() == Some(settlement)),
             // at most the six tiles of its ring
             districts: self.districts_of(settlement).len() as u8,
-            population,
+            population: self.population_of(seat),
         })
     }
 
     /// What a settlement's next district costs and takes, by the scenario's rules - or why it
-    /// cannot have one.
+    /// cannot have one: its level has all it takes, or the rules say no.
     pub fn district_terms(&self, settlement: SettlementId) -> Result<DistrictTerms, String> {
         let rules = self
             .district_rules
             .as_ref()
             .ok_or("the scenario defines no districts")?;
         let site = self.district_site(settlement).ok_or("no such settlement")?;
+        let most = self.settlement_levels.of(site.stage).districts;
+        if site.districts >= most {
+            return Err(format!(
+                "its level, {}, takes {most} districts at most",
+                site.stage.name()
+            ));
+        }
         let terms = rules.terms(&site)?;
         // checked here rather than trusted: the rules are a script's, and works take a turn at least
         if terms.turns == 0 {
@@ -325,11 +330,14 @@ impl World {
         Ok(terms)
     }
 
-    /// The electricity a settlement draws every turn, by its size.
+    /// The scenario's table of what each level of a settlement takes and gives.
+    pub fn settlement_levels(&self) -> &SettlementLevels {
+        &self.settlement_levels
+    }
+
+    /// The electricity a settlement draws every turn, by its level.
     pub fn power_demand_of(&self, settlement: &Settlement) -> ResourceQuantity {
-        self.settlement_demand.of(SettlementStage::for_population(
-            self.population_of(settlement),
-        ))
+        self.settlement_levels.of(settlement.stage()).power_demand
     }
 
     pub fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {
@@ -409,9 +417,10 @@ impl World {
         self.district_rules = Some(rules);
     }
 
-    /// Set the scenario's figures for what settlements draw. See `register_unit_template`.
-    pub fn set_settlement_demand(&mut self, demand: SettlementDemand) {
-        self.settlement_demand = demand;
+    /// Set the scenario's table of what each level of a settlement takes and gives. See
+    /// `register_unit_template`.
+    pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
+        self.settlement_levels = levels;
     }
 
     /// Add a nation before the game starts, with its fog record.
@@ -534,6 +543,25 @@ impl<'a> WorldMut<'a> {
             nation.add_settlement(id);
         }
         id
+    }
+
+    /// Say how many people a settlement has. They are one group, made the first time.
+    pub fn set_population(&mut self, id: SettlementId, people: u32) {
+        let Some(settlement) = self.world.settlements.get_mut(id) else {
+            return;
+        };
+        self.changes.mark_settlement(id);
+        match settlement.population().first() {
+            Some(&group) => {
+                if let Some(group) = self.world.population_groups.get_mut(group) {
+                    group.set_size(people);
+                }
+            }
+            None => {
+                let group = PopulationGroup::new(id, people);
+                settlement.add_population_group(self.world.population_groups.insert(group));
+            }
+        }
     }
 
     pub fn insert_building(&mut self, building: Building) -> BuildingId {

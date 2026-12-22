@@ -2,6 +2,7 @@
   import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
 
   import Button from "../../../shared/ui/Button.svelte";
+  import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
@@ -71,8 +72,16 @@
         return event.cause === "unpaid"
           ? "A building halted: its upkeep could not be paid."
           : "A building halted: there was no electricity left for it.";
+      case "settlementUpgradeStarted":
+        return event.nation === viewer
+          ? `A settlement is being raised to a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
+          : null;
+      case "settlementUpgraded":
+        return event.nation === viewer
+          ? `A settlement is now a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
+          : null;
       case "settlementDark":
-        return event.nation === viewer ? "A settlement went dark: works on its districts wait." : null;
+        return event.nation === viewer ? "A settlement went dark: its works wait." : null;
       case "depositExhausted":
         return event.nation === viewer ? "A deposit ran dry." : null;
       case "resourceShortage":

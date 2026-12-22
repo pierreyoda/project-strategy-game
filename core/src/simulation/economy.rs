@@ -72,10 +72,11 @@ pub fn run_buildings(world: &mut WorldMut<'_>, nation: NationId, events: &mut Ev
     }
 }
 
-/// One turn of a nation's districts being laid out, settlement by settlement in ID order: each
-/// one's works advance a turn, and on the last the district can be built on. Those of a settlement
-/// without electricity wait for it.
-pub fn run_districts(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+/// One turn of what a nation's settlements have under way, each in ID order: the works on the
+/// settlement itself, which raise it a level on the last, then those of the districts it lays out,
+/// which can be built on from there. Those of a settlement without electricity wait for it.
+pub fn run_settlement_works(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+    raise_settlements(world, nation, events);
     let under_way: Vec<(CubeCoords, String)> = {
         let state = world.world();
         state
@@ -100,6 +101,29 @@ pub fn run_districts(world: &mut WorldMut<'_>, nation: NationId, events: &mut Ev
             events.push(GameEvent::Log {
                 nation: Some(nation),
                 message: format!("A district of {name} is laid out."),
+            });
+        }
+    }
+}
+
+fn raise_settlements(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+    let under_way: Vec<SettlementId> = world
+        .world()
+        .settlements()
+        .iter()
+        .filter(|(_, settlement)| {
+            settlement.owner() == nation && !settlement.dark() && settlement.works().is_some()
+        })
+        .map(|(id, _)| id)
+        .collect();
+    for id in under_way {
+        if let Some(settlement) = world.settlement_mut(id)
+            && settlement.advance_works()
+        {
+            events.push(GameEvent::SettlementUpgraded {
+                nation,
+                settlement: id,
+                stage: settlement.stage(),
             });
         }
     }
@@ -329,7 +353,7 @@ fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
     })
 }
 
-/// The electricity a settlement asks for, by its size.
+/// The electricity a settlement asks for, by its level.
 fn demand_of(world: &World, id: SettlementId) -> ResourceQuantity {
     world
         .settlements()

@@ -140,18 +140,29 @@ scenario.define_building_template(#{
     ]
 });
 
-// What a settlement draws of electricity every turn, by its size. It is served before any building
-// but the plants, and cannot be switched off: one left in the dark lays no district out.
-// TODO: placeholder figures; every settlement is an outpost until its population is simulated.
-scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 });
+// The levels of a settlement. It is founded an outpost, and raised when its nation orders it: that
+// takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
+// whatever becomes of its people. At each, it houses `housing` people itself, takes `districts` at
+// most, and draws `electricity` every turn: it is served before any building but the plants, and
+// cannot be switched off - one left in the dark does no works.
+// TODO: placeholder figures, to tune with the economy.
+scenario.define_settlement_levels(#{
+    outpost: #{ housing: 1500, districts: 2, electricity: 1 },
+    colony: #{ people: 1000, cost: #{ credits: 300, metals: 150 }, turns: 4,
+               housing: 3000, districts: 4, electricity: 2 },
+    town: #{ people: 5000, cost: #{ credits: 800, metals: 400 }, turns: 6,
+             housing: 8000, districts: 5, electricity: 4 },
+    city: #{ people: 20000, cost: #{ credits: 2000, metals: 1000 }, turns: 10,
+             housing: 20000, districts: 6, electricity: 8 }
+});
 
 // What a settlement's next district costs and takes. A district is a building slot it lays out on
 // its land next to it, and any building but an extractor stands on one. `settlement` is
 // #{ districts, stage, capital, population }: the districts it has, those being laid out included;
-// `stage`, what its people amount to, "outpost" to "city"; `capital`, whether its nation rules from
+// `stage`, the level it was raised to, "outpost" to "city"; `capital`, whether its nation rules from
 // it. Returns #{ cost, turns } - or `throw` why it cannot have one, the reason its order is refused
-// with.
-// TODO: placeholder figures, to tune with the economy; a cap by population comes later.
+// with. It is not asked about a settlement with all the districts its level takes.
+// TODO: placeholder figures, to tune with the economy.
 fn district(settlement) {
     let n = settlement.districts;
     #{ cost: #{ credits: 100 + 50 * n, metals: 40 + 20 * n }, turns: 2 + n / 2 }
@@ -170,6 +181,8 @@ fn nation(slot) {
         definition: `nation_${slot}`,
         name: `Nation ${slot + 1}`,
         capital: capital_name(slot),
+        // TODO: placeholder: a few turns short of what a colony takes
+        population: 800,
         stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
         income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
     }

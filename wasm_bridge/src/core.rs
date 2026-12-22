@@ -28,9 +28,8 @@ use project_x_core::{
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
-        power::SettlementDemand,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-        settlements::Settlement,
+        settlements::{Settlement, SettlementLevels},
     },
 };
 use project_x_procgen::{
@@ -888,8 +887,8 @@ struct StartingContent {
     building_templates: Vec<BuildingTemplate>,
     /// What a district costs; none, and the game has no districts.
     district_rules: Option<ScriptedDistrictRules>,
-    /// What settlements draw of electricity.
-    settlement_demand: SettlementDemand,
+    /// What each level of a settlement takes and gives.
+    settlement_levels: SettlementLevels,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -905,7 +904,7 @@ impl StartingContent {
             unit_templates: scenario.unit_templates().collect(),
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
-            settlement_demand: scenario.settlement_demand(),
+            settlement_levels: scenario.settlement_levels(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -925,7 +924,7 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     if let Some(rules) = content.district_rules {
         world.set_district_rules(Box::new(rules));
     }
-    world.set_settlement_demand(content.settlement_demand);
+    world.set_settlement_levels(content.settlement_levels);
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
@@ -950,7 +949,9 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
         };
         debug_assert_eq!(start.id(), nation);
         let mut gate = WorldMut::new(world, &mut changes);
-        gate.insert_settlement(Settlement::found(setup.capital, nation, start.capital()));
+        let capital =
+            gate.insert_settlement(Settlement::found(setup.capital, nation, start.capital()));
+        gate.set_population(capital, setup.population);
         for &tile in start.territory() {
             if let Some(coords) = gate.world().tile_coords(tile)
                 && let Some(tile) = gate.tile_mut(coords)
@@ -1347,7 +1348,12 @@ mod tests {
             scenario.define_building_template(#{
                 id: "lamp", levels: [#{ turns: 1, maintenance: #{ electricity: 1 } }]
             });
-            scenario.define_settlement_demand(#{ outpost: 1, colony: 1, town: 1, city: 1 });
+            scenario.define_settlement_levels(#{
+                outpost: #{ electricity: 1 },
+                colony: #{ people: 100, turns: 1, electricity: 1 },
+                town: #{ people: 200, turns: 1, electricity: 1 },
+                city: #{ people: 300, turns: 1, electricity: 1 }
+            });
             fn district(settlement) { #{ turns: 1 } }
             fn nation(slot) {
                 #{ definition: `nation_${slot}`, name: `Nation ${slot}`, income: #{ electricity: 2 } }

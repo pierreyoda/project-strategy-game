@@ -638,7 +638,7 @@ pub fn delta_is_worth_it(world: &World, changes: &TurnChanges) -> bool {
         || (changes.tiles_count() as f32) < (tiles_count as f32 * FULL_SNAPSHOT_DIRTY_RATIO)
 }
 
-/// How far this settlement has grown: its nation's seat, or whatever its people amount to.
+/// What this settlement is drawn as: its nation's seat, or the level it was raised to.
 fn stage_of(world: &World, id: SettlementId, settlement: &Settlement) -> SettlementStage {
     let is_capital = world
         .nations()
@@ -647,7 +647,7 @@ fn stage_of(world: &World, id: SettlementId, settlement: &Settlement) -> Settlem
     if is_capital {
         return SettlementStage::Capital;
     }
-    SettlementStage::for_population(world.population_of(settlement))
+    settlement.stage()
 }
 
 /// The rank of every unit template, which is its kind in the buffers (see `SnapshotMeta`).

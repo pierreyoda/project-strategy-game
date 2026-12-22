@@ -52,6 +52,8 @@ export type GameCommand =
   | { type: "upgradeBuilding"; building: number }
   /** On a free land tile of the nation's own, next to the settlement. */
   | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
+  /** The settlement's next level, once it has the people for it. */
+  | { type: "upgradeSettlement"; settlement: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
 
@@ -70,6 +72,7 @@ export type CommandRejection = {
     | "noSettlement"
     | "atMaxLevel"
     | "worksUnderWay"
+    | "tooFewPeople"
     | "noDistrict"
     | "districtRefused"
     | "notImplemented";
@@ -102,7 +105,11 @@ export type GameEvent =
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
   /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
-  /** It went without electricity: the works on its districts wait. Told the turn it goes dark, once. */
+  /** The works to raise it to `stage` were ordered. */
+  | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
+  /** Its works completed: it is at `stage` from now on. */
+  | { type: "settlementUpgraded"; nation: number; settlement: number; stage: SettlementStage }
+  /** It went without electricity: its works and its districts' wait. Told the turn it goes dark, once. */
   | { type: "settlementDark"; nation: number; settlement: number }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
@@ -158,7 +165,7 @@ export const TileFlags = {
   DistrictWorks: 1 << 6,
 } as const;
 
-/** How far a settlement has grown, like `SettlementStage` in the `core` crate. */
+/** How far a settlement was raised, like `SettlementStage` in the `core` crate. */
 export const SettlementStage = {
   Outpost: 0,
   Colony: 1,
