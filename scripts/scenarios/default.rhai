@@ -22,17 +22,22 @@ scenario.define_unit_template(#{
 // reaching it takes - the construction for the first, an upgrade above.
 // TODO: levels 2 and 3 extend level 1's balance, as placeholders to tune.
 
+// Electricity is written with the rest but is no stock: `production` is what a plant adds to its
+// nation's supply, `maintenance` what a building draws of it while it works, and what a turn does not
+// use is lost. A building there is not enough left for halts.
+// TODO: placeholder draws, to tune with the economy.
+
 // It extracts metals: it stands on a metals deposit, and its metals come out of it.
 scenario.define_building_template(#{
     id: "mine",
     deposit: "metals",
     levels: [
         #{ cost: #{ credits: 200, metals: 100 }, turns: 3,
-           maintenance: #{ credits: 2 }, production: #{ metals: 5 } },
+           maintenance: #{ credits: 2, electricity: 1 }, production: #{ metals: 5 } },
         #{ cost: #{ credits: 300, metals: 150 }, turns: 4,
-           maintenance: #{ credits: 3 }, production: #{ metals: 8 } },
+           maintenance: #{ credits: 3, electricity: 2 }, production: #{ metals: 8 } },
         #{ cost: #{ credits: 450, metals: 250 }, turns: 5,
-           maintenance: #{ credits: 5 }, production: #{ metals: 12 } }
+           maintenance: #{ credits: 5, electricity: 3 }, production: #{ metals: 12 } }
     ]
 });
 // It pumps water: a water deposit springs back, yielding up to its recharge - 4 to 12 a turn -
@@ -42,11 +47,11 @@ scenario.define_building_template(#{
     deposit: "water",
     levels: [
         #{ cost: #{ credits: 150, metals: 60 }, turns: 2,
-           maintenance: #{ credits: 1 }, production: #{ water: 4 } },
+           maintenance: #{ credits: 1, electricity: 1 }, production: #{ water: 4 } },
         #{ cost: #{ credits: 225, metals: 90 }, turns: 3,
-           maintenance: #{ credits: 2 }, production: #{ water: 7 } },
+           maintenance: #{ credits: 2, electricity: 2 }, production: #{ water: 7 } },
         #{ cost: #{ credits: 350, metals: 150 }, turns: 4,
-           maintenance: #{ credits: 3 }, production: #{ water: 10 } }
+           maintenance: #{ credits: 3, electricity: 3 }, production: #{ water: 10 } }
     ]
 });
 scenario.define_building_template(#{
@@ -61,6 +66,11 @@ scenario.define_building_template(#{
     ]
 });
 
+// What a settlement draws of electricity every turn, by its size. It is served before any building
+// but the plants, and cannot be switched off: one left in the dark lays no district out.
+// TODO: placeholder figures; every settlement is an outpost until its population is simulated.
+scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 });
+
 // What a settlement's next district costs and takes. A district is a building slot it lays out on
 // its land next to it, and any building but an extractor stands on one. `settlement` is
 // #{ districts, stage, capital, population }: the districts it has, those being laid out included;
@@ -73,14 +83,15 @@ fn district(settlement) {
     #{ cost: #{ credits: 100 + 50 * n, metals: 40 + 20 * n }, turns: 2 + n / 2 }
 }
 
-// Who lives in a slot, counting from 0: the local player's is the first.
+// Who lives in a slot, counting from 0: the local player's is the first. The electricity of its
+// income is what it has every turn without a plant; it holds none in its stockpile.
 fn nation(slot) {
     #{
         definition: `nation_${slot}`,
         name: `Nation ${slot + 1}`,
         capital: `Nation ${slot + 1} capital`,
-        stockpile: #{ credits: 250, water: 120, food: 180, electricity: 60, metals: 90 },
-        income: #{ credits: 12, water: 4, food: 6, electricity: 3, metals: 2 }
+        stockpile: #{ credits: 250, water: 120, food: 180, metals: 90 },
+        income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
     }
 }
 

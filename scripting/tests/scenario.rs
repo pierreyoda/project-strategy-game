@@ -4,6 +4,7 @@ use project_x_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
+    power::SettlementDemand,
     resources::{Resource, ResourceDataStore},
     settlements::SettlementStage,
     strength::Recovery,
@@ -100,6 +101,31 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .get(&Resource::Water)
             .is_some_and(|&n| n > 0)
     }));
+
+    // each level of an extractor draws electricity, and each level of a plant makes some
+    for extractor in [mine, water_pump] {
+        let draws: Vec<u16> = extractor
+            .levels()
+            .iter()
+            .map(|level| level.power_demand())
+            .collect();
+        assert_eq!(draws, [1, 2, 3], "{}", extractor.r#type());
+    }
+    let makes: Vec<u16> = solar_plant
+        .levels()
+        .iter()
+        .map(|level| level.power_supply())
+        .collect();
+    assert_eq!(makes, [3, 5, 8]);
+    assert_eq!(
+        scenario.settlement_demand(),
+        SettlementDemand {
+            outpost: 1,
+            colony: 2,
+            town: 4,
+            city: 8,
+        }
+    );
 
     assert_eq!(solar_plant.deposit(), None, "it extracts nothing");
     assert_eq!(solar_plant.max_level(), 3);
@@ -207,6 +233,11 @@ fn test_the_default_scenario_answers_for_every_slot() {
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 250);
     assert_eq!(resources[&Resource::Food].income(), Some(6));
+    assert_eq!(setup.nation.power_supply(), 4);
+    assert!(
+        !resources.contains_key(&Resource::Electricity),
+        "its income of electricity is no stockpile"
+    );
     assert_eq!(
         resources.quantity_of(Resource::Uranium),
         0,
@@ -242,7 +273,13 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
         Recovery::All,
         "every suppressed company recovers"
     );
+    assert_eq!(
+        scenario.settlement_demand(),
+        SettlementDemand::default(),
+        "its settlements draw nothing"
+    );
     let setup = scenario.nation(0).unwrap();
+    assert_eq!(setup.nation.power_supply(), 0);
     assert_eq!(setup.capital, "Lone capital");
     // an income with no stockpile still flows, into an empty one
     assert_eq!(setup.nation.resources()[&Resource::Food].quantity(), 0);
@@ -331,6 +368,10 @@ fn test_a_district_hook_answering_wrong_fails_with_why() {
         (
             "#{ cost: #{ grain: 1 }, turns: 1 }",
             "a district's terms's `cost` names `grain`, which is no resource",
+        ),
+        (
+            "#{ cost: #{ electricity: 1 }, turns: 1 }",
+            "a district's terms's `cost` holds electricity, which is never stored",
         ),
         (
             "#{ cost: #{}, turns: 70000 }",
@@ -471,6 +512,41 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
                scenario.define_building_template(#{ id: "farm", levels: [#{ turns: 1 }] })"#,
             "building template `farm` is defined twice",
         ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "farm", levels: [#{ turns: 1, cost: #{ electricity: 5 } }]
+            })"#,
+            "level 1 of `farm`'s `cost` holds electricity, which is never stored",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "dam", deposit: "electricity",
+                levels: [#{ turns: 1, production: #{ electricity: 5 } }]
+            })"#,
+            "building template `dam` extracts electricity, which no deposit holds",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "dam", levels: [
+                    #{ turns: 1, production: #{ electricity: 5 } },
+                    #{ turns: 1, production: #{ electricity: 5 }, maintenance: #{ electricity: 1 } }
+                ]
+            })"#,
+            "level 2 of `dam` both makes and draws electricity",
+        ),
+        (
+            "scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4 })",
+            "the settlements' demand needs `city`",
+        ),
+        (
+            "scenario.define_settlement_demand(#{ outpost: 1, village: 2 })",
+            "the settlements' demand has no `village`; it takes outpost, colony, town, city",
+        ),
+        (
+            "scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 });
+             scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 })",
+            "the settlements' demand is defined twice",
+        ),
     ] {
         let message = failure(load(&format!("{definition};\n{HOOKS}")));
         assert!(message.contains(expected), "{definition}: {message}");
@@ -488,6 +564,11 @@ fn test_a_nation_answered_wrong_is_refused_for_its_slot() {
             r#"fn nation(slot) { #{ definition: "a", name: "A", flag: "red" } }
                fn starting_units(slot) { [] }"#,
             "slot 1's nation has no `flag`",
+        ),
+        (
+            r#"fn nation(slot) { #{ definition: "a", name: "A", stockpile: #{ electricity: 60 } } }
+               fn starting_units(slot) { [] }"#,
+            "slot 1's nation's `stockpile` holds electricity, which is never stored",
         ),
         (
             r#"fn nation(slot) { #{ definition: "a", name: "A" } }

@@ -169,6 +169,10 @@ impl ResourceDeposit {
     ) -> Self {
         assert!(matches!(definition, SimulationID::Abstract(_)));
         assert!(scale > 0, "a deposit's scale is what its level divides by");
+        assert!(
+            resources.keys().all(|resource| resource.is_stored()),
+            "no deposit holds electricity"
+        );
         Self {
             definition,
             position,

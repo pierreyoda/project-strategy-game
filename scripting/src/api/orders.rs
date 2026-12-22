@@ -96,5 +96,22 @@ pub fn register(engine: &mut Engine) {
                 });
                 Ok(())
             },
+        )
+        .register_fn(
+            "switch_buildings",
+            // all of them on, or all of them off
+            |orders: &mut Orders, buildings: Array, on: bool| -> ScriptResult<()> {
+                let buildings = buildings
+                    .iter()
+                    .map(|building| {
+                        let id = building
+                            .as_int()
+                            .map_err(|_| format!("a building is told by its ID, got {building}"))?;
+                        entity_id::<BuildingId>(id, "building")
+                    })
+                    .collect::<ScriptResult<Vec<_>>>()?;
+                orders.push(GameCommand::SwitchBuildings { buildings, on });
+                Ok(())
+            },
         );
 }

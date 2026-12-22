@@ -78,6 +78,20 @@ impl BuildingTemplate {
             levels.iter().all(|level| level.turns >= 1),
             "reaching a level takes at least a turn"
         );
+        // electricity is a balance of each turn: nothing holds any to pay with or to dig out
+        assert!(
+            deposit.is_none_or(Resource::is_stored)
+                && levels
+                    .iter()
+                    .all(|level| level.cost.keys().all(|resource| resource.is_stored())),
+            "electricity is neither extracted nor paid with"
+        );
+        assert!(
+            levels
+                .iter()
+                .all(|level| level.power_supply() == 0 || level.power_demand() == 0),
+            "a level makes electricity or draws it, not both"
+        );
         Self {
             id,
             r#type,

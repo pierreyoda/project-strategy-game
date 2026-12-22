@@ -1,4 +1,4 @@
-//! What a scenario defines: the templates every nation builds from.
+//! What a scenario defines: the templates every nation builds from, and what settlements draw.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -12,6 +12,7 @@ use project_x_core::simulation::{
     buildings::{BuildingLevel, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
+    power::SettlementDemand,
     resources::Resource,
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
@@ -115,6 +116,15 @@ impl BuildingDefinition {
         let id = fields.text("id")?;
         let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
         let deposit = fields.optional_resource("deposit")?;
+        if let Some(resource) = deposit
+            && !resource.is_stored()
+        {
+            return Err(format!(
+                "building template `{id}` extracts {}, which no deposit holds",
+                resource_name(resource)
+            )
+            .into());
+        }
         let levels = fields.maps("levels")?;
         if !(1..=MAX_BUILDING_LEVELS).contains(&levels.len()) {
             return Err(format!(
@@ -166,8 +176,8 @@ fn read_level(
         )
         .into());
     }
-    Ok(BuildingLevel {
-        cost: fields.quantities("cost")?,
+    let level = BuildingLevel {
+        cost: fields.stocks("cost")?,
         turns,
         maintenance: fields.quantities("maintenance")?,
         production,
@@ -175,6 +185,28 @@ fn read_level(
         sprite: fields
             .optional_text("sprite")?
             .unwrap_or_else(|| format!("{kind}_{number}")),
+    };
+    if level.power_supply() > 0 && level.power_demand() > 0 {
+        return Err(format!(
+            "{what} both makes and draws electricity; write what it comes to, as one or the other"
+        )
+        .into());
+    }
+    Ok(level)
+}
+
+/// What settlements draw of electricity, by their size: every size, so that none is forgotten.
+fn read_settlement_demand(definition: &Map) -> ScriptResult<SettlementDemand> {
+    let fields = Fields::new(
+        "the settlements' demand",
+        definition,
+        &["outpost", "colony", "town", "city"],
+    )?;
+    Ok(SettlementDemand {
+        outpost: fields.number("outpost")?,
+        colony: fields.number("colony")?,
+        town: fields.number("town")?,
+        city: fields.number("city")?,
     })
 }
 
@@ -183,6 +215,8 @@ fn read_level(
 pub struct Definitions {
     pub units: Vec<UnitDefinition>,
     pub buildings: Vec<BuildingDefinition>,
+    /// What its settlements draw; none, and they draw nothing.
+    pub settlement_demand: Option<SettlementDemand>,
 }
 
 /// The handle a scenario's top level defines through. Shared, like `Orders`.
@@ -226,6 +260,18 @@ pub fn register(engine: &mut Engine) {
                     );
                 }
                 definitions.buildings.push(building);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_settlement_demand",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let demand = read_settlement_demand(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.settlement_demand.is_some() {
+                    return Err("the settlements' demand is defined twice".into());
+                }
+                definitions.settlement_demand = Some(demand);
                 Ok(())
             },
         );

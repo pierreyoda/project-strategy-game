@@ -28,6 +28,7 @@ use project_x_core::{
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        power::SettlementDemand,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         settlements::Settlement,
     },
@@ -878,6 +879,8 @@ struct StartingContent {
     building_templates: Vec<BuildingTemplate>,
     /// What a district costs; none, and the game has no districts.
     district_rules: Option<ScriptedDistrictRules>,
+    /// What settlements draw of electricity.
+    settlement_demand: SettlementDemand,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -893,6 +896,7 @@ impl StartingContent {
             unit_templates: scenario.unit_templates().collect(),
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
+            settlement_demand: scenario.settlement_demand(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -912,6 +916,7 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     if let Some(rules) = content.district_rules {
         world.set_district_rules(Box::new(rules));
     }
+    world.set_settlement_demand(content.settlement_demand);
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(

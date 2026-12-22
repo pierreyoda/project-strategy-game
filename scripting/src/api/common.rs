@@ -119,6 +119,21 @@ impl<'a> Fields<'a> {
             .ok_or_else(|| format!("{}'s `{key}` is out of range: {value}", self.what).into())
     }
 
+    /// Quantities of resources that are held, to pay or to start with: any but electricity, which is
+    /// a balance of each turn. None when the key is left out.
+    pub fn stocks(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {
+        let quantities = self.quantities(key)?;
+        match quantities.keys().find(|resource| !resource.is_stored()) {
+            None => Ok(quantities),
+            Some(&resource) => Err(format!(
+                "{}'s `{key}` holds {}, which is never stored: what a turn does not use is lost",
+                self.what,
+                resource_name(resource)
+            )
+            .into()),
+        }
+    }
+
     /// Quantities of resources, `#{credits: 60, metals: 15}`; none when the key is left out.
     pub fn quantities(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {
         let Some(value) = self.map.get(key) else {
@@ -395,6 +410,28 @@ mod tests {
     fn test_quantities_must_be_integers() {
         for value in [Dynamic::from_float(15.0), "15".into(), Dynamic::UNIT] {
             assert!(cost_of(&costing([("metals", value)])).is_err());
+        }
+    }
+
+    #[test]
+    fn test_stocks_hold_anything_but_electricity() {
+        let stocks_of = |definition: &Map| {
+            Fields::new(BUILDING, definition, BUILDING_KEYS)
+                .unwrap()
+                .stocks("cost")
+        };
+        let definition = costing([("credits", 60_i64.into()), ("metals", 15_i64.into())]);
+        assert_eq!(
+            stocks_of(&definition).unwrap(),
+            cost_of(&definition).unwrap()
+        );
+        // not even none of it: it has no place there
+        for amount in [0_i64, 5] {
+            assert_eq!(
+                refusal(stocks_of(&costing([("electricity", amount.into())]))),
+                "a building template's `cost` holds electricity, which is never stored: what a \
+                 turn does not use is lost"
+            );
         }
     }
 

@@ -50,6 +50,14 @@ fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> Buildi
     }
 }
 
+/// `level`, drawing `demand` electricity on top of its upkeep.
+fn drawing(demand: u16, mut level: BuildingLevel) -> BuildingLevel {
+    if demand > 0 {
+        level.maintenance.insert(Resource::Electricity, demand);
+    }
+    level
+}
+
 struct Game {
     session: GameSession,
     ai: NationId,
@@ -74,13 +82,19 @@ fn game(credits: u16, deposit: bool) -> Game {
     game_with(credits, deposit, true)
 }
 
+/// `powered_game` where nothing draws electricity and there is none without a plant.
+fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
+    powered_game(credits, deposit, laid_out, 0, 0)
+}
+
 /// The player in the north-west; the scripted nation in the south-east, settled at `SETTLEMENT` with
 /// the ring around it its own - and laid out as districts if asked - a scout, and `credits`; and a
 /// metals deposit at `DEPOSIT` if asked.
 ///
 /// A mine is built in 2 turns for 100 credits and raised to level 2 in 1 for 150, upkeep 1 then 2;
-/// a plant is built in 1 for 300, upkeep 1; a district is laid out in 1 for 100.
-fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
+/// a plant is built in 1 for 300, upkeep 1; a district is laid out in 1 for 100. A mine draws `draw`
+/// electricity per level, a plant makes 2, and the scripted nation has `base` without one.
+fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u16) -> Game {
     let shape = RectangularHexMapShape::new(12, 10);
     let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
     for coords in shape.coords() {
@@ -100,8 +114,8 @@ fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
         "mine".to_string(),
         Some(Resource::Metals),
         vec![
-            level(100, 2, 1, (Resource::Metals, 4)),
-            level(150, 1, 2, (Resource::Metals, 6)),
+            drawing(draw, level(100, 2, 1, (Resource::Metals, 4))),
+            drawing(2 * draw, level(150, 1, 2, (Resource::Metals, 6))),
         ],
     ));
     world.register_building_template(BuildingTemplate::new(
@@ -149,10 +163,9 @@ fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
             ground.set_district(Some(District::laid_out(outpost)));
         }
     }
-    gate.nation_mut(ai)
-        .unwrap()
-        .resources_mut()
-        .replenish(Resource::Credits, credits);
+    let nation = gate.nation_mut(ai).unwrap();
+    nation.set_power_supply(base);
+    nation.resources_mut().replenish(Resource::Credits, credits);
 
     world.register_unit_template(scout);
     world.set_district_rules(Box::new(FlatDistricts));
@@ -307,6 +320,99 @@ fn test_without_a_deposit_of_its_own_it_builds_what_needs_none() {
     let owner = session.world().tile(site).unwrap().artificial().owner();
     assert_eq!(owner, Some(ai), "on its own land");
     assert_ne!(site, at(SETTLEMENT.0, SETTLEMENT.1));
+}
+
+/// What the scripted nation ordered over `turns` turns, by template: `"construct mine"`.
+fn orders_over(session: &mut GameSession, ai: NationId, turns: usize) -> Vec<String> {
+    let mut orders = Vec::new();
+    for _ in 0..turns {
+        let events = end_turn(session);
+        for (order, building) in ordered(ai, &events) {
+            let template = template_of(session, building);
+            orders.push(format!(
+                "{order} {}",
+                template.trim_start_matches("abstract:")
+            ));
+        }
+    }
+    orders
+}
+
+#[test]
+fn test_it_builds_a_plant_before_a_mine_it_could_not_power() {
+    let Game {
+        mut session, ai, ..
+    } = powered_game(10_000, true, true, 1, 0);
+    // the plant's 2 are enough for the mine, then for its second level
+    assert_eq!(
+        orders_over(&mut session, ai, 4),
+        ["construct plant", "construct mine", "upgrade mine"]
+    );
+}
+
+#[test]
+fn test_it_builds_a_mine_it_can_power_without_holding_any_electricity() {
+    let Game {
+        mut session, ai, ..
+    } = powered_game(10_000, true, true, 1, 1);
+    // its last unit goes to the mine: raising it takes a plant first
+    assert_eq!(
+        orders_over(&mut session, ai, 4),
+        ["construct mine", "construct plant", "upgrade mine"]
+    );
+}
+
+#[test]
+fn test_it_reads_its_power_and_switches_its_buildings() {
+    let Game {
+        mut session, ai, ..
+    } = powered_game(10_000, true, true, 2, 3);
+    // the default AI's mine, built over two turns
+    assert_eq!(orders_over(&mut session, ai, 2), ["construct mine"]);
+    let engine = ScriptEngine::load(&[ScriptSource {
+        name: "probe".to_string(),
+        kind: ScriptKind::Ai,
+        source: r#"
+            fn plan(view, orders, rng) {
+                let power = view.power;
+                let mine = view.buildings[0];
+                print(`${power.supply} ${power.demand} ${power.balance} ${power.coming} ${mine.switched_off}`);
+                if view.turn == 3 {
+                    orders.upgrade_building(mine.id);
+                    orders.switch_buildings([mine.id], false);
+                } else if view.turn == 4 {
+                    orders.switch_buildings([mine.id], true);
+                } else {
+                    orders.switch_buildings(["the mine"], true);
+                }
+            }
+        "#
+        .to_string(),
+    }])
+    .unwrap();
+    session.set_controller(
+        ai,
+        ControllerSlot::Ai(Box::new(engine.controller_for(ai, SEED).unwrap())),
+    );
+    let mut said = Vec::new();
+    for _ in 0..3 {
+        said.extend(
+            end_turn(&mut session)
+                .into_iter()
+                .filter_map(|event| match event {
+                    GameEvent::ControllerLog { message, .. } => Some(message),
+                    _ => None,
+                }),
+        );
+    }
+    assert_eq!(said[0], "3 2 1 0 false");
+    assert_eq!(said[1], "3 0 3 0 true", "off, it draws nothing");
+    assert_eq!(said[2], "3 4 -1 0 false", "raised meanwhile, and short");
+    assert!(
+        said[3].contains("a building is told by its ID, got the mine"),
+        "{}",
+        said[3]
+    );
 }
 
 #[test]
