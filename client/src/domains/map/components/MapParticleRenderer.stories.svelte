@@ -34,8 +34,7 @@
     return { id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint: TINT, emits: true };
   };
 
-  /** Every building whose art has a place for an effect, at its three levels. */
-  const TYPES = ["mine"];
+  const TYPES = ["mine", "oil_well", "oil_plant", "uranium_mine", "fission_reactor", "workshop", "recycling_plant"];
   const all = patch(LEVELS.length, TYPES.length);
   const buildings = TYPES.flatMap((type, row) =>
     LEVELS.map((level, column) => building(all, type, level, column, row)),
@@ -45,7 +44,7 @@
   const zooms = [0.6, 0.8, 1, 2];
 </script>
 
-<!-- What each building gives off, level by level: a level drawn without a chimney gives off nothing. -->
+<!-- What each building gives off, level by level: one drawn without a chimney gives off nothing. -->
 <Story name="Buildings" args={{ zoom: 2.5 }}>
   {#snippet template(args)}
     {#key args.zoom}

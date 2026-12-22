@@ -39,7 +39,17 @@ const entityRandom = (tile: number, salt: number): number => {
  * the test bench scatters around. The game itself draws whatever its scripts name (see
  * `buildingDrawing`); the fakes only follow the naming scripts default to, `{type}_{level}`.
  */
-const FAKE_BUILDINGS = ["mine", "solar_plant"] as const;
+const FAKE_BUILDINGS = [
+  "mine",
+  "water_pump",
+  "solar_plant",
+  "oil_well",
+  "oil_plant",
+  "uranium_mine",
+  "fission_reactor",
+  "workshop",
+  "recycling_plant",
+] as const;
 const FAKE_LEVELS = 3;
 
 /**

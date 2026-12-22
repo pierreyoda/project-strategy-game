@@ -129,6 +129,12 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   mine: "Mine",
   water_pump: "Water pump",
   solar_plant: "Solar power plant",
+  oil_well: "Oil well",
+  oil_plant: "Oil-fired plant",
+  uranium_mine: "Uranium mine",
+  fission_reactor: "Fission reactor",
+  workshop: "Workshop",
+  recycling_plant: "Recycling plant",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */
