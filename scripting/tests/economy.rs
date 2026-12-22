@@ -17,13 +17,14 @@ use project_x_core::{
         tile::HexMapTile,
     },
     simulation::{
-        buildings::{BuildingLevel, BuildingTemplate},
+        buildings::{Building, BuildingLevel, BuildingTemplate},
         districts::{District, DistrictRules, DistrictSite, DistrictTerms},
-        ids::{BuildingId, NationId, SimulationID, UnitId},
+        ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         nations::Nation,
+        people::rules::PeopleRules,
         resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-        settlements::Settlement,
+        settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         strength::Recovery,
     },
 };
@@ -64,6 +65,19 @@ struct Game {
     ai: NationId,
     scout: UnitId,
 }
+
+/// A unit of food feeds 100 people, who grow by a tenth a turn. Without any people, as in most games
+/// here, it changes nothing.
+const PEOPLE: PeopleRules = PeopleRules {
+    per_food: 100,
+    per_water: 0,
+    per_credit: 0,
+    growth: 10,
+    leaving: 5,
+    fewest: 1,
+    district_housing: 0,
+    founders: 0,
+};
 
 /// Districts at 100 credits each, laid out in a turn.
 #[derive(Debug)]
@@ -109,6 +123,33 @@ fn game_offering(
     base: u16,
     more: Vec<BuildingTemplate>,
     income: Option<(Resource, u16)>,
+) -> Game {
+    let untouched = |_: &mut WorldMut<'_>, _: SettlementId| {};
+    game_set_up(
+        credits,
+        deposit,
+        laid_out,
+        (draw, base),
+        more,
+        income,
+        SettlementLevels::default(),
+        untouched,
+    )
+}
+
+/// `game_offering` with a table of what settlements take and have at each level, and whatever `set_up`
+/// makes of the scripted nation's outpost before the game starts. `power` is what a mine draws, then
+/// what the nation has.
+#[allow(clippy::too_many_arguments)]
+fn game_set_up(
+    credits: u16,
+    deposit: bool,
+    laid_out: bool,
+    (draw, base): (u16, u16),
+    more: Vec<BuildingTemplate>,
+    income: Option<(Resource, u16)>,
+    levels: SettlementLevels,
+    set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
 ) -> Game {
     let shape = RectangularHexMapShape::new(12, 10);
     let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
@@ -188,7 +229,10 @@ fn game_offering(
         nation.resources_mut().replenish(resource, 100);
         nation.resources_mut().set_income(resource, income);
     }
+    set_up(&mut gate, outpost);
 
+    world.set_settlement_levels(levels);
+    world.set_people_rules(PEOPLE);
     world.register_unit_template(scout);
     world.set_district_rules(Box::new(FlatDistricts));
     let mut session = GameSession::new(world, SEED, player);
@@ -668,4 +712,343 @@ fn test_its_income_is_what_the_turn_does_to_its_stockpile_buildings_and_all() {
         (4, 9),
         "as foretold"
     );
+}
+
+/// The industries, and `more`.
+fn industries_and(more: BuildingTemplate) -> Vec<BuildingTemplate> {
+    let mut offered = industries();
+    offered.push(more);
+    offered
+}
+
+/// A farm, built in a turn for 100 credits and making 5 food.
+fn farm() -> BuildingTemplate {
+    on_a_district("farm", level(100, 1, 1, (Resource::Food, 5)))
+}
+
+/// Homes for 500 people, built in a turn for 100 credits.
+fn habitat() -> BuildingTemplate {
+    let mut level = level(100, 1, 1, (Resource::Food, 0));
+    level.production.clear();
+    level.housing = 500;
+    on_a_district("habitat", level)
+}
+
+/// An outpost of at most `districts` districts and `housing` people, and a colony without limits for
+/// those of 200 people, at 300 credits and 2 turns.
+fn levels(districts: u8, housing: u32) -> SettlementLevels {
+    SettlementLevels::new(vec![
+        SettlementLevel {
+            districts,
+            housing,
+            ..SettlementLevel::default()
+        },
+        SettlementLevel {
+            people: 200,
+            cost: [(Resource::Credits, 300)].into(),
+            turns: 2,
+            ..SettlementLevel::default()
+        },
+    ])
+}
+
+/// 100 people in the outpost.
+fn a_hundred_people(gate: &mut WorldMut<'_>, outpost: SettlementId) {
+    gate.set_population(outpost, 100);
+}
+
+/// 200 people in the outpost, as many as the colony takes, with food in stock for the whole of a test:
+/// they stay, but have none to grow on.
+fn enough_people(gate: &mut WorldMut<'_>, outpost: SettlementId) {
+    gate.set_population(outpost, 200);
+    let ai = gate.world().settlements().get(outpost).unwrap().owner();
+    let nation = gate.nation_mut(ai).unwrap();
+    nation.resources_mut().replenish(Resource::Food, 1_000);
+}
+
+/// A building of the scripted nation's at level 1, on a district of its ring.
+fn standing(gate: &mut WorldMut<'_>, outpost: SettlementId, id: &str) -> BuildingId {
+    let site = at(7, 6);
+    let ai = gate.world().settlements().get(outpost).unwrap().owner();
+    let ground = gate.tile_mut(site).unwrap().artificial_mut();
+    ground.set_district(Some(District::laid_out(outpost)));
+    let template = SimulationID::new_abstract_id(id);
+    let mut building = Building::order(template, ai, outpost, site, 1);
+    building.advance_works();
+    gate.insert_building(building)
+}
+
+/// What the scripted nation's outpost is, past the start of the game.
+fn stage_of(session: &GameSession) -> SettlementStage {
+    let settlements = session.world().settlements();
+    settlements.iter().next().unwrap().1.stage()
+}
+
+#[test]
+fn test_it_builds_what_keeps_its_people_from_growing_before_anything_else() {
+    // a hundred people eat 1 food a turn: with 1 coming in there is none to grow on
+    for (food, first) in [(1, "construct farm"), (9, "construct workshop")] {
+        let Game {
+            mut session, ai, ..
+        } = game_set_up(
+            10_000,
+            false,
+            true,
+            (0, 5),
+            industries_and(farm()),
+            Some((Resource::Food, food)),
+            SettlementLevels::default(),
+            a_hundred_people,
+        );
+        assert_eq!(orders_over(&mut session, ai, 1), [first], "{food} food");
+    }
+
+    // housing, once the outpost is full and its districts could never house a colony's worth
+    let Game {
+        mut session, ai, ..
+    } = game_set_up(
+        10_000,
+        false,
+        true,
+        (0, 5),
+        industries_and(habitat()),
+        Some((Resource::Food, 9)),
+        levels(6, 100),
+        a_hundred_people,
+    );
+    assert_eq!(orders_over(&mut session, ai, 1), ["construct habitat"]);
+}
+
+#[test]
+fn test_it_keeps_its_last_district_for_a_farm() {
+    let played = |offered: Vec<BuildingTemplate>| {
+        let Game {
+            mut session, ai, ..
+        } = game_set_up(
+            10_000,
+            false,
+            false,
+            (0, 5),
+            offered,
+            Some((Resource::Food, 9)),
+            levels(1, 1_000),
+            a_hundred_people,
+        );
+        // before there are enough people for the colony, which has all the districts it wants
+        orders_over(&mut session, ai, 3)
+    };
+    let workshop = || industries().swap_remove(0);
+    assert_eq!(played(vec![workshop()]), ["construct workshop"]);
+    assert!(played(vec![workshop(), farm()]).is_empty());
+}
+
+#[test]
+fn test_an_industry_makes_room_for_what_its_people_want() {
+    let mut workshop = None;
+    let Game {
+        mut session, ai, ..
+    } = game_set_up(
+        10_000,
+        false,
+        false,
+        (0, 5),
+        industries_and(farm()),
+        Some((Resource::Food, 1)),
+        levels(1, 1_000),
+        |gate, outpost| {
+            a_hundred_people(gate, outpost);
+            workshop = Some(standing(gate, outpost, "workshop"));
+        },
+    );
+    let events = end_turn(&mut session);
+    let demolished = GameEvent::BuildingDemolished {
+        nation: ai,
+        building: workshop.unwrap(),
+    };
+    assert!(events.contains(&demolished), "got {events:?}");
+    let orders = ordered(ai, &events);
+    let [("construct", built)] = orders.as_slice() else {
+        panic!("a farm in its place, got {orders:?}");
+    };
+    assert_eq!(template_of(&session, *built), "abstract:farm");
+    assert_eq!(tile_of(&session, *built), at(7, 6));
+}
+
+#[test]
+fn test_it_raises_its_settlement_once_enough_people_live_there() {
+    let raised_after = |people: u32, credits: u16, turns: usize| {
+        let Game { mut session, .. } = game_set_up(
+            credits,
+            false,
+            true,
+            (0, 0),
+            vec![],
+            Some((Resource::Food, 9)),
+            levels(6, 1_000),
+            |gate, outpost| gate.set_population(outpost, people),
+        );
+        for _ in 0..turns {
+            end_turn(&mut session);
+        }
+        stage_of(&session)
+    };
+    // 2 turns of works, the first being the one it is ordered in
+    assert_eq!(raised_after(200, 300, 1), SettlementStage::Outpost);
+    assert_eq!(raised_after(200, 300, 2), SettlementStage::Colony);
+    assert_eq!(raised_after(200, 299, 2), SettlementStage::Outpost);
+    // 182, then 200 of them, a turn later
+    assert_eq!(raised_after(182, 300, 2), SettlementStage::Outpost);
+    assert_eq!(raised_after(182, 300, 3), SettlementStage::Colony);
+}
+
+#[test]
+fn test_it_saves_up_for_its_settlement_rather_than_build() {
+    // 250 credits and 20 more a turn: enough for a workshop now, and for the colony in 3 turns
+    let Game {
+        mut session, ai, ..
+    } = game_set_up(
+        150,
+        false,
+        true,
+        (0, 5),
+        industries(),
+        Some((Resource::Credits, 20)),
+        levels(6, 1_000),
+        enough_people,
+    );
+    assert!(orders_over(&mut session, ai, 5).is_empty());
+    assert_eq!(stage_of(&session), SettlementStage::Colony);
+}
+
+#[test]
+fn test_it_switches_off_an_industry_its_next_level_would_come_sooner_without() {
+    // the smelter uses up the 2 metals coming in, and the colony takes 50 more than the 100 it holds
+    let mut smelter = level(100, 1, 0, (Resource::Credits, 5));
+    smelter.maintenance = [(Resource::Metals, 2)].into();
+    let mut table = levels(6, 1_000);
+    let mut colony = table.of(SettlementStage::Colony).clone();
+    colony.cost = [(Resource::Metals, 150)].into();
+    table = SettlementLevels::new(vec![table.of(SettlementStage::Outpost).clone(), colony]);
+
+    let mut works = None;
+    let Game { mut session, .. } = game_set_up(
+        0,
+        false,
+        true,
+        (0, 5),
+        vec![on_a_district("smelter", smelter)],
+        Some((Resource::Metals, 2)),
+        table,
+        |gate, outpost| {
+            enough_people(gate, outpost);
+            works = Some(standing(gate, outpost, "smelter"));
+        },
+    );
+    let smelter = works.unwrap();
+    end_turn(&mut session);
+    let is_off = |session: &GameSession| {
+        let buildings = session.world().buildings();
+        buildings.get(smelter).unwrap().switched_off()
+    };
+    assert!(is_off(&session));
+    // 2 more a turn from then on: 25 turns, the colony is paid for, and it works again
+    for _ in 0..30 {
+        end_turn(&mut session);
+    }
+    assert_eq!(stage_of(&session), SettlementStage::Colony);
+    assert!(!is_off(&session));
+}
+
+#[test]
+fn test_it_pulls_down_a_mine_that_has_nothing_left_to_dig() {
+    let mut mine = None;
+    // on a district, where there never was a deposit: like one that ran out
+    let Game { mut session, .. } = game_set_up(
+        0,
+        false,
+        true,
+        (0, 0),
+        vec![],
+        None,
+        SettlementLevels::default(),
+        |gate, outpost| mine = Some(standing(gate, outpost, "mine")),
+    );
+    end_turn(&mut session);
+    let buildings = session.world().buildings();
+    assert!(buildings.get(mine.unwrap()).is_none());
+}
+
+#[test]
+fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let outpost = view.settlements[0];
+            print(`${outpost.stage} ${outpost.people} ${outpost.change} ${outpost.housing} ${outpost.wants} ${outpost.works}`);
+            print(`${outpost.level.housing} ${outpost.level.districts} ${outpost.level.electricity}`);
+            let next = outpost.next_level;
+            if next != () {
+                print(`${next.stage} ${next.people} ${next.cost.credits} ${next.turns} ${next.electricity}`);
+                orders.upgrade_settlement(outpost.id);
+            }
+            print(`${view.district_housing} ${view.templates[0].levels[0].housing} ${view.buildings[0].settlement}`);
+            orders.demolish_building(view.buildings[0].id);
+        }
+    "#;
+    let mut standing_plant = None;
+    let Game {
+        mut session, ai, ..
+    } = game_set_up(
+        500,
+        false,
+        true,
+        (0, 1),
+        vec![habitat()],
+        Some((Resource::Food, 2)),
+        levels(6, 150),
+        |gate, outpost| {
+            gate.set_population(outpost, 199);
+            standing_plant = Some(standing(gate, outpost, "plant"));
+        },
+    );
+    let engine = ScriptEngine::load(&[ScriptSource {
+        name: "probe".to_string(),
+        kind: ScriptKind::Ai,
+        source: script.to_string(),
+    }])
+    .unwrap();
+    session.set_controller(
+        ai,
+        ControllerSlot::Ai(Box::new(engine.controller_for(ai, SEED).unwrap())),
+    );
+    let events = end_turn(&mut session);
+    let said: Vec<&str> = events
+        .iter()
+        .filter_map(|event| match event {
+            GameEvent::ControllerLog { message, .. } => Some(message.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            // more of them than it houses: some leave
+            "outpost 199 -9 150 [\"housing\"] ",
+            "150 6 0",
+            "colony 200 300 2 0",
+            "0 500 0",
+        ]
+    );
+    let refused = events.iter().find_map(|event| match event {
+        GameEvent::CommandRejected { reason, .. } => Some(reason.as_str()),
+        _ => None,
+    });
+    assert!(
+        refused.is_some_and(|reason| reason.contains('1')),
+        "{refused:?}"
+    );
+    let demolished = GameEvent::BuildingDemolished {
+        nation: ai,
+        building: standing_plant.unwrap(),
+    };
+    assert!(events.contains(&demolished));
 }

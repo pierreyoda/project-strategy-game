@@ -32,8 +32,9 @@ use crate::{
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
         movement::{self, Reachable},
+        people::rules::PeopleRules,
         resources::{ResourceDataStorage, ResourceDeposit},
-        settlements::Settlement,
+        settlements::{Settlement, SettlementLevels},
     },
 };
 
@@ -183,8 +184,9 @@ impl<'a> NationView<'a> {
             .map(|nation| nation.resources())
     }
 
-    /// What each of this nation's stockpiles gains and loses next turn, its buildings included, and
-    /// what its electricity comes to: the figures its player is shown (see `economy::forecast`).
+    /// What each of this nation's stockpiles gains and loses next turn, its people and buildings
+    /// included, what its electricity comes to, and what becomes of its people: the figures its
+    /// player is shown (see `economy::forecast`).
     pub fn forecast(&self) -> NationForecast {
         economy::forecast(self.world, self.nation)
     }
@@ -192,6 +194,16 @@ impl<'a> NationView<'a> {
     /// The game's building templates: its rules, which every nation knows.
     pub fn building_templates(&self) -> impl Iterator<Item = (&SimulationID, &BuildingTemplate)> {
         self.world.building_templates()
+    }
+
+    /// What each level of a settlement takes and gives: the game's rules too.
+    pub fn settlement_levels(&self) -> &SettlementLevels {
+        self.world.settlement_levels()
+    }
+
+    /// What people pay, eat and are housed in: rules as well.
+    pub fn people_rules(&self) -> &PeopleRules {
+        self.world.people_rules()
     }
 
     /// Foreign units standing on a tile this nation is watching right now.
