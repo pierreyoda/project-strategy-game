@@ -90,7 +90,7 @@ fn nation(slot) {
         definition: `nation_${slot}`,
         name: `Nation ${slot + 1}`,
         capital: `Nation ${slot + 1} capital`,
-        stockpile: #{ credits: 250, water: 120, food: 180, metals: 90 },
+        stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
         income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
     }
 }
