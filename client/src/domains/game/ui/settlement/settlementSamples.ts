@@ -2,6 +2,7 @@ import { SettlementStage } from "../../../map/entities";
 import { TerrainKind } from "../../../map/terrain";
 import { BuildingState } from "../../session/protocol";
 import type { RingTile, SettlementView } from "../../state/settlement";
+import { GROWING } from "./peopleSamples";
 import { type SlotFigures, type TileDetails, type TileView, slotOf } from "../../state/tileDetails";
 import { DISTRICT_OPTIONS, DISTRICT_TERMS, FIGURES, HILLS, PLOT, YOU, building } from "../tile/tileSamples";
 
@@ -18,6 +19,7 @@ const NEXT_DISTRICT = {
   settlement: 0,
   terms: { cost: DISTRICT_TERMS.cost, turns: DISTRICT_TERMS.turns },
   refusal: null,
+  housing: DISTRICT_TERMS.housing,
 };
 
 export const SEAT: TileDetails = {
@@ -28,7 +30,7 @@ export const SEAT: TileDetails = {
   ground: { settlement: 0, name: "Landfall", as: "seat" },
 };
 export const HOLDING: SlotFigures = {
-  holding: { own: { electricity: -1 }, dark: false, nextDistrict: NEXT_DISTRICT },
+  holding: { ...GROWING, own: { electricity: -2 }, dark: false, nextDistrict: NEXT_DISTRICT },
 };
 
 export const DISTRICT: TileDetails = {
@@ -87,15 +89,16 @@ export const RING: RingTile[] = [
 ];
 
 export const LANDFALL: SettlementView = {
+  ...GROWING,
   id: 0,
   name: "Landfall",
   stage: SettlementStage.Capital,
   tile: 0,
   ring: RING,
-  districts: { total: 3, free: 1, underWay: 0 },
+  districts: { total: 3, free: 1, underWay: 0, most: 4 },
   dark: false,
   balance: {
-    resources: ["credits", "electricity", "metals"],
+    resources: ["credits", "water", "food", "electricity", "metals"],
     rows: [
       {
         building: 0,
@@ -112,8 +115,9 @@ export const LANDFALL: SettlementView = {
         changes: { credits: -2, electricity: 3 },
       },
       { building: 2, name: "Workshop", at: { col: 15, row: 10 }, note: "being built", changes: {} },
-      { building: null, name: "Landfall itself", at: null, note: null, changes: { electricity: -1 } },
+      { building: null, name: "Its people", at: null, note: null, changes: GROWING.people.changes },
+      { building: null, name: "Landfall itself", at: null, note: null, changes: { electricity: -2 } },
     ],
-    total: { credits: -5, electricity: 0, metals: 8 },
+    total: { credits: 4, water: -2, food: -4, electricity: -1, metals: 8 },
   },
 };

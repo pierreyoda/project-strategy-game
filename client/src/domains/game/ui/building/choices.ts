@@ -14,6 +14,8 @@ export type Choice = {
   favoured?: string;
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
+  /** The people it houses. */
+  housing?: number;
   grid?: GridEffect;
 };
 
@@ -26,6 +28,7 @@ const ofOption = (option: SlotOption): Choice => ({
   favoured: option.favoured,
   output: option.output,
   upkeep: option.upkeep,
+  housing: option.housing,
   grid: option.grid,
 });
 
@@ -41,6 +44,7 @@ export const choicesOf = ({ options = [], district }: SlotFigures): Choice[] => 
           sprite: DISTRICT_SPRITE,
           cost: district.cost,
           turns: district.turns,
+          housing: district.housing,
         },
       ]
     : []),

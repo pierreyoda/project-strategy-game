@@ -1340,6 +1340,7 @@ mod tests {
             serde_json::json!([{
                 "settlement": capital.index(),
                 "terms": { "cost": { "credits": 100, "metals": 40 }, "turns": 2 },
+                "housing": 500,
                 "refusal": null,
             }])
         );
@@ -1481,6 +1482,41 @@ mod tests {
                 { "id": 1, "changes": { "electricity": -1 } },
             ]),
             "the second goes without, and is counted as asking"
+        );
+    }
+
+    #[test]
+    fn test_a_viewer_is_told_of_its_own_people_and_never_of_a_rivals() {
+        use project_x_core::game::projection::SettlementMeta;
+
+        let session = start_game();
+        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        let landfall = &meta["settlements"][0]["holdings"];
+        assert_eq!(landfall["people"]["count"], 800);
+        assert_eq!(landfall["people"]["starving"], false);
+        assert_eq!(landfall["people"]["housing"]["level"], 1_500);
+        assert_eq!(landfall["people"]["meals"]["food"], 1);
+        assert_eq!(landfall["people"]["changes"]["credits"], 2);
+        assert_eq!(landfall["level"]["stage"], 0);
+        assert_eq!(landfall["level"]["districts"], 2);
+        assert_eq!(landfall["nextLevel"]["stage"], 1);
+        assert_eq!(landfall["nextLevel"]["people"], 1_000);
+        assert_eq!(landfall["nextLevel"]["cost"]["credits"], 300);
+
+        // every nation is told of one settlement's people, its own
+        for viewer in 0..2 {
+            let text = session.snapshot(viewer).meta();
+            assert_eq!(text.matches("\"people\":{").count(), 1, "{viewer}");
+        }
+        // and a rival's settlement, once found, is a name and nothing more
+        let rival = crate::wire::SettlementWire::from(&SettlementMeta {
+            id: 1,
+            name: "Meridian".to_string(),
+            holdings: None,
+        });
+        assert_eq!(
+            serde_json::to_value(rival).unwrap(),
+            serde_json::json!({ "id": 1, "name": "Meridian", "holdings": null })
         );
     }
 

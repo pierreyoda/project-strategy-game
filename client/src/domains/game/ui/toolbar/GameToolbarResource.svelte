@@ -1,5 +1,12 @@
 <script lang="ts">
-  import { type ResourceStock, type StoredResource, formatChange, formatQuantity, netIncome } from "../../resources";
+  import {
+    RESOURCE_NAMES,
+    type ResourceStock,
+    type StoredResource,
+    formatChange,
+    formatQuantity,
+    netIncome,
+  } from "../../resources";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import GameToolbarFigure from "./GameToolbarFigure.svelte";
 
@@ -14,7 +21,7 @@
 </script>
 
 <!-- What is held, and what the next turn does to it. -->
-<GameToolbarFigure {resource} {concepts}>
+<GameToolbarFigure of={resource} name={RESOURCE_NAMES[resource]} color="var(--color-resource-{resource})" {concepts}>
   {formatQuantity(stock.quantity)}
   <span class="net" class:surplus={net > 0} class:deficit={net < 0}>
     {formatChange(net)}<span class="sr-only"> per turn</span>

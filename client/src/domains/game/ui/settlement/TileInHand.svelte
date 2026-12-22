@@ -4,16 +4,15 @@
   import Badge from "../../../../shared/ui/Badge.svelte";
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
-  import { constructionProgress } from "../../../map/constructions";
   import {
     type EntitySprite,
     SETTLEMENT_SPRITES,
     SETTLEMENT_STAGE_NAMES,
     buildingDrawing,
   } from "../../../map/entities";
-  import { formatQuantity } from "../../resources";
+  import { formatChange, formatQuantity } from "../../resources";
   import type { ResourceAmounts } from "../../session/protocol";
-  import type { TileBuilding, TileView, TileWorks } from "../../state/tileDetails";
+  import type { TileBuilding, TileView } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus } from "../building/buildingStatus";
   import BuildingThumb from "../building/BuildingThumb.svelte";
@@ -22,11 +21,14 @@
   import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
+  import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
+  import WorksBar from "../building/WorksBar.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import { depositText, ownershipText } from "../tile/tileText";
   import { depositName } from "./settlementText";
+  import SettlementUpgrade from "./SettlementUpgrade.svelte";
 
   /** What a building does each turn at a level. */
   type Rate = { output?: ResourceAmounts; upkeep?: ResourceAmounts; power?: number };
@@ -68,6 +70,8 @@
     onUpgrade: () => void;
     onSwitch: (on: boolean) => void;
     onDemolish: () => void;
+    /** Raise the settlement to its next level, its own tile being in hand. */
+    onRaise: () => void;
   };
   const {
     tile,
@@ -80,6 +84,7 @@
     onUpgrade,
     onSwitch,
     onDemolish,
+    onRaise,
   }: TileInHandProps = $props();
 
   const { details, slot, figures } = $derived(tile);
@@ -124,20 +129,6 @@
       {#if typeof name === "string"}{name}{:else}{@render name()}{/if}
     </span>
     <span class="figures justify-end text-right">{@render value()}</span>
-  </div>
-{/snippet}
-
-{#snippet works({ turnsLeft, turnsTotal }: TileWorks, endsTurn: number | undefined)}
-  <div class="flex flex-col gap-1.5">
-    <div class="flex items-baseline justify-between gap-3">
-      {@render title(`${turnsLeft} ${turnsLeft === 1 ? "turn" : "turns"} left`)}
-      <span class="text-xs text-fg-subtle tabular-nums">
-        {turnsTotal - turnsLeft} of {turnsTotal} done{endsTurn ? ` · ends turn ${endsTurn}` : ""}
-      </span>
-    </div>
-    <div class="h-1.5 bg-line">
-      <i class="block h-full bg-accent" style:width="{100 * constructionProgress({ turnsLeft, turnsTotal })}%"></i>
-    </div>
   </div>
 {/snippet}
 
@@ -204,12 +195,23 @@
             {/if}
           </tr>
         {/each}
+        {#if figures.housing || next?.housing}
+          <tr>
+            <th scope="row">Houses</th>
+            <td class={status.idle ? "idle" : "made"}>
+              <span class="figures"><PeopleCount count={figures.housing} /></span>
+            </td>
+            {#if next}
+              <td class="made opacity-75"><span class="figures"><PeopleCount count={next.housing} /></span></td>
+            {/if}
+          </tr>
+        {/if}
       </tbody>
     </table>
     {@render deposit()}
     {#if status.note}{@render note(status.note.text, status.note.alarming)}{/if}
     {#if status.upgrading}
-      {@render works(building, figures.endsTurn)}
+      <WorksBar turnsLeft={building.turnsLeft} turnsTotal={building.turnsTotal} endsTurn={figures.endsTurn} />
     {:else if next}
       <div class="flex flex-col gap-1.5">
         <OrderButton
@@ -244,15 +246,16 @@
       { sprite: spriteOf(building), ghost: true },
       { text: "Being built", tone: "accent" },
     )}
-    {@render works(slot, figures.endsTurn)}
+    <WorksBar turnsLeft={slot.turnsLeft} turnsTotal={slot.turnsTotal} endsTurn={figures.endsTurn} />
     {#if figures.upgrade}
-      {@const { output, upkeep, power } = figures.upgrade}
+      {@const { output, upkeep, power, housing } = figures.upgrade}
       {#snippet value()}
         {#each ratesOf({ output, upkeep, power }, undefined) as line (line.name)}
           <span class={["contents", line.sign > 0 ? "text-success" : "text-danger"]}>
             <Amounts amounts={line.now} sign={line.sign} />
           </span>
         {/each}
+        <span class="contents text-success"><PeopleCount count={housing} prefix="houses" /></span>
       {/snippet}
       {@render row("Once built, each turn", value)}
     {/if}
@@ -265,7 +268,7 @@
       { sprite: null, icon: "district" },
       { text: "Being laid out", tone: "accent" },
     )}
-    {@render works(slot, figures.endsTurn)}
+    <WorksBar turnsLeft={slot.turnsLeft} turnsTotal={slot.turnsTotal} endsTurn={figures.endsTurn} />
     {@render note("Once laid out, it takes any building that needs no deposit.")}
   {:else if slot.state === "land"}
     {@render head(details.terrainName, `No district yet · ${at}`, { sprite: null, icon: "district" })}
@@ -273,6 +276,10 @@
       "A district is a building slot. Once laid out, it takes any building that needs no deposit. Each one costs more than the last.",
     )}
     {#if figures.district}
+      {#if figures.district.housing > 0}
+        {#snippet housed()}<PeopleCount count={figures.district?.housing} />{/snippet}
+        {@render row("Houses", housed)}
+      {/if}
       <OrderButton
         label="Lay out district"
         icon="plus"
@@ -301,10 +308,13 @@
               {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
             </div>
             {#if choice.order === "district"}
-              <span class="text-xs text-fg-muted">Room for any building</span>
+              <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted">
+                Room for any building <PeopleCount count={choice.housing} prefix="houses" />
+              </span>
             {:else}
               <span class="figures">
                 <span class="contents text-success"><Amounts amounts={choice.output} sign={1} /></span>
+                <span class="contents text-success"><PeopleCount count={choice.housing} prefix="houses" /></span>
                 <span class="contents text-danger"><Amounts amounts={choice.upkeep} sign={-1} /></span>
                 <GridEffectText effect={choice.grid} />
               </span>
@@ -337,6 +347,16 @@
       {#snippet terrain()}{details.terrainName}, {formatQuantity(details.elevation)} m{/snippet}
       {@render row("Stands on", terrain)}
       {#if holding}
+        {@const { people } = holding}
+        {#snippet count()}
+          {formatQuantity(people.count)}
+          <span class={people.change > 0 ? "text-success" : people.change < 0 ? "text-danger" : "text-fg-subtle"}>
+            {formatChange(people.change)}
+          </span>
+        {/snippet}
+        {@render row("People, and next turn", count)}
+        {#snippet theirs()}<Changes changes={people.changes} />{/snippet}
+        {#if Object.keys(people.changes).length > 0}{@render row("They pay and use, each turn", theirs)}{/if}
         {#snippet own()}<Changes changes={holding.own} />{/snippet}
         {@render row("Itself, each turn", own)}
         {#if holding.nextDistrict?.terms}
@@ -349,11 +369,17 @@
         {/if}
       {/if}
     </div>
-    {#if holding?.dark}{@render note("Without electricity, works on its districts wait.", true)}{/if}
+    {#if holding?.dark}{@render note(
+        "Without electricity its works wait, and nobody more comes to live there.",
+        true,
+      )}{/if}
     {#if holding?.nextDistrict?.refusal}
       {@render note(`No further district: ${holding.nextDistrict.refusal}.`)}
     {:else if holding?.nextDistrict?.terms}
       {@render note("Pick one of the tiles around it to lay it out.")}
+    {/if}
+    {#if holding}
+      <div class="border-t border-line pt-3.5"><SettlementUpgrade settlement={holding} {unavailable} {onRaise} /></div>
     {/if}
   {:else if slot.state === "foreign"}
     {@render head(

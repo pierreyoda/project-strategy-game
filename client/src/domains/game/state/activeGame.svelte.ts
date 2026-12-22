@@ -33,6 +33,7 @@ import {
 } from "./lens";
 import { mapDepositsOf } from "./mapDeposits";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
+import { type NationPeople, nationPeopleOf } from "./people";
 import { type SettlementView, settlementViewOf } from "./settlement";
 import { stocksOf } from "./stocks";
 import { type TileView, tileDetailsOf, tileViewOf } from "./tileDetails";
@@ -136,6 +137,8 @@ export type ActiveGame = {
   readonly stocks: Record<StoredResource, ResourceStock>;
   /** The viewer's own electricity, which no stockpile holds. */
   readonly grid: GridMeta;
+  /** The people of the viewer's settlements, all together. */
+  readonly people: NationPeople;
   /** The viewer's buildings that make or draw it, for the grid panel. */
   readonly gridBuildings: readonly GridBuilding[];
   /** Whether the grid panel is open: the player's doing, or a turn's that cannot end without it. */
@@ -193,6 +196,8 @@ export type ActiveGame = {
   orderDemolish: (tile: number) => Promise<void>;
   /** Have the settlement next to a tile lay a district out on it. A refusal lands in the turn log. */
   orderDistrict: (tile: number) => Promise<void>;
+  /** Raise a settlement to its next level. A refusal lands in the turn log. */
+  orderRaise: (settlement: number) => Promise<void>;
   /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
   orderSwitch: (buildings: readonly number[], on: boolean) => Promise<void>;
   /**
@@ -471,6 +476,9 @@ export const createActiveGame = (): ActiveGame => {
     get grid() {
       return gridOf(meta, viewer);
     },
+    get people() {
+      return nationPeopleOf(meta);
+    },
     get gridBuildings() {
       // read `meta` for the same reason as `selected`, below
       return world && meta ? gridBuildingsOf(world) : [];
@@ -636,6 +644,12 @@ export const createActiveGame = (): ActiveGame => {
       const building = tileDetailsOf(world, tile).building;
       if (building) {
         await order({ type: "demolishBuilding", building: building.id });
+      }
+    },
+
+    orderRaise: async (id: number) => {
+      if (!resolving) {
+        await order({ type: "upgradeSettlement", settlement: id });
       }
     },
 

@@ -17,6 +17,7 @@
     YOU,
     building,
   } from "../tile/tileSamples";
+  import { DARK, RISING } from "./peopleSamples";
   import { DISTRICT, HOLDING, LAND, RING, SEAT, viewOf } from "./settlementSamples";
   import TileInHand from "./TileInHand.svelte";
 
@@ -32,6 +33,7 @@
       onUpgrade: fn(),
       onSwitch: fn(),
       onDemolish: fn(),
+      onRaise: fn(),
     },
   });
 
@@ -133,13 +135,50 @@
 <Story name="Settlement" args={{ tile: viewOf(SEAT, HOLDING) }} template={docked} />
 
 <Story
+  name="Settlement being raised"
+  args={{ tile: viewOf(SEAT, { holding: { ...HOLDING.holding!, ...RISING } }) }}
+  template={docked}
+/>
+
+<!-- What houses people says how many, struck through while it houses none. -->
+<Story
+  name="A habitat"
+  args={{
+    tile: viewOf(
+      { ...DISTRICT, building: building("habitat", "Habitat", 1) },
+      {
+        upkeep: { credits: 2 },
+        power: -1,
+        housing: 2000,
+        switched: { from: 2, to: 3 },
+        upgrade: {
+          cost: { credits: 400, metals: 200 },
+          turns: 4,
+          upkeep: { credits: 4 },
+          power: -2,
+          housing: 5000,
+          grid: { from: 2, to: 1 },
+        },
+      },
+    ),
+  }}
+  template={docked}
+/>
+
+<Story
   name="Settlement without electricity"
   args={{
     tile: viewOf(SEAT, {
       holding: {
-        own: { electricity: -4 },
+        ...DARK,
+        own: { electricity: -2 },
         dark: true,
-        nextDistrict: { settlement: 0, terms: null, refusal: "it has as many as a capital can hold" },
+        nextDistrict: {
+          settlement: 0,
+          terms: null,
+          refusal: "its level, colony, takes 4 districts at most",
+          housing: 500,
+        },
       },
     }),
   }}

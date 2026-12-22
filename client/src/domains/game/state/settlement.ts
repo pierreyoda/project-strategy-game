@@ -1,8 +1,9 @@
 import type { SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { RESOURCES, type Resource } from "../resources";
-import { BuildingState, type ResourceChanges } from "../session/protocol";
+import { BuildingState, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
 import { gridOf } from "./grid";
+import { type Inhabited, inhabitedOf } from "./people";
 import { type TileView, buildingName, neighborsOf, tileViewOf } from "./tileDetails";
 import type { WorldState } from "./worldState";
 
@@ -12,9 +13,9 @@ export type RingTile = TileView & {
   edge: number | null;
 };
 
-/** What one of the settlement's makes and takes next turn: a building of its own, or itself. */
+/** What one of the settlement's makes and takes next turn: a building of its own, its people, or itself. */
 export type BalanceRow = {
-  /** The building's ID, `null` for the settlement itself. */
+  /** The building's ID, `null` for the people and for the settlement itself. */
   building: number | null;
   name: string;
   /** Where a building stands: a settlement often has several of a kind. */
@@ -33,7 +34,7 @@ export type SettlementBalance = {
 };
 
 /** One of the viewer's settlements, as the settlement dock shows it. */
-export type SettlementView = {
+export type SettlementView = Inhabited & {
   id: number;
   name: string;
   stage: SettlementStage;
@@ -47,6 +48,8 @@ export type SettlementView = {
     /** Laid out, with nothing on them. */
     free: number;
     underWay: number;
+    /** The most its level lets it have, `null` when its land runs out before that. */
+    most: number | null;
   };
   /** Whether it goes without electricity next turn. */
   dark: boolean;
@@ -65,7 +68,7 @@ export const ringTilesOf = (world: WorldState, tile: number): { tile: number; ed
 const balanceRowsOf = (
   world: WorldState,
   name: string,
-  { own, buildings }: { own: ResourceChanges; buildings: { id: number; changes: ResourceChanges }[] },
+  { people, own, buildings }: Pick<SettlementHoldings, "people" | "own" | "buildings">,
 ): BalanceRow[] => {
   const { short } = gridOf(world.meta, world.meta.viewer);
   const noteOf = (id: number): BalanceRow["note"] => {
@@ -88,7 +91,14 @@ const balanceRowsOf = (
       changes,
     };
   });
-  return [...rows, { building: null, name: `${name} itself`, at: null, note: null, changes: own }];
+  const whole = (name: string, changes: ResourceChanges): BalanceRow => ({
+    building: null,
+    name,
+    at: null,
+    note: null,
+    changes,
+  });
+  return [...rows, ...(people.count > 0 ? [whole("Its people", people.changes)] : []), whole(`${name} itself`, own)];
 };
 
 /** Add rows up: figures the simulation forecast, only laid out here. */
@@ -112,27 +122,32 @@ const addUp = (rows: BalanceRow[]): SettlementBalance => {
 export const settlementViewOf = (world: WorldState, id: number): SettlementView | null => {
   const settlement = world.settlements.get(id);
   const meta = world.meta.settlements.find((known) => known.id === id);
-  if (!settlement || !meta?.holdings) {
+  const inhabited = inhabitedOf(world.meta, id);
+  if (!settlement || !meta?.holdings || !inhabited) {
     return null;
   }
-  const { districts, own, buildings } = meta.holdings;
+  const { districts, level } = meta.holdings;
   const built = new Set([...world.buildings.values()].map(({ tile }) => tile));
   const laidOut = districts.filter(({ turnsLeft }) => turnsLeft === 0);
+  const ring = ringTilesOf(world, settlement.tile).map(({ tile, edge }) => ({
+    ...tileViewOf(world, tile, world.meta.viewer),
+    edge,
+  }));
+  const room = ring.filter(({ figures }) => figures.district?.settlement === id).length;
   return {
+    ...inhabited,
     id,
     name: meta.name,
     stage: settlement.stage as SettlementStage,
     tile: settlement.tile,
-    ring: ringTilesOf(world, settlement.tile).map(({ tile, edge }) => ({
-      ...tileViewOf(world, tile, world.meta.viewer),
-      edge,
-    })),
+    ring,
     districts: {
       total: districts.length,
       free: laidOut.filter(({ tile }) => !built.has(tile)).length,
       underWay: districts.length - laidOut.length,
+      most: districts.length + room >= level.districts ? level.districts : null,
     },
     dark: gridOf(world.meta, world.meta.viewer).dark.includes(id),
-    balance: addUp(balanceRowsOf(world, meta.name, { own, buildings })),
+    balance: addUp(balanceRowsOf(world, meta.name, meta.holdings)),
   };
 };

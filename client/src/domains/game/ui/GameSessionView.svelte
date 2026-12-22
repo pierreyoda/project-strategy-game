@@ -5,12 +5,14 @@
   import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
+  import { formatQuantity } from "../resources";
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import { lensForKey } from "../state/lens";
   import { type TileView, tileDetailsOf } from "../state/tileDetails";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
+  import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
   import GameView from "./GameView.svelte";
   import GridPanel from "./grid/GridPanel.svelte";
@@ -226,6 +228,7 @@
       turn={game.turn}
       resources={game.stocks}
       grid={game.grid}
+      people={game.people}
       {concepts}
       onGrid={() => game.toggleGrid()}
     />
@@ -282,6 +285,7 @@
           onUpgrade={() => void game.orderUpgrade(index)}
           onSwitch={(on) => switchBuilding(game.inHand, on)}
           onDemolish={() => void game.orderDemolish(index)}
+          onRaise={() => void game.orderRaise(settlement.id)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
         />
@@ -413,13 +417,18 @@
   </div>
 </div>
 
-<!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn. -->
+<!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn, the population's how many they are. -->
 <ConceptChain
   chain={concepts}
-  meta={(concept) => concept.resource && heldText(concept.resource, game.stocks, game.grid)}
+  meta={(concept) =>
+    concept.id === "population"
+      ? formatQuantity(game.people.count)
+      : concept.resource && heldText(concept.resource, game.stocks, game.grid)}
 >
   {#snippet extra(concept)}
-    {#if concept.resource}
+    {#if concept.id === "population"}
+      <PeopleBreakdown people={game.people} />
+    {:else if concept.resource}
       <ResourceBreakdown resource={concept.resource} stocks={game.stocks} grid={game.grid} />
     {/if}
   {/snippet}

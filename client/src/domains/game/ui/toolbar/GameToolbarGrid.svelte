@@ -18,7 +18,7 @@
 </script>
 
 <!-- Electricity, which is not held: what is left of it once everything is served, and out of how much. -->
-<GameToolbarFigure resource="electricity" {concepts} {onclick}>
+<GameToolbarFigure of="electricity" name="Electricity" color="var(--color-resource-electricity)" {concepts} {onclick}>
   <span class="sr-only">{balanceText(grid)}, {formatQuantity(grid.demand)} drawn of {formatQuantity(grid.supply)}</span>
   <span class:deficit={balance < 0} aria-hidden="true">{formatChange(balance)}</span>
   <span class="use" aria-hidden="true">{formatQuantity(grid.demand)}/{formatQuantity(grid.supply)}</span>

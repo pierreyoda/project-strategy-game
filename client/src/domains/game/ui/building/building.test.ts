@@ -37,7 +37,7 @@ describe("what a tile is offered", () => {
   it("puts what suits it best first, and the district last", () => {
     const choices = choicesOf({
       options: [option("workshop"), option("mine", "Deposit"), option("solar_plant")],
-      district: { settlement: 0, cost: { credits: 100 }, turns: 2 },
+      district: { settlement: 0, cost: { credits: 100 }, turns: 2, housing: 500 },
     });
     expect(choices.map(choiceKey)).toStrictEqual(["mine", "workshop", "solar_plant", "district"]);
   });

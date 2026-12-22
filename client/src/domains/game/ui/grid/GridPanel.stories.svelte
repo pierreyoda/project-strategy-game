@@ -11,13 +11,14 @@
     tags: ["autodocs"],
   });
 
-  const building = (id: number, type: string, level: number, power: number): GridBuilding => ({
+  const building = (id: number, type: string, level: number, power: number, housing = 0): GridBuilding => ({
     id,
     tile: id,
     coords: { col: 14 + ((id * 3) % 7), row: 9 + ((id * 2) % 5) },
     type,
     level,
     power,
+    housing,
     on: true,
     short: false,
   });
@@ -30,6 +31,7 @@
     building(1, "water_pump", 1, -1),
     building(2, "mine", 3, -3),
     building(4, "mine", 1, -1),
+    building(5, "habitat", 1, -1, 2000),
   ];
 
   /** The grid of some buildings, settled as the simulation does: the story's stand-in for its forecast. */

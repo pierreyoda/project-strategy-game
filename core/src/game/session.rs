@@ -2304,6 +2304,33 @@ mod tests {
     }
 
     #[test]
+    fn test_the_viewer_is_shown_the_level_of_its_settlement_the_next_one_and_its_works() {
+        let (mut session, first, landfall) = colony_session(100, 2);
+        populate(&mut session, landfall, 500);
+        let shown = |session: &GameSession| {
+            let holdings = session.snapshot(first).meta.settlements.remove(0).holdings;
+            let holdings = holdings.expect("the viewer's own");
+            (
+                (holdings.level.stage, holdings.level.rules.districts),
+                holdings
+                    .next_level
+                    .map(|next| (next.stage, next.rules.people, next.rules.districts)),
+                (holdings.turns_left, holdings.turns_total),
+            )
+        };
+        let (outpost, colony) = (SettlementStage::Outpost, SettlementStage::Colony);
+        let next = Some((colony, 500, 3));
+        assert_eq!(shown(&session), ((outpost, 2), next, (0, 0)));
+
+        upgrade_settlement(&mut session, landfall).unwrap();
+        assert_eq!(shown(&session), ((outpost, 2), next, (2, 2)));
+        resolve_turn(&mut session);
+        assert_eq!(shown(&session), ((outpost, 2), next, (1, 2)));
+        resolve_turn(&mut session);
+        assert_eq!(shown(&session), ((colony, 3), None, (0, 0)));
+    }
+
+    #[test]
     fn test_raising_a_settlement_takes_what_it_costs_and_being_its_owner() {
         let (mut session, first, landfall) = colony_session(39, 2);
         populate(&mut session, landfall, 500);
@@ -3108,7 +3135,7 @@ mod tests {
             let total = |resource| -> i32 {
                 let shares = holdings.buildings.iter().map(|share| &share.changes);
                 shares
-                    .chain([&holdings.own])
+                    .chain([&holdings.own, &holdings.people.changes])
                     .filter_map(|changes| changes.get(&resource))
                     .sum()
             };
@@ -3576,9 +3603,24 @@ mod tests {
             let before = shown_stocks(&session, first);
             assert_eq!(expected.people, people_of(&session, landfall));
 
-            // what the settlement takes and gives is its people's, but for its electricity
+            // what its people take and give is told apart from what it draws itself
             let meta = session.snapshot(first).meta;
-            let own = meta.settlements[0].holdings.clone().unwrap().own;
+            let holdings = meta.settlements[0].holdings.clone().unwrap();
+            assert!(holdings.own.keys().all(|&it| it == Resource::Electricity));
+            let shown = holdings.people;
+            assert_eq!(
+                (shown.count, shown.change, &shown.wants, shown.starving),
+                (
+                    expected.people,
+                    expected.change,
+                    &expected.wants,
+                    expected.starving
+                )
+            );
+            let housed = shown.housed_by_level + shown.housed_by_districts;
+            assert_eq!(housed + shown.housed_by_buildings, expected.housing);
+            assert_eq!(shown.meals, expected.meals);
+            let own = shown.changes;
             assert_eq!(
                 own.get(&Resource::Credits).copied().unwrap_or(0),
                 i32::from(expected.taxes)

@@ -1,3 +1,4 @@
+import type { Need, PeopleMeta } from "../../session/protocol";
 import type { SettlementView } from "../../state/settlement";
 import type { TileView } from "../../state/tileDetails";
 import { RESOURCE_NAMES } from "../../resources";
@@ -30,8 +31,53 @@ export const tileLabel = ({ details, slot, figures }: Pick<TileView, "details" |
 export const depositName = ({ deposit }: TileView["details"]): string =>
   deposit ? `${RESOURCE_NAMES[deposit.resource]} deposit` : "Deposit";
 
-/** How many districts a settlement has, and how many of them wait for something: "4 · 1 free". */
-export const districtsText = ({ total, free, underWay }: SettlementView["districts"]): string =>
-  [total === 0 ? "None" : String(total), free > 0 && `${free} free`, underWay > 0 && `${underWay} under way`]
+/**
+ * How many districts a settlement has, out of how many its level lets it have when that is what stops it, and
+ * how many of them wait for something: "3 of 4 · 1 free".
+ */
+export const districtsText = ({ total, free, underWay, most }: SettlementView["districts"]): string =>
+  [
+    most !== null ? `${total} of ${most}` : total === 0 ? "None" : String(total),
+    free > 0 && `${free} free`,
+    underWay > 0 && `${underWay} under way`,
+  ]
     .filter(Boolean)
     .join(" · ");
+
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** What people want for: "food and housing". */
+export const needsText = (needs: readonly Need[]): string => listed.format(needs);
+
+/** What becomes of a settlement's people next turn, and why. */
+export const growthText = ({
+  count,
+  change,
+  wants,
+  starving,
+}: Pick<PeopleMeta, "count" | "change" | "wants" | "starving">): {
+  text: string;
+  tone: "good" | "warning" | "danger";
+} => {
+  if (count === 0) {
+    return { text: "Nobody lives here.", tone: "good" };
+  }
+  if (starving) {
+    const unfed = needsText(wants.filter((need) => need === "food" || need === "water"));
+    return {
+      text: `Not enough ${unfed} for all of them: some leave each turn until there is for the rest.`,
+      tone: "danger",
+    };
+  }
+  if (change < 0) {
+    return { text: "There are more of them than it houses: some leave each turn.", tone: "danger" };
+  }
+  if (wants.length === 0) {
+    return { text: "Nothing keeps more from coming.", tone: "good" };
+  }
+  // what they grow on is what is left of a turn, never what is stored
+  const missing = listed.format(wants.map((need) => (need === "food" || need === "water" ? `${need} to spare` : need)));
+  return change > 0
+    ? { text: `More would come with more ${missing}.`, tone: "warning" }
+    : { text: `Nobody more comes for want of ${missing}.`, tone: "warning" };
+};

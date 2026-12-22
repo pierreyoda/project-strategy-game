@@ -89,10 +89,18 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
  * upgrades. A rival's are sent with no turns - only that they are under way, which `mapEntitiesOf`
  * shows - so there is no progress of theirs to draw.
  */
-export const constructionsOf = (world: WorldState): MapConstruction[] =>
-  [...world.buildings.values()]
+export const constructionsOf = (world: WorldState): MapConstruction[] => [
+  ...[...world.buildings.values()]
     .filter(({ turnsTotal }) => turnsTotal > 0)
-    .map(({ id, tile, turnsLeft, turnsTotal }) => ({ id, tile, turnsLeft, turnsTotal }));
+    .map(({ id, tile, turnsLeft, turnsTotal }) => ({ id, tile, turnsLeft, turnsTotal })),
+  // a settlement being raised to its next level
+  ...world.meta.settlements.flatMap(({ id, holdings }) => {
+    const tile = world.settlements.get(id)?.tile;
+    return holdings && holdings.turnsTotal > 0 && tile !== undefined
+      ? [{ id: SETTLEMENT_WORKS_OFFSET + id, tile, turnsLeft: holdings.turnsLeft, turnsTotal: holdings.turnsTotal }]
+      : [];
+  }),
+];
 
 /**
  * What a building makes nothing in. One being upgraded still works at the level it has. A rival's is only
@@ -105,3 +113,5 @@ const IDLE_STATES =
 const BUILDING_ID_OFFSET = 1 << 24;
 const UNIT_ID_OFFSET = 2 << 24;
 const DISTRICT_ID_OFFSET = 3 << 24;
+/** Keep a settlement's works apart from a building's, which go by the building's id. */
+const SETTLEMENT_WORKS_OFFSET = 1 << 24;

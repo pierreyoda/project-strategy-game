@@ -5,6 +5,7 @@
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import { type Choice, choiceKey } from "../building/choices";
   import GridEffectText from "../building/GridEffectText.svelte";
+  import PeopleCount from "../building/PeopleCount.svelte";
 
   type BuildingChoicesProps = {
     choices: readonly Choice[];
@@ -37,12 +38,17 @@
         {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
       </span>
       {#if choice.order === "district"}
-        <span>Room for any building</span>
+        <span class="flex flex-wrap items-center gap-x-1.5">
+          Room for any building <PeopleCount count={choice.housing} prefix="· houses" />
+        </span>
       {:else}
         <!-- what it changes every turn, once built -->
         <span class="flex flex-wrap items-center gap-x-1.5 font-display text-[13px] leading-4 font-semibold">
           <span class="inline-flex gap-1.5 text-success empty:hidden">
             <Amounts amounts={choice.output} sign={1} />
+          </span>
+          <span class="inline-flex text-success empty:hidden">
+            <PeopleCount count={choice.housing} prefix="houses" />
           </span>
           <span class="inline-flex gap-1.5 text-danger empty:hidden">
             <Amounts amounts={choice.upkeep} sign={-1} />

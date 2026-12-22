@@ -34,7 +34,7 @@
     </tr>
   </thead>
   <tbody>
-    {#each balance.rows as { building, name, at, note, changes } (building)}
+    {#each balance.rows as { building, name, at, note, changes } (building ?? name)}
       <tr>
         <th scope="row">
           {name}

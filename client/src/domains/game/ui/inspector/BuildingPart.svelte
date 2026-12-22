@@ -2,6 +2,7 @@
   import Badge from "../../../../shared/ui/Badge.svelte";
   import { constructionProgress } from "../../../map/constructions";
   import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES, buildingDrawing } from "../../../map/entities";
+  import { formatChange, formatQuantity } from "../../resources";
   import type { SlotFigures, SlotView, TileDetails } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus } from "../building/buildingStatus";
@@ -10,6 +11,7 @@
   import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
+  import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
   import WorksRing from "../building/WorksRing.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
@@ -117,7 +119,10 @@
           <Amounts amounts={{ electricity: -figures.power! }} sign={-1} />
         </span>
       {/if}
-      <span>/ turn</span>
+      {#if figures.output || figures.upkeep || figures.power}<span>/ turn</span>{/if}
+      <span class={["inline-flex empty:hidden", status.idle ? "idle" : "text-success"]}>
+        <PeopleCount count={figures.housing} prefix="houses" />
+      </span>
     </div>
     {#if status.note}
       <p class={["m-0 max-w-72 text-xs leading-4", status.note.alarming ? "text-danger" : "text-fg-subtle"]}>
@@ -173,13 +178,18 @@
       </div>
       <p class="m-0 max-w-64 text-xs leading-4 text-fg-muted">
         {#if only.order === "district"}
-          A district makes room for a building here.
+          A district makes room for a building here{only.housing
+            ? `, and houses ${formatQuantity(only.housing)} people`
+            : ""}.
         {:else}
           <span class="inline-flex flex-wrap items-center gap-x-1.5">
             {only.name}:
             <span class="inline-flex gap-1.5 text-success"><Amounts amounts={only.output} sign={1} /></span>
             <span class="inline-flex gap-1.5 text-danger"><Amounts amounts={only.upkeep} sign={-1} /></span>
             / turn
+            <span class="inline-flex text-success empty:hidden">
+              <PeopleCount count={only.housing} prefix="houses" />
+            </span>
           </span>
         {/if}
       </p>
@@ -245,14 +255,25 @@
     </div>
     {#if figures.holding}
       <div class="flex items-center gap-1.5 text-xs text-fg-muted">
-        This <ConceptTerm id="settlement" text="settlement" {chain} /> draws
-        <span class="font-display text-sm font-semibold text-danger">
-          <Amounts amounts={figures.holding.own} sign={1} />
+        This <ConceptTerm id="settlement" text="settlement" {chain} /> has
+        <span class="font-display text-sm font-semibold text-fg tabular-nums">
+          {formatQuantity(figures.holding.people.count)}
         </span>
-        / turn
+        people,
+        <span
+          class={[
+            "font-display text-sm font-semibold tabular-nums",
+            figures.holding.people.change < 0 ? "text-danger" : figures.holding.people.change > 0 && "text-success",
+          ]}
+        >
+          {formatChange(figures.holding.people.change)}
+        </span>
+        next turn
       </div>
       {#if figures.holding.dark}
-        <p class="m-0 max-w-72 text-xs leading-4 text-danger">Without electricity, works on its districts wait.</p>
+        <p class="m-0 max-w-72 text-xs leading-4 text-danger">
+          Without electricity its works wait, and nobody more comes.
+        </p>
       {/if}
     {:else if details.owner}
       <div class="text-xs text-fg-muted">Belongs to {details.owner.name}</div>

@@ -6,8 +6,12 @@ import {
   type DistrictOffer,
   type GridMeta,
   type ProjectionMeta,
+  type PeopleMeta,
   type ResourceAmounts,
+  type SettlementHoldings,
+  type SettlementLevelMeta,
   type SettlementMeta,
+  SettlementStage,
   TileFlags,
   type WorldSnapshotData,
 } from "../session/protocol";
@@ -31,6 +35,7 @@ const level = (
   turns,
   maintenance: electricity ? { credits: turns, electricity } : { credits: turns },
   production,
+  housing: 0,
 });
 
 /** The templates' indices, as a test tile's building names them. */
@@ -76,6 +81,51 @@ const flagsOf = ({ deposit, district }: TestTile) =>
   (deposit ? TileFlags.Deposit : 0) |
   (district ? TileFlags.District : 0) |
   (district === "under way" ? TileFlags.DistrictWorks : 0);
+
+/** An outpost, and the colony it can be raised to. */
+export const OUTPOST: SettlementLevelMeta = {
+  stage: SettlementStage.Outpost,
+  people: 0,
+  cost: {},
+  turns: 1,
+  housing: 1500,
+  districts: 2,
+  electricity: 1,
+};
+export const COLONY: SettlementLevelMeta = {
+  stage: SettlementStage.Colony,
+  people: 1000,
+  cost: { credits: 300 },
+  turns: 4,
+  housing: 3000,
+  districts: 4,
+  electricity: 3,
+};
+
+/** Nobody, unless told otherwise. */
+export const peopleOf = (overrides: Partial<PeopleMeta> = {}): PeopleMeta => ({
+  count: 0,
+  change: 0,
+  wants: [],
+  starving: false,
+  housing: { level: OUTPOST.housing, districts: 0, buildings: 0 },
+  meals: {},
+  changes: {},
+  ...overrides,
+});
+
+/** What an outpost with nothing around it and nobody in it holds, unless told otherwise. */
+export const holdingsOf = (overrides: Partial<SettlementHoldings> = {}): SettlementHoldings => ({
+  level: OUTPOST,
+  nextLevel: COLONY,
+  turnsLeft: 0,
+  turnsTotal: 0,
+  people: peopleOf(),
+  districts: [],
+  own: { electricity: -1 },
+  buildings: [],
+  ...overrides,
+});
 
 /** What the viewer is told of its own nation and settlements. */
 export type TestViewer = {

@@ -222,7 +222,7 @@ export type GridMeta = {
   coming: number;
   /** The buildings going without. The turn does not end while there are any: switched off, it does. */
   short: number[];
-  /** The settlements going without, which have no switch: the works on their districts wait. */
+  /** The settlements going without, which have no switch: the works there wait, and nobody comes to live there. */
   dark: number[];
 };
 
@@ -234,6 +234,8 @@ export type DistrictOffer = {
   settlement: number;
   terms: { cost: ResourceAmounts; turns: number } | null;
   refusal: string | null;
+  /** The people the district would house. */
+  housing: number;
 };
 
 /** What a building or a settlement changes of each resource next turn: made less taken, zeros left out. */
@@ -252,13 +254,58 @@ export type SettlementMeta = {
  * nothing for a building that is off or halts, but for the electricity one going without still asks for.
  */
 export type SettlementHoldings = {
+  /** The level it was raised to: a capital has one too, whatever its stage says. */
+  level: SettlementLevelMeta;
+  /** What it can be raised to next, whether or not it can be yet: `null` at the last level. */
+  nextLevel: SettlementLevelMeta | null;
+  /** Turns the works raising it have left, and take in all: zero without any. */
+  turnsLeft: number;
+  turnsTotal: number;
+  people: PeopleMeta;
   /** Its districts by row-major tile index, those being laid out included: their turns are zero once done. */
   districts: { tile: number; turnsLeft: number; turnsTotal: number }[];
-  /** What it takes itself, its buildings aside. */
+  /** What it takes itself, its people and its buildings aside. */
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
   buildings: { id: number; changes: ResourceChanges }[];
 };
+
+/** A level of a settlement's, like `SettlementLevelWire` in the `wasm_bridge` crate: the scenario's figures. */
+export type SettlementLevelMeta = {
+  stage: SettlementStage;
+  /** What being raised to it takes. */
+  people: number;
+  cost: ResourceAmounts;
+  turns: number;
+  /** The people the settlement houses itself, its districts and buildings aside. */
+  housing: number;
+  /** The most districts it can have. */
+  districts: number;
+  /** What it draws each turn. */
+  electricity: number;
+};
+
+/** Something people want for, like `people::rules::Need` in the `core` crate. */
+export type Need = "electricity" | "food" | "water" | "housing";
+
+/** The people of a settlement, like `PeopleWire` in the `wasm_bridge` crate: the next turn as core forecasts it. */
+export type PeopleMeta = {
+  count: number;
+  /** How many more there are next turn, or fewer. */
+  change: number;
+  /** What keeps them from growing as fast as they can, or has them leave, the most pressing first. */
+  wants: Need[];
+  /** Whether there is not enough to eat and drink for all of them: then none of it is taken. */
+  starving: boolean;
+  housing: HousingMeta;
+  /** What they eat and drink each turn, whether or not there is enough of it. */
+  meals: ResourceAmounts;
+  /** What they change of the turn: their taxes, less what they do eat and drink. */
+  changes: ResourceChanges;
+};
+
+/** How many people a settlement houses: itself, in its districts, and in its buildings at work. */
+export type HousingMeta = { level: number; districts: number; buildings: number };
 
 /** The small half of a projection, like `MetaWire` in the `wasm_bridge` crate. */
 export type ProjectionMeta = {
@@ -289,6 +336,8 @@ export type BuildingLevelMeta = {
   /** Per turn, while it works at this level. */
   maintenance: ResourceAmounts;
   production: ResourceAmounts;
+  /** The people it houses, while it works. */
+  housing: number;
 };
 
 export type BuildingTemplateMeta = {
