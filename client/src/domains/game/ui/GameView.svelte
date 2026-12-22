@@ -327,7 +327,7 @@
     />
     <DepositRenderer {pixi} {map} {layout} {deposits} {muted} hidden={resourceLens} />
     <MapEntityRenderer {pixi} {map} {layout} {entities} dimmed={resourceLens} />
-    <MapParticleRenderer {pixi} {map} {layout} {entities} hidden={resourceLens} />
+    <MapParticleRenderer {pixi} {map} {layout} {entities} {deposits} {muted} hidden={resourceLens} />
     <TileConstructionTurnsOverlay {pixi} {map} {layout} {constructions} dimmed={resourceLens} />
     {#if world}
       <WorldOverlayRenderer

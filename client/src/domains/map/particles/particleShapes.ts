@@ -47,6 +47,58 @@ const DRAWINGS: Record<ParticleShape, (context: CanvasRenderingContext2D) => voi
     context.fillStyle = "#fff";
     context.fill();
   },
+  // a glint's: four rays running thin, brightest where they meet
+  star: (context) => {
+    const tip = SHAPE_SIZE / 2;
+    context.save();
+    context.beginPath();
+    context.moveTo(0, -tip);
+    context.bezierCurveTo(1, -3, 3, -1, tip, 0);
+    context.bezierCurveTo(3, 1, 1, 3, 0, tip);
+    context.bezierCurveTo(-1, 3, -3, 1, -tip, 0);
+    context.bezierCurveTo(-3, -1, -1, -3, 0, -tip);
+    context.clip();
+    disc(context, [
+      [0, 1],
+      [0.45, 0.95],
+      [1, 0.3],
+    ]);
+    context.restore();
+    disc(context, [
+      [0, 0.95],
+      [0.12, 0.5],
+      [0.3, 0.12],
+      [0.5, 0],
+    ]);
+  },
+  // the near side of a ring on the ground: its far side is behind what stands in the middle of it
+  ripple: (context) => {
+    disc(context, [
+      [0, 0],
+      [0.74, 0],
+      [0.88, 1],
+      [1, 0],
+    ]);
+    const nearness = context.createLinearGradient(0, -SHAPE_SIZE / 2, 0, SHAPE_SIZE / 2);
+    nearness.addColorStop(0.3, "rgb(0 0 0 / 0)");
+    nearness.addColorStop(0.6, "rgb(0 0 0 / 1)");
+    context.globalCompositeOperation = "destination-in";
+    context.fillStyle = nearness;
+    context.fillRect(-CELL / 2, -CELL / 2, CELL, CELL);
+  },
+  // a thin skin, and the light on it
+  bubble: (context) => {
+    disc(context, [
+      [0, 0.06],
+      [0.66, 0.1],
+      [0.88, 0.95],
+      [1, 0],
+    ]);
+    context.beginPath();
+    context.ellipse(-20, -22, 13, 8, -Math.PI / 4, 0, 2 * Math.PI);
+    context.fillStyle = "#fff";
+    context.fill();
+  },
 };
 
 /** Draw the shapes. Generated rather than shipped, like the ground's noise: a few gradients, tinted when drawn. */
@@ -59,8 +111,14 @@ export const createParticleShapes = (): ParticleShapes => {
     throw new Error("the particles' shapes need a 2D canvas context.");
   }
   PARTICLE_SHAPES.forEach((shape, index) => {
-    context.setTransform(1, 0, 0, 1, (index + 0.5) * CELL, CELL / 2);
+    context.save();
+    context.beginPath();
+    context.rect(index * CELL, 0, CELL, CELL);
+    // to its own cell, whatever a drawing does with what is already there
+    context.clip();
+    context.translate((index + 0.5) * CELL, CELL / 2);
     DRAWINGS[shape](context);
+    context.restore();
   });
 
   // drawn a lot smaller than they are at most zooms, where they would shimmer without mipmaps
@@ -69,7 +127,9 @@ export const createParticleShapes = (): ParticleShapes => {
     new Texture({ source, frame: new Rectangle(PARTICLE_SHAPES.indexOf(shape) * CELL, 0, CELL, CELL) });
   return {
     sheet: new Texture({ source }),
-    frames: { haze: frame("haze"), puff: frame("puff"), tongue: frame("tongue") },
+    frames: Object.fromEntries<Texture>(
+      PARTICLE_SHAPES.map((shape) => [shape, frame(shape)]),
+    ) as ParticleShapes["frames"],
   };
 };
 

@@ -1,9 +1,10 @@
-import { Particle, ParticleContainer } from "pixi.js";
+import { Container, Particle, ParticleContainer } from "pixi.js";
 
 import {
   PARTICLE_EFFECTS,
   type ParticleEffect,
   type ParticleEmitter,
+  type ParticleLayer,
   createParticleSample,
   dynamicPropertiesOf,
   effectReach,
@@ -27,7 +28,7 @@ export type ParticleViewport = { left: number; right: number; top: number; botto
 
 export type ParticleField = {
   /** What to add to the scene. */
-  view: ParticleContainer;
+  view: Container;
   /**
    * Replace the emitters. They are drawn twice, `period` apart, for the map to wrap around east-west: see
    * `wrapBounds`.
@@ -45,9 +46,12 @@ const REACH = Object.fromEntries(
 const packColor = (tint: number, alpha: number): number =>
   ((Math.round(alpha * 0xff) << 24) | ((tint & 0xff) << 16) | (tint & 0xff00) | (tint >> 16)) >>> 0;
 
+/** The particles drawn in one go, and all there ever were, for those going out of view to serve again. */
+type Pass = { view: ParticleContainer; pool: Particle[]; next: number };
+
 /**
- * Every particle of a map, in one `ParticleContainer`: one texture and one draw call, however many
- * buildings are at work.
+ * Many particles in two `ParticleContainer`s, those that cover what is under them then those that light it:
+ * one texture and two draw calls, however many buildings are at work.
  *
  * Pixi sends the properties of the particles to the GPU in two buffers: the dynamic ones at every frame,
  * the static ones only once `update()` is called. The work is split the same way. Laying the particles
@@ -55,13 +59,25 @@ const packColor = (tint: number, alpha: number): number =>
  * in between, animating them only touches what `dynamicPropertiesOf` finds the effects to change.
  */
 export const createParticleField = ({ sheet, frames }: ParticleShapes): ParticleField => {
-  const view = new ParticleContainer({
-    label: "map-particles",
-    texture: sheet,
-    dynamicProperties: dynamicPropertiesOf(Object.values(PARTICLE_EFFECTS).flat()),
+  const layers: readonly ParticleLayer[] = Object.values(PARTICLE_EFFECTS).flat();
+  const createPass = (label: string, light: boolean): Pass => ({
+    view: new ParticleContainer({
+      label,
+      texture: sheet,
+      blendMode: light ? "add" : "inherit",
+      dynamicProperties: dynamicPropertiesOf(layers.filter((layer) => (layer.light ?? false) === light)),
+    }),
+    pool: [],
+    next: 0,
   });
-  /** Every particle there ever was, for the ones going out of view to serve again. */
-  const pool: Particle[] = [];
+  const matter = createPass("matter", false);
+  const light = createPass("light", true);
+  const view = new Container({ label: "map-particles", children: [matter.view, light.view] });
+  const passOf = (layer: ParticleLayer): Pass => (layer.light ? light : matter);
+  const rewind = () => {
+    matter.next = 0;
+    light.next = 0;
+  };
   const sample = createParticleSample();
 
   let emitters: readonly ParticleEmitter[] = [];
@@ -91,35 +107,38 @@ export const createParticleField = ({ sheet, frames }: ParticleShapes): Particle
 
   /** Give each layer of each emitter in view its run of particles, with what they keep for as long as they have it. */
   const layOut = () => {
-    const particles = view.particleChildren;
-    let next = 0;
+    rewind();
     for (const copy of inView) {
-      for (const { shape, count } of layersOf(emitterOf(copy).effect)) {
-        for (let index = 0; index < count; index++, next++) {
-          const texture = frames[shape];
-          const particle = (pool[next] ??= new Particle({ texture, anchorX: 0.5, anchorY: 0.5 }));
+      for (const layer of layersOf(emitterOf(copy).effect)) {
+        const pass = passOf(layer);
+        const texture = frames[layer.shape];
+        for (let index = 0; index < layer.count; index++, pass.next++) {
+          const particle = (pass.pool[pass.next] ??= new Particle({ texture, anchorX: 0.5, anchorY: 0.5 }));
           particle.texture = texture;
-          particles[next] = particle;
+          pass.view.particleChildren[pass.next] = particle;
         }
       }
     }
-    particles.length = next;
-    // the static properties are sent again: a longer list would otherwise be drawn past the end of their buffer
-    view.update();
+    for (const { view: container, next } of [matter, light]) {
+      container.particleChildren.length = next;
+      // the static properties are sent again: a longer list would otherwise be drawn past the end of their buffer
+      container.update();
+    }
     [laidOut, inView] = [inView, laidOut];
     stale = false;
   };
 
   const animate = (time: number) => {
-    const particles = view.particleChildren;
-    let next = 0;
+    rewind();
     for (const copy of laidOut) {
       const emitter = emitterOf(copy);
       const offset = offsetOf(copy);
       for (const layer of layersOf(emitter.effect)) {
-        for (let index = 0; index < layer.count; index++, next++) {
+        const pass = passOf(layer);
+        const particles = pass.view.particleChildren;
+        for (let index = 0; index < layer.count; index++, pass.next++) {
           sampleParticle(layer, emitter, index, time, sample);
-          const particle = particles[next];
+          const particle = particles[pass.next];
           particle.x = sample.x + offset;
           particle.y = sample.y;
           particle.scaleX = sample.width / SHAPE_SIZE;

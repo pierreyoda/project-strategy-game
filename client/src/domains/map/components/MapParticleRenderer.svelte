@@ -1,16 +1,21 @@
 <script lang="ts" module>
-  /** Over the entities the particles rise from, under the plates of the works and the fog. See `GameView`. */
-  const PARTICLES_Z_INDEX = 6;
+  /**
+   * Those of the deposits lie on the ground with them, under whoever stands on the tile; those of the buildings
+   * are over the entities they rise from, under the plates of the works and the fog. See `GameView`.
+   */
+  const GROUND_Z_INDEX = 3;
+  const AIR_Z_INDEX = 6;
 </script>
 
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
 
   import type { PixiContext } from "../../../shared/pixi";
+  import type { MapDeposit } from "../deposits";
   import type { MapEntity } from "../entities";
   import { type HexLayout, wrapBounds } from "../hexLayout";
   import type { HexMapData } from "../hexMap";
-  import { emittersOf } from "../particles/emissions";
+  import { depositEmittersOf, emittersOf } from "../particles/emissions";
   import { type ParticleField, createParticleField, particlesOpacity } from "../particles/particleField";
   import { createParticleShapes, destroyParticleShapes } from "../particles/particleShapes";
 
@@ -19,38 +24,57 @@
     map: HexMapData;
     layout: HexLayout;
     /** What stands on the tiles: those at work give off what their art has a place for, see `EMISSIONS`. */
-    entities: readonly MapEntity[];
-    /** Draws none, for a lens to bring something else forward. */
+    entities?: readonly MapEntity[];
+    /** What lies in the ground, each resource with its own effects: see `DEPOSIT_EMISSIONS`. */
+    deposits?: readonly MapDeposit[];
+    /** Draws none on the ground, for a lens that greys it. */
+    muted?: boolean;
+    /** Draws none at all, for a lens to bring something else forward. */
     hidden?: boolean;
   };
-  const { pixi, map, layout, entities, hidden = false }: MapParticleRendererProps = $props();
+  const {
+    pixi,
+    map,
+    layout,
+    entities = [],
+    deposits = [],
+    muted = false,
+    hidden = false,
+  }: MapParticleRendererProps = $props();
 
   const still = $derived(hidden || prefersReducedMotion.current);
 
-  let field = $state.raw<ParticleField | null>(null);
+  let fields = $state.raw<{ ground: ParticleField; air: ParticleField } | null>(null);
   // unlike the entities' layer, kept from one world to the next: only the emitters are replaced
   $effect(() => {
     const shapes = createParticleShapes();
-    const created = createParticleField(shapes);
-    created.view.zIndex = PARTICLES_Z_INDEX;
-    pixi.world.addChild(created.view);
-    field = created;
+    const [ground, air] = [createParticleField(shapes), createParticleField(shapes)];
+    ground.view.zIndex = GROUND_Z_INDEX;
+    air.view.zIndex = AIR_Z_INDEX;
+    pixi.world.addChild(ground.view, air.view);
+    fields = { ground, air };
     return () => {
-      field = null;
-      created.view.destroy();
+      fields = null;
+      ground.view.destroy({ children: true });
+      air.view.destroy({ children: true });
       destroyParticleShapes(shapes);
     };
   });
 
-  $effect(() => field?.setEmitters(emittersOf(map, layout, entities), wrapBounds(layout, map).period));
+  const period = $derived(wrapBounds(layout, map).period);
+  $effect(() => fields?.ground.setEmitters(depositEmittersOf(map, layout, deposits), period));
+  $effect(() => fields?.air.setEmitters(emittersOf(map, layout, entities), period));
 
   $effect(() => {
-    if (!field) {
+    if (!fields) {
       return;
     }
-    const { view, draw } = field;
-    if (still) {
+    const { ground, air } = fields;
+    const drawn = [...(still || muted ? [] : [ground]), ...(still ? [] : [air])];
+    for (const { view } of [ground, air]) {
       view.visible = false;
+    }
+    if (drawn.length === 0) {
       return;
     }
     const { app, world } = pixi;
@@ -58,7 +82,10 @@
       const { x: scaleX, y: scaleY } = world.scale;
       const [left, top] = [-world.x / scaleX, -world.y / scaleY];
       const viewport = { left, top, right: left + app.screen.width / scaleX, bottom: top + app.screen.height / scaleY };
-      draw(performance.now() / 1000, viewport, particlesOpacity(2 * layout.size * scaleY));
+      const [time, opacity] = [performance.now() / 1000, particlesOpacity(2 * layout.size * scaleY)];
+      for (const { draw } of drawn) {
+        draw(time, viewport, opacity);
+      }
     };
     app.ticker.add(update);
     return () => app.ticker.remove(update);

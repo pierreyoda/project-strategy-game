@@ -11,3 +11,6 @@ artboard of the UI-kit design canvas, which also shows the resource lens, where 
 The PNGs are rasterised with `rsvg-convert` (`brew install librsvg`): the deposits at the frame's native 1110x1280, the
 chips at twice their 256x112 frame, like every raw asset (see the generator's header for both commands). There is one
 frame per deposit and no mark frame: nobody owns the ground, so there is nothing to tint.
+
+What moves on them - ripples, bubbles, glints, glows - is not drawn here: it is particles, placed over the drops, slicks
+and rocks by `DEPOSIT_EMISSIONS` in `src/domains/map/particles/emissions.ts`. Moving one here is moving it there too.

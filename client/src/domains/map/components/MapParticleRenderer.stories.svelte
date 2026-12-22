@@ -1,9 +1,11 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
 
+  import { DEPOSIT_RESOURCES, type DepositLevel, type MapDeposit } from "../deposits";
   import { type MapEntity, buildingDrawing } from "../entities";
   import type { HexMapData } from "../hexMap";
   import { TerrainKind } from "../terrain";
+  import DepositRenderer from "./DepositRenderer.svelte";
   import MapEntityRenderer from "./MapEntityRenderer.svelte";
   import MapParticleRenderer from "./MapParticleRenderer.svelte";
   import MapStoryStage from "./MapStoryStage.svelte";
@@ -18,13 +20,13 @@
   const LEVELS = [1, 2, 3];
   const TINT = 0x4f9ddb;
 
-  /** A patch of flat land with a margin around `columns` × `rows` tiles to build on. */
-  const patch = (columns: number, rows: number): HexMapData => {
+  /** A patch of land, flat unless told otherwise, with a margin around `columns` × `rows` tiles to build on. */
+  const patch = (columns: number, rows: number, terrain: TerrainKind = TerrainKind.Flat): HexMapData => {
     const [width, height] = [columns + 2, rows + 2];
     return {
       columns: width,
       rows: height,
-      terrain: new Uint8Array(width * height).fill(TerrainKind.Flat),
+      terrain: new Uint8Array(width * height).fill(terrain),
       elevations: new Int16Array(width * height),
     };
   };
@@ -40,6 +42,22 @@
     LEVELS.map((level, column) => building(all, type, level, column, row)),
   );
 
+  const inGround = patch(LEVELS.length, DEPOSIT_RESOURCES.length);
+  const deposits = DEPOSIT_RESOURCES.flatMap((resource, row) =>
+    LEVELS.map((level, column): MapDeposit => ({
+      tile: (row + 1) * inGround.columns + column + 1,
+      resource,
+      level: level as DepositLevel,
+      depleting: false,
+      exhausted: false,
+      covered: false,
+    })),
+  );
+  const grounds = [TerrainKind.Flat, TerrainKind.Hills, TerrainKind.Mountains, TerrainKind.Ice].map((terrain) => ({
+    terrain,
+    map: patch(LEVELS.length, DEPOSIT_RESOURCES.length, terrain),
+  }));
+
   const single = patch(1, 1);
   const zooms = [0.6, 0.8, 1, 2];
 </script>
@@ -54,6 +72,38 @@
           <MapParticleRenderer {pixi} map={all} {layout} entities={buildings} />
         {/snippet}
       </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<!-- What each resource does on the ground, level by level: ripples, seeps, glints or glows. -->
+<Story name="Deposits" args={{ zoom: 3 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <MapStoryStage map={inGround} zoom={args.zoom ?? 3}>
+        {#snippet children(pixi, layout)}
+          <DepositRenderer {pixi} map={inGround} {layout} {deposits} />
+          <MapParticleRenderer {pixi} map={inGround} {layout} {deposits} />
+        {/snippet}
+      </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<!-- The same on every ground a deposit lies in, light and dark, at the zoom a new game opens at. -->
+<Story name="Deposits by terrain" args={{ zoom: 1 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <div class="flex flex-wrap gap-8">
+        {#each grounds as { terrain, map } (terrain)}
+          <MapStoryStage {map} zoom={args.zoom ?? 1}>
+            {#snippet children(pixi, layout)}
+              <DepositRenderer {pixi} {map} {layout} {deposits} />
+              <MapParticleRenderer {pixi} {map} {layout} {deposits} />
+            {/snippet}
+          </MapStoryStage>
+        {/each}
+      </div>
     {/key}
   {/snippet}
 </Story>
