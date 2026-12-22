@@ -17,7 +17,7 @@
 
   /** The figures of the moment, which the concepts themselves cannot know: here, made up. */
   const meta = (concept: GameConcept) =>
-    ({ electricity: "128 stored", uranium: "7 in stock", population: "3,420" })[concept.id];
+    ({ electricity: "14 to spare", uranium: "7 in stock", population: "3,420" })[concept.id];
 </script>
 
 <script lang="ts">
@@ -32,7 +32,7 @@
 <Story name="From the HUD">
   <div class="h-[560px] bg-ground">
     <div class="flex h-12 items-center gap-2 border-b border-line bg-surface px-3">
-      {#each [["electricity", "128", "+14", "text-success"], ["uranium", "7", "−1", "text-danger"]] as const as [id, stock, delta, tone] (id)}
+      {#each [["electricity", "+14", "4/18", "text-fg-subtle"], ["uranium", "7", "−1", "text-danger"]] as const as [id, stock, delta, tone] (id)}
         <button
           type="button"
           class="flex h-full items-center gap-1.5 px-2.5 font-display text-lg font-semibold tabular-nums hover:bg-surface-raised hover:shadow-[inset_0_-2px_0_var(--color-accent)]"

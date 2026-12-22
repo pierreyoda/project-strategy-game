@@ -1,10 +1,12 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
 
-  import { type Resource, type ResourceStock, formatQuantity } from "../../resources";
+  import type { ResourceStock, StoredResource } from "../../resources";
+  import type { GridMeta } from "../../session/protocol";
   import { createConceptChain } from "../concepts/chain.svelte";
   import ConceptChain from "../concepts/ConceptChain.svelte";
   import ResourceBreakdown from "../concepts/ResourceBreakdown.svelte";
+  import { heldText } from "../grid/gridText";
   import GameToolbar from "./GameToolbar.svelte";
 
   const { Story } = defineMeta({
@@ -16,50 +18,50 @@
     },
   });
 
-  const midGame: Record<Resource, ResourceStock> = {
+  const midGame: Record<StoredResource, ResourceStock> = {
     credits: { quantity: 1240, income: 52, depletion: 14 },
     water: { quantity: 860, income: 20, depletion: 8 },
     food: { quantity: 512, income: 30, depletion: 36 },
-    electricity: { quantity: 128, income: 18, depletion: 4 },
     metals: { quantity: 96, income: 3, depletion: 5 },
     oil: { quantity: 54, income: 5, depletion: 0 },
     uranium: { quantity: 7, income: 1, depletion: 0 },
   };
+  const midGameGrid: GridMeta = { supply: 18, demand: 15, settlements: 4, coming: -2, short: [], dark: [] };
 
   // quantities are `u16` in the `core` crate
-  const extremes: Record<Resource, ResourceStock> = {
+  const extremes: Record<StoredResource, ResourceStock> = {
     credits: { quantity: 65535, income: 0, depletion: 0 },
     water: { quantity: 0, income: 0, depletion: 0 },
     food: { quantity: 0, income: 0, depletion: 1200 },
-    electricity: { quantity: 30000, income: 4500, depletion: 0 },
     metals: { quantity: 65535, income: 120, depletion: 120 },
     oil: { quantity: 9, income: 0, depletion: 0 },
     uranium: { quantity: 0, income: 0, depletion: 0 },
   };
+  const extremesGrid: GridMeta = { supply: 1200, demand: 4500, settlements: 800, coming: 0, short: [3, 4], dark: [] };
 </script>
 
 <script lang="ts">
   const concepts = createConceptChain();
 </script>
 
-<Story name="Mid game" args={{ turn: 42, resources: midGame }} />
+<Story name="Mid game" args={{ turn: 42, resources: midGame, grid: midGameGrid }} />
 
 <!-- As the game wires it: rest on a figure for its card, its stock as of this turn under the summary. -->
 <!-- `asChild`: the story is the markup below, not the toolbar given it as children -->
 <Story name="With concept cards" asChild>
   <div class="h-[480px] bg-ground">
-    <GameToolbar turn={42} resources={midGame} {concepts} />
+    <GameToolbar turn={42} resources={midGame} grid={midGameGrid} {concepts} onGrid={() => {}} />
   </div>
   <ConceptChain
     chain={concepts}
-    meta={(concept) => concept.resource && `${formatQuantity(midGame[concept.resource].quantity)} stored`}
+    meta={(concept) => concept.resource && heldText(concept.resource, midGame, midGameGrid)}
   >
     {#snippet extra(concept)}
       {#if concept.resource}
-        <ResourceBreakdown stock={midGame[concept.resource]} />
+        <ResourceBreakdown resource={concept.resource} stocks={midGame} grid={midGameGrid} />
       {/if}
     {/snippet}
   </ConceptChain>
 </Story>
 
-<Story name="Extremes" args={{ turn: 1337, resources: extremes }} />
+<Story name="Extremes" args={{ turn: 1337, resources: extremes, grid: extremesGrid }} />

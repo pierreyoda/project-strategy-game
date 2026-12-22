@@ -25,6 +25,7 @@ use project_x_core::{
     simulation::{
         buildings::HaltCause,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        power::Grid,
         resources::Resource,
     },
 };
@@ -493,7 +494,25 @@ pub struct NationWire {
     pub id: u16,
     pub name: String,
     pub resources: Vec<ResourceWire>,
+    /// The viewer's only, like the resources: `null` for a rival.
+    pub grid: Option<GridWire>,
     pub district_offers: Vec<DistrictOfferWire>,
+}
+
+/// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GridWire {
+    pub supply: u32,
+    pub demand: u32,
+    /// How much of `demand` is its settlements'.
+    pub settlements: u32,
+    /// How much the balance changes by once the works under way complete.
+    pub coming: i32,
+    /// The buildings going without, which keep the turn from ending.
+    pub short: Vec<u32>,
+    /// The settlements going without.
+    pub dark: Vec<u32>,
 }
 
 /// A settlement's next district, like `projection::DistrictOfferMeta` in the `core` crate: its
@@ -557,10 +576,28 @@ impl From<&NationMeta> for NationWire {
             id: value.id,
             name: value.name.clone(),
             resources: value.resources.iter().map(ResourceWire::from).collect(),
+            grid: value.grid.as_ref().map(GridWire::from),
             district_offers: value
                 .district_offers
                 .iter()
                 .map(DistrictOfferWire::from)
+                .collect(),
+        }
+    }
+}
+
+impl From<&Grid> for GridWire {
+    fn from(value: &Grid) -> Self {
+        Self {
+            supply: value.supply,
+            demand: value.demand,
+            settlements: value.settlements,
+            coming: value.coming,
+            short: value.short.iter().map(|building| building.raw()).collect(),
+            dark: value
+                .dark
+                .iter()
+                .map(|settlement| settlement.raw())
                 .collect(),
         }
     }

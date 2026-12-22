@@ -5,7 +5,6 @@
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
-  import { formatQuantity } from "../resources";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import { lensForKey } from "../state/lens";
   import { tileDetailsOf } from "../state/tileDetails";
@@ -13,6 +12,8 @@
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
   import GameView from "./GameView.svelte";
+  import GridPanel from "./grid/GridPanel.svelte";
+  import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
   import { nationColor } from "../nations";
   import { depositSummary } from "./tile/depositSummary";
@@ -25,8 +26,8 @@
   const LOG_SHOWN = 8;
   /** Width of the docked tile focus panel, which the camera frames its tile beside (`w-96`). */
   const FOCUS_PANEL_WIDTH = 384;
-  /** Why the slot's orders wait: the turn is being resolved, and orders are the next turn's. */
-  const SLOT_WHILE_RESOLVING = "Wait for the turn to resolve";
+  /** Why a panel's orders wait: the turn is being resolved, and orders are the next turn's. */
+  const WHILE_RESOLVING = "Wait for the turn to resolve";
 
   const VISIBILITY_NAMES: Record<number, string> = {
     [TileVisibility.Unexplored]: "Unexplored",
@@ -130,8 +131,8 @@
 
   /**
    * Escape closes the deepest thing open: a concept card first, which the chain does on its own -
-   * read here before it does, in the capture phase - then the focus view, the tile panel, the unit,
-   * and the lens last. The lenses have a key each.
+   * read here before it does, in the capture phase - then the grid panel, the focus view, the tile
+   * panel, the unit, and the lens last. The lenses have a key each.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -186,7 +187,13 @@
 
 <div class="flex h-screen flex-col">
   {#if game.world}
-    <GameToolbar turn={game.turn} resources={game.stocks} {concepts} />
+    <GameToolbar
+      turn={game.turn}
+      resources={game.stocks}
+      grid={game.grid}
+      {concepts}
+      onGrid={() => game.toggleGrid()}
+    />
   {/if}
 
   <div class="relative min-h-0 flex-1">
@@ -228,10 +235,16 @@
           tint={nationColor(game.viewer)}
           chain={concepts}
           figures={game.inspectedFigures ?? undefined}
-          unavailable={game.resolving ? SLOT_WHILE_RESOLVING : null}
+          unavailable={game.resolving ? WHILE_RESOLVING : null}
           onBuild={(template) => void game.orderBuild(template)}
           onUpgrade={() => void game.orderUpgrade()}
           onDistrict={() => void game.orderDistrict()}
+          onSwitch={(on) => {
+            const building = game.inspected?.building;
+            if (building) {
+              void game.orderSwitch([building.id], on);
+            }
+          }}
           onCentre={() => recentre++}
           onClose={() => game.closeFocus()}
         />
@@ -244,6 +257,23 @@
           chain={concepts}
           onDetails={() => game.openFocus()}
           onClose={() => game.closeInspection()}
+        />
+      </div>
+    {/if}
+
+    {#if game.world && game.gridOpen}
+      <div class="grid-panel">
+        <GridPanel
+          grid={game.grid}
+          buildings={game.gridBuildings}
+          unavailable={game.resolving ? WHILE_RESOLVING : null}
+          onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
+          onShow={(tile) => {
+            game.openFocusOn(tile);
+            // the camera frames it again, were it the tile already in focus
+            recentre++;
+          }}
+          onClose={() => game.closeGrid()}
         />
       </div>
     {/if}
@@ -317,11 +347,11 @@
 <!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn. -->
 <ConceptChain
   chain={concepts}
-  meta={(concept) => concept.resource && `${formatQuantity(game.stocks[concept.resource].quantity)} stored`}
+  meta={(concept) => concept.resource && heldText(concept.resource, game.stocks, game.grid)}
 >
   {#snippet extra(concept)}
     {#if concept.resource}
-      <ResourceBreakdown stock={game.stocks[concept.resource]} />
+      <ResourceBreakdown resource={concept.resource} stocks={game.stocks} grid={game.grid} />
     {/if}
   {/snippet}
 </ConceptChain>
@@ -348,6 +378,11 @@
   }
   .tile-panel {
     @apply absolute top-3 left-3;
+  }
+
+  /* over the corner's panels when it is tall: what it asks comes first */
+  .grid-panel {
+    @apply absolute top-3 right-3 z-10 flex max-h-[calc(100%-4.5rem)];
   }
 
   .focus-panel {

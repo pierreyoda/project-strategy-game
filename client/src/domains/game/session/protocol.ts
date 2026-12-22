@@ -8,7 +8,7 @@
  * travels as typed arrays, see `projection.ts` in `core`.
  */
 
-import type { Resource } from "../resources";
+import type { Resource, StoredResource } from "../resources";
 
 /** Offset coordinates, like `OffsetCoordsWire` in the `wasm_bridge` crate. */
 export type OffsetCoordsWire = {
@@ -176,7 +176,7 @@ export const NO_NATION = 0xffff;
  * turn does to it - its buildings' production and maintenance included, forecast by core.
  */
 export type ResourceMeta = {
-  resource: Resource;
+  resource: StoredResource;
   quantity: number;
   /** Gained next turn. */
   income: number;
@@ -190,8 +190,28 @@ export type NationMeta = {
   name: string;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
+  /** Its electricity. Only ever there for the viewer, likewise. */
+  grid: GridMeta | null;
   /** What each of its settlements' next district asks. Only ever filled for the viewer, likewise. */
   districtOffers: DistrictOffer[];
+};
+
+/**
+ * What a nation's electricity comes to next turn, like `GridWire` in the `wasm_bridge` crate: forecast by
+ * core, which settles plants first, then settlements, then the other buildings, the first built first.
+ */
+export type GridMeta = {
+  supply: number;
+  /** What its settlements and its buildings ask for, served or not. */
+  demand: number;
+  /** How much of `demand` is its settlements'. */
+  settlements: number;
+  /** How much the balance changes by once the works under way complete. */
+  coming: number;
+  /** The buildings going without. The turn does not end while there are any: switched off, it does. */
+  short: number[];
+  /** The settlements going without, which have no switch: the works on their districts wait. */
+  dark: number[];
 };
 
 /**
@@ -289,7 +309,7 @@ export type BuildingsBuffers = {
   kinds: Uint8Array;
   /** 0 while a building is first being built. */
   levels: Uint8Array;
-  /** `BuildingState` bits: its works, and for the viewer's own whether it is halted. */
+  /** `BuildingState` bits: its works, and for the viewer's own whether it runs. */
   states: Uint8Array;
   /** Turns its works have left, and take in all: zero without works, and for a rival's. */
   turnsLeft: Uint16Array;
@@ -302,8 +322,12 @@ export const BuildingState = {
   UnderConstruction: 1 << 0,
   /** An upgrade is under way: it works at its level meanwhile. */
   Upgrading: 1 << 1,
-  /** Its upkeep went unpaid: it makes nothing. Never set for a rival's. */
+  /** Its upkeep went unpaid: it makes nothing. Never set for a rival's, like the next two. */
   Halted: 1 << 2,
+  /** Its owner switched it off: it pays, makes and draws nothing. */
+  SwitchedOff: 1 << 3,
+  /** It went without electricity: it makes nothing. */
+  Unpowered: 1 << 4,
 } as const;
 
 /** A building whose template is unknown, like `projection::UNKNOWN_BUILDING_KIND` in the `core` crate. */

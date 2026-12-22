@@ -27,9 +27,9 @@ describe("the viewer's stocks", () => {
     expect(netIncome(stocks.credits)).toBe(11);
   });
 
-  it("hold every resource, at nothing where the projection says nothing", () => {
+  it("hold every resource but electricity, at nothing where the projection says nothing", () => {
     const stocks = stocksOf(meta([{ resource: "metals", quantity: 8, income: 4, depletion: 0 }]), 0);
-    expect(Object.keys(stocks)).toHaveLength(7);
+    expect(Object.keys(stocks)).toStrictEqual(["credits", "water", "food", "metals", "oil", "uranium"]);
     expect(stocks.uranium).toStrictEqual({ quantity: 0, income: 0, depletion: 0 });
   });
 

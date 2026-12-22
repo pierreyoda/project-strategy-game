@@ -1413,6 +1413,41 @@ mod tests {
     }
 
     #[test]
+    fn test_a_viewer_is_only_shown_its_own_grid() {
+        let mut session = start_dim_game();
+        light_lamps(&mut session, 2);
+        let grids = |viewer| -> Vec<serde_json::Value> {
+            let meta: serde_json::Value =
+                serde_json::from_str(&session.snapshot(viewer).meta()).unwrap();
+            let nations = meta["nations"].as_array().unwrap();
+            nations
+                .iter()
+                .map(|nation| nation["grid"].clone())
+                .collect()
+        };
+        assert_eq!(
+            grids(0),
+            [
+                serde_json::json!({
+                    "supply": 2, "demand": 3, "settlements": 1, "coming": 0,
+                    "short": [1], "dark": [],
+                }),
+                serde_json::Value::Null,
+            ]
+        );
+        assert_eq!(
+            grids(1),
+            [
+                serde_json::Value::Null,
+                serde_json::json!({
+                    "supply": 2, "demand": 1, "settlements": 1, "coming": 0,
+                    "short": [], "dark": [],
+                }),
+            ]
+        );
+    }
+
+    #[test]
     fn test_a_turn_refused_names_the_buildings_that_switched_off_let_it_begin() {
         let mut session = start_dim_game();
         light_lamps(&mut session, 2);
@@ -1742,6 +1777,10 @@ mod tests {
         let meta = session.snapshot(0).meta();
         // the viewer's nation carries its resources, the other one's are not public knowledge
         assert!(meta.contains(r#""id":0"#) && meta.contains(r#""resource":"credits""#));
+        assert!(
+            !meta.contains(r#""resource":"electricity""#),
+            "which is no stockpile: see the grid"
+        );
         assert!(
             meta.contains(r#""id":1,"name":"Nation 2","resources":[]"#),
             "{meta}"

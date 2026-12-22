@@ -3039,6 +3039,47 @@ mod tests {
     }
 
     #[test]
+    fn test_only_its_owner_is_shown_what_a_building_goes_without_and_the_grid() {
+        use crate::game::projection::building_states::{SWITCHED_OFF, UNPOWERED};
+
+        let (mut session, first, _) = electric_session(0, 2);
+        let second = NationId::from_index(1);
+        let mill = built(&mut session, MILL, 2, 0);
+        let lamp = built(&mut session, LAMP, 2, 1);
+        // a scout of the other nation's, next to the lamp
+        let mut changes = TurnChanges::new();
+        WorldMut::new(&mut session.world, &mut changes).insert_unit(Unit::recruit(
+            &scout_template(),
+            second,
+            at(3, 1),
+        ));
+        resolve_turn_unguarded(&mut session);
+        assert_eq!(shown(&session, first, mill), (0, 0, 0, 1), "it runs");
+        assert_eq!(shown(&session, first, lamp), (UNPOWERED, 0, 0, 1));
+        assert_eq!(shown(&session, second, lamp), (0, 0, 0, 1));
+
+        let forecast = grid(&session, first);
+        assert_eq!(forecast.short, vec![lamp]);
+        let grids = |viewer| {
+            let nations = session.snapshot(viewer).meta.nations;
+            nations.into_iter().map(|nation| nation.grid)
+        };
+        assert!(grids(first).eq([Some(forecast), None]));
+        assert!(grids(second).eq([None, Some(Grid::default())]));
+
+        // caught up with in the delta too: switching it off touches neither its tile nor its level
+        let since = session.version();
+        switch(&mut session, &[lamp], false).unwrap();
+        assert_eq!(shown(&session, first, lamp), (SWITCHED_OFF, 0, 0, 1));
+        assert_eq!(shown(&session, second, lamp), (0, 0, 0, 1));
+        let Projection::Delta(delta) = session.project(first, since) else {
+            panic!("a building is no reason to start over");
+        };
+        assert_eq!(delta.building_ids, vec![lamp.raw()]);
+        assert_eq!(delta.building_states, vec![SWITCHED_OFF]);
+    }
+
+    #[test]
     fn test_a_deposit_drawn_on_is_caught_up_with_in_the_delta() {
         let (mut session, first, ..) = builders_session(0);
         let mut stock = ResourceDataStorage::new();

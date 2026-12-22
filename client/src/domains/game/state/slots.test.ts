@@ -7,11 +7,13 @@ import {
   type BuildingLevelMeta,
   BuildingState,
   type DistrictOffer,
+  type GridMeta,
   type ProjectionMeta,
   type ResourceAmounts,
   TileFlags,
   type WorldSnapshotData,
 } from "../session/protocol";
+import { NO_GRID } from "./grid";
 import { slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
 import { applyProjection } from "./worldState";
 
@@ -19,15 +21,20 @@ const VIEWER = 0;
 const RIVAL = 1;
 const NOBODY = 0xffff;
 
-const level = (cost: ResourceAmounts, turns: number, production: ResourceAmounts): BuildingLevelMeta => ({
+const level = (
+  cost: ResourceAmounts,
+  turns: number,
+  production: ResourceAmounts,
+  electricity?: number,
+): BuildingLevelMeta => ({
   sprite: "",
   cost,
   turns,
-  maintenance: { credits: turns },
+  maintenance: electricity ? { credits: turns, electricity } : { credits: turns },
   production,
 });
 
-/** A mine that extracts metals, and a plant that extracts nothing. */
+/** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
 const meta: ProjectionMeta = {
   version: 1,
   turn: 5,
@@ -39,7 +46,7 @@ const meta: ProjectionMeta = {
       id: "mine",
       type: "mine",
       deposit: "metals",
-      levels: [level({ credits: 200 }, 3, { metals: 5 }), level({ credits: 300 }, 4, { metals: 8 })],
+      levels: [level({ credits: 200 }, 3, { metals: 5 }, 1), level({ credits: 300 }, 4, { metals: 8 }, 3)],
     },
     { id: "plant", type: "plant", deposit: null, levels: [level({ metals: 50 }, 2, { electricity: 3 })] },
   ],
@@ -63,17 +70,18 @@ const flagsOf = ({ deposit, district }: Tile) =>
   (district ? TileFlags.District : 0) |
   (district === "under way" ? TileFlags.DistrictWorks : 0);
 
-/** A one-row world of the given tiles, every one of them in sight. */
-const world = (...tiles: Tile[]) => worldOffering([], ...tiles);
+/** A one-row world of the given tiles, the viewer's settlements offering `districtOffers`. */
+const worldOffering = (districtOffers: DistrictOffer[], ...tiles: Tile[]) =>
+  worldOf({ districtOffers, grid: NO_GRID }, ...tiles);
 
-/** `world`, the viewer's settlements offering `districtOffers`. */
-const worldOffering = (districtOffers: DistrictOffer[], ...tiles: Tile[]) => {
+/** A one-row world of the given tiles, every one of them in sight, with what the viewer is told of its own nation. */
+const worldOf = (viewer: { districtOffers: DistrictOffer[]; grid: GridMeta }, ...tiles: Tile[]) => {
   const columns = tiles.length;
   const settled = tiles.flatMap((tile, index) => (tile.settlement ? [{ index, owner: tile.owner ?? NOBODY }] : []));
   const built = tiles.flatMap((tile, index) => (tile.building ? [{ index, row: tile.building }] : []));
   const mined = tiles.flatMap((tile, index) => (tile.deposit ? [{ index, row: tile.deposit }] : []));
   const snapshot: WorldSnapshotData = {
-    meta: { ...meta, nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers }] },
+    meta: { ...meta, nations: [{ id: VIEWER, name: "Viewer", resources: [], ...viewer }] },
     columns,
     rows: 1,
     terrain: new Uint8Array(tiles.map(({ terrain = TerrainKind.Flat }) => terrain)),
@@ -122,9 +130,9 @@ const worldOffering = (districtOffers: DistrictOffer[], ...tiles: Tile[]) => {
   return applyProjection(null, { kind: "full", snapshot }).state;
 };
 
-/** The slot of a world's only tile, and its figures. */
-const slotOfOnly = (tile: Tile) => {
-  const state = world(tile);
+/** The slot of a world's only tile, and its figures, with `grid` for the viewer's electricity. */
+const slotOfOnly = (tile: Tile, grid = NO_GRID) => {
+  const state = worldOf({ districtOffers: [], grid }, tile);
   const details = tileDetailsOf(state, 0);
   const slot = slotOf(details, VIEWER);
   return { slot, figures: slotFiguresOf(state, details, slot) };
@@ -132,7 +140,7 @@ const slotOfOnly = (tile: Tile) => {
 
 const MINE = 0;
 const PLANT = 1;
-const { UnderConstruction, Upgrading, Halted } = BuildingState;
+const { UnderConstruction, Upgrading, Halted, SwitchedOff, Unpowered } = BuildingState;
 
 describe("a tile's building slot", () => {
   it("is free on the viewer's own land only, as the simulation rules", () => {
@@ -165,7 +173,7 @@ describe("a tile's building slot", () => {
     const going = slotOfOnly({ owner: VIEWER, building: [PLANT, 0, UnderConstruction, 1, 2] }).slot;
     expect(going).toMatchObject({ state: "construction", turnsLeft: 1, turnsTotal: 2 });
 
-    for (const state of [0, Upgrading, Halted]) {
+    for (const state of [0, Upgrading, Halted, SwitchedOff, Unpowered]) {
       const standing = slotOfOnly({ owner: VIEWER, building: [MINE, 1, state, 0, 0] }).slot;
       expect(standing.state).toBe("built");
     }
@@ -215,13 +223,37 @@ describe("land without a district", () => {
 });
 
 describe("a free slot's options", () => {
-  const options = (tile: Tile) => slotOfOnly({ owner: VIEWER, ...tile }).figures.options;
+  const options = (tile: Tile, grid = NO_GRID) => slotOfOnly({ owner: VIEWER, ...tile }, grid).figures.options;
   const templates = (tile: Tile) => options(tile)?.map(({ template }) => template);
 
   it("offer an extractor on a deposit of what it extracts, favoured, with its first level's cost", () => {
     expect(options({ deposit: ["metals", 2], district: "laid out" })).toStrictEqual([
-      { template: "mine", type: "mine", sprite: "", cost: { credits: 200 }, turns: 3, favoured: "Deposit" },
-      { template: "plant", type: "plant", sprite: "", cost: { metals: 50 }, turns: 2, favoured: undefined },
+      {
+        template: "mine",
+        type: "mine",
+        sprite: "",
+        cost: { credits: 200 },
+        turns: 3,
+        favoured: "Deposit",
+        grid: { from: 0, to: -1 },
+      },
+      {
+        template: "plant",
+        type: "plant",
+        sprite: "",
+        cost: { metals: 50 },
+        turns: 2,
+        favoured: undefined,
+        grid: { from: 0, to: 3 },
+      },
+    ]);
+  });
+
+  it("tell what each does to the electricity once finished, the works already under way with it", () => {
+    const grid = { ...NO_GRID, supply: 4, demand: 2, coming: -2 };
+    expect(options({ deposit: ["metals", 2], district: "laid out" }, grid)?.map(({ grid }) => grid)).toStrictEqual([
+      { from: 2, to: -1 },
+      { from: 2, to: 3 },
     ]);
   });
 
@@ -243,7 +275,10 @@ describe("a building's figures", () => {
     expect(figures).toStrictEqual({
       output: { metals: 5 },
       upkeep: { credits: 3 },
-      upgrade: { cost: { credits: 300 }, turns: 4 },
+      power: -1,
+      short: false,
+      switched: { from: 0, to: 1 },
+      upgrade: { cost: { credits: 300 }, turns: 4, grid: { from: 0, to: -2 } },
       spent: undefined,
       endsTurn: undefined,
     });
@@ -257,5 +292,26 @@ describe("a building's figures", () => {
 
     const upgrade = slotOfOnly({ owner: VIEWER, building: [MINE, 1, Upgrading, 1, 4] }).figures;
     expect(upgrade).toMatchObject({ output: { metals: 5 }, spent: { credits: 300 }, endsTurn: 5 });
+  });
+
+  it("tell the electricity apart from what is stored: what it draws or makes, and what its switch does", () => {
+    const grid = { ...NO_GRID, supply: 4, demand: 2, coming: 1 };
+    const mine = (state: number, of = grid) => slotOfOnly({ owner: VIEWER, building: [MINE, 1, state, 0, 0] }, of);
+    const plant = slotOfOnly({ owner: VIEWER, building: [PLANT, 1, 0, 0, 0] }, grid).figures;
+
+    // its upkeep and output hold no electricity, which `power` says
+    expect(mine(0).figures).toMatchObject({ power: -1, short: false, switched: { from: 2, to: 3 } });
+    expect(mine(0).figures.upkeep).toStrictEqual({ credits: 3 });
+    expect(plant).toMatchObject({ power: 3, switched: { from: 2, to: -1 } });
+    expect(plant.output).toStrictEqual({});
+
+    // its next level draws 2 more, on top of what is coming
+    expect(mine(0).figures.upgrade?.grid).toStrictEqual({ from: 2, to: 1 });
+    // off, it counts for nothing at any level; back on, it draws again
+    expect(mine(SwitchedOff).figures).toMatchObject({ switched: { from: 2, to: 1 }, upgrade: { grid: undefined } });
+    // unpaid, it draws nothing already
+    expect(mine(Halted).figures.switched).toBeUndefined();
+    // its ID is 0, the first of the only tile's
+    expect(mine(0, { ...grid, short: [0] }).figures.short).toBe(true);
   });
 });

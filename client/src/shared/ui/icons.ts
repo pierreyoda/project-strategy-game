@@ -23,6 +23,7 @@ import Minus from "@lucide/svelte/icons/minus";
 import Mountain from "@lucide/svelte/icons/mountain";
 import Pickaxe from "@lucide/svelte/icons/pickaxe";
 import Plus from "@lucide/svelte/icons/plus";
+import Power from "@lucide/svelte/icons/power";
 import Radiation from "@lucide/svelte/icons/radiation";
 import Route from "@lucide/svelte/icons/route";
 import Settings from "@lucide/svelte/icons/settings";
@@ -64,6 +65,7 @@ export const icons = {
   supply: Route,
   upgrade: ArrowUp,
   demolish: Trash2,
+  switch: Power,
   // the map's lenses
   deposits: Pickaxe,
   territory: Flag,

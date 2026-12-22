@@ -4,7 +4,7 @@ import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
 import { nationColor } from "../nations";
-import type { Resource } from "../resources";
+import { type Resource, isStored } from "../resources";
 import {
   BuildingState,
   type DistrictOffer,
@@ -13,6 +13,7 @@ import {
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
+import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
 import { type WorldState, tileIndex } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
@@ -113,6 +114,8 @@ export type SlotOption = {
   turns?: number;
   /** Why it suits the tile, as a badge: an extractor on a deposit of what it extracts. */
   favoured?: string;
+  /** What building it does to the viewer's electricity, left out when it neither makes nor draws any. */
+  grid?: GridEffect;
 };
 
 /** What a slot's actions cost and give, read from its templates. */
@@ -120,11 +123,17 @@ export type SlotFigures = {
   options?: SlotOption[];
   /** What laying a district out on the tile asks. */
   district?: { settlement: number; cost: ResourceAmounts; turns: number };
-  /** Per turn, at the level the building works at. */
+  /** Per turn, at the level the building works at. Electricity is neither: see `power`. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
+  /** The electricity it makes each turn at that level, or draws when negative. */
+  power?: number;
+  /** Whether there is not enough electricity for it next turn. */
+  short?: boolean;
+  /** What switching it does to the viewer's electricity: off when it is on, on when it is off. */
+  switched?: GridEffect;
   /** The next level's, left out at the last. */
-  upgrade?: { cost: ResourceAmounts; turns: number };
+  upgrade?: { cost: ResourceAmounts; turns: number; grid?: GridEffect };
   /** What the works under way were paid. */
   spent?: ResourceAmounts;
   /** What cancelling them would give back. Nothing cancels in the simulation yet. */
@@ -268,16 +277,22 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   };
 };
 
+/** Figures without the electricity, which is no stock to pay from nor to add to. */
+const storedOf = (amounts: ResourceAmounts | undefined): ResourceAmounts | undefined =>
+  amounts && Object.fromEntries(Object.entries(amounts).filter(([resource]) => isStored(resource as Resource)));
+
 /**
  * What a slot's actions cost and give, read from the templates the meta carries.
  *
  * A free slot offers every template the tile can take: an extractor only on a deposit of what it
  * extracts, with something left. Land without a district offers one, a deposit's tile included - for
  * a deposit nothing extracts, that is all it can be used for. A building shows its level's output and upkeep, and the next
- * level's cost; works under way, what they were paid and when they complete.
+ * level's cost; works under way, what they were paid and when they complete. Whatever changes the viewer's
+ * electricity says to what.
  */
 export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: SlotView): SlotFigures => {
   const templates = world.meta.buildingTemplates;
+  const grid = gridOf(world.meta, world.meta.viewer);
   const terms = details.districtOffer?.terms;
   const district =
     terms && details.districtOffer && !details.district
@@ -302,6 +317,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
           cost: first?.cost ?? {},
           turns: first?.turns ?? 0,
           favoured: deposit === null ? undefined : "Deposit",
+          grid: effectOfWorks(grid, powerOf(first)),
         })),
     };
   }
@@ -318,10 +334,22 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   const current = template.levels[building.level - 1];
   const next = template.levels[building.level];
   const underWay = building.turnsTotal > 0;
+  const on = (building.state & BuildingState.SwitchedOff) === 0;
+  // an upkeep unpaid already takes it off the grid: switching it off would change nothing
+  const unpaid = (building.state & BuildingState.Halted) !== 0;
+  const power = powerOf(current);
   return {
-    output: current?.production,
-    upkeep: current?.maintenance,
-    upgrade: next && { cost: next.cost, turns: next.turns },
+    output: storedOf(current?.production),
+    upkeep: storedOf(current?.maintenance),
+    power,
+    short: grid.short.includes(building.id),
+    switched: unpaid ? undefined : effectOfSwitch(grid, power, !on),
+    // switched off, it counts for nothing whatever its level
+    upgrade: next && {
+      cost: next.cost,
+      turns: next.turns,
+      grid: on ? effectOfWorks(grid, powerOf(next) - power) : undefined,
+    },
     spent: underWay ? next?.cost : undefined,
     // its last turn is the one it reaches 1 on
     endsTurn: underWay ? world.meta.turn + building.turnsLeft - 1 : undefined,

@@ -38,6 +38,7 @@
       onBuild: () => {},
       onUpgrade: () => {},
       onDistrict: () => {},
+      onSwitch: () => {},
       onCancel: () => {},
       onDemolish: () => {},
     },
@@ -88,11 +89,35 @@
   template={frame}
 />
 
+<!-- There is not enough electricity for it next turn: what keeps the turn from ending. -->
+<Story
+  name="No power"
+  args={{
+    slot: { state: "built", building: building("mine", "Mine", 2) },
+    figures: {
+      ...FIGURES,
+      short: true,
+      switched: { from: -1, to: 1 },
+      upgrade: { ...FIGURES.upgrade!, grid: { from: -1, to: -2 } },
+    },
+  }}
+  template={frame}
+/>
+
+<Story
+  name="Switched off"
+  args={{
+    slot: { state: "built", building: building("mine", "Mine", 2, { state: BuildingState.SwitchedOff }) },
+    figures: { ...FIGURES, switched: { from: 1, to: -1 }, upgrade: { ...FIGURES.upgrade!, grid: undefined } },
+  }}
+  template={frame}
+/>
+
 <Story
   name="Built, highest level"
   args={{
     slot: { state: "built", building: building("solar_plant", "Solar power plant", 3) },
-    figures: { ...FIGURES, upgrade: undefined },
+    figures: { ...FIGURES, output: {}, power: 9, switched: { from: 2, to: -7 }, upgrade: undefined },
   }}
   template={frame}
 />

@@ -47,7 +47,7 @@
 <Story name="Rich content" args={{ title: "Electricity", content: breakdown, placement: "bottom", open: true }}>
   <span class="inline-flex items-center gap-1.5 font-display text-lg font-semibold tabular-nums">
     <Icon name="electricity" class="text-resource-electricity" />
-    128
-    <span class="text-sm text-success">+14</span>
+    +14
+    <span class="text-sm text-fg-subtle">4/18</span>
   </span>
 </Story>

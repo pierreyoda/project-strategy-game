@@ -15,12 +15,13 @@ use crate::{
         state::{TileIndex, World},
     },
     simulation::{
-        buildings::{Building, BuildingLevel},
+        buildings::{Building, BuildingLevel, HaltCause},
         districts::DistrictTerms,
         economy,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
+        power::Grid,
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
         settlements::{Settlement, SettlementStage},
     },
@@ -69,8 +70,12 @@ pub mod building_states {
     pub const UNDER_CONSTRUCTION: u8 = 1 << 0;
     /// An upgrade is under way: it works at its level meanwhile.
     pub const UPGRADING: u8 = 1 << 1;
-    /// Its maintenance went unpaid: it makes nothing. Only ever set for its owner.
+    /// Its maintenance went unpaid: it makes nothing. Only ever set for its owner, like the next two.
     pub const HALTED: u8 = 1 << 2;
+    /// Its owner switched it off: it pays, makes and draws nothing.
+    pub const SWITCHED_OFF: u8 = 1 << 3;
+    /// It went without electricity: it makes nothing.
+    pub const UNPOWERED: u8 = 1 << 4;
 }
 
 /// Bits of the per-tile flags buffer.
@@ -106,6 +111,8 @@ pub struct NationMeta {
     pub name: String,
     /// Stockpiles, only for the viewer: what another nation holds is not public knowledge.
     pub resources: Vec<ResourceMeta>,
+    /// What its electricity comes to next turn, which is no stockpile. Only for the viewer, likewise.
+    pub grid: Option<Grid>,
     /// What each of its settlements' next district asks. Only for the viewer, likewise.
     pub district_offers: Vec<DistrictOfferMeta>,
 }
@@ -176,7 +183,7 @@ pub struct WorldSnapshot {
     pub building_kinds: Vec<u8>,
     /// `Building::level`: 0 while it is first being built.
     pub building_levels: Vec<u8>,
-    /// `building_states` bits: its works, and for the viewer's own whether it is halted.
+    /// `building_states` bits: its works, and for the viewer's own whether it runs.
     pub building_states: Vec<u8>,
     /// Turns its works have left, and take in all; zero without works, and for a rival's.
     pub building_turns_left: Vec<u16>,
@@ -260,7 +267,7 @@ pub struct WorldDelta {
     pub building_kinds: Vec<u8>,
     /// `Building::level`: 0 while it is first being built.
     pub building_levels: Vec<u8>,
-    /// `building_states` bits: its works, and for the viewer's own whether it is halted.
+    /// `building_states` bits: its works, and for the viewer's own whether it runs.
     pub building_states: Vec<u8>,
     /// Turns its works have left, and take in all; zero without works, and for a rival's.
     pub building_turns_left: Vec<u16>,
@@ -638,11 +645,11 @@ fn kind_of(kinds: &BTreeMap<&SimulationID, u8>, building: &Building) -> u8 {
         .unwrap_or(UNKNOWN_BUILDING_KIND)
 }
 
-/// What the viewer is shown of a building's works and upkeep: its `building_states` bits, and its
-/// works' turns left and total.
+/// What the viewer is shown of how a building fares: its `building_states` bits, and its works' turns
+/// left and total.
 ///
 /// All of it for its own buildings; for a rival's only that works are under way - scaffolding can be
-/// seen from across the border, how long it has to go and whether its upkeep is paid cannot.
+/// seen from across the border, how long it has to go and whether it runs cannot.
 fn building_state(building: &Building, viewer: NationId) -> (u8, u16, u16) {
     let mut state = 0;
     if building.works().is_some() {
@@ -655,9 +662,14 @@ fn building_state(building: &Building, viewer: NationId) -> (u8, u16, u16) {
     if building.owner() != viewer {
         return (state, 0, 0);
     }
-    if building.halted() {
-        state |= building_states::HALTED;
+    if building.switched_off() {
+        state |= building_states::SWITCHED_OFF;
     }
+    state |= match building.halt() {
+        Some(HaltCause::Unpaid) => building_states::HALTED,
+        Some(HaltCause::Unpowered) => building_states::UNPOWERED,
+        None => 0,
+    };
     let (turns_left, turns_total) = building
         .works()
         .map_or((0, 0), |works| (works.turns_left(), works.turns_total()));
@@ -737,12 +749,18 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
         nations: world
             .nations()
             .iter()
-            .map(|(id, nation)| NationMeta {
-                id: id.raw(),
-                name: nation.name().to_string(),
-                // only the viewer's own stockpiles: what a rival holds is not public knowledge
-                resources: if id == viewer {
-                    economy::forecast(world, id)
+            .map(|(id, nation)| {
+                let mut meta = NationMeta {
+                    id: id.raw(),
+                    name: nation.name().to_string(),
+                    resources: Vec::new(),
+                    grid: None,
+                    district_offers: Vec::new(),
+                };
+                // the rest is the viewer's own: what a rival holds is not public knowledge
+                if id == viewer {
+                    let forecast = economy::forecast(world, id);
+                    meta.resources = forecast
                         .stocks
                         .into_iter()
                         .map(|(resource, forecast)| ResourceMeta {
@@ -751,15 +769,11 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                             income: forecast.gained,
                             depletion: forecast.spent,
                         })
-                        .collect()
-                } else {
-                    Vec::new()
-                },
-                district_offers: if id == viewer {
-                    district_offers(world, id)
-                } else {
-                    Vec::new()
-                },
+                        .collect();
+                    meta.grid = Some(forecast.grid);
+                    meta.district_offers = district_offers(world, id);
+                }
+                meta
             })
             .collect(),
         building_templates: world

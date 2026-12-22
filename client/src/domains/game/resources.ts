@@ -2,6 +2,13 @@
 export const RESOURCES = ["credits", "water", "food", "electricity", "metals", "oil", "uranium"] as const;
 export type Resource = (typeof RESOURCES)[number];
 
+/**
+ * The resources a nation piles up, like `Resource::is_stored` in the `core` crate: all but electricity,
+ * which is a balance struck every turn (see `state/grid.ts`).
+ */
+export type StoredResource = Exclude<Resource, "electricity">;
+export const isStored = (resource: Resource): resource is StoredResource => resource !== "electricity";
+
 export const RESOURCE_NAMES: Record<Resource, string> = {
   credits: "Credits",
   water: "Water",

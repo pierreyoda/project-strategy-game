@@ -6,13 +6,14 @@ import { isExplored } from "../../map/terrain";
 import { SvelteSet } from "svelte/reactivity";
 
 import { MAX_SEED } from "../../map/procgen/planetGenerator";
-import type { Resource, ResourceStock } from "../resources";
+import type { ResourceStock, StoredResource } from "../resources";
 import { DEFAULT_SCRIPTS } from "../scripts";
 import { type GameSessionHandle, createGameSession } from "../session/gameSession";
 import type {
   CommandRejection,
   GameCommand,
   GameEvent,
+  GridMeta,
   NationMeta,
   NewGameSettings,
   ProjectionMeta,
@@ -21,6 +22,7 @@ import type {
   TurnRefusal,
   WorldProjection,
 } from "../session/protocol";
+import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
   type Lens,
   type LensKind,
@@ -131,7 +133,15 @@ export type ActiveGame = {
   readonly viewer: number;
   readonly turn: number;
   /** The viewer's own stockpiles, every resource present even when it holds none. */
-  readonly stocks: Record<Resource, ResourceStock>;
+  readonly stocks: Record<StoredResource, ResourceStock>;
+  /** The viewer's own electricity, which no stockpile holds. */
+  readonly grid: GridMeta;
+  /** The viewer's buildings that make or draw it, for the grid panel. */
+  readonly gridBuildings: readonly GridBuilding[];
+  /** Whether the grid panel is open: the player's doing, or a turn's that cannot end without it. */
+  readonly gridOpen: boolean;
+  toggleGrid: () => void;
+  closeGrid: () => void;
   readonly selected: SelectedUnit | null;
   /**
    * Where the selected unit can get to this turn, as the simulation answered, or `null` while
@@ -152,7 +162,10 @@ export type ActiveGame = {
   /** Start a new game on a random seed. */
   startNewGame: () => Promise<void>;
   start: (settings: NewGameSettings) => Promise<void>;
-  /** Resolve a turn, and catch up with everything it changed. A refusal to begin it lands in the turn log. */
+  /**
+   * Resolve a turn, and catch up with everything it changed. A refusal to begin it lands in the turn log, and
+   * opens the panel that settles it.
+   */
   endTurn: () => Promise<void>;
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
@@ -175,16 +188,23 @@ export type ActiveGame = {
   orderUpgrade: () => Promise<void>;
   /** Have the settlement next to the inspected tile lay a district out on it. A refusal lands in the turn log. */
   orderDistrict: () => Promise<void>;
+  /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
+  orderSwitch: (buildings: readonly number[], on: boolean) => Promise<void>;
   /** Whether the inspected tile is shown in the docked focus view rather than the compact panel. */
   readonly focusOpen: boolean;
   /** Show the inspected tile in the focus view. Nothing for a tile never explored. */
   openFocus: () => void;
+  /** Inspect a tile, by its index, in the focus view straight away. */
+  openFocusOn: (tile: number) => void;
   /** Back to the compact panel. */
   closeFocus: () => void;
   /** Stop inspecting: both panels close. */
   closeInspection: () => void;
   deselectUnit: () => void;
-  /** What Escape does: close the focus view, else the compact panel, else deselect the unit, else the lens. */
+  /**
+   * What Escape does: close the grid panel, else the focus view, else the compact panel, else deselect the unit,
+   * else the lens.
+   */
   escape: () => void;
   /** The tile under the pointer, `null` once it leaves the map: what the path preview follows. */
   hoverTile: (tile: OffsetCoords | null) => void;
@@ -238,6 +258,7 @@ export const createActiveGame = (): ActiveGame => {
   let selectedUnit = $state<number | null>(null);
   let inspectedTile = $state<number | null>(null);
   let focusOpen = $state(false);
+  let gridOpen = $state(false);
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
   let hoveredIndex = $state<number | null>(null);
@@ -388,6 +409,7 @@ export const createActiveGame = (): ActiveGame => {
     focusTile = null;
     inspectedTile = null;
     focusOpen = false;
+    gridOpen = false;
     lens = NO_LENS;
     try {
       const ready = await session.start(settings);
@@ -427,6 +449,16 @@ export const createActiveGame = (): ActiveGame => {
     },
     get stocks() {
       return stocksOf(meta, viewer);
+    },
+    get grid() {
+      return gridOf(meta, viewer);
+    },
+    get gridBuildings() {
+      // read `meta` for the same reason as `selected`, below
+      return world && meta ? gridBuildingsOf(world) : [];
+    },
+    get gridOpen() {
+      return gridOpen;
     },
     get selected() {
       // a delta patches the world in place, so the projection's fresh `meta` is what says the unit
@@ -524,8 +556,11 @@ export const createActiveGame = (): ActiveGame => {
           // still the same turn
           exhausted.forEach((deposit) => justExhausted.add(deposit));
           record([{ kind: "turnRefused", refusal: outcome.refusal }]);
+          gridOpen = true;
           return;
         }
+        // whatever kept the turn from ending is settled
+        gridOpen = false;
         // a new turn: everyone can act again, the skipped included
         skipped.clear();
         // the version the client last drew: everything since is what it has to catch up with
@@ -590,6 +625,12 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
 
+    orderSwitch: async (buildings: readonly number[], on: boolean) => {
+      if (!resolving && buildings.length > 0) {
+        await order({ type: "switchBuildings", buildings: [...buildings], on });
+      }
+    },
+
     orderMove: async (tile: OffsetCoords) => {
       if (!world || !meta || resolving || selectedUnit === null) {
         return;
@@ -612,6 +653,14 @@ export const createActiveGame = (): ActiveGame => {
         focusOpen = true;
       }
     },
+    openFocusOn: (tile: number) => {
+      if (world && isExplored(world.terrain[tile])) {
+        inspectedTile = tile;
+        focusOpen = true;
+      }
+    },
+    toggleGrid: () => (gridOpen = !gridOpen),
+    closeGrid: () => (gridOpen = false),
     closeFocus: () => (focusOpen = false),
     closeInspection: () => {
       inspectedTile = null;
@@ -622,7 +671,9 @@ export const createActiveGame = (): ActiveGame => {
       reach = null;
     },
     escape: () => {
-      if (focusOpen) {
+      if (gridOpen) {
+        gridOpen = false;
+      } else if (focusOpen) {
         focusOpen = false;
       } else if (inspectedTile !== null) {
         inspectedTile = null;
