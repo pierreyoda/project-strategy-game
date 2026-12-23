@@ -87,6 +87,26 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "demolish_building",
+            // for free, and for nothing: its district stays, free for another
+            |orders: &mut Orders, building: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::DemolishBuilding {
+                    building: entity_id::<BuildingId>(building, "building")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "upgrade_settlement",
+            // to its `next_level`, once enough people live there
+            |orders: &mut Orders, settlement: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::UpgradeSettlement {
+                    settlement: entity_id::<SettlementId>(settlement, "settlement")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
             "lay_out_district",
             // on a free tile of the nation's land next to the settlement
             |orders: &mut Orders, settlement: INT, tile: Map| -> ScriptResult<()> {

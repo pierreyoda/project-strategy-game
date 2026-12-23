@@ -7,6 +7,7 @@
   import { TerrainKind } from "../../../map/terrain";
   import { BuildingState, TileVisibility } from "../../session/protocol";
   import { type SlotFigures, type TileBuilding, type TileDetails, slotOf } from "../../state/tileDetails";
+  import { DARK, GROWING } from "../settlement/peopleSamples";
   import {
     DISTRICT_OPTIONS,
     DISTRICT_TERMS,
@@ -32,6 +33,7 @@
       onDistrict: fn(),
       onUpgrade: fn(),
       onSwitch: fn(),
+      onDemolish: fn(),
       onClose: fn(),
     },
     parameters: { layout: "fullscreen" },
@@ -151,7 +153,7 @@
       settlement: { id: 0, name: "Landfall", stage: SettlementStage.Capital },
       ground: { settlement: 0, name: "Landfall", as: "seat" },
     },
-    { holding: { own: { electricity: -1 }, dark: false, nextDistrict: null } },
+    { holding: { ...GROWING, own: { electricity: -2 }, dark: false, nextDistrict: null } },
   )}
   template={docked}
 />
@@ -170,7 +172,7 @@
   name="Settlement without electricity"
   args={tile(
     { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } },
-    { holding: { own: { electricity: -4 }, dark: true, nextDistrict: null } },
+    { holding: { ...DARK, own: { electricity: -4 }, dark: true, nextDistrict: null } },
   )}
   template={docked}
 />

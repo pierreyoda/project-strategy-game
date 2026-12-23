@@ -10,6 +10,7 @@
   import type { ConceptChain } from "../concepts/chain.svelte";
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
+  import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
   import { districtsText } from "./settlementText";
   import TileInHand from "./TileInHand.svelte";
@@ -21,6 +22,7 @@
   const SECTIONS = [
     { id: "districts", name: "Districts", icon: "district" },
     { id: "balance", name: "Balance", icon: "balance" },
+    { id: "people", name: "People", icon: "population" },
   ] as const satisfies readonly { id: string; name: string; icon: IconName }[];
   type SectionId = (typeof SECTIONS)[number]["id"];
 </script>
@@ -44,6 +46,9 @@
     onDistrict: () => void;
     onUpgrade: () => void;
     onSwitch: (on: boolean) => void;
+    onDemolish: () => void;
+    /** Raise the settlement to its next level. */
+    onRaise: () => void;
     /** Bring the camera to the settlement. */
     onLocate: () => void;
     onClose: () => void;
@@ -61,6 +66,8 @@
     onDistrict,
     onUpgrade,
     onSwitch,
+    onDemolish,
+    onRaise,
     onLocate,
     onClose,
   }: SettlementDockProps = $props();
@@ -138,9 +145,23 @@
             </span>
           </div>
         </div>
-        <TileInHand tile={inHand} {viewer} {tint} {chain} {unavailable} {onBuild} {onDistrict} {onUpgrade} {onSwitch} />
-      {:else}
+        <TileInHand
+          tile={inHand}
+          {viewer}
+          {tint}
+          {chain}
+          {unavailable}
+          {onBuild}
+          {onDistrict}
+          {onUpgrade}
+          {onSwitch}
+          {onDemolish}
+          {onRaise}
+        />
+      {:else if section === "balance"}
         <SettlementBalance balance={settlement.balance} />
+      {:else}
+        <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
       {/if}
     </div>
   </div>

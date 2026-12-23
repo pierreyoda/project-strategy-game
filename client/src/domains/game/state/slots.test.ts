@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type DistrictOffer, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
-import { MINE, PLANT, RIVAL, type TestTile, VIEWER, worldOf } from "./testWorld";
+import { MINE, PLANT, RIVAL, type TestTile, VIEWER, holdingsOf, worldOf } from "./testWorld";
 import { settlementGroundOf, slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
 
 /** The slot of a world's only tile, and its figures, with `grid` for the viewer's electricity. */
@@ -53,7 +53,7 @@ describe("a tile's building slot", () => {
 
 describe("land without a district", () => {
   const TERMS = { cost: { credits: 100 }, turns: 2 };
-  const OFFER: DistrictOffer = { settlement: 0, terms: TERMS, refusal: null };
+  const OFFER: DistrictOffer = { settlement: 0, terms: TERMS, refusal: null, housing: 500 };
 
   /** The slot of `tile`, `distance` tiles east of a settlement of the viewer's with `offers`. */
   const slotNear = (offers: DistrictOffer[], distance: number, tile: TestTile) => {
@@ -69,7 +69,7 @@ describe("land without a district", () => {
   it("takes one next to a settlement of the viewer's, at the settlement's terms", () => {
     const { slot, figures } = slotNear([OFFER], 1, { owner: VIEWER });
     expect(slot).toStrictEqual({ state: "land" });
-    expect(figures).toStrictEqual({ district: { settlement: 0, ...TERMS } });
+    expect(figures).toStrictEqual({ district: { settlement: 0, ...TERMS, housing: 500 } });
 
     expect(slotNear([OFFER], 2, { owner: VIEWER }).slot.state, "too far").toBe("none");
     expect(slotNear([], 1, { owner: VIEWER }).slot.state, "nothing offered").toBe("none");
@@ -80,13 +80,13 @@ describe("land without a district", () => {
   it("offers one beside the extractors on a deposit's tile, and none where one stands", () => {
     const onDeposit = slotNear([OFFER], 1, { owner: VIEWER, deposit: ["oil", 3] });
     expect(onDeposit.slot).toStrictEqual({ state: "free" });
-    expect(onDeposit.figures).toStrictEqual({ options: [], district: { settlement: 0, ...TERMS } });
+    expect(onDeposit.figures).toStrictEqual({ options: [], district: { settlement: 0, ...TERMS, housing: 500 } });
 
     expect(slotNear([OFFER], 1, { owner: VIEWER, district: "laid out" }).figures.district).toBeUndefined();
   });
 
   it("says why the settlement cannot have another", () => {
-    const refused = { settlement: 0, terms: null, refusal: "it has six already" };
+    const refused = { settlement: 0, terms: null, refusal: "it has six already", housing: 500 };
     expect(slotNear([refused], 1, { owner: VIEWER }).slot).toStrictEqual({
       state: "none",
       reason: "No district can be laid out here: it has six already.",
@@ -109,6 +109,7 @@ describe("a free slot's options", () => {
         favoured: "Deposit",
         output: { metals: 5 },
         upkeep: { credits: 3 },
+        housing: undefined,
         grid: { from: 0, to: -1 },
       },
       {
@@ -120,6 +121,7 @@ describe("a free slot's options", () => {
         favoured: undefined,
         output: {},
         upkeep: { credits: 2 },
+        housing: undefined,
         grid: { from: 0, to: 3 },
       },
     ]);
@@ -152,6 +154,7 @@ describe("a building's figures", () => {
       output: { metals: 5 },
       upkeep: { credits: 3 },
       power: -1,
+      housing: undefined,
       short: false,
       switched: { from: 0, to: 1 },
       upgrade: {
@@ -160,12 +163,28 @@ describe("a building's figures", () => {
         output: { metals: 8 },
         upkeep: { credits: 4 },
         power: -3,
+        housing: undefined,
         grid: { from: 0, to: -2 },
       },
       spent: undefined,
       endsTurn: undefined,
     });
     expect(slotOfOnly({ owner: VIEWER, building: [MINE, 2, 0, 0, 0] }).figures.upgrade, "at its last").toBeUndefined();
+  });
+
+  it("tell how many people it houses, at its level and the next, and what it would before it is built", () => {
+    const homes = (tile: TestTile) => {
+      const state = worldOf(1, {}, [{ owner: VIEWER, ...tile }]);
+      const housing = [500, 1200];
+      // the mine, with homes in it
+      const [mine] = state.meta.buildingTemplates;
+      const levels = mine.levels.map((level, index) => ({ ...level, housing: housing[index] }));
+      state.meta = { ...state.meta, buildingTemplates: [{ ...mine, levels }] };
+      const details = tileDetailsOf(state, 0);
+      return slotFiguresOf(state, details, slotOf(details, VIEWER));
+    };
+    expect(homes({ building: [MINE, 1, 0, 0, 0] })).toMatchObject({ housing: 500, upgrade: { housing: 1200 } });
+    expect(homes({ deposit: ["metals", 2] }).options?.[0].housing).toBe(500);
   });
 
   it("tell what works under way were paid and when they complete", () => {
@@ -204,11 +223,10 @@ describe("the settlement a tile goes with", () => {
   const settled = (tile: number, name: string, districts: number[] = [], buildings: number[] = []): SettlementMeta => ({
     id: tile,
     name,
-    holdings: {
+    holdings: holdingsOf({
       districts: districts.map((district) => ({ tile: district, turnsLeft: 0, turnsTotal: 0 })),
-      own: { electricity: -1 },
       buildings: buildings.map((id) => ({ id, changes: {} })),
-    },
+    }),
   });
   const land: TestTile = { owner: VIEWER };
   const seat: TestTile = { owner: VIEWER, settlement: true };
@@ -246,7 +264,12 @@ describe("the settlement a tile goes with", () => {
   it("tells how long a district of its own still takes, and what the settlement itself comes to", () => {
     const landfall = settled(0, "Landfall");
     landfall.holdings!.districts = [{ tile: 1, turnsLeft: 2, turnsTotal: 3 }];
-    const offer: DistrictOffer = { settlement: 0, terms: { cost: { credits: 150 }, turns: 2 }, refusal: null };
+    const offer: DistrictOffer = {
+      settlement: 0,
+      terms: { cost: { credits: 150 }, turns: 2 },
+      refusal: null,
+      housing: 500,
+    };
     const world = worldOf(
       4,
       { settlements: [landfall], districtOffers: [offer], grid: { ...NO_GRID, demand: 1, settlements: 1, dark: [0] } },
@@ -259,6 +282,12 @@ describe("the settlement a tile goes with", () => {
     };
     // turn 5: this turn and the next
     expect(at(1)).toStrictEqual({ slot: { state: "laying", turnsLeft: 2, turnsTotal: 3 }, figures: { endsTurn: 6 } });
-    expect(at(0).figures.holding).toStrictEqual({ own: { electricity: -1 }, dark: true, nextDistrict: offer });
+    expect(at(0).figures.holding).toMatchObject({
+      own: { electricity: -1 },
+      dark: true,
+      nextDistrict: offer,
+      people: { count: 0 },
+      raise: { missing: 1000 },
+    });
   });
 });

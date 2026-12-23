@@ -94,7 +94,7 @@ export const building = (
 
 const option = (
   type: string,
-  figures: Pick<SlotOption, "cost" | "turns" | "output" | "upkeep" | "grid" | "favoured">,
+  figures: Pick<SlotOption, "cost" | "turns" | "output" | "upkeep" | "housing" | "grid" | "favoured">,
 ): SlotOption => ({ template: type, type, sprite: `${type}_1`, ...figures });
 
 export const MINE_OPTION = option("mine", {
@@ -140,9 +140,23 @@ export const DISTRICT_OPTIONS: SlotOption[] = [
     upkeep: { credits: 3 },
     grid: { from: 2, to: -1 },
   }),
+  option("farm", {
+    cost: { credits: 200, metals: 80 },
+    turns: 3,
+    output: { food: 6 },
+    upkeep: { credits: 2, water: 1 },
+    grid: { from: 2, to: 1 },
+  }),
+  option("habitat", {
+    cost: { credits: 250, metals: 120 },
+    turns: 3,
+    upkeep: { credits: 2 },
+    housing: 2000,
+    grid: { from: 2, to: 1 },
+  }),
 ];
 
-export const DISTRICT_TERMS = { settlement: 0, cost: { credits: 150, metals: 60 }, turns: 2 };
+export const DISTRICT_TERMS = { settlement: 0, cost: { credits: 150, metals: 60 }, turns: 2, housing: 500 };
 
 /** A level 2 mine's. */
 export const FIGURES: SlotFigures = {

@@ -2,14 +2,17 @@
   import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
 
   import Button from "../../../shared/ui/Button.svelte";
+  import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
+  import { formatQuantity } from "../resources";
   import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import { lensForKey } from "../state/lens";
   import { type TileView, tileDetailsOf } from "../state/tileDetails";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
+  import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
   import GameView from "./GameView.svelte";
   import GridPanel from "./grid/GridPanel.svelte";
@@ -71,8 +74,20 @@
         return event.cause === "unpaid"
           ? "A building halted: its upkeep could not be paid."
           : "A building halted: there was no electricity left for it.";
+      case "buildingDemolished":
+        return event.nation === viewer ? "A building was demolished." : null;
+      case "settlementUpgradeStarted":
+        return event.nation === viewer
+          ? `A settlement is being raised to a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
+          : null;
+      case "settlementUpgraded":
+        return event.nation === viewer
+          ? `A settlement is now a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
+          : null;
       case "settlementDark":
-        return event.nation === viewer ? "A settlement went dark: works on its districts wait." : null;
+        return event.nation === viewer ? "A settlement went dark: its works wait." : null;
+      case "famineStarted":
+        return event.nation === viewer ? "Famine: people leave a settlement that cannot feed them all." : null;
       case "depositExhausted":
         return event.nation === viewer ? "A deposit ran dry." : null;
       case "resourceShortage":
@@ -213,6 +228,7 @@
       turn={game.turn}
       resources={game.stocks}
       grid={game.grid}
+      people={game.people}
       {concepts}
       onGrid={() => game.toggleGrid()}
     />
@@ -268,6 +284,8 @@
           onDistrict={() => void game.orderDistrict(index)}
           onUpgrade={() => void game.orderUpgrade(index)}
           onSwitch={(on) => switchBuilding(game.inHand, on)}
+          onDemolish={() => void game.orderDemolish(index)}
+          onRaise={() => void game.orderRaise(settlement.id)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
         />
@@ -372,6 +390,7 @@
               onDistrict={() => void game.orderDistrict(details.index)}
               onUpgrade={() => void game.orderUpgrade(details.index)}
               onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onDemolish={() => void game.orderDemolish(details.index)}
               onOpen={(id) => void openSettlement(id, details.index)}
               onClose={() => game.closeInspection()}
             />
@@ -398,13 +417,18 @@
   </div>
 </div>
 
-<!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn. -->
+<!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn, the population's how many they are. -->
 <ConceptChain
   chain={concepts}
-  meta={(concept) => concept.resource && heldText(concept.resource, game.stocks, game.grid)}
+  meta={(concept) =>
+    concept.id === "population"
+      ? formatQuantity(game.people.count)
+      : concept.resource && heldText(concept.resource, game.stocks, game.grid)}
 >
   {#snippet extra(concept)}
-    {#if concept.resource}
+    {#if concept.id === "population"}
+      <PeopleBreakdown people={game.people} />
+    {:else if concept.resource}
       <ResourceBreakdown resource={concept.resource} stocks={game.stocks} grid={game.grid} />
     {/if}
   {/snippet}

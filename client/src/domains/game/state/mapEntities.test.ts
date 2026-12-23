@@ -21,6 +21,7 @@ const level = (sprite: string): BuildingLevelMeta => ({
   turns: 3,
   maintenance: {},
   production: {},
+  housing: 0,
 });
 
 /** A mine whose third level reuses the second's art, as a script may. */

@@ -15,6 +15,7 @@ import {
   TileVisibility,
 } from "../session/protocol";
 import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
+import { type Inhabited, inhabitedOf } from "./people";
 import { type WorldState, tileIndex } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
@@ -133,6 +134,8 @@ export type SlotOption = {
   /** Per turn at its first level, electricity left out: see `grid`. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
+  /** The people it houses at its first level, left out when it houses none. */
+  housing?: number;
   /** What building it does to the viewer's electricity, left out when it neither makes nor draws any. */
   grid?: GridEffect;
 };
@@ -140,13 +143,15 @@ export type SlotOption = {
 /** What a slot's actions cost and give, read from its templates. */
 export type SlotFigures = {
   options?: SlotOption[];
-  /** What laying a district out on the tile asks. */
-  district?: { settlement: number; cost: ResourceAmounts; turns: number };
+  /** What laying a district out on the tile asks, and the people it houses. */
+  district?: { settlement: number; cost: ResourceAmounts; turns: number; housing: number };
   /** Per turn, at the level the building works at. Electricity is neither: see `power`. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
   /** The electricity it makes each turn at that level, or draws when negative. */
   power?: number;
+  /** The people it houses at that level while it works, left out when it houses none. */
+  housing?: number;
   /** Whether there is not enough electricity for it next turn. */
   short?: boolean;
   /** What switching it does to the viewer's electricity: off when it is on, on when it is off. */
@@ -159,6 +164,7 @@ export type SlotFigures = {
     output?: ResourceAmounts;
     upkeep?: ResourceAmounts;
     power: number;
+    housing?: number;
     grid?: GridEffect;
   };
   /** What the works under way were paid. */
@@ -167,8 +173,8 @@ export type SlotFigures = {
   refund?: ResourceAmounts;
   /** The turn at the end of which the works under way complete. */
   endsTurn?: number;
-  /** What a settlement of the viewer's takes itself, its buildings aside, and how it fares. */
-  holding?: { own: ResourceChanges; dark: boolean; nextDistrict: DistrictOffer | null };
+  /** What a settlement of the viewer's takes itself, its people and its buildings aside, and how it fares. */
+  holding?: Inhabited & { own: ResourceChanges; dark: boolean; nextDistrict: DistrictOffer | null };
 };
 
 const WATER: readonly TerrainKind[] = [TerrainKind.DeepWater, TerrainKind.ShallowWater];
@@ -377,7 +383,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   const terms = details.districtOffer?.terms;
   const district =
     terms && details.districtOffer && !details.district
-      ? { settlement: details.districtOffer.settlement, ...terms }
+      ? { settlement: details.districtOffer.settlement, ...terms, housing: details.districtOffer.housing }
       : undefined;
   if (slot.state === "land") {
     return { district };
@@ -387,9 +393,11 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     const nextDistrict = world.meta.nations
       .find(({ id }) => id === world.meta.viewer)
       ?.districtOffers.find(({ settlement }) => settlement === slot.settlement.id);
-    return holdings
+    const inhabited = inhabitedOf(world.meta, slot.settlement.id);
+    return holdings && inhabited
       ? {
           holding: {
+            ...inhabited,
             own: holdings.own,
             dark: grid.dark.includes(slot.settlement.id),
             nextDistrict: nextDistrict ?? null,
@@ -418,6 +426,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
           favoured: deposit === null ? undefined : "Deposit",
           output: storedOf(first?.production),
           upkeep: storedOf(first?.maintenance),
+          housing: first?.housing || undefined,
           grid: effectOfWorks(grid, powerOf(first)),
         })),
     };
@@ -443,6 +452,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     output: storedOf(current?.production),
     upkeep: storedOf(current?.maintenance),
     power,
+    housing: current?.housing || undefined,
     short: grid.short.includes(building.id),
     switched: unpaid ? undefined : effectOfSwitch(grid, power, !on),
     // switched off, it counts for nothing whatever its level
@@ -452,6 +462,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       output: storedOf(next.production),
       upkeep: storedOf(next.maintenance),
       power: powerOf(next),
+      housing: next.housing || undefined,
       grid: on ? effectOfWorks(grid, powerOf(next) - power) : undefined,
     },
     spent: underWay ? next?.cost : undefined,

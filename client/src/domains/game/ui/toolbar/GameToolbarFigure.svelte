@@ -2,21 +2,26 @@
   import type { Snippet } from "svelte";
 
   import Icon from "../../../../shared/ui/Icon.svelte";
-  import { RESOURCE_NAMES, type Resource } from "../../resources";
+  import type { IconName } from "../../../../shared/ui/icons";
+  import type { GameConceptId } from "../../concepts";
   import { type ConceptChain, conceptOwner } from "../concepts/chain.svelte";
 
   type GameToolbarFigureProps = {
-    resource: Resource;
+    /** What it is of: the card it opens, and its icon, which shares the concept's name. */
+    of: GameConceptId & IconName;
+    name: string;
+    /** The icon's colour, that of the text by default. */
+    color?: string;
     /** The chain the figure opens its concept's card in. Without one, the figure only shows. */
     concepts?: ConceptChain;
     /** What a click on the figure opens, for one that has more to show than its card. */
     onclick?: () => void;
     children: Snippet;
   };
-  const { resource, concepts, onclick, children }: GameToolbarFigureProps = $props();
+  const { of, name, color, concepts, onclick, children }: GameToolbarFigureProps = $props();
 
   // lit while its card is the chain's first, the pointer being in the card rather than on the figure
-  const active = $derived(concepts?.levels[0]?.concept.id === resource);
+  const active = $derived(concepts?.levels[0]?.concept.id === of);
 </script>
 
 <!-- A button for keyboard focus to reach it: focusing a figure opens its card at once. -->
@@ -25,9 +30,9 @@
   class:active
   class:opens={onclick !== undefined}
   {onclick}
-  {@attach concepts && conceptOwner(concepts, resource)}
+  {@attach concepts && conceptOwner(concepts, of)}
 >
-  <Icon name={resource} size="lg" label={RESOURCE_NAMES[resource]} style="color: var(--color-resource-{resource})" />
+  <Icon name={of} size="lg" label={name} style={color && `color: ${color}`} />
   {@render children()}
 </button>
 

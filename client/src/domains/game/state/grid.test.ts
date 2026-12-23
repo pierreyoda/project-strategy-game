@@ -63,6 +63,7 @@ describe("the buildings on the grid", () => {
     turns: 1,
     maintenance: drawn ? { credits: 1, electricity: drawn } : { credits: 1 },
     production: made ? { electricity: made } : {},
+    housing: 0,
   });
   const template = (id: string, ...levels: BuildingLevelMeta[]) => ({ id, type: id, deposit: null, levels });
 
@@ -104,9 +105,39 @@ describe("the buildings on the grid", () => {
       building(1, "mine", 2, { state: BuildingState.SwitchedOff }),
     );
     expect(gridBuildingsOf(world)).toStrictEqual([
-      { id: 3, tile: 13, coords: { col: 5, row: 1 }, type: "solar_plant", level: 1, power: 3, on: true, short: false },
-      { id: 1, tile: 11, coords: { col: 3, row: 1 }, type: "mine", level: 2, power: -2, on: false, short: false },
-      { id: 4, tile: 14, coords: { col: 6, row: 1 }, type: "mine", level: 1, power: -1, on: true, short: true },
+      {
+        id: 3,
+        tile: 13,
+        coords: { col: 5, row: 1 },
+        type: "solar_plant",
+        level: 1,
+        power: 3,
+        housing: 0,
+        on: true,
+        short: false,
+      },
+      {
+        id: 1,
+        tile: 11,
+        coords: { col: 3, row: 1 },
+        type: "mine",
+        level: 2,
+        power: -2,
+        housing: 0,
+        on: false,
+        short: false,
+      },
+      {
+        id: 4,
+        tile: 14,
+        coords: { col: 6, row: 1 },
+        type: "mine",
+        level: 1,
+        power: -1,
+        housing: 0,
+        on: true,
+        short: true,
+      },
     ]);
   });
 

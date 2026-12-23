@@ -18,8 +18,10 @@ use project_x_core::{
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         movement::Reachable,
+        people::rules::{Need, Outlook},
         power::Grid,
         resources::{Resource, ResourceQuantity},
+        settlements::{SettlementLevel, SettlementStage},
         strength::Strength,
     },
 };
@@ -64,6 +66,8 @@ struct Knowledge {
     buildings: Vec<OwnBuilding>,
     /// The game's building templates: its rules, every nation's to know.
     templates: Vec<TemplateData>,
+    /// The people a district houses, by the game's rules.
+    district_housing: u32,
     /// What it holds, by resource.
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
@@ -86,6 +90,7 @@ struct KnownDeposit {
 struct OwnBuilding {
     id: BuildingId,
     tile: CubeCoords,
+    settlement: SettlementId,
     template: ImmutableString,
     level: u8,
     halted: bool,
@@ -116,6 +121,15 @@ struct OwnSettlement {
     id: SettlementId,
     tile: CubeCoords,
     name: ImmutableString,
+    stage: SettlementStage,
+    /// What it has at its stage.
+    level: SettlementLevel,
+    /// The stage it is raised to next, what that takes and what it then has; `None` past the last.
+    next_level: Option<(SettlementStage, SettlementLevel)>,
+    /// Turns left, and in all, while it is being raised.
+    works: Option<(u16, u16)>,
+    /// What becomes of its people next turn: the figures its player is shown.
+    outlook: Option<Outlook>,
     districts: Vec<OwnDistrict>,
     /// What its next district costs and takes; `None` when it cannot have one.
     district_terms: Option<DistrictTerms>,
@@ -163,6 +177,12 @@ impl ScriptView {
             .filter(|unit| unit.movement_left > 0)
             .filter_map(|unit| Some((unit.id, view.reachable(unit.id)?)))
             .collect();
+        let mut forecast = view.forecast();
+        let mut outlooks: BTreeMap<SettlementId, Outlook> = std::mem::take(&mut forecast.people)
+            .into_iter()
+            .map(|outlook| (outlook.settlement, outlook))
+            .collect();
+        let levels = view.settlement_levels();
         // its districts' terms are worked out by the scenario's script here, before the AI's runs:
         // the engine runs one script at a time
         let settlements = view
@@ -171,6 +191,15 @@ impl ScriptView {
                 id,
                 tile: settlement.position(),
                 name: settlement.name().into(),
+                stage: settlement.stage(),
+                level: levels.of(settlement.stage()).clone(),
+                next_level: levels
+                    .after(settlement.stage())
+                    .map(|(stage, level)| (stage, level.clone())),
+                works: settlement
+                    .works()
+                    .map(|works| (works.turns_left(), works.turns_total())),
+                outlook: outlooks.remove(&id),
                 districts: view
                     .districts_of(id)
                     .into_iter()
@@ -221,6 +250,7 @@ impl ScriptView {
             .map(|(id, building)| OwnBuilding {
                 id,
                 tile: building.position(),
+                settlement: building.settlement(),
                 template: template_name(building.template()),
                 level: building.level(),
                 halted: building.halted(),
@@ -247,7 +277,6 @@ impl ScriptView {
                     .collect()
             })
             .unwrap_or_default();
-        let forecast = view.forecast();
         let income = forecast
             .stocks
             .into_iter()
@@ -273,6 +302,7 @@ impl ScriptView {
             deposits,
             buildings,
             templates,
+            district_housing: view.people_rules().district_housing,
             stockpile,
             income,
             power: forecast.grid,
@@ -447,6 +477,9 @@ pub fn register(engine: &mut Engine) {
                 .map(TemplateData::to_dynamic)
                 .collect()
         })
+        .register_get("district_housing", |view: &mut ScriptView| {
+            INT::from(view.0.district_housing)
+        })
         .register_get("stockpile", |view: &mut ScriptView| -> Map {
             view.0
                 .stockpile
@@ -494,6 +527,7 @@ impl OwnBuilding {
         let mut building = Map::new();
         building.insert("id".into(), id(self.id).into());
         building.insert("tile".into(), tile(self.tile));
+        building.insert("settlement".into(), id(self.settlement).into());
         building.insert("template".into(), self.template.clone().into());
         building.insert("level".into(), INT::from(self.level).into());
         building.insert("halted".into(), self.halted.into());
@@ -532,6 +566,7 @@ impl TemplateData {
                 figures.insert("turns".into(), INT::from(level.turns).into());
                 figures.insert("maintenance".into(), amounts(&level.maintenance));
                 figures.insert("production".into(), amounts(&level.production));
+                figures.insert("housing".into(), INT::from(level.housing).into());
                 Dynamic::from_map(figures)
             })
             .collect();
@@ -568,6 +603,35 @@ impl OwnSettlement {
         settlement.insert("id".into(), id(self.id).into());
         settlement.insert("tile".into(), tile(self.tile));
         settlement.insert("name".into(), self.name.clone().into());
+        settlement.insert("stage".into(), self.stage.name().into());
+        settlement.insert("works".into(), works(self.works));
+        settlement.insert(
+            "level".into(),
+            Dynamic::from_map(level_figures(&self.level)),
+        );
+        let next = self.next_level.as_ref();
+        settlement.insert(
+            "next_level".into(),
+            next.map_or(Dynamic::UNIT, |(stage, level)| {
+                let mut next = level_figures(level);
+                next.insert("stage".into(), stage.name().into());
+                next.insert("people".into(), INT::from(level.people).into());
+                next.insert("cost".into(), amounts(&level.cost));
+                next.insert("turns".into(), INT::from(level.turns).into());
+                Dynamic::from_map(next)
+            }),
+        );
+        let outlook = self.outlook.as_ref();
+        let count = |figure: fn(&Outlook) -> INT| Dynamic::from(outlook.map_or(0, figure));
+        settlement.insert("people".into(), count(|outlook| outlook.people.into()));
+        settlement.insert("housing".into(), count(|outlook| outlook.housing.into()));
+        settlement.insert("change".into(), count(|outlook| outlook.change.into()));
+        let wants: Array = outlook
+            .map(|outlook| outlook.wants.iter().map(|&need| need_name(need).into()))
+            .into_iter()
+            .flatten()
+            .collect();
+        settlement.insert("wants".into(), Dynamic::from_array(wants));
         let districts: Array = self
             .districts
             .iter()
@@ -588,6 +652,15 @@ impl OwnSettlement {
         settlement.insert("district_terms".into(), terms);
         Dynamic::from_map(settlement)
     }
+}
+
+/// What a settlement has at a level: `#{housing: 3000, districts: 4, electricity: 2}`.
+fn level_figures(level: &SettlementLevel) -> Map {
+    let mut figures = Map::new();
+    figures.insert("housing".into(), INT::from(level.housing).into());
+    figures.insert("districts".into(), INT::from(level.districts).into());
+    figures.insert("electricity".into(), INT::from(level.power_demand).into());
+    figures
 }
 
 impl ForeignUnit {
@@ -622,6 +695,16 @@ fn tile(coords: CubeCoords) -> Dynamic {
 fn template_name(template: &SimulationID) -> ImmutableString {
     match template {
         SimulationID::Abstract(name) | SimulationID::Property(name) => name.as_str().into(),
+    }
+}
+
+/// By the names the resources have, for a script to look for what makes them.
+fn need_name(need: Need) -> &'static str {
+    match need {
+        Need::Electricity => "electricity",
+        Need::Food => "food",
+        Need::Water => "water",
+        Need::Housing => "housing",
     }
 }
 

@@ -119,6 +119,26 @@ impl<'a> Fields<'a> {
             .ok_or_else(|| format!("{}'s `{key}` is out of range: {value}", self.what).into())
     }
 
+    /// `number`, or none when the key is left out.
+    pub fn optional_number<T: TryFrom<INT>>(&self, key: &str) -> ScriptResult<Option<T>> {
+        self.map
+            .contains_key(key)
+            .then(|| self.number(key))
+            .transpose()
+    }
+
+    /// The definition map under `key`, `#{...}`: required.
+    pub fn map(&self, key: &str) -> ScriptResult<Map> {
+        let value = self
+            .map
+            .get(key)
+            .ok_or_else(|| format!("{} needs `{key}`", self.what))?;
+        value
+            .read_lock::<Map>()
+            .map(|map| map.clone())
+            .ok_or_else(|| format!("{}'s `{key}` must be a map, got {value}", self.what).into())
+    }
+
     /// Quantities of resources that are held, to pay or to start with: any but electricity, which is
     /// a balance of each turn. None when the key is left out.
     pub fn stocks(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {

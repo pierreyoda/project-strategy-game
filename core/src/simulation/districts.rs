@@ -66,7 +66,7 @@ impl District {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DistrictSite {
     pub settlement: SettlementId,
-    /// What its people amount to: a capital's size, not its role, which is `capital`.
+    /// The level it was raised to: a capital's too, its role being `capital`.
     pub stage: SettlementStage,
     pub capital: bool,
     /// The districts it has, those still being laid out included.

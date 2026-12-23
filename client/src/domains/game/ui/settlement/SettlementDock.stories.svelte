@@ -22,6 +22,8 @@
       onDistrict: fn(),
       onUpgrade: fn(),
       onSwitch: fn(),
+      onDemolish: fn(),
+      onRaise: fn(),
       onLocate: fn(),
       onClose: fn(),
     },
@@ -56,5 +58,15 @@
   template={docked}
   play={async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Balance" }));
+  }}
+/>
+
+<!-- Who lives there, what they need, and what the settlement can be raised to. -->
+<Story
+  name="People"
+  args={{ inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "People" }));
   }}
 />

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
+  import type { NationPeople } from "../../state/people";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import GameToolbarGrid from "./GameToolbarGrid.svelte";
+  import GameToolbarPeople from "./GameToolbarPeople.svelte";
   import GameToolbarResource from "./GameToolbarResource.svelte";
 
   type GameToolbarProps = {
@@ -10,16 +12,18 @@
     resources: Record<StoredResource, ResourceStock>;
     /** The electricity, which is no stock. */
     grid: GridMeta;
-    /** The chain the resources open their cards in. Without one, the figures only show. */
+    people: NationPeople;
+    /** The chain the figures open their cards in. Without one, the figures only show. */
     concepts?: ConceptChain;
     /** What a click on the electricity does: open the grid panel, or close it. */
     onGrid?: () => void;
   };
-  const { turn, resources, grid, concepts, onGrid }: GameToolbarProps = $props();
+  const { turn, resources, grid, people, concepts, onGrid }: GameToolbarProps = $props();
 </script>
 
 <header>
-  <ul aria-label="Resources">
+  <ul aria-label="People and resources">
+    <li class="people"><GameToolbarPeople {people} {concepts} /></li>
     {#each RESOURCES as resource (resource)}
       <li>
         {#if resource === "electricity"}
@@ -46,6 +50,10 @@
 
   ul {
     @apply flex h-full;
+  }
+
+  .people {
+    @apply mr-1.5 border-r border-line pr-1.5;
   }
 
   .turn {

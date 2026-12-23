@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameSessionHandle } from "../session/gameSession";
 import type { SettlementMeta, WorldSnapshotData } from "../session/protocol";
 import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
-import { type TestTile, VIEWER, snapshotOf } from "./testWorld";
+import { type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
@@ -38,7 +38,7 @@ const ROW: TestTile[] = Array.from({ length: COLUMNS }, (_, index) => ({
 const LANDFALL: SettlementMeta = {
   id: CAPITAL,
   name: "Landfall",
-  holdings: { districts: [], own: { electricity: -1 }, buildings: [] },
+  holdings: holdingsOf(),
 };
 
 describe("what a click and Escape do", () => {

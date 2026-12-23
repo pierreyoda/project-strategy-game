@@ -11,7 +11,9 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 
+import { farm } from "./farm.mjs";
 import { fissionReactor } from "./fission_reactor.mjs";
+import { habitat } from "./habitat.mjs";
 import { Draw } from "./lib.mjs";
 import { oilPlant } from "./oil_plant.mjs";
 import { oilWell } from "./oil_well.mjs";
@@ -26,6 +28,8 @@ const BUILDINGS = {
   fission_reactor: fissionReactor,
   workshop,
   recycling_plant: recyclingPlant,
+  farm,
+  habitat,
 };
 
 const out = process.argv[2] || "out";

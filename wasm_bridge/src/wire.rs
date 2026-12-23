@@ -17,8 +17,8 @@ use project_x_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, ResourceMeta, SettlementMeta,
-            SnapshotMeta,
+            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, PeopleMeta, ResourceMeta,
+            SettlementHoldings, SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -26,6 +26,7 @@ use project_x_core::{
     simulation::{
         buildings::HaltCause,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        people::rules::Need,
         power::Grid,
         resources::Resource,
     },
@@ -154,6 +155,10 @@ pub enum CommandWire {
         tile: OffsetCoordsWire,
     },
     #[serde(rename_all = "camelCase")]
+    DemolishBuilding { building: u32 },
+    #[serde(rename_all = "camelCase")]
+    UpgradeSettlement { settlement: u32 },
+    #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
 }
 
@@ -178,6 +183,12 @@ impl From<CommandWire> for GameCommand {
             CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
                 settlement: SettlementId::from_index(settlement as usize),
                 tile: tile.into(),
+            },
+            CommandWire::DemolishBuilding { building } => Self::DemolishBuilding {
+                building: BuildingId::from_index(building as usize),
+            },
+            CommandWire::UpgradeSettlement { settlement } => Self::UpgradeSettlement {
+                settlement: SettlementId::from_index(settlement as usize),
             },
             CommandWire::SwitchBuildings { buildings, on } => Self::SwitchBuildings {
                 buildings: buildings
@@ -215,6 +226,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::NoSettlement => "noSettlement",
             CommandRejection::AtMaxLevel => "atMaxLevel",
             CommandRejection::WorksUnderWay => "worksUnderWay",
+            CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::NotImplemented(_) => "notImplemented",
@@ -297,7 +309,24 @@ pub enum EventWire {
         cause: &'static str,
     },
     #[serde(rename_all = "camelCase")]
+    BuildingDemolished { nation: u16, building: u32 },
+    #[serde(rename_all = "camelCase")]
+    SettlementUpgradeStarted {
+        nation: u16,
+        settlement: u32,
+        /// Discriminant of `SettlementStage`, like `stage` below.
+        stage: u8,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementUpgraded {
+        nation: u16,
+        settlement: u32,
+        stage: u8,
+    },
+    #[serde(rename_all = "camelCase")]
     SettlementDark { nation: u16, settlement: u32 },
+    #[serde(rename_all = "camelCase")]
+    FamineStarted { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     DepositExhausted { nation: u16, deposit: u32 },
     #[serde(rename_all = "camelCase")]
@@ -378,6 +407,32 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpowered => "unpowered",
                 },
             },
+            GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
+                nation: nation.raw(),
+                building: building.raw(),
+            },
+            GameEvent::FamineStarted { nation, settlement } => Self::FamineStarted {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+            },
+            GameEvent::SettlementUpgradeStarted {
+                nation,
+                settlement,
+                stage,
+            } => Self::SettlementUpgradeStarted {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+                stage: *stage as u8,
+            },
+            GameEvent::SettlementUpgraded {
+                nation,
+                settlement,
+                stage,
+            } => Self::SettlementUpgraded {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+                stage: *stage as u8,
+            },
             GameEvent::SettlementDark { nation, settlement } => Self::SettlementDark {
                 nation: nation.raw(),
                 settlement: settlement.raw(),
@@ -450,6 +505,8 @@ pub struct BuildingLevelWire {
     /// Per turn, while it works at this level.
     pub maintenance: BTreeMap<&'static str, u16>,
     pub production: BTreeMap<&'static str, u16>,
+    /// The people it houses while it works at this level.
+    pub housing: u32,
 }
 
 /// Figures by the names the client knows the resources by, as on the rest of the wire.
@@ -475,6 +532,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     turns: level.turns,
                     maintenance: named(&level.maintenance),
                     production: named(&level.production),
+                    housing: level.housing,
                 })
                 .collect(),
         }
@@ -515,12 +573,64 @@ pub struct SettlementWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SettlementHoldingsWire {
+    pub level: SettlementLevelWire,
+    /// What it can be raised to next: `null` at the last level.
+    pub next_level: Option<SettlementLevelWire>,
+    /// Turns the works raising it have left: zero without any, like `turns_total`.
+    pub turns_left: u16,
+    pub turns_total: u16,
+    pub people: PeopleWire,
     /// Its districts, those being laid out included.
     pub districts: Vec<DistrictWire>,
-    /// What it takes itself next turn, its buildings aside.
+    /// What it takes itself next turn, its people and its buildings aside.
     pub own: BTreeMap<&'static str, i32>,
     /// Its buildings, those still being built included.
     pub buildings: Vec<BuildingShareWire>,
+}
+
+/// A level of a settlement's, like `settlements::SettlementLevel` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettlementLevelWire {
+    /// Discriminant of `SettlementStage`.
+    pub stage: u8,
+    /// What being raised to it takes.
+    pub people: u32,
+    pub cost: BTreeMap<&'static str, u16>,
+    pub turns: u16,
+    /// What it gives: the people the settlement houses itself, and the most districts it can have.
+    pub housing: u32,
+    pub districts: u8,
+    /// The electricity it draws each turn.
+    pub electricity: u16,
+}
+
+/// The people of a settlement, like `projection::PeopleMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PeopleWire {
+    pub count: u32,
+    /// How many more there are next turn, or fewer.
+    pub change: i32,
+    /// What they want for, the most pressing first.
+    pub wants: Vec<&'static str>,
+    /// Whether they go unfed.
+    pub starving: bool,
+    pub housing: HousingWire,
+    /// What they eat and drink, whether or not there is enough of it.
+    pub meals: BTreeMap<&'static str, u16>,
+    /// What they change of the turn: their taxes, less what they do eat and drink.
+    pub changes: BTreeMap<&'static str, i32>,
+}
+
+/// How many people a settlement houses, by what houses them.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HousingWire {
+    pub level: u32,
+    pub districts: u32,
+    /// Those of its buildings at work.
+    pub buildings: u32,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -565,6 +675,8 @@ pub struct DistrictOfferWire {
     pub settlement: u32,
     pub terms: Option<DistrictTermsWire>,
     pub refusal: Option<String>,
+    /// The people the district would house.
+    pub housing: u32,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -634,29 +746,69 @@ impl From<&SettlementMeta> for SettlementWire {
         Self {
             id: value.id,
             name: value.name.clone(),
-            holdings: value
-                .holdings
-                .as_ref()
-                .map(|holdings| SettlementHoldingsWire {
-                    districts: holdings
-                        .districts
-                        .iter()
-                        .map(|district| DistrictWire {
-                            tile: district.tile,
-                            turns_left: district.turns_left,
-                            turns_total: district.turns_total,
-                        })
-                        .collect(),
-                    own: named(&holdings.own),
-                    buildings: holdings
-                        .buildings
-                        .iter()
-                        .map(|building| BuildingShareWire {
-                            id: building.id,
-                            changes: named(&building.changes),
-                        })
-                        .collect(),
-                }),
+            holdings: value.holdings.as_ref().map(SettlementHoldingsWire::from),
+        }
+    }
+}
+
+impl From<&SettlementHoldings> for SettlementHoldingsWire {
+    fn from(value: &SettlementHoldings) -> Self {
+        Self {
+            level: SettlementLevelWire::from(&value.level),
+            next_level: value.next_level.as_ref().map(SettlementLevelWire::from),
+            turns_left: value.turns_left,
+            turns_total: value.turns_total,
+            people: PeopleWire::from(&value.people),
+            districts: value
+                .districts
+                .iter()
+                .map(|district| DistrictWire {
+                    tile: district.tile,
+                    turns_left: district.turns_left,
+                    turns_total: district.turns_total,
+                })
+                .collect(),
+            own: named(&value.own),
+            buildings: value
+                .buildings
+                .iter()
+                .map(|building| BuildingShareWire {
+                    id: building.id,
+                    changes: named(&building.changes),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<&SettlementLevelMeta> for SettlementLevelWire {
+    fn from(SettlementLevelMeta { stage, rules }: &SettlementLevelMeta) -> Self {
+        Self {
+            stage: *stage as u8,
+            people: rules.people,
+            cost: named(&rules.cost),
+            turns: rules.turns,
+            housing: rules.housing,
+            districts: rules.districts,
+            electricity: rules.power_demand,
+        }
+    }
+}
+
+impl From<&PeopleMeta> for PeopleWire {
+    fn from(value: &PeopleMeta) -> Self {
+        Self {
+            count: value.count,
+            change: value.change,
+            wants: value.wants.iter().map(|&need| need_name(need)).collect(),
+            starving: value.starving,
+            housing: HousingWire {
+                level: value.housed_by_level,
+                districts: value.housed_by_districts,
+                buildings: value.housed_by_buildings,
+            },
+            meals: named(&value.meals),
+            changes: named(&value.changes),
         }
     }
 }
@@ -687,6 +839,7 @@ impl From<&DistrictOfferMeta> for DistrictOfferWire {
                 turns: terms.turns,
             }),
             refusal: value.terms.as_ref().err().cloned(),
+            housing: value.housing,
         }
     }
 }
@@ -699,6 +852,15 @@ impl From<&ResourceMeta> for ResourceWire {
             income: value.income,
             depletion: value.depletion,
         }
+    }
+}
+
+pub fn need_name(need: Need) -> &'static str {
+    match need {
+        Need::Electricity => "electricity",
+        Need::Food => "food",
+        Need::Water => "water",
+        Need::Housing => "housing",
     }
 }
 

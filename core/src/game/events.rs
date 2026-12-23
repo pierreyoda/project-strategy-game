@@ -13,6 +13,7 @@ use crate::{
         buildings::HaltCause,
         ids::{BuildingId, DepositId, NationId, SettlementId, UnitId},
         resources::Resource,
+        settlements::SettlementStage,
     },
 };
 
@@ -68,9 +69,32 @@ pub enum GameEvent {
         building: BuildingId,
         cause: HaltCause,
     },
-    /// A settlement went without electricity: the works on its districts wait. Told the turn it
-    /// goes dark, once.
+    /// A building was demolished: it is gone from the world.
+    BuildingDemolished {
+        nation: NationId,
+        building: BuildingId,
+    },
+    /// The works to raise a settlement to `stage` were ordered.
+    SettlementUpgradeStarted {
+        nation: NationId,
+        settlement: SettlementId,
+        stage: SettlementStage,
+    },
+    /// A settlement's works completed: it is at `stage` from now on.
+    SettlementUpgraded {
+        nation: NationId,
+        settlement: SettlementId,
+        stage: SettlementStage,
+    },
+    /// A settlement went without electricity: its works and those on its districts wait. Told the
+    /// turn it goes dark, once.
     SettlementDark {
+        nation: NationId,
+        settlement: SettlementId,
+    },
+    /// The people of a settlement went unfed: some leave every turn, until there is enough for the
+    /// rest. Told the turn it begins, once.
+    FamineStarted {
         nation: NationId,
         settlement: SettlementId,
     },

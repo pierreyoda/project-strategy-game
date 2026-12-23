@@ -4,9 +4,9 @@ use project_x_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
-    power::SettlementDemand,
+    people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
-    settlements::SettlementStage,
+    settlements::{SettlementLevels, SettlementStage},
     strength::Recovery,
 };
 use project_x_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
@@ -81,9 +81,11 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         fission_reactor,
         workshop,
         recycling_plant,
+        farm,
+        habitat,
     ] = buildings.as_slice()
     else {
-        panic!("nine buildings, got {buildings:?}");
+        panic!("eleven buildings, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -128,15 +130,54 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         .map(|level| level.power_supply())
         .collect();
     assert_eq!(makes, [3, 5, 8]);
+    let levels = scenario.settlement_levels();
+    let figures = SettlementStage::LEVELS.map(|stage| {
+        let level = levels.of(stage);
+        let price = |resource| level.cost.get(&resource).copied().unwrap_or(0);
+        (
+            (
+                level.people,
+                price(Resource::Credits),
+                price(Resource::Metals),
+                level.turns,
+            ),
+            (level.housing, level.districts, level.power_demand),
+        )
+    });
     assert_eq!(
-        scenario.settlement_demand(),
-        SettlementDemand {
-            outpost: 1,
-            colony: 2,
-            town: 4,
-            city: 8,
+        figures,
+        [
+            ((0, 0, 0, 1), (1_500, 2, 1)),
+            ((1_000, 300, 150, 4), (3_000, 4, 2)),
+            ((5_000, 800, 400, 6), (8_000, 5, 4)),
+            ((20_000, 2_000, 1_000, 10), (20_000, 6, 8)),
+        ]
+    );
+    let rules = scenario.people_rules();
+    assert_eq!(
+        rules,
+        PeopleRules {
+            per_food: 1_000,
+            per_water: 2_000,
+            per_credit: 400,
+            growth: 4,
+            leaving: 5,
+            fewest: 10,
+            district_housing: 500,
+            founders: 100,
         }
     );
+    // each level holds the people the next one takes, but for a city, which takes habitats
+    for stage in SettlementStage::LEVELS {
+        let level = levels.of(stage);
+        let holds = level.housing + rules.district_housing * u32::from(level.districts);
+        if let Some((next, terms)) = levels.after(stage) {
+            assert!(
+                holds >= terms.people || next == SettlementStage::City,
+                "{next:?}"
+            );
+        }
+    }
 
     assert_eq!(solar_plant.deposit(), None, "it extracts nothing");
     assert_eq!(solar_plant.max_level(), 3);
@@ -166,6 +207,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     for (industry, id, made) in [
         (workshop, "workshop", Resource::Credits),
         (recycling_plant, "recycling_plant", Resource::Metals),
+        (farm, "farm", Resource::Food),
     ] {
         assert_eq!(industry.r#type(), id);
         assert_eq!(industry.deposit(), None, "it extracts nothing");
@@ -173,6 +215,41 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             level.production.get(&made).is_some_and(|&n| n > 0) && level.power_demand() > 0
         }));
     }
+
+    // a farm feeds, for some water; a habitat houses, and nothing else does
+    let figures = |template: &BuildingTemplate, resource| -> Vec<(u16, u32)> {
+        let levels = template.levels().iter();
+        levels
+            .map(|level| {
+                let made = level.production.get(&resource).copied().unwrap_or(0);
+                (made, level.housing)
+            })
+            .collect()
+    };
+    assert_eq!(figures(farm, Resource::Food), [(6, 0), (11, 0), (17, 0)]);
+    assert!(
+        farm.levels()
+            .iter()
+            .all(|level| level.maintenance.contains_key(&Resource::Water))
+    );
+    assert_eq!(habitat.r#type(), "habitat");
+    assert_eq!(habitat.deposit(), None);
+    assert_eq!(
+        figures(habitat, Resource::Food),
+        [(0, 2_000), (0, 5_000), (0, 10_000)]
+    );
+    assert!(
+        habitat
+            .levels()
+            .iter()
+            .all(|level| level.production.is_empty() && level.power_demand() > 0)
+    );
+    assert!(
+        buildings[..10]
+            .iter()
+            .flat_map(|template| template.levels())
+            .all(|level| level.housing == 0)
+    );
 
     for template in &buildings {
         assert_eq!(template.max_level(), 3, "{}", template.r#type());
@@ -275,12 +352,15 @@ fn test_the_default_scenario_answers_for_every_slot() {
         setup.nation.definition(),
         &SimulationID::new_abstract_id("nation_2")
     );
-    assert_eq!(setup.capital, "Highwater");
+    assert_eq!(
+        (setup.capital.as_str(), setup.population),
+        ("Highwater", 800)
+    );
     let crowded = scenario.nation(20).expect("more slots than names");
     assert_eq!(crowded.capital, "Nation 21 capital");
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
-    assert_eq!(resources[&Resource::Food].income(), Some(6));
+    assert_eq!(resources[&Resource::Food].income(), Some(4));
     assert_eq!(setup.nation.power_supply(), 4);
     assert!(
         !resources.contains_key(&Resource::Electricity),
@@ -322,13 +402,19 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
         "every suppressed company recovers"
     );
     assert_eq!(
-        scenario.settlement_demand(),
-        SettlementDemand::default(),
-        "its settlements draw nothing"
+        scenario.settlement_levels(),
+        SettlementLevels::default(),
+        "its settlements stay outposts, without limits"
+    );
+    assert_eq!(
+        scenario.people_rules(),
+        PeopleRules::default(),
+        "nothing becomes of its people"
     );
     let setup = scenario.nation(0).unwrap();
     assert_eq!(setup.nation.power_supply(), 0);
     assert_eq!(setup.capital, "Lone capital");
+    assert_eq!(setup.population, 0);
     // an income with no stockpile still flows, into an empty one
     assert_eq!(setup.nation.resources()[&Resource::Food].quantity(), 0);
     assert_eq!(setup.nation.resources()[&Resource::Food].income(), Some(3));
@@ -583,17 +669,66 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "level 2 of `dam` both makes and draws electricity",
         ),
         (
-            "scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4 })",
-            "the settlements' demand needs `city`",
+            "scenario.define_settlement_levels(#{
+                outpost: #{}, colony: #{ people: 1, turns: 1 }, town: #{ people: 2, turns: 1 }
+            })",
+            "the table of settlement levels needs `city`",
         ),
         (
-            "scenario.define_settlement_demand(#{ outpost: 1, village: 2 })",
-            "the settlements' demand has no `village`; it takes outpost, colony, town, city",
+            "scenario.define_settlement_levels(#{ outpost: #{}, village: #{} })",
+            "the table of settlement levels has no `village`; it takes outpost, colony, town, city",
         ),
         (
-            "scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 });
-             scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 })",
-            "the settlements' demand is defined twice",
+            "scenario.define_settlement_levels(#{ outpost: 1 })",
+            "the table of settlement levels's `outpost` must be a map, got 1",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ outpost: #{ people: 100 } })",
+            "settlement level `outpost` has no `people`; it takes housing, districts, electricity",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ outpost: #{}, colony: #{ turns: 3 } })",
+            "settlement level `colony` needs `people`",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ outpost: #{}, colony: #{ people: 10, turns: 0 } })",
+            "settlement level `colony` takes no turns; reaching a level takes at least one",
+        ),
+        (
+            "scenario.define_settlement_levels(#{
+                outpost: #{}, colony: #{ people: 10, turns: 1, cost: #{ electricity: 5 } }
+            })",
+            "settlement level `colony`'s `cost` holds electricity, which is never stored",
+        ),
+        (
+            "let levels = #{
+                outpost: #{}, colony: #{ people: 1, turns: 1 },
+                town: #{ people: 2, turns: 1 }, city: #{ people: 3, turns: 1 }
+             };
+             scenario.define_settlement_levels(levels);
+             scenario.define_settlement_levels(levels)",
+            "the settlement levels are defined twice",
+        ),
+        (
+            "scenario.define_population(#{ per_foods: 1000 })",
+            "the population has no `per_foods`; it takes per_food, per_water, per_credit, growth, \
+             leaving, fewest, district_housing, founders",
+        ),
+        (
+            "scenario.define_population(#{ growth: 101 })",
+            "the population's `growth` is in percent, not 101",
+        ),
+        (
+            "scenario.define_population(#{ per_food: -1 })",
+            "the population's `per_food` is out of range: -1",
+        ),
+        (
+            "scenario.define_population(#{}); scenario.define_population(#{})",
+            "the population is defined twice",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "hut", levels: [#{ turns: 1, housing: -5 }] })"#,
+            "level 1 of `hut`'s `housing` is out of range: -5",
         ),
     ] {
         let message = failure(load(&format!("{definition};\n{HOOKS}")));

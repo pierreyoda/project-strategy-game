@@ -4,7 +4,7 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import Panel from "../../../../shared/ui/Panel.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
-  import { formatChange } from "../../resources";
+  import { formatChange, formatQuantity } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
   import { type GridBuilding, effectOfSwitch } from "../../state/grid";
   import { buildingName } from "../../state/tileDetails";
@@ -26,10 +26,14 @@
   };
   const { grid, buildings, unavailable = null, onSwitch, onShow, onClose }: GridPanelProps = $props();
 
-  const switchText = ({ power, on }: GridBuilding) => {
+  const switchText = ({ power, on, housing }: GridBuilding) => {
     const effect = effectOfSwitch(grid, power, !on);
-    return `Switch ${on ? "off" : "on"}${effect ? `: ${effectText(effect)}` : ""}`;
+    const housed = housing > 0 ? `, ${on ? "no longer " : ""}housing ${formatQuantity(housing)} people` : "";
+    return `Switch ${on ? "off" : "on"}${effect ? `: ${effectText(effect)}` : ""}${housed}`;
   };
+
+  /** The people housed by what there is not enough electricity for: switched off, it houses none of them. */
+  const shortHousing = $derived(buildings.filter(({ short }) => short).reduce((sum, { housing }) => sum + housing, 0));
 </script>
 
 <!--
@@ -48,6 +52,7 @@
         <span>
           <b class="font-semibold">There is not enough for {counted(grid.short.length, "building")}.</b>
           The turn ends once enough is switched off.
+          {#if shortHousing > 0}Off, they no longer house {formatQuantity(shortHousing)} people.{/if}
         </span>
       </p>
       <Button
@@ -66,7 +71,8 @@
     <GridBreakdown {grid} />
     {#if grid.dark.length > 0}
       <p class="m-0 mt-2 text-xs text-warning">
-        There is not enough for {counted(grid.dark.length, "settlement")}: works on the districts there wait.
+        There is not enough for {counted(grid.dark.length, "settlement")}: the works there wait, and nobody more comes
+        to live there.
       </p>
     {/if}
   </div>
@@ -90,7 +96,11 @@
             onclick={() => onShow(building.tile)}
           >
             <span class={["max-w-full truncate text-sm", !building.on && "text-fg-subtle"]}>{name}</span>
-            <span class="text-xs text-fg-subtle tabular-nums">Level {building.level} · {place}</span>
+            <span class="text-xs text-fg-subtle tabular-nums">
+              Level {building.level} · {place}{building.housing > 0
+                ? ` · houses ${formatQuantity(building.housing)}`
+                : ""}
+            </span>
           </button>
           {#if !building.on}
             <Badge size="sm">Off</Badge>

@@ -50,8 +50,12 @@ export type GameCommand =
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
   | { type: "upgradeBuilding"; building: number }
+  /** At once and for free, with nothing back: the district under it stays. */
+  | { type: "demolishBuilding"; building: number }
   /** On a free land tile of the nation's own, next to the settlement. */
   | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
+  /** The settlement's next level, once it has the people for it. */
+  | { type: "upgradeSettlement"; settlement: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
 
@@ -70,6 +74,7 @@ export type CommandRejection = {
     | "noSettlement"
     | "atMaxLevel"
     | "worksUnderWay"
+    | "tooFewPeople"
     | "noDistrict"
     | "districtRefused"
     | "notImplemented";
@@ -102,8 +107,15 @@ export type GameEvent =
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
   /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
-  /** It went without electricity: the works on its districts wait. Told the turn it goes dark, once. */
+  | { type: "buildingDemolished"; nation: number; building: number }
+  /** The works to raise it to `stage` were ordered. */
+  | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
+  /** Its works completed: it is at `stage` from now on. */
+  | { type: "settlementUpgraded"; nation: number; settlement: number; stage: SettlementStage }
+  /** It went without electricity: its works and its districts' wait. Told the turn it goes dark, once. */
   | { type: "settlementDark"; nation: number; settlement: number }
+  /** Its people went unfed: some leave every turn until there is enough for the rest. Told as it begins, once. */
+  | { type: "famineStarted"; nation: number; settlement: number }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }
@@ -158,7 +170,7 @@ export const TileFlags = {
   DistrictWorks: 1 << 6,
 } as const;
 
-/** How far a settlement has grown, like `SettlementStage` in the `core` crate. */
+/** How far a settlement was raised, like `SettlementStage` in the `core` crate. */
 export const SettlementStage = {
   Outpost: 0,
   Colony: 1,
@@ -210,7 +222,7 @@ export type GridMeta = {
   coming: number;
   /** The buildings going without. The turn does not end while there are any: switched off, it does. */
   short: number[];
-  /** The settlements going without, which have no switch: the works on their districts wait. */
+  /** The settlements going without, which have no switch: the works there wait, and nobody comes to live there. */
   dark: number[];
 };
 
@@ -222,6 +234,8 @@ export type DistrictOffer = {
   settlement: number;
   terms: { cost: ResourceAmounts; turns: number } | null;
   refusal: string | null;
+  /** The people the district would house. */
+  housing: number;
 };
 
 /** What a building or a settlement changes of each resource next turn: made less taken, zeros left out. */
@@ -240,13 +254,58 @@ export type SettlementMeta = {
  * nothing for a building that is off or halts, but for the electricity one going without still asks for.
  */
 export type SettlementHoldings = {
+  /** The level it was raised to: a capital has one too, whatever its stage says. */
+  level: SettlementLevelMeta;
+  /** What it can be raised to next, whether or not it can be yet: `null` at the last level. */
+  nextLevel: SettlementLevelMeta | null;
+  /** Turns the works raising it have left, and take in all: zero without any. */
+  turnsLeft: number;
+  turnsTotal: number;
+  people: PeopleMeta;
   /** Its districts by row-major tile index, those being laid out included: their turns are zero once done. */
   districts: { tile: number; turnsLeft: number; turnsTotal: number }[];
-  /** What it takes itself, its buildings aside. */
+  /** What it takes itself, its people and its buildings aside. */
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
   buildings: { id: number; changes: ResourceChanges }[];
 };
+
+/** A level of a settlement's, like `SettlementLevelWire` in the `wasm_bridge` crate: the scenario's figures. */
+export type SettlementLevelMeta = {
+  stage: SettlementStage;
+  /** What being raised to it takes. */
+  people: number;
+  cost: ResourceAmounts;
+  turns: number;
+  /** The people the settlement houses itself, its districts and buildings aside. */
+  housing: number;
+  /** The most districts it can have. */
+  districts: number;
+  /** What it draws each turn. */
+  electricity: number;
+};
+
+/** Something people want for, like `people::rules::Need` in the `core` crate. */
+export type Need = "electricity" | "food" | "water" | "housing";
+
+/** The people of a settlement, like `PeopleWire` in the `wasm_bridge` crate: the next turn as core forecasts it. */
+export type PeopleMeta = {
+  count: number;
+  /** How many more there are next turn, or fewer. */
+  change: number;
+  /** What keeps them from growing as fast as they can, or has them leave, the most pressing first. */
+  wants: Need[];
+  /** Whether there is not enough to eat and drink for all of them: then none of it is taken. */
+  starving: boolean;
+  housing: HousingMeta;
+  /** What they eat and drink each turn, whether or not there is enough of it. */
+  meals: ResourceAmounts;
+  /** What they change of the turn: their taxes, less what they do eat and drink. */
+  changes: ResourceChanges;
+};
+
+/** How many people a settlement houses: itself, in its districts, and in its buildings at work. */
+export type HousingMeta = { level: number; districts: number; buildings: number };
 
 /** The small half of a projection, like `MetaWire` in the `wasm_bridge` crate. */
 export type ProjectionMeta = {
@@ -277,6 +336,8 @@ export type BuildingLevelMeta = {
   /** Per turn, while it works at this level. */
   maintenance: ResourceAmounts;
   production: ResourceAmounts;
+  /** The people it houses, while it works. */
+  housing: number;
 };
 
 export type BuildingTemplateMeta = {

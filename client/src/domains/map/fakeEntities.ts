@@ -49,6 +49,8 @@ const FAKE_BUILDINGS = [
   "fission_reactor",
   "workshop",
   "recycling_plant",
+  "farm",
+  "habitat",
 ] as const;
 const FAKE_LEVELS = 3;
 

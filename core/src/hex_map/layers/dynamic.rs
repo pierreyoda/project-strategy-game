@@ -77,4 +77,8 @@ impl HexMapArtificialTileData {
     pub fn add_building(&mut self, building: BuildingId) {
         self.buildings.push(building);
     }
+
+    pub fn remove_building(&mut self, building: BuildingId) {
+        self.buildings.retain(|&standing| standing != building);
+    }
 }

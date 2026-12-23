@@ -81,6 +81,7 @@ fn game_with(
             turns: 1,
             maintenance: Default::default(),
             production: Default::default(),
+            housing: 0,
             sprite: "hut_1".to_string(),
         }],
     ));

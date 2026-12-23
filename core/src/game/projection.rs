@@ -17,13 +17,14 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingLevel, HaltCause},
         districts::DistrictTerms,
-        economy::{self, Share},
+        economy::{self, NationForecast},
         fog::TileVisibility,
-        ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
+        ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
+        people::rules::Need,
         power::{Consumer, Grid},
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
-        settlements::{Settlement, SettlementStage},
+        settlements::{Settlement, SettlementLevel, SettlementStage},
     },
 };
 use std::collections::BTreeMap;
@@ -123,6 +124,8 @@ pub struct NationMeta {
 pub struct DistrictOfferMeta {
     pub settlement: u32,
     pub terms: Result<DistrictTerms, String>,
+    /// The people it would house once laid out.
+    pub housing: u32,
 }
 
 /// A settlement the viewer knows of: its name, and for the viewer's own what it is made of.
@@ -136,11 +139,19 @@ pub struct SettlementMeta {
 
 /// What belongs to a settlement, and what each part of it changes of the next turn (see
 /// `economy::Share`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettlementHoldings {
+    /// The level it was raised to: a capital's too, which is drawn as one whatever its level.
+    pub level: SettlementLevelMeta,
+    /// What it can be raised to next, whether or not it can be yet; none at the last level.
+    pub next_level: Option<SettlementLevelMeta>,
+    /// Turns the works raising it have left, and take in all; zero without any, as for a building.
+    pub turns_left: u16,
+    pub turns_total: u16,
+    pub people: PeopleMeta,
     /// Its districts in tile order, those being laid out included.
     pub districts: Vec<DistrictMeta>,
-    /// What it takes itself, its buildings aside.
+    /// What it takes itself, its people and its buildings aside.
     pub own: BTreeMap<Resource, i32>,
     /// Its buildings in ID order, those still being built included.
     pub buildings: Vec<BuildingShare>,
@@ -152,6 +163,33 @@ pub struct DistrictMeta {
     /// Turns its works have left, and take in all; zero once it is laid out, as for a building.
     pub turns_left: u16,
     pub turns_total: u16,
+}
+
+/// A level of a settlement's, by the scenario's rules: what it takes to be raised to, and what it gives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SettlementLevelMeta {
+    pub stage: SettlementStage,
+    pub rules: SettlementLevel,
+}
+
+/// The people of a settlement, and what the next turn does to them (see `economy::forecast`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PeopleMeta {
+    pub count: u32,
+    /// How many more there are next turn, or fewer.
+    pub change: i32,
+    /// What they want for, the most pressing first; empty when they grow as fast as they can.
+    pub wants: Vec<Need>,
+    /// Whether they go unfed.
+    pub starving: bool,
+    /// How many are housed by the settlement itself, by its districts and by its buildings at work.
+    pub housed_by_level: u32,
+    pub housed_by_districts: u32,
+    pub housed_by_buildings: u32,
+    /// What they eat and drink, whether or not there is enough of it.
+    pub meals: BTreeMap<Resource, u16>,
+    /// What they change of the turn: their taxes, less what they do eat and drink.
+    pub changes: BTreeMap<Resource, i32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -515,6 +553,16 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
     let mut units: Vec<UnitId> = changes.units().collect();
     let mut settlements: Vec<SettlementId> = changes.settlements().collect();
     let mut buildings: Vec<BuildingId> = changes.buildings().collect();
+    // what is gone was not necessarily touched before it went - unless something took its ID since,
+    // and is what the client has to be told of
+    for entity in changes.removed() {
+        match entity {
+            EntityRef::Unit(id) if !units.contains(&id) => units.push(id),
+            EntityRef::Settlement(id) if !settlements.contains(&id) => settlements.push(id),
+            EntityRef::Building(id) if !buildings.contains(&id) => buildings.push(id),
+            _ => {}
+        }
+    }
     for &index in &dirty_tiles {
         for (id, unit) in world.units().iter() {
             if world.tile_index(unit.position()) == Some(index) && !units.contains(&id) {
@@ -638,7 +686,7 @@ pub fn delta_is_worth_it(world: &World, changes: &TurnChanges) -> bool {
         || (changes.tiles_count() as f32) < (tiles_count as f32 * FULL_SNAPSHOT_DIRTY_RATIO)
 }
 
-/// How far this settlement has grown: its nation's seat, or whatever its people amount to.
+/// What this settlement is drawn as: its nation's seat, or the level it was raised to.
 fn stage_of(world: &World, id: SettlementId, settlement: &Settlement) -> SettlementStage {
     let is_capital = world
         .nations()
@@ -647,7 +695,7 @@ fn stage_of(world: &World, id: SettlementId, settlement: &Settlement) -> Settlem
     if is_capital {
         return SettlementStage::Capital;
     }
-    SettlementStage::for_population(world.population_of(settlement))
+    settlement.stage()
 }
 
 /// The rank of every unit template, which is its kind in the buffers (see `SnapshotMeta`).
@@ -773,18 +821,46 @@ fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
         .map(|(id, _)| DistrictOfferMeta {
             settlement: id.raw(),
             terms: world.district_terms(id),
+            housing: world.people_rules().district_housing,
         })
         .collect()
 }
 
-/// The settlements the viewer knows of, `shares` being what its own forecast is made of.
-fn settlements_of(world: &World, viewer: NationId, shares: Vec<Share>) -> Vec<SettlementMeta> {
-    let shares: BTreeMap<Consumer, BTreeMap<Resource, i32>> = shares
+/// What belongs to a settlement, `forecast` being its nation's.
+fn holdings_of(
+    world: &World,
+    id: SettlementId,
+    settlement: &Settlement,
+    forecast: &NationForecast,
+) -> SettlementHoldings {
+    let share_of = |consumer| {
+        forecast
+            .shares
+            .iter()
+            .find(|share| share.consumer == consumer)
+            .map(|share| share.changes.clone())
+            .unwrap_or_default()
+    };
+    let levels = world.settlement_levels();
+    // a settlement's share is its people's, but for its electricity
+    let (own, changes) = share_of(Consumer::Settlement(id))
         .into_iter()
-        .map(|share| (share.consumer, share.changes))
-        .collect();
-    let share_of = |consumer| shares.get(&consumer).cloned().unwrap_or_default();
-    let holdings = |id: SettlementId| SettlementHoldings {
+        .partition(|&(resource, _)| resource == Resource::Electricity);
+    let works = settlement.works();
+    SettlementHoldings {
+        level: SettlementLevelMeta {
+            stage: settlement.stage(),
+            rules: levels.of(settlement.stage()).clone(),
+        },
+        next_level: levels
+            .after(settlement.stage())
+            .map(|(stage, rules)| SettlementLevelMeta {
+                stage,
+                rules: rules.clone(),
+            }),
+        turns_left: works.map_or(0, |works| works.turns_left()),
+        turns_total: works.map_or(0, |works| works.turns_total()),
+        people: people_of(world, id, settlement, forecast, changes),
         districts: world
             .districts_of(id)
             .into_iter()
@@ -797,7 +873,7 @@ fn settlements_of(world: &World, viewer: NationId, shares: Vec<Share>) -> Vec<Se
                 })
             })
             .collect(),
-        own: share_of(Consumer::Settlement(id)),
+        own,
         buildings: world
             .buildings()
             .iter()
@@ -807,7 +883,45 @@ fn settlements_of(world: &World, viewer: NationId, shares: Vec<Share>) -> Vec<Se
                 changes: share_of(Consumer::Building(id)),
             })
             .collect(),
+    }
+}
+
+/// The people of a settlement, `changes` being their share of its nation's turn.
+fn people_of(
+    world: &World,
+    id: SettlementId,
+    settlement: &Settlement,
+    forecast: &NationForecast,
+    changes: BTreeMap<Resource, i32>,
+) -> PeopleMeta {
+    let Some(outlook) = forecast
+        .people
+        .iter()
+        .find(|outlook| outlook.settlement == id)
+    else {
+        return PeopleMeta::default();
     };
+    let by_level = world.settlement_levels().of(settlement.stage()).housing;
+    let without_buildings = world.housing_of(id, settlement);
+    PeopleMeta {
+        count: outlook.people,
+        change: outlook.change,
+        wants: outlook.wants.clone(),
+        starving: outlook.starving,
+        housed_by_level: by_level,
+        housed_by_districts: without_buildings - by_level,
+        housed_by_buildings: outlook.housing.saturating_sub(without_buildings),
+        meals: outlook.meals.clone(),
+        changes,
+    }
+}
+
+/// The settlements the viewer knows of, `forecast` being its own.
+fn settlements_of(
+    world: &World,
+    viewer: NationId,
+    forecast: &NationForecast,
+) -> Vec<SettlementMeta> {
     world
         .settlements()
         .iter()
@@ -821,15 +935,16 @@ fn settlements_of(world: &World, viewer: NationId, shares: Vec<Share>) -> Vec<Se
         .map(|(id, settlement)| SettlementMeta {
             id: id.raw(),
             name: settlement.name().to_string(),
-            holdings: (settlement.owner() == viewer).then(|| holdings(id)),
+            holdings: (settlement.owner() == viewer)
+                .then(|| holdings_of(world, id, settlement, forecast)),
         })
         .collect()
 }
 
 fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta {
     // the viewer's alone: what a rival holds is not public knowledge
-    let mut forecast = economy::forecast(world, viewer);
-    let settlements = settlements_of(world, viewer, std::mem::take(&mut forecast.shares));
+    let forecast = economy::forecast(world, viewer);
+    let settlements = settlements_of(world, viewer, &forecast);
     SnapshotMeta {
         version,
         turn: world.turn(),

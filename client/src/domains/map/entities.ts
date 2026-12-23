@@ -135,6 +135,8 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   fission_reactor: "Fission reactor",
   workshop: "Workshop",
   recycling_plant: "Recycling plant",
+  farm: "Farm",
+  habitat: "Habitat",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */

@@ -10,29 +10,7 @@ use crate::game::state::World;
 use super::{
     ids::{BuildingId, NationId, SettlementId},
     resources::ResourceQuantity,
-    settlements::SettlementStage,
 };
-
-/// What a settlement draws per turn, by its size: the scenario's to say, nothing if it does not.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SettlementDemand {
-    pub outpost: ResourceQuantity,
-    pub colony: ResourceQuantity,
-    pub town: ResourceQuantity,
-    pub city: ResourceQuantity,
-}
-
-impl SettlementDemand {
-    pub fn of(&self, size: SettlementStage) -> ResourceQuantity {
-        match size {
-            SettlementStage::Outpost => self.outpost,
-            SettlementStage::Colony => self.colony,
-            SettlementStage::Town => self.town,
-            // a capital is a role rather than a size: `for_population` never comes to it
-            SettlementStage::City | SettlementStage::Capital => self.city,
-        }
-    }
-}
 
 /// A nation's electricity over one turn, as it is being settled.
 ///
@@ -142,10 +120,21 @@ fn is_plant(world: &World, id: BuildingId) -> bool {
         .is_some_and(|level| level.power_supply() > 0)
 }
 
-/// How much a nation's balance changes by once every works under way on its buildings completes.
-/// One switched off stays off, and counts for nothing.
+/// How much a nation's balance changes by once every works under way on its buildings and its
+/// settlements completes. A building switched off stays off, and counts for nothing.
 pub fn coming(world: &World, nation: NationId) -> i32 {
-    world
+    let levels = world.settlement_levels();
+    let raised: i32 = world
+        .settlements()
+        .iter()
+        .filter(|(_, settlement)| settlement.owner() == nation && settlement.works().is_some())
+        .filter_map(|(_, settlement)| {
+            let (_, next) = levels.after(settlement.stage())?;
+            let now = levels.of(settlement.stage());
+            Some(i32::from(now.power_demand) - i32::from(next.power_demand))
+        })
+        .sum();
+    let built: i32 = world
         .buildings()
         .iter()
         .filter(|(_, building)| {
@@ -161,13 +150,13 @@ pub fn coming(world: &World, nation: NationId) -> i32 {
             };
             Some(net(building.level() + 1) - net(building.level()))
         })
-        .sum()
+        .sum();
+    raised + built
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Ledger, SettlementDemand};
-    use crate::simulation::settlements::SettlementStage;
+    use super::Ledger;
 
     #[test]
     fn test_a_ledger_serves_in_full_or_not_at_all() {
@@ -188,23 +177,5 @@ mod tests {
         assert!(ledger.draw(u16::MAX));
         assert!(ledger.draw(u16::MAX));
         assert!(!ledger.draw(1));
-    }
-
-    #[test]
-    fn test_a_settlement_draws_by_its_size() {
-        let demand = SettlementDemand {
-            outpost: 1,
-            colony: 2,
-            town: 4,
-            city: 8,
-        };
-        for (people, draws) in [(0, 1), (1_000, 2), (5_000, 4), (20_000, 8)] {
-            assert_eq!(demand.of(SettlementStage::for_population(people)), draws);
-        }
-        assert_eq!(
-            SettlementDemand::default().of(SettlementStage::City),
-            0,
-            "nothing, unless the scenario says"
-        );
     }
 }

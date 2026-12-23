@@ -4,7 +4,19 @@ import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type SettlementHoldings, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
 import { ringTilesOf, settlementViewOf } from "./settlement";
-import { MINE, PLANT, RIVAL, type TestTile, type TestViewer, VIEWER, worldOf } from "./testWorld";
+import {
+  COLONY,
+  MINE,
+  OUTPOST,
+  PLANT,
+  RIVAL,
+  type TestTile,
+  type TestViewer,
+  VIEWER,
+  holdingsOf,
+  peopleOf,
+  worldOf,
+} from "./testWorld";
 
 const COLUMNS = 6;
 const ROWS = 5;
@@ -21,7 +33,7 @@ const land = (tiles: Record<number, TestTile>, viewer: TestViewer = {}) =>
 const settled = (tile: number, name: string, holdings: Partial<SettlementHoldings> = {}): SettlementMeta => ({
   id: tile,
   name,
-  holdings: { districts: [], own: { electricity: -1 }, buildings: [], ...holdings },
+  holdings: holdingsOf(holdings),
 });
 
 describe("the ring of a settlement", () => {
@@ -78,7 +90,9 @@ describe("what the dock shows of a settlement", () => {
         [at(2, 1)]: { district: "laid out" },
       },
       {
-        districtOffers: [{ settlement: SEAT, terms: { cost: { credits: 100 }, turns: 2 }, refusal: null }],
+        districtOffers: [
+          { settlement: SEAT, terms: { cost: { credits: 100 }, turns: 2 }, refusal: null, housing: 500 },
+        ],
         settlements: [settled(SEAT, "Landfall", { districts: [{ tile: at(2, 1), turnsLeft: 0, turnsTotal: 0 }] })],
       },
     );
@@ -110,7 +124,44 @@ describe("what the dock shows of a settlement", () => {
       },
       { settlements: [settled(SEAT, "Landfall", { districts })] },
     );
-    expect(settlementViewOf(world, SEAT)?.districts).toStrictEqual({ total: 3, free: 1, underWay: 1 });
+    expect(settlementViewOf(world, SEAT)?.districts).toStrictEqual({ total: 3, free: 1, underWay: 1, most: 2 });
+  });
+
+  it("says how many districts its level lets it have, unless its land runs out first", () => {
+    const most = (level: SettlementHoldings["level"], offer: boolean) => {
+      const world = land(
+        // the rest of its ring is a rival's
+        {
+          ...Object.fromEntries([at(3, 2), at(2, 3), at(1, 3), at(1, 2)].map((tile) => [tile, { owner: RIVAL }])),
+          [SEAT]: seat,
+        },
+        {
+          districtOffers: offer
+            ? [{ settlement: SEAT, terms: { cost: {}, turns: 1 }, refusal: null, housing: 500 }]
+            : [{ settlement: SEAT, terms: null, refusal: "no", housing: 500 }],
+          settlements: [settled(SEAT, "Landfall", { level })],
+        },
+      );
+      return settlementViewOf(world, SEAT)?.districts.most;
+    };
+    expect(most(OUTPOST, true), "room for the two of an outpost").toBe(2);
+    expect(most(COLONY, true), "but not for the four of a colony").toBeNull();
+    expect(most(COLONY, false)).toBeNull();
+  });
+
+  it("tells its people's share of the turn from its own", () => {
+    const changes = { credits: 2, food: -1 };
+    const world = land(
+      { [SEAT]: seat },
+      { settlements: [settled(SEAT, "Landfall", { people: peopleOf({ count: 800, change: 32, changes }) })] },
+    );
+    const view = settlementViewOf(world, SEAT);
+    expect(view?.balance.rows.map(({ name, changes }) => [name, changes])).toStrictEqual([
+      ["Its people", changes],
+      ["Landfall itself", { electricity: -1 }],
+    ]);
+    expect(view?.balance.total).toStrictEqual({ credits: 2, food: -1, electricity: -1 });
+    expect(view).toMatchObject({ people: { count: 800, change: 32 }, level: OUTPOST, raise: { missing: 200 } });
   });
 
   it("leaves a shared tile's building to the settlement it belongs to, both rings showing it", () => {

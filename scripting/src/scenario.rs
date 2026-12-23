@@ -14,9 +14,9 @@ use project_x_core::simulation::{
     ids::SimulationID,
     military::UnitTemplate,
     nations::Nation,
-    power::SettlementDemand,
+    people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
-    settlements::SettlementStage,
+    settlements::SettlementLevels,
 };
 
 use crate::{
@@ -31,6 +31,8 @@ pub struct NationSetup {
     pub nation: Nation,
     /// What its capital is called.
     pub capital: String,
+    /// The people its capital starts with.
+    pub population: u32,
     /// The templates of the units it starts with, in the order they are to be placed.
     pub starting_units: Vec<SimulationID>,
 }
@@ -78,9 +80,17 @@ impl Scenario {
             .map(|building| building.template())
     }
 
-    /// What its settlements draw of electricity: nothing, unless it says.
-    pub fn settlement_demand(&self) -> SettlementDemand {
-        self.definitions.settlement_demand.unwrap_or_default()
+    /// What each level of its settlements takes and gives: outposts without limits, unless it says.
+    pub fn settlement_levels(&self) -> SettlementLevels {
+        self.definitions
+            .settlement_levels
+            .clone()
+            .unwrap_or_default()
+    }
+
+    /// What its people pay, eat and house themselves in: nothing becomes of them, unless it says.
+    pub fn people_rules(&self) -> PeopleRules {
+        self.definitions.people_rules.unwrap_or_default()
     }
 
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,
@@ -111,7 +121,14 @@ impl Scenario {
         let fields = Fields::new(
             &what,
             nation,
-            &["definition", "name", "capital", "stockpile", "income"],
+            &[
+                "definition",
+                "name",
+                "capital",
+                "population",
+                "stockpile",
+                "income",
+            ],
         )?;
         let name = fields.text("name")?;
         let capital = fields
@@ -156,6 +173,7 @@ impl Scenario {
         Ok(NationSetup {
             nation: setup,
             capital,
+            population: fields.optional_number("population")?.unwrap_or(0),
             starting_units,
         })
     }
@@ -195,9 +213,9 @@ impl Scenario {
 /// What a district costs, as a scenario's `fn district(settlement)` says: the `DistrictRules` a
 /// game is set up with.
 ///
-/// The hook is handed `#{ districts, stage, capital, population }` - `stage` is what the
-/// settlement's people amount to, "outpost" to "city"; `capital` whether its nation rules from it -
-/// and returns `#{ cost, turns }`, or `throw`s why the settlement cannot have one, which is the
+/// The hook is handed `#{ districts, stage, capital, population }` - `stage` is the level the
+/// settlement was raised to, "outpost" to "city"; `capital` whether its nation rules from it - and
+/// returns `#{ cost, turns }`, or `throw`s why the settlement cannot have one, which is the
 /// reason the order is refused with.
 pub struct ScriptedDistrictRules {
     runtime: Rc<Runtime>,
@@ -218,7 +236,7 @@ impl DistrictRules for ScriptedDistrictRules {
     fn terms(&self, site: &DistrictSite) -> Result<DistrictTerms, String> {
         let mut settlement = Map::new();
         settlement.insert("districts".into(), INT::from(site.districts).into());
-        settlement.insert("stage".into(), stage_name(site.stage).into());
+        settlement.insert("stage".into(), site.stage.name().into());
         settlement.insert("capital".into(), site.capital.into());
         settlement.insert("population".into(), INT::from(site.population).into());
         let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
@@ -279,16 +297,5 @@ fn thrown(error: &EvalAltResult) -> Option<String> {
     match cause {
         EvalAltResult::ErrorRuntime(reason, _) => Some(reason.to_string()),
         _ => None,
-    }
-}
-
-/// A settlement's stage by the name the district hook knows it by.
-fn stage_name(stage: SettlementStage) -> &'static str {
-    match stage {
-        SettlementStage::Outpost => "outpost",
-        SettlementStage::Colony => "colony",
-        SettlementStage::Town => "town",
-        SettlementStage::City => "city",
-        SettlementStage::Capital => "capital",
     }
 }

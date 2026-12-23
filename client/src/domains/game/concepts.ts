@@ -99,7 +99,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "People",
     icon: "population",
     summary: conceptText(
-      "Grows with a [[food]] surplus and free [[housing]]. Drives [[electricity]] demand and [[morale]].",
+      "Who lives in a [[settlement]]. They pay taxes in [[credits]], eat [[food]] and drink [[water]]. More come each turn while some of both is left over, with free [[housing]] and [[electricity]]; unfed, they leave.",
     ),
   },
   housing: {
@@ -107,7 +107,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Housing",
     kind: "Mechanic",
     summary: conceptText(
-      "Room for the [[population]] of a [[settlement]]. Full, it stops growing; short, [[morale]] drops.",
+      "Room for the [[population]] of a [[settlement]]: its own, more at each level, that of its districts, and that of habitats while they run. Full, nobody more comes; short, people leave.",
     ),
   },
   morale: {
@@ -128,8 +128,14 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     "credits",
     "What everything is paid with: buildings, units, and the [[upkeep]] of both, every turn.",
   ),
-  food: resource("food", "Feeds the [[population]]; a surplus grows it, a [[shortage]] starves it."),
-  water: resource("water", "Drawn for the [[population]] and for farming [[food]]."),
+  food: resource(
+    "food",
+    "Eaten by the [[population]] every turn. What a turn leaves over lets more people come, what is stored does not; a [[shortage]] has them leave.",
+  ),
+  water: resource(
+    "water",
+    "Drunk by the [[population]] every turn, and used by farms to make [[food]]. More people come only while some is left over.",
+  ),
   electricity: resource(
     "electricity",
     "Made and used within the turn, never stored. [[settlement|Settlements]] draw it first, then buildings, the oldest first: in a [[shortage]], the last ones go without.",
@@ -179,7 +185,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "settlement",
     summary: conceptText(
-      "Where a [[nation]]'s [[population]] lives and works, from outpost to capital. Draws [[electricity]] every turn, more as it grows; in the dark, works on its districts wait.",
+      "Where a [[nation]]'s [[population]] lives. With enough of it, an outpost can be raised to a colony, a town, then a city: more [[housing]] and districts, for more [[electricity]] every turn. In the dark, its works wait and nobody more comes.",
     ),
   },
   "fission-reactor": {

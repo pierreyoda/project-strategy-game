@@ -28,6 +28,8 @@ pub struct BuildingLevel {
     pub maintenance: MaintenanceCosts,
     /// Per turn, while it works at this level.
     pub production: BuildingProduction,
+    /// The people of its settlement it houses while it works at this level.
+    pub housing: u32,
     /// What the client draws the level with: a key into its art, opaque to the simulation.
     pub sprite: String,
 }
@@ -313,6 +315,7 @@ mod tests {
             turns,
             maintenance: Default::default(),
             production: [(Resource::Metals, metals)].into(),
+            housing: 0,
             sprite: "mine".to_string(),
         }
     }

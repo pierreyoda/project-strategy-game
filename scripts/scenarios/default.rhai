@@ -139,19 +139,68 @@ scenario.define_building_template(#{
            maintenance: #{ credits: 9, electricity: 4 }, production: #{ metals: 8 } }
     ]
 });
+// It grows food out of water. It needs no deposit, but takes a district a workshop or a plant could.
+scenario.define_building_template(#{
+    id: "farm",
+    levels: [
+        #{ cost: #{ credits: 200, metals: 80 }, turns: 3,
+           maintenance: #{ credits: 2, water: 1, electricity: 1 }, production: #{ food: 6 } },
+        #{ cost: #{ credits: 300, metals: 120 }, turns: 4,
+           maintenance: #{ credits: 3, water: 2, electricity: 2 }, production: #{ food: 11 } },
+        #{ cost: #{ credits: 450, metals: 200 }, turns: 5,
+           maintenance: #{ credits: 5, water: 3, electricity: 3 }, production: #{ food: 17 } }
+    ]
+});
+// Homes for the people of its settlement, `housing` of them for as long as it works: switched off or
+// in the dark it houses nobody, and they leave little by little.
+scenario.define_building_template(#{
+    id: "habitat",
+    levels: [
+        #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
+           maintenance: #{ credits: 2, electricity: 1 }, housing: 2000 },
+        #{ cost: #{ credits: 400, metals: 200 }, turns: 4,
+           maintenance: #{ credits: 4, electricity: 2 }, housing: 5000 },
+        #{ cost: #{ credits: 650, metals: 350 }, turns: 5,
+           maintenance: #{ credits: 6, electricity: 3 }, housing: 10000 }
+    ]
+});
 
-// What a settlement draws of electricity every turn, by its size. It is served before any building
-// but the plants, and cannot be switched off: one left in the dark lays no district out.
-// TODO: placeholder figures; every settlement is an outpost until its population is simulated.
-scenario.define_settlement_demand(#{ outpost: 1, colony: 2, town: 4, city: 8 });
+// The levels of a settlement. It is founded an outpost, and raised when its nation orders it: that
+// takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
+// whatever becomes of its people. At each, it houses `housing` people itself, takes `districts` at
+// most, and draws `electricity` every turn: it is served before any building but the plants, and
+// cannot be switched off - one left in the dark does no works.
+// TODO: placeholder figures, to tune with the economy.
+scenario.define_settlement_levels(#{
+    outpost: #{ housing: 1500, districts: 2, electricity: 1 },
+    colony: #{ people: 1000, cost: #{ credits: 300, metals: 150 }, turns: 4,
+               housing: 3000, districts: 4, electricity: 2 },
+    town: #{ people: 5000, cost: #{ credits: 800, metals: 400 }, turns: 6,
+             housing: 8000, districts: 5, electricity: 4 },
+    city: #{ people: 20000, cost: #{ credits: 2000, metals: 1000 }, turns: 10,
+             housing: 20000, districts: 6, electricity: 8 }
+});
+
+// What people live by. A turn, a unit of food feeds `per_food` of them and one of water `per_water`,
+// a unit begun being used up; `per_credit` pay a credit between them. A settlement whose people are
+// fed, lit and have room grows by `growth` percent - on what the turn makes of food and water beyond
+// its use, never on the stock. One that cannot feed or house them all loses `leaving` percent. Either
+// way `fewest` at least come or go. A district houses `district_housing` once laid out, on top of
+// what its settlement's level and its buildings do; and `founders` settle a new outpost.
+// TODO: placeholder figures, to tune with the economy.
+scenario.define_population(#{
+    per_food: 1000, per_water: 2000, per_credit: 400,
+    growth: 4, leaving: 5, fewest: 10,
+    district_housing: 500, founders: 100
+});
 
 // What a settlement's next district costs and takes. A district is a building slot it lays out on
 // its land next to it, and any building but an extractor stands on one. `settlement` is
 // #{ districts, stage, capital, population }: the districts it has, those being laid out included;
-// `stage`, what its people amount to, "outpost" to "city"; `capital`, whether its nation rules from
+// `stage`, the level it was raised to, "outpost" to "city"; `capital`, whether its nation rules from
 // it. Returns #{ cost, turns } - or `throw` why it cannot have one, the reason its order is refused
-// with.
-// TODO: placeholder figures, to tune with the economy; a cap by population comes later.
+// with. It is not asked about a settlement with all the districts its level takes.
+// TODO: placeholder figures, to tune with the economy.
 fn district(settlement) {
     let n = settlement.districts;
     #{ cost: #{ credits: 100 + 50 * n, metals: 40 + 20 * n }, turns: 2 + n / 2 }
@@ -170,8 +219,10 @@ fn nation(slot) {
         definition: `nation_${slot}`,
         name: `Nation ${slot + 1}`,
         capital: capital_name(slot),
+        // TODO: placeholder: a few turns short of what a colony takes
+        population: 800,
         stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
-        income: #{ credits: 12, water: 4, food: 6, electricity: 4, metals: 2 }
+        income: #{ credits: 10, water: 4, food: 4, electricity: 4, metals: 2 }
     }
 }
 

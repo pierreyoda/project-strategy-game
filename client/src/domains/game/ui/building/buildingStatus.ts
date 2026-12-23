@@ -26,7 +26,7 @@ export const buildingStatus = ({ state }: Pick<TileBuilding, "state">, short: bo
   if (off) {
     return {
       badge: { text: "Off", tone: "neutral" },
-      note: { text: "Switched off: it makes nothing and costs nothing.", alarming: false },
+      note: { text: "Switched off: it does nothing and costs nothing.", alarming: false },
       off,
       upgrading,
       idle: true,
@@ -49,7 +49,7 @@ export const buildingStatus = ({ state }: Pick<TileBuilding, "state">, short: bo
   if (is(BuildingState.Halted)) {
     return {
       badge: { text: "Halted", tone: "danger" },
-      note: { text: "Its upkeep could not be paid: it makes nothing until it is.", alarming: true },
+      note: { text: "Its upkeep could not be paid: it does nothing until it is.", alarming: true },
       off,
       upgrading,
       idle: true,

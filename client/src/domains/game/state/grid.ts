@@ -1,6 +1,12 @@
 import type { OffsetCoords } from "../../map/hexMap";
-import { type BuildingLevelMeta, BuildingState, type GridMeta, type ProjectionMeta } from "../session/protocol";
-import type { WorldState } from "./worldState";
+import {
+  type BuildingLevelMeta,
+  BuildingState,
+  type BuildingTemplateMeta,
+  type GridMeta,
+  type ProjectionMeta,
+} from "../session/protocol";
+import type { BuildingView, WorldState } from "./worldState";
 
 /** Nothing made and nothing asked for: before a game, and for a viewer that is not a nation. */
 export const NO_GRID: GridMeta = { supply: 0, demand: 0, settlements: 0, coming: 0, short: [], dark: [] };
@@ -48,10 +54,15 @@ export type GridBuilding = {
   level: number;
   /** What it makes each turn, or draws when negative: switched on. */
   power: number;
+  /** The people it houses, switched on. */
+  housing: number;
   on: boolean;
   /** Whether it goes without next turn: there is not enough left for it. */
   short: boolean;
 };
+
+const levelOf = (templates: readonly BuildingTemplateMeta[], { template, level }: BuildingView) =>
+  templates.find(({ id }) => id === template)?.levels[level - 1];
 
 /**
  * The viewer's buildings on the grid, in the order core settles them: the plants, then what draws on them,
@@ -62,13 +73,15 @@ export const gridBuildingsOf = (world: WorldState): GridBuilding[] => {
   const { short } = gridOf(world.meta, viewer);
   const buildings = [...world.buildings.values()]
     .filter(({ owner }) => owner === viewer)
-    .map((building) => ({
+    .map((building) => ({ building, level: levelOf(buildingTemplates, building) }))
+    .map(({ building, level }) => ({
       id: building.id,
       tile: building.tile,
       coords: { col: building.tile % world.columns, row: Math.floor(building.tile / world.columns) },
       type: building.type,
       level: building.level,
-      power: powerOf(buildingTemplates.find(({ id }) => id === building.template)?.levels[building.level - 1]),
+      power: powerOf(level),
+      housing: level?.housing ?? 0,
       on: (building.state & BuildingState.SwitchedOff) === 0,
       short: short.includes(building.id),
     }))
