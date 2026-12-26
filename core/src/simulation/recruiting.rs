@@ -38,6 +38,19 @@ pub enum RaiseRefusal {
     TooFewPeople { missing: u32 },
 }
 
+/// The people a settlement can raise units out of, whatever each takes; `None` at a level that raises none.
+pub fn recruits_in(world: &World, settlement: SettlementId) -> Option<u32> {
+    let (people, kept) = people_and_kept(world, settlement)?;
+    Some(people.saturating_sub(kept))
+}
+
+/// The people of a settlement, and how many it keeps whatever it raises.
+fn people_and_kept(world: &World, settlement: SettlementId) -> Option<(u32, u32)> {
+    let seat = world.settlements().get(settlement)?;
+    let kept = world.settlement_levels().of(seat.stage()).recruits_above?;
+    Some((world.population_of(seat), kept))
+}
+
 /// What raising a unit of `template` in a settlement asks, if nothing but its price is in the way.
 pub fn terms_of<'a>(
     world: &World,
@@ -45,20 +58,15 @@ pub fn terms_of<'a>(
     template: &'a UnitTemplate,
 ) -> Result<&'a Recruitment, RaiseRefusal> {
     let terms = template.recruitment().ok_or(RaiseRefusal::NeverRaised)?;
+    let (people, kept) = people_and_kept(world, settlement).ok_or(RaiseRefusal::LevelTooLow)?;
     let seat = world.settlements().get(settlement);
-    let kept = seat
-        .and_then(|seat| world.settlement_levels().of(seat.stage()).recruits_above)
-        .ok_or(RaiseRefusal::LevelTooLow)?;
     if seat.is_some_and(|seat| seat.raising().is_some()) {
         return Err(RaiseRefusal::RaisingAlready);
     }
-    let people = seat.map_or(0, |seat| world.population_of(seat));
-    let needed = kept.saturating_add(terms.people);
-    if people < needed {
-        let missing = needed - people;
-        return Err(RaiseRefusal::TooFewPeople { missing });
+    match kept.saturating_add(terms.people).saturating_sub(people) {
+        0 => Ok(terms),
+        missing => Err(RaiseRefusal::TooFewPeople { missing }),
     }
-    Ok(terms)
 }
 
 /// One turn of the units a nation's settlements raise, in settlement ID order. One in the dark waits, like
@@ -130,8 +138,8 @@ pub struct Payroll {
     pub unpaid: Vec<UnitId>,
 }
 
-/// Pay a nation's units out of a stockpile, the first it had first. The one place it is decided, for the
-/// turn and its forecast to agree.
+/// Pay a nation's units out of a stockpile, in ID order. The one place it is decided, for the turn and its
+/// forecast to agree.
 pub fn pay_units(world: &World, nation: NationId, stockpile: &mut ResourceDataStorage) -> Payroll {
     let mut payroll = Payroll::default();
     for (id, unit) in world.units().iter() {
@@ -534,7 +542,7 @@ mod tests {
                 purse.replenish(Resource::Credits, credits);
             });
         };
-        // the first it had comes first; what is too little for it is still there for the next
+        // in ID order: the guard is paid, and what is left is too little for the other
         give(&mut field, 2);
         assert_eq!(field.play_turn(), [], "told once");
         assert_eq!(look(&field, veteran), (true, 2, 2, 2), "and slows down");

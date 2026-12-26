@@ -75,7 +75,7 @@ fn runs_low(power) {
 // A line for each building and settlement going without, with what it asks for.
 fn going_without(view) {
     let rows = [];
-    let buildings = view.buildings + view.outposts;
+    let buildings = view.buildings + view.outposts + view.outbuildings;
     for id in view.power.short {
         let building = buildings.find(|building| building.id == id);
         rows.push(#{ building: id, note: "goes without", change: power_at(view, building, building.level) });
@@ -90,7 +90,7 @@ fn going_without(view) {
 // A line for each works under way that will change what electricity there is.
 fn power_coming(view) {
     let rows = [];
-    for building in view.buildings + view.outposts {
+    for building in view.buildings + view.outposts + view.outbuildings {
         if building.works == () || building.switched_off {
             continue;
         }

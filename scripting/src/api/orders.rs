@@ -79,7 +79,8 @@ pub fn register(engine: &mut Engine) {
         )
         .register_fn(
             "construct_building",
-            // on a tile of the nation's own land: it belongs to the nearest settlement
+            // on a tile of the nation's own land: it belongs to the nearest settlement. Or, for one that
+            // goes with an outpost, on one of its `outbuilding_sites`
             |orders: &mut Orders, template: ImmutableString, tile: Map| -> ScriptResult<()> {
                 orders.push(GameCommand::ConstructBuilding {
                     template: SimulationID::new_abstract_id(&template),
@@ -124,6 +125,27 @@ pub fn register(engine: &mut Engine) {
             |orders: &mut Orders, settlement: INT| -> ScriptResult<()> {
                 orders.push(GameCommand::UpgradeSettlement {
                     settlement: entity_id::<SettlementId>(settlement, "settlement")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "raise_unit",
+            // out of the settlement's `recruits`, for what its template is `raised` for
+            |orders: &mut Orders, settlement: INT, template: ImmutableString| -> ScriptResult<()> {
+                orders.push(GameCommand::RaiseUnit {
+                    settlement: entity_id::<SettlementId>(settlement, "settlement")?,
+                    template: SimulationID::new_abstract_id(&template),
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "disband_unit",
+            // at once, for nothing back
+            |orders: &mut Orders, unit: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::DisbandUnit {
+                    unit: entity_id::<UnitId>(unit, "unit")?,
                 });
                 Ok(())
             },

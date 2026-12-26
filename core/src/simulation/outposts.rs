@@ -354,6 +354,26 @@ pub fn site_refusal(world: &World, nation: NationId, tile: CubeCoords) -> Option
     None
 }
 
+/// The tiles where a nation can place a building of `template`, which goes with an outpost, its price aside:
+/// none for one that goes with none.
+pub fn sites_beside(
+    world: &World,
+    nation: NationId,
+    template: &BuildingTemplate,
+) -> BTreeSet<TileIndex> {
+    let Some(beside) = template.stands_beside() else {
+        return BTreeSet::new();
+    };
+    world
+        .buildings()
+        .iter()
+        .filter(|(_, host)| host.owner() == nation && host.template() == beside)
+        .flat_map(|(_, host)| world.shape().neighbors(host.position()).collect::<Vec<_>>())
+        .filter(|&tile| host_for(world, nation, template, beside, tile).is_ok())
+        .filter_map(|tile| world.tile_index(tile))
+        .collect()
+}
+
 /// The outpost a building of `template` would work with on a tile, the one built first if there are several,
 /// `beside` being the kind it goes with - or why a nation cannot place it there, its price aside.
 ///

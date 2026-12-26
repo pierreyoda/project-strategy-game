@@ -432,7 +432,7 @@ mod tests {
         resources.replenish(Resource::Oil, 7);
         resources.set_income(Resource::Oil, 5);
         let limits = [(Resource::Oil, 10)].into();
-        let mut turn = |resources: &mut ResourceDataStorage| {
+        let turn = |resources: &mut ResourceDataStorage| {
             let mut gained = 0;
             resources.update_with(&limits, &mut |_, income, _| gained = income);
             (gained, resources.quantity_of(Resource::Oil))
