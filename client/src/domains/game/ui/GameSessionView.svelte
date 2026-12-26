@@ -328,6 +328,7 @@
       {@const { index } = game.inHand.details}
       <div class="dock" bind:clientWidth={dockWidth}>
         <SettlementDock
+          seed={game.seed}
           {settlement}
           inHand={game.inHand}
           bind:section={() => game.settlementPage, (page) => game.showSettlementPage(page)}

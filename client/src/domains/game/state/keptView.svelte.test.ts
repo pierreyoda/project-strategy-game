@@ -83,6 +83,7 @@ describe("a hot reload leaves the view as it was", () => {
     game.dispose();
     const again = createActiveGame();
     await again.open();
+    expect(again.seed).toBe(game.seed);
     expect(shown(again)).toStrictEqual(AS_IT_WAS);
     expect(starts.count, "the same game").toBe(1);
   });
@@ -92,6 +93,7 @@ describe("a hot reload leaves the view as it was", () => {
     // the page is gone without letting go of anything
     const again = createActiveGame();
     await again.open();
+    expect(again.seed).toBe(game.seed);
     expect(shown(again)).toStrictEqual(AS_IT_WAS);
     expect(starts.count, "played again").toBe(2);
   });

@@ -1,0 +1,7 @@
+# Local portrait previews and Blender exports
+/cast/
+/fresh/
+/*.png
+/*.glb
+/*.blend
+/*.blend1

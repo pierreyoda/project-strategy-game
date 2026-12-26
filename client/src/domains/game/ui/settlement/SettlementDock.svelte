@@ -13,6 +13,7 @@
   import type { ConceptChain } from "../concepts/chain.svelte";
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
+  import MayorPortrait from "./mayors/MayorPortrait.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
@@ -27,13 +28,13 @@
     { id: "districts", name: "Districts", icon: "district" },
     { id: "balance", name: "Balance", icon: "balance" },
     { id: "people", name: "People", icon: "population" },
-    { id: "mayor", name: "Mayor", icon: "mayor" },
   ] as const satisfies readonly { id: SettlementPage; name: string; icon: IconName }[];
 </script>
 
 <script lang="ts">
   type SettlementDockProps = {
     settlement: SettlementView;
+    seed?: number;
     /** Which of its tiles is in hand. */
     inHand: TileView;
     /** The side of it that is shown. */
@@ -63,6 +64,7 @@
   };
   let {
     settlement,
+    seed = 0,
     inHand,
     section = $bindable("districts"),
     picture,
@@ -83,9 +85,6 @@
   }: SettlementDockProps = $props();
 
   const inHandIndex = $derived(inHand.details.index);
-  // a scenario may have no mayors: then there is no side of theirs to show
-  const sections = $derived(SECTIONS.filter(({ id }) => id !== "mayor" || settlement.mayor !== null));
-
   const electricity = $derived(settlement.balance.total.electricity ?? 0);
   const stored = $derived({ ...settlement.balance.total, electricity: 0 });
   const moves = $derived(Object.values(stored).some((change) => change !== 0));
@@ -121,7 +120,19 @@
 
   <div class="flex min-h-0 grow">
     <nav aria-label="Sections">
-      {#each sections as { id, name, icon } (id)}
+      {#if settlement.mayor}
+        <button
+          type="button"
+          class="portrait"
+          aria-label="Mayor"
+          title={settlement.mayor.name}
+          aria-pressed={section === "mayor"}
+          onclick={() => (section = "mayor")}
+        >
+          <MayorPortrait {seed} id={settlement.id} {tint} />
+        </button>
+      {/if}
+      {#each SECTIONS as { id, name, icon } (id)}
         <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
           <Icon name={icon} size="lg" />
           {name}
@@ -222,6 +233,7 @@
     flex-direction: column;
     width: 72px;
     padding: 8px 0;
+    overflow-y: auto;
     border-right: 1px solid var(--color-line);
     background: var(--color-surface-sunken);
   }
@@ -237,6 +249,11 @@
     letter-spacing: 0.04em;
     text-transform: uppercase;
     cursor: pointer;
+  }
+  nav .portrait {
+    height: 75px;
+    flex: none;
+    padding-bottom: 6px;
   }
   nav button:hover {
     background: var(--color-surface-raised);
