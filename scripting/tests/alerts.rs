@@ -1,0 +1,544 @@
+//! What the player is alerted to: the default alerts script, and what any alerts script may say.
+
+use asterra_core::{
+    game::{
+        ai::NationView,
+        journal::TurnChanges,
+        state::{World, WorldMut},
+    },
+    hex_map::{
+        HexMap, HexMapStorage,
+        coordinates::{CubeCoords, OffsetCoords},
+        shape::RectangularHexMapShape,
+        tile::HexMapTile,
+    },
+    simulation::{
+        buildings::{Building, BuildingLevel, BuildingTemplate},
+        ids::{BuildingId, NationId, SettlementId, SimulationID},
+        nations::Nation,
+        people::rules::PeopleRules,
+        resources::Resource,
+        settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
+    },
+};
+use asterra_scripting::{
+    Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertSubject, AlertsReport,
+    ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource, SettlementPage,
+};
+
+const DEFAULT_ALERTS: &str = include_str!("../../scripts/alerts/default.rhai");
+
+/// People a settlement of these tests houses, and the electricity it draws.
+const HOUSED: u32 = 100;
+const DRAWN: u16 = 2;
+
+fn at(col: i16, row: i16) -> CubeCoords {
+    OffsetCoords::new(col, row).into()
+}
+
+fn on_the_grid(id: &str, levels: &[(u16, u16)]) -> BuildingTemplate {
+    let figures = |amount: u16| [(Resource::Electricity, amount)].into();
+    BuildingTemplate::new(
+        SimulationID::new_abstract_id(id),
+        id.to_string(),
+        None,
+        levels
+            .iter()
+            .map(|&(made, drawn)| BuildingLevel {
+                cost: Default::default(),
+                turns: 1,
+                maintenance: figures(drawn),
+                production: figures(made),
+                housing: 0,
+                outpost: None,
+                sprite: String::new(),
+            })
+            .collect(),
+    )
+}
+
+/// A flat world where a nation has `base` electricity without a plant, and what `set_up` gives it. A plant
+/// makes 5 of it, then 9; a pump draws 1, then 3.
+fn world(base: u16, set_up: impl FnOnce(&mut WorldMut<'_>, NationId)) -> (World, NationId) {
+    let shape = RectangularHexMapShape::new(12, 10);
+    let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+    for coords in shape.coords() {
+        tiles.insert(coords, HexMapTile::from_properties(120));
+    }
+    let mut world = World::new(shape, HexMap::from_tiles(tiles));
+    world.register_building_template(on_the_grid("plant", &[(5, 0), (9, 0)]));
+    world.register_building_template(on_the_grid("pump", &[(0, 1), (0, 3)]));
+    world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+        housing: HOUSED,
+        power_demand: DRAWN,
+        ..SettlementLevels::default()
+            .of(SettlementStage::Foothold)
+            .clone()
+    }]));
+    world.set_people_rules(PeopleRules {
+        growth: 10,
+        leaving: 5,
+        fewest: 1,
+        ..PeopleRules::default()
+    });
+    let nation = world.register_nation(Nation::new(
+        SimulationID::new_abstract_id("player"),
+        "Player".to_string(),
+    ));
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(&mut world, &mut changes);
+    gate.nation_mut(nation).unwrap().set_power_supply(base);
+    set_up(&mut gate, nation);
+    (world, nation)
+}
+
+fn settle(gate: &mut WorldMut<'_>, nation: NationId, col: i16, people: u32) -> SettlementId {
+    let id = gate.insert_settlement(Settlement::found(format!("Town {col}"), nation, at(col, 5)));
+    gate.set_population(id, people);
+    id
+}
+
+/// A building of `template`'s at `level`, the next one under way when `turns` are left to it.
+fn build(
+    gate: &mut WorldMut<'_>,
+    nation: NationId,
+    settlement: SettlementId,
+    template: &str,
+    level: u8,
+    turns: Option<u16>,
+) -> BuildingId {
+    let first = if level == 0 { turns.unwrap() } else { 1 };
+    let mut building = Building::order(
+        SimulationID::new_abstract_id(template),
+        nation,
+        settlement,
+        at(3, 3),
+        first,
+    );
+    for reached in 0..level {
+        assert!(building.advance_works());
+        if reached + 1 < level {
+            building.start_upgrade(1);
+        } else if let Some(turns) = turns {
+            building.start_upgrade(turns);
+        }
+    }
+    gate.insert_building(building)
+}
+
+fn script(name: &str, source: &str) -> ScriptSource {
+    ScriptSource {
+        name: name.to_string(),
+        kind: ScriptKind::Alerts,
+        source: source.to_string(),
+    }
+}
+
+fn raised_by(sources: &[ScriptSource], (world, nation): &(World, NationId)) -> AlertsReport {
+    ScriptEngine::load(sources)
+        .expect("the scripts load")
+        .into_alerts()
+        .raise(&NationView::new(world, *nation))
+}
+
+/// What the default script raises, which never fails.
+fn alerts(world: &(World, NationId)) -> Vec<Alert> {
+    let report = raised_by(&[script("default", DEFAULT_ALERTS)], world);
+    assert_eq!(report.log, Vec::<String>::new());
+    report.alerts
+}
+
+/// The level and the title of each alert.
+fn titles(world: &(World, NationId)) -> Vec<(AlertLevel, String)> {
+    let alerts = alerts(world).into_iter();
+    alerts.map(|alert| (alert.level, alert.title)).collect()
+}
+
+fn low() -> (AlertLevel, String) {
+    (AlertLevel::Warning, "Electricity is low".to_string())
+}
+
+fn none_left() -> (AlertLevel, String) {
+    (AlertLevel::Critical, "No more electricity".to_string())
+}
+
+/// `raise` alone in a script, on a nation that has nothing: what it raised, and the errors it made.
+fn raise(alert: &str) -> AlertsReport {
+    let source = format!("fn alerts(view, alerts) {{ alerts.raise({alert}); }}");
+    raised_by(&[script("probe", &source)], &world(0, |_, _| {}))
+}
+
+#[test]
+fn test_a_nation_with_nothing_has_nothing_to_be_alerted_to() {
+    assert_eq!(alerts(&world(0, |_, _| {})), []);
+}
+
+#[test]
+fn test_electricity_is_low_with_one_left_or_less() {
+    let with = |base| {
+        titles(&world(base, |gate, nation| {
+            settle(gate, nation, 3, 10);
+        }))
+    };
+    assert_eq!(with(DRAWN + 2), []);
+    assert_eq!(with(DRAWN + 1), [low()]);
+    assert_eq!(with(DRAWN), [low()], "all of it used, and nothing short");
+    assert_eq!(with(DRAWN - 1), [none_left()], "never both");
+}
+
+#[test]
+fn test_electricity_is_low_with_less_than_a_tenth_left() {
+    // 2 left either way, which is more than the one that is low whatever is made
+    let with = |settlements: i16| {
+        titles(&world(DRAWN * settlements as u16 + 2, |gate, nation| {
+            for col in 0..settlements {
+                settle(gate, nation, col, 10);
+            }
+        }))
+    };
+    assert_eq!(with(9), [], "2 of 20");
+    assert_eq!(with(10), [low()], "2 of 22");
+}
+
+#[test]
+fn test_electricity_is_low_when_what_is_being_built_will_take_it_all() {
+    let with = |base| {
+        world(base, |gate, nation| {
+            let town = settle(gate, nation, 3, 10);
+            build(gate, nation, town, "pump", 1, Some(4));
+        })
+    };
+    // 3 drawn now, and 2 more once the pump is raised
+    assert_eq!(titles(&with(5)), []);
+    let alerts = alerts(&with(4));
+    let [alert] = alerts.as_slice() else {
+        panic!("one alert, got {alerts:?}");
+    };
+    assert_eq!(alert.title, "Electricity is low");
+    assert_eq!(alert.figure.as_deref(), Some("1 to spare"));
+    assert_eq!(
+        alert.text.as_deref(),
+        Some("4 made each turn, 3 drawn. What is being built will take more than is left.")
+    );
+}
+
+#[test]
+fn test_low_electricity_tells_what_is_coming() {
+    let (mut plant, mut pump) = (None, None);
+    let world = world(4, |gate, nation| {
+        let town = settle(gate, nation, 3, 10);
+        plant = Some(build(gate, nation, town, "plant", 0, Some(2)));
+        pump = Some(build(gate, nation, town, "pump", 1, Some(1)));
+        // off, it stays off once it is raised
+        let off = build(gate, nation, town, "pump", 1, Some(1));
+        gate.building_mut(off).unwrap().switch(false);
+    });
+    let row = |building: Option<BuildingId>, note: &str, change| AlertRow {
+        subject: AlertSubject::Building(building.unwrap()),
+        note: Some(note.to_string()),
+        figure: Some(AlertFigure::Change(change)),
+    };
+    assert_eq!(
+        alerts(&world),
+        [Alert {
+            id: "default/electricity".to_string(),
+            level: AlertLevel::Warning,
+            icon: "electricity".to_string(),
+            title: "Electricity is low".to_string(),
+            figure: Some("1 to spare".to_string()),
+            text: Some(
+                "4 made each turn, 3 drawn. Another building may leave some without.".to_string()
+            ),
+            rows: vec![row(plant, "in 2 turns", 5), row(pump, "next turn", -2)],
+            opens: vec![AlertPlace::Panel(AlertPanel::Electricity)],
+        }]
+    );
+}
+
+#[test]
+fn test_no_more_electricity_tells_what_goes_without() {
+    let mut pumps = Vec::new();
+    let world = world(3, |gate, nation| {
+        let town = settle(gate, nation, 3, 10);
+        for level in [1, 2, 1] {
+            pumps.push(build(gate, nation, town, "pump", level, None));
+        }
+    });
+    let alerts = alerts(&world);
+    let [alert] = alerts.as_slice() else {
+        panic!("one alert, got {alerts:?}");
+    };
+    assert_eq!(
+        alert.id, "default/electricity",
+        "the one it takes the place of"
+    );
+    assert_eq!(alert.level, AlertLevel::Critical);
+    assert_eq!(alert.figure.as_deref(), Some("4 short"));
+    let without = |pump: BuildingId, draw| AlertRow {
+        subject: AlertSubject::Building(pump),
+        note: Some("goes without".to_string()),
+        figure: Some(AlertFigure::Change(draw)),
+    };
+    assert_eq!(alert.rows, [without(pumps[1], -3), without(pumps[2], -1)]);
+}
+
+#[test]
+fn test_a_settlement_in_the_dark_does_not_keep_the_turn_from_ending() {
+    let mut town = None;
+    let world = world(1, |gate, nation| {
+        town = Some(settle(gate, nation, 3, 10));
+    });
+    let alerts = alerts(&world);
+    let [alert] = alerts.as_slice() else {
+        panic!("one alert, got {alerts:?}");
+    };
+    assert_eq!(alert.level, AlertLevel::Critical);
+    assert!(!alert.text.as_ref().unwrap().contains("turn can't end"));
+    assert_eq!(
+        alert.rows,
+        [AlertRow {
+            subject: AlertSubject::Settlement(town.unwrap()),
+            note: Some("in the dark".to_string()),
+            figure: Some(AlertFigure::Change(-i64::from(DRAWN))),
+        }]
+    );
+}
+
+#[test]
+fn test_population_is_full_once_every_home_is_taken() {
+    let mut full = Vec::new();
+    let world = world(50, |gate, nation| {
+        settle(gate, nation, 1, HOUSED - 1);
+        full.push((settle(gate, nation, 4, HOUSED), HOUSED));
+        // more of them than it houses
+        full.push((settle(gate, nation, 7, HOUSED + 5), HOUSED + 5));
+        settle(gate, nation, 10, 0);
+    });
+    assert_eq!(
+        alerts(&world),
+        [Alert {
+            id: "default/population_full".to_string(),
+            level: AlertLevel::Warning,
+            icon: "population".to_string(),
+            title: "Population full".to_string(),
+            figure: Some("2 settlements".to_string()),
+            text: Some("Nobody more can move in: every home is taken.".to_string()),
+            rows: full
+                .iter()
+                .map(|&(town, people)| AlertRow {
+                    subject: AlertSubject::Settlement(town),
+                    note: None,
+                    figure: Some(AlertFigure::Amount {
+                        value: i64::from(people),
+                        of: Some(i64::from(HOUSED)),
+                    }),
+                })
+                .collect(),
+            opens: full
+                .iter()
+                .map(|&(settlement, _)| AlertPlace::Settlement {
+                    settlement,
+                    page: SettlementPage::People,
+                })
+                .collect(),
+        }]
+    );
+}
+
+#[test]
+fn test_an_alert_may_say_no_more_than_what_it_is() {
+    let report = raise(r#"#{ id: "idle", level: "notice", icon: "movement", title: "Idle" }"#);
+    assert_eq!(report.log, Vec::<String>::new());
+    assert_eq!(
+        report.alerts,
+        [Alert {
+            id: "probe/idle".to_string(),
+            level: AlertLevel::Notice,
+            icon: "movement".to_string(),
+            title: "Idle".to_string(),
+            figure: None,
+            text: None,
+            rows: vec![],
+            opens: vec![],
+        }]
+    );
+}
+
+#[test]
+fn test_an_alert_written_wrong_is_refused_with_why() {
+    let with = |fields: &str| {
+        format!(r#"#{{ id: "odd", level: "notice", icon: "x", title: "Odd", {fields} }}"#)
+    };
+    for (alert, reason) in [
+        (r#"#{ level: "notice" }"#.to_string(), "an alert needs `id`"),
+        (r#"#{ id: "odd" }"#.to_string(), "alert `odd` needs `level`"),
+        (
+            r#"#{ id: "odd", level: "urgent", icon: "x", title: "Odd" }"#.to_string(),
+            "alert `odd` has no level `urgent`; it takes critical, warning, notice",
+        ),
+        (
+            with("colour: 3"),
+            "alert `odd` has no `colour`; it takes id",
+        ),
+        (with("rows: 3"), "alert `odd`'s `rows` must be a list"),
+        (
+            with("rows: [#{ value: 3 }]"),
+            "a row of alert `odd` takes one of `settlement`, `building` and `label`",
+        ),
+        (
+            with(r#"rows: [#{ label: "A", building: 1 }]"#),
+            "a row of alert `odd` takes one of `settlement`, `building` and `label`",
+        ),
+        (
+            with(r#"rows: [#{ label: "A", value: 3, change: 1 }]"#),
+            "a row of alert `odd` takes a `value`",
+        ),
+        (
+            with("rows: [#{ settlement: -1 }]"),
+            "-1 is not a settlement ID",
+        ),
+        (
+            with(r#"opens: [#{ panel: "attic" }]"#),
+            "a place alert `odd` opens has no panel `attic`; it takes electricity",
+        ),
+        (
+            with(r#"opens: [#{ settlement: 1, page: "attic" }]"#),
+            "a place alert `odd` opens has no page `attic`; it takes districts, balance, people",
+        ),
+        (
+            with("opens: [#{ settlement: 1 }]"),
+            "a place alert `odd` opens is a `panel`, or a `settlement` and its `page`",
+        ),
+    ] {
+        let report = raise(&alert);
+        assert_eq!(report.alerts, [], "{alert}");
+        let [line] = report.log.as_slice() else {
+            panic!("{alert}: one error, got {:?}", report.log);
+        };
+        assert!(line.starts_with("script `probe` failed: "), "{line}");
+        assert!(line.contains(reason), "{line}\nrather than\n{reason}");
+    }
+}
+
+#[test]
+fn test_a_script_that_fails_takes_nothing_down_with_it() {
+    let notice =
+        |id: &str| format!(r#"#{{ id: "{id}", level: "notice", icon: "x", title: "{id}" }}"#);
+    let failing = format!(
+        r#"fn alerts(view, alerts) {{
+            print(`${{view.settlements.len()}} settlements`);
+            alerts.raise({a});
+            alerts.raise({a});
+            alerts.raise({b});
+        }}"#,
+        a = notice("a"),
+        b = notice("b")
+    );
+    let other = format!(
+        "fn alerts(view, alerts) {{ alerts.raise({}); }}",
+        notice("a")
+    );
+    let report = raised_by(
+        &[script("failing", &failing), script("other", &other)],
+        &world(0, |_, _| {}),
+    );
+    let ids: Vec<&str> = report
+        .alerts
+        .iter()
+        .map(|alert| alert.id.as_str())
+        .collect();
+    assert_eq!(ids, ["failing/a", "other/a"], "each by the script it is of");
+    assert_eq!(report.log[0], "failing: 0 settlements");
+    assert!(
+        report.log[1].contains("alert `a` is raised twice"),
+        "{:?}",
+        report.log
+    );
+    assert_eq!(report.log.len(), 2);
+}
+
+#[test]
+fn test_a_script_that_never_ends_is_stopped_once_and_for_all() {
+    let endless = r#"fn alerts(view, alerts) {
+        alerts.raise(#{ id: "a", level: "notice", icon: "x", title: "A" });
+        loop {}
+    }"#;
+    let limits = ScriptLimits {
+        runaway_operations: 10_000,
+    };
+    let scripts = ScriptEngine::load_with(
+        &[
+            script("endless", endless),
+            script("default", DEFAULT_ALERTS),
+        ],
+        limits,
+    )
+    .unwrap()
+    .into_alerts();
+    let (world, nation) = world(DRAWN, |gate, nation| {
+        settle(gate, nation, 3, 10);
+    });
+    let view = NationView::new(&world, nation);
+
+    let report = scripts.raise(&view);
+    let ids: Vec<&str> = report
+        .alerts
+        .iter()
+        .map(|alert| alert.id.as_str())
+        .collect();
+    assert_eq!(ids, ["endless/a", "default/electricity"]);
+    assert_eq!(report.log.len(), 1, "{:?}", report.log);
+    assert!(report.log[0].contains("endless loop"), "{:?}", report.log);
+
+    let report = scripts.raise(&view);
+    assert_eq!(report.log, Vec::<String>::new(), "it is not run again");
+    assert_eq!(report.alerts.len(), 1);
+}
+
+#[test]
+fn test_an_alerts_script_is_not_shown_the_map() {
+    for asked in [
+        "view.terrain(offset(1, 1))",
+        "view.visibility(offset(1, 1))",
+        "view.vegetation(offset(1, 1))",
+        "view.owner(offset(1, 1))",
+        "view.supplied(offset(1, 1))",
+        "view.entry_cost(offset(1, 1))",
+        "view.supply",
+        "view.territory",
+        "view.outpost_sites",
+        "view.reachable(0)",
+        "view.path_to(0, offset(1, 1))",
+    ] {
+        let source = format!("fn alerts(view, alerts) {{ let asked = {asked}; }}");
+        let report = raised_by(&[script("probe", &source)], &world(0, |_, _| {}));
+        assert!(
+            report.log.len() == 1 && report.log[0].contains("is not shown the map"),
+            "{asked}: {:?}",
+            report.log
+        );
+    }
+}
+
+#[test]
+fn test_alerts_scripts_are_told_apart_by_their_names() {
+    let idle = "fn alerts(view, alerts) {}";
+    assert!(ScriptEngine::load(&[script("a", idle), script("b", idle)]).is_ok());
+    let Err(error) = ScriptEngine::load(&[script("a", idle), script("a", idle)]) else {
+        panic!("two scripts of a name must be refused");
+    };
+    assert_eq!(
+        error,
+        ScriptError::Duplicate {
+            script: "a".to_string(),
+            kind: ScriptKind::Alerts,
+        }
+    );
+    assert_eq!(error.to_string(), "two alerts scripts are named `a`");
+    let Err(ScriptError::MissingHook { hook, .. }) =
+        ScriptEngine::load(&[script("a", "fn alerts(view) {}")])
+    else {
+        panic!("an alerts script must declare its hook");
+    };
+    assert_eq!(hook, "alerts(view, alerts)");
+}

@@ -2,6 +2,7 @@ import { TerrainKind } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
 import { RESOURCES } from "../resources";
 import {
+  type AlertMeta,
   type BuildingLevelMeta,
   type DistrictOffer,
   type GridMeta,
@@ -97,6 +98,8 @@ const meta: ProjectionMeta = {
     { id: "plant", type: "plant", deposit: null, levels: [level({ metals: 50 }, 2, { electricity: 3 })] },
   ],
   unitTemplates: [{ type: "infantry", movement: 2, sight: 2, companies: 4 }],
+  alerts: [],
+  alertsLog: [],
 };
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */
@@ -178,6 +181,8 @@ export type TestViewer = {
   settlements?: SettlementMeta[];
   /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
   outposts?: OutpostsMeta;
+  alerts?: AlertMeta[];
+  alertsLog?: string[];
 };
 
 /**
@@ -187,7 +192,7 @@ export type TestViewer = {
  */
 export const snapshotOf = (
   columns: number,
-  { districtOffers = [], grid = NO_GRID, settlements = [], outposts }: TestViewer,
+  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, alerts = [], alertsLog = [] }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
   const posted = tiles.flatMap((tile, index) => (tile.unit ? [{ index, owner: tile.owner ?? NOBODY }] : []));
@@ -200,6 +205,8 @@ export const snapshotOf = (
       nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers, grid, outposts: outposts ?? NO_OUTPOSTS }],
       settlements,
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
+      alerts,
+      alertsLog,
     },
     columns,
     rows: tiles.length / columns,

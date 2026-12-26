@@ -33,7 +33,7 @@ use asterra_core::{
 
 use super::{ScriptResult, common::resource_name, coords, entity_id};
 
-/// What one nation knows, taken at the start of its `plan`.
+/// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
 /// Owned rather than a borrow of `NationView`, because a value a script holds has to be `'static`;
 /// and only ever built from a `NationView`, so it cannot know more than the nation does. A shared
@@ -46,37 +46,20 @@ struct Knowledge {
     turn: INT,
     nation: NationId,
     shape: RectangularHexMapShape,
-    /// Per tile, row-major.
-    visibility: Vec<TileVisibility>,
-    /// Per tile, row-major; `None` where the nation has never looked.
-    terrain: Vec<Option<TerrainKind>>,
-    /// Per tile, row-major; `None` where the nation has never looked.
-    vegetation: Vec<Option<Vegetation>>,
-    /// Per tile, row-major: whose land it is, as far as the nation knows.
-    owners: Vec<Option<NationId>>,
-    /// Per tile, row-major: whether the nation's supply reaches it.
-    supplied: Vec<bool>,
+    /// The map as it knows it; `None` for a script that is not shown it.
+    ground: Option<Ground>,
     /// Every unit of the nation: a controller plays a whole nation, for now. One playing only part
     /// of a human nation will be shown the units in its charge, and its orders for any other
     /// refused by the host.
     units: Vec<OwnUnit>,
     settlements: Vec<OwnSettlement>,
     foreign_units: Vec<ForeignUnit>,
-    /// Where each unit that can still move can get to, by the rules its order will be judged by.
-    ///
-    /// Computed up front, since nothing is left to compute it from once the view is handed over;
-    /// and only for the units that have somewhere to go.
-    reachable: BTreeMap<UnitId, Reachable>,
-    /// The tiles the nation owns.
-    territory: Vec<CubeCoords>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
     /// Its own buildings, its works under way included, but for its outposts.
     buildings: Vec<OwnBuilding>,
     /// Its outposts, likewise.
     outposts: Vec<OwnBuilding>,
-    /// The tiles it can place an outpost on, by the rules its order will be judged by.
-    outpost_sites: Vec<CubeCoords>,
     /// What its next outpost costs on top of its template's price; `None` when it cannot have one.
     outpost_surcharge: Option<ConstructionCosts>,
     /// The game's building templates: its rules, every nation's to know. Those of outposts apart.
@@ -91,6 +74,61 @@ struct Knowledge {
     income: BTreeMap<Resource, i32>,
     /// What its electricity comes to next turn, which is no stockpile and no part of `income`.
     power: Grid,
+}
+
+/// What a nation knows tile by tile, which takes walking the whole map to gather.
+#[derive(Debug)]
+struct Ground {
+    /// Per tile, row-major.
+    visibility: Vec<TileVisibility>,
+    /// Per tile, row-major; `None` where the nation has never looked.
+    terrain: Vec<Option<TerrainKind>>,
+    /// Per tile, row-major; `None` where the nation has never looked.
+    vegetation: Vec<Option<Vegetation>>,
+    /// Per tile, row-major: whose land it is, as far as the nation knows.
+    owners: Vec<Option<NationId>>,
+    /// Per tile, row-major: whether the nation's supply reaches it.
+    supplied: Vec<bool>,
+    /// Where each unit that can still move can get to, by the rules its order will be judged by.
+    ///
+    /// Computed up front, since nothing is left to compute it from once the view is handed over;
+    /// and only for the units that have somewhere to go.
+    reachable: BTreeMap<UnitId, Reachable>,
+    /// The tiles the nation owns.
+    territory: Vec<CubeCoords>,
+    /// The tiles it can place an outpost on, by the rules its order will be judged by.
+    outpost_sites: Vec<CubeCoords>,
+}
+
+impl Ground {
+    fn new(view: &NationView<'_>) -> Self {
+        let shape = view.shape();
+        let (visibility, terrain) = shape
+            .coords()
+            .map(|coords| (view.visibility(coords), view.terrain(coords)))
+            .unzip();
+        Self {
+            visibility,
+            terrain,
+            vegetation: shape
+                .coords()
+                .map(|coords| view.vegetation(coords))
+                .collect(),
+            owners: shape.coords().map(|coords| view.owner(coords)).collect(),
+            supplied: shape.coords().map(|coords| view.supplied(coords)).collect(),
+            reachable: view
+                .own_units()
+                .filter(|(_, unit)| unit.movement_left() > 0)
+                .filter_map(|(id, _)| Some((id, view.reachable(id)?)))
+                .collect(),
+            territory: view.territory().collect(),
+            // supply first: it leaves few tiles to look into
+            outpost_sites: shape
+                .coords()
+                .filter(|&coords| view.supplied(coords) && view.takes_outpost(coords))
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -172,23 +210,19 @@ struct ForeignUnit {
 }
 
 impl ScriptView {
+    /// Everything the nation knows, for a script that plays for it.
     pub fn new(view: &NationView<'_>) -> Self {
+        Self::with(view, Some(Ground::new(view)))
+    }
+
+    /// What the nation has, without the map: for a script that runs after every order, which gathering
+    /// what is known of each tile would slow down for nothing.
+    pub fn without_ground(view: &NationView<'_>) -> Self {
+        Self::with(view, None)
+    }
+
+    fn with(view: &NationView<'_>, ground: Option<Ground>) -> Self {
         let shape = view.shape();
-        let (visibility, terrain) = shape
-            .coords()
-            .map(|coords| (view.visibility(coords), view.terrain(coords)))
-            .unzip();
-        let vegetation = shape
-            .coords()
-            .map(|coords| view.vegetation(coords))
-            .collect();
-        let owners = shape.coords().map(|coords| view.owner(coords)).collect();
-        let supplied = shape.coords().map(|coords| view.supplied(coords)).collect();
-        // supply first: it leaves few tiles to look into
-        let outpost_sites = shape
-            .coords()
-            .filter(|&coords| view.supplied(coords) && view.takes_outpost(coords))
-            .collect();
         let units: Vec<OwnUnit> = view
             .own_units()
             .map(|(id, unit)| OwnUnit {
@@ -198,11 +232,6 @@ impl ScriptView {
                 movement_left: unit.movement_left(),
                 strength: unit.strength(),
             })
-            .collect();
-        let reachable = units
-            .iter()
-            .filter(|unit| unit.movement_left > 0)
-            .filter_map(|unit| Some((unit.id, view.reachable(unit.id)?)))
             .collect();
         let mut forecast = view.forecast();
         let mut outlooks: BTreeMap<SettlementId, Outlook> = std::mem::take(&mut forecast.people)
@@ -323,20 +352,13 @@ impl ScriptView {
             turn: INT::from(view.turn()),
             nation: view.nation(),
             shape,
-            visibility,
-            terrain,
-            vegetation,
-            owners,
-            supplied,
+            ground,
             units,
             settlements,
             foreign_units,
-            reachable,
-            territory: view.territory().collect(),
             deposits,
             buildings,
             outposts,
-            outpost_sites,
             outpost_surcharge: view.outpost_surcharge().ok(),
             templates: templates_of(false),
             outpost_templates: templates_of(true),
@@ -365,17 +387,32 @@ impl Knowledge {
         OffsetCoords::new((index % columns) as i16, (index / columns) as i16).into()
     }
 
-    fn visibility(&self, coords: CubeCoords) -> TileVisibility {
-        self.index(coords)
-            .map_or(TileVisibility::Unexplored, |index| self.visibility[index])
+    /// The map, or why there is none to ask about.
+    fn ground(&self) -> ScriptResult<&Ground> {
+        self.ground.as_ref().ok_or_else(|| {
+            "an alerts script is not shown the map: what is on a tile, supply, land and where units \
+             can go are for an AI script to ask"
+                .into()
+        })
     }
 
-    fn terrain(&self, coords: CubeCoords) -> Option<TerrainKind> {
-        self.index(coords).and_then(|index| self.terrain[index])
+    fn visibility(&self, coords: CubeCoords) -> ScriptResult<TileVisibility> {
+        let ground = self.ground()?;
+        Ok(self
+            .index(coords)
+            .map_or(TileVisibility::Unexplored, |index| ground.visibility[index]))
     }
 
-    fn vegetation(&self, coords: CubeCoords) -> Option<Vegetation> {
-        self.index(coords).and_then(|index| self.vegetation[index])
+    fn terrain(&self, coords: CubeCoords) -> ScriptResult<Option<TerrainKind>> {
+        let ground = self.ground()?;
+        Ok(self.index(coords).and_then(|index| ground.terrain[index]))
+    }
+
+    fn vegetation(&self, coords: CubeCoords) -> ScriptResult<Option<Vegetation>> {
+        let ground = self.ground()?;
+        Ok(self
+            .index(coords)
+            .and_then(|index| ground.vegetation[index]))
     }
 }
 
@@ -410,7 +447,7 @@ pub fn register(engine: &mut Engine) {
         .register_fn(
             "visibility",
             |view: &mut ScriptView, at: Map| -> ScriptResult<ImmutableString> {
-                let name = match view.0.visibility(coords::from_map(&at)?) {
+                let name = match view.0.visibility(coords::from_map(&at)?)? {
                     TileVisibility::Unexplored => "unexplored",
                     TileVisibility::Fogged => "fogged",
                     TileVisibility::Visible => "visible",
@@ -421,21 +458,22 @@ pub fn register(engine: &mut Engine) {
         .register_fn(
             "terrain",
             |view: &mut ScriptView, at: Map| -> ScriptResult<ImmutableString> {
-                Ok(terrain_name(view.0.terrain(coords::from_map(&at)?)).into())
+                Ok(terrain_name(view.0.terrain(coords::from_map(&at)?)?).into())
             },
         )
         .register_fn(
             "vegetation",
             |view: &mut ScriptView, at: Map| -> ScriptResult<ImmutableString> {
-                Ok(vegetation_name(view.0.vegetation(coords::from_map(&at)?)).into())
+                Ok(vegetation_name(view.0.vegetation(coords::from_map(&at)?)?).into())
             },
         )
         .register_fn(
             "owner",
             // whose land it is: `()` for nobody's, and for a tile it has not explored
             |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
+                let ground = view.0.ground()?;
                 let index = view.0.index(coords::from_map(&at)?);
-                let owner = index.and_then(|index| view.0.owners[index]);
+                let owner = index.and_then(|index| ground.owners[index]);
                 Ok(owner.map_or(Dynamic::UNIT, |owner| id(owner).into()))
             },
         )
@@ -443,16 +481,17 @@ pub fn register(engine: &mut Engine) {
             "supplied",
             // whether the nation's supply reaches it
             |view: &mut ScriptView, at: Map| -> ScriptResult<bool> {
+                let ground = view.0.ground()?;
                 let index = view.0.index(coords::from_map(&at)?);
-                Ok(index.is_some_and(|index| view.0.supplied[index]))
+                Ok(index.is_some_and(|index| ground.supplied[index]))
             },
         )
-        .register_get("supply", |view: &mut ScriptView| -> Array {
-            let supplied = view.0.supplied.iter().enumerate();
-            supplied
+        .register_get("supply", |view: &mut ScriptView| -> ScriptResult<Array> {
+            let supplied = view.0.ground()?.supplied.iter().enumerate();
+            Ok(supplied
                 .filter(|&(_, &supplied)| supplied)
                 .map(|(index, _)| tile(view.0.coords(index as TileIndex)))
-                .collect()
+                .collect())
         })
         .register_fn(
             "entry_cost",
@@ -460,7 +499,7 @@ pub fn register(engine: &mut Engine) {
             // and for a tile it has not explored
             |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
                 let at = coords::from_map(&at)?;
-                let ground = view.0.terrain(at).zip(view.0.vegetation(at));
+                let ground = view.0.terrain(at)?.zip(view.0.vegetation(at)?);
                 Ok(ground
                     .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
                     .filter(|&cost| cost != movement::IMPASSABLE)
@@ -485,7 +524,7 @@ pub fn register(engine: &mut Engine) {
             "reachable",
             |view: &mut ScriptView, unit: INT| -> ScriptResult<Array> {
                 let unit = entity_id::<UnitId>(unit, "unit")?;
-                let Some(reachable) = view.0.reachable.get(&unit) else {
+                let Some(reachable) = view.0.ground()?.reachable.get(&unit) else {
                     // not this nation's unit, or one that cannot move this turn
                     return Ok(Array::new());
                 };
@@ -510,6 +549,7 @@ pub fn register(engine: &mut Engine) {
                 let to = coords::from_map(&to)?;
                 let path = view
                     .0
+                    .ground()?
                     .reachable
                     .get(&unit)
                     .and_then(|reachable| reachable.path_to(view.0.index(to)? as TileIndex));
@@ -523,9 +563,13 @@ pub fn register(engine: &mut Engine) {
             },
         )
         // the economy: what the nation owns, holds and may build
-        .register_get("territory", |view: &mut ScriptView| -> Array {
-            view.0.territory.iter().copied().map(tile).collect()
-        })
+        .register_get(
+            "territory",
+            |view: &mut ScriptView| -> ScriptResult<Array> {
+                let territory = &view.0.ground()?.territory;
+                Ok(territory.iter().copied().map(tile).collect())
+            },
+        )
         .register_fn(
             "deposit",
             // the deposit on a tile it has explored, `()` on any other
@@ -571,9 +615,13 @@ pub fn register(engine: &mut Engine) {
                 .map(TemplateData::to_dynamic)
                 .collect()
         })
-        .register_get("outpost_sites", |view: &mut ScriptView| -> Array {
-            view.0.outpost_sites.iter().copied().map(tile).collect()
-        })
+        .register_get(
+            "outpost_sites",
+            |view: &mut ScriptView| -> ScriptResult<Array> {
+                let sites = &view.0.ground()?.outpost_sites;
+                Ok(sites.iter().copied().map(tile).collect())
+            },
+        )
         .register_get("outpost_surcharge", |view: &mut ScriptView| -> Dynamic {
             let surcharge = view.0.outpost_surcharge.as_ref();
             surcharge.map_or(Dynamic::UNIT, amounts)
@@ -599,7 +647,8 @@ pub fn register(engine: &mut Engine) {
                 })
                 .collect()
         })
-        // its electricity next turn: `coming` is what its works under way add to the balance once done
+        // its electricity next turn: `coming` is what its works under way add to the balance once done,
+        // `short` the buildings and `dark` the settlements there is not enough for, by ID
         .register_get("power", |view: &mut ScriptView| -> Map {
             let grid = &view.0.power;
             let mut power = Map::new();
@@ -607,6 +656,8 @@ pub fn register(engine: &mut Engine) {
             power.insert("demand".into(), INT::from(grid.demand).into());
             power.insert("balance".into(), grid.balance().into());
             power.insert("coming".into(), INT::from(grid.coming).into());
+            power.insert("short".into(), ids(&grid.short));
+            power.insert("dark".into(), ids(&grid.dark));
             power
         });
 }
@@ -815,6 +866,10 @@ fn strength(strength: Strength) -> Dynamic {
 
 fn id(id: impl EntityIndex) -> INT {
     id.index() as INT
+}
+
+fn ids(of: &[impl EntityIndex]) -> Dynamic {
+    Dynamic::from_array(of.iter().map(|&of| id(of).into()).collect())
 }
 
 fn tile(coords: CubeCoords) -> Dynamic {

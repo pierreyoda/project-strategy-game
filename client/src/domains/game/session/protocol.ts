@@ -26,9 +26,9 @@ export type NewGameSettings = {
   /** Share of the map covered by the seas, from 0 to 1. Defaults to 0.575 in the bridge. */
   oceanCoverage?: number;
   /**
-   * The scripts the game runs: one scenario, which a game cannot start without, and at most one AI
-   * script. For now the AI script plays every nation but the local player's - the stub does without
-   * one - and nothing yet hands part of the player's nation to a script.
+   * The scripts the game runs: one scenario, which a game cannot start without, at most one AI script,
+   * and any number of alerts scripts. For now the AI script plays every nation but the local player's -
+   * the stub does without one - and nothing yet hands part of the player's nation to a script.
    */
   scripts: readonly ScriptSource[];
 };
@@ -38,7 +38,7 @@ export type ScriptSource = {
   /** What the script is called in errors and in the turn log. */
   name: string;
   /** Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. */
-  kind: "ai" | "scenario";
+  kind: "ai" | "scenario" | "alerts";
   source: string;
 };
 
@@ -347,7 +347,53 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** What there is to alert the viewer to, in the order its scripts raised them. */
+  alerts: AlertMeta[];
+  /** What the alerts scripts printed, and the errors they stopped on. */
+  alertsLog: string[];
 };
+
+/** How pressing an alert is, like `AlertLevel` in the `scripting` crate. */
+export type AlertLevel = "critical" | "warning" | "notice";
+
+/** Something worth the player's attention, like `AlertWire` in the `wasm_bridge` crate. */
+export type AlertMeta = {
+  /** The same from one projection to the next for as long as it is raised, and no other alert's. */
+  id: string;
+  level: AlertLevel;
+  /** One of `icons`, if its script spelled it right. */
+  icon: string;
+  title: string;
+  /** The gist of it in figures. */
+  figure: string | null;
+  text: string | null;
+  rows: AlertRow[];
+  /** Where it leads, one after the other. */
+  opens: AlertPlace[];
+};
+
+/** A line of an alert's details, like `AlertRowWire` in the `wasm_bridge` crate. */
+export type AlertRow = {
+  subject:
+    | { type: "settlement"; settlement: number }
+    | { type: "building"; building: number }
+    | { type: "text"; text: string };
+  /** What there is to add to its name. */
+  note: string | null;
+  figure: AlertFigure | null;
+};
+
+export type AlertFigure = { type: "amount"; value: number; of: number | null } | { type: "change"; change: number };
+
+/** Where an alert leads, like `AlertPlaceWire` in the `wasm_bridge` crate. */
+export type AlertPlace =
+  { type: "panel"; panel: AlertPanel } | { type: "settlement"; settlement: number; page: SettlementPage };
+
+/** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
+export type AlertPanel = "electricity";
+
+/** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
+export type SettlementPage = "districts" | "balance" | "people";
 
 /** Quantities of resources, by name: a cost, an upkeep, an output. */
 export type ResourceAmounts = Partial<Record<Resource, number>>;

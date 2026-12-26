@@ -6,10 +6,18 @@
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
   import { formatQuantity } from "../resources";
-  import { type GameEvent, NO_NATION, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
+  import {
+    type GameEvent,
+    NO_NATION,
+    type SettlementPage,
+    TURN_PHASE_NAMES,
+    TileVisibility,
+  } from "../session/protocol";
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
+  import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { type TileView, tileDetailsOf } from "../state/tileDetails";
+  import AlertRow from "./alerts/AlertRow.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
@@ -130,6 +138,8 @@
         return `The turn cannot end: ${entry.refusal.message}.`;
       case "turnCancelled":
         return "The turn was interrupted.";
+      case "alertsScript":
+        return entry.message;
     }
   };
 </script>
@@ -165,12 +175,28 @@
   };
 
   /** Open a settlement in the dock, the map making way for it when the dock would hide it. */
-  const openSettlement = async (id: number, tile: number) => {
-    game.openSettlement(id, tile);
+  const openSettlement = async (id: number, tile?: number, page?: SettlementPage) => {
+    game.openSettlement(id, tile, page);
     // the dock's width is known once it is there
     await tick();
     if (game.settlement) {
       framing = { tile: game.settlement.tile, insetLeft: dockWidth, unlessShown: true };
+    }
+  };
+
+  /** What is open of what alerts lead to: a click on one goes to the next. */
+  const openPlaces = $derived<OpenPlaces>({
+    panels: game.gridOpen ? ["electricity"] : [],
+    settlement: settlement?.id ?? null,
+    page: game.settlementPage,
+  });
+
+  /** Go where an alert leads. A panel already open closes, as with its figure in the toolbar. */
+  const follow = (place: AlertPlaceView) => {
+    if (place.type === "panel") {
+      game.toggleGrid();
+    } else {
+      void openSettlement(place.settlement, undefined, place.page);
     }
   };
 
@@ -283,6 +309,7 @@
         <SettlementDock
           {settlement}
           inHand={game.inHand}
+          bind:section={() => game.settlementPage, (page) => game.showSettlementPage(page)}
           {picture}
           viewer={game.viewer}
           tint={nationColor(game.viewer)}
@@ -302,20 +329,37 @@
       </div>
     {/if}
 
-    {#if game.world && game.gridOpen}
-      <div class="grid-panel">
-        <GridPanel
-          grid={game.grid}
-          buildings={game.gridBuildings}
-          outposts={game.outpostChanges}
-          unavailable={game.resolving ? WHILE_RESOLVING : null}
-          onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
-          onShow={(tile) => {
-            game.showTile(tile);
-            framing = { tile, insetLeft: settlement ? dockWidth : 0 };
-          }}
-          onClose={() => game.closeGrid()}
-        />
+    {#if game.world}
+      <!-- along the top of what the dock leaves: the alerts in the middle of the room the grid panel leaves in turn -->
+      <div class="top" style:left={settlement ? `${dockWidth}px` : undefined}>
+        <div class="flow">
+          {#if game.alerts.length > 0}
+            <div class="alerts">
+              <AlertRow
+                alerts={game.alerts}
+                open={openPlaces}
+                onFollow={follow}
+                onPutAway={(alert) => game.putAway(alert)}
+              />
+            </div>
+          {/if}
+          {#if game.gridOpen}
+            <div class="grid-panel">
+              <GridPanel
+                grid={game.grid}
+                buildings={game.gridBuildings}
+                outposts={game.outpostChanges}
+                unavailable={game.resolving ? WHILE_RESOLVING : null}
+                onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
+                onShow={(tile) => {
+                  game.showTile(tile);
+                  framing = { tile, insetLeft: settlement ? dockWidth : 0 };
+                }}
+                onClose={() => game.closeGrid()}
+              />
+            </div>
+          {/if}
+        </div>
       </div>
     {/if}
 
@@ -548,8 +592,25 @@
     @apply absolute inset-y-0 left-0 z-5 max-w-full;
   }
 
+  .top {
+    @apply pointer-events-none absolute inset-0 z-10;
+    container-type: inline-size;
+  }
+  .flow {
+    @apply flex h-full flex-wrap content-start justify-end gap-x-3 px-3;
+  }
+  .alerts {
+    @apply min-w-0 pt-2;
+    flex: 1 1 10rem;
+  }
   /* over the corner's panels when it is tall: what it asks comes first */
   .grid-panel {
-    @apply absolute top-3 right-3 z-10 flex max-h-[calc(100%-4.5rem)];
+    @apply pointer-events-auto mt-3 flex max-h-[calc(100%-4.5rem)];
+  }
+  /* no room for both side by side: the panel goes under the alerts, and is as much shorter */
+  @container (width < 33.25rem) {
+    .alerts + .grid-panel {
+      @apply max-h-[calc(100%-8.25rem)];
+    }
   }
 </style>

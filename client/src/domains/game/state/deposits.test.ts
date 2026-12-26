@@ -23,6 +23,8 @@ const meta: ProjectionMeta = {
   settlements: [],
   buildingTemplates: [],
   unitTemplates: [],
+  alerts: [],
+  alertsLog: [],
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });

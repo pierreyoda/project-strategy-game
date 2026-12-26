@@ -13,16 +13,22 @@
 //! - `engine`: the Rhai engine, its limits, and loading a game's scripts;
 //! - `api`: what a script sees - coordinates, the view, its orders, its random numbers;
 //! - `controller`: the `NationController` that runs an AI script's `plan`;
-//! - `scenario`: what a new game starts with, as a scenario script says it.
+//! - `scenario`: what a new game starts with, as a scenario script says it;
+//! - `alerts`: what a nation's player is alerted to, as the alerts scripts say.
 //!
 //! Every script must replay: nothing here reads the clock, and the only random numbers a script
 //! draws come from its nation's own `GameRng` stream.
 
+mod alerts;
 mod api;
 mod controller;
 mod engine;
 mod scenario;
 
+pub use alerts::{
+    Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertScripts, AlertSubject,
+    AlertsReport, SettlementPage,
+};
 pub use controller::ScriptedController;
 pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 pub use scenario::{NationSetup, Scenario, ScriptedDistrictRules, ScriptedOutpostRules};

@@ -15,6 +15,8 @@ const meta: ProjectionMeta = {
   settlements: [],
   buildingTemplates: [],
   unitTemplates: [],
+  alerts: [],
+  alertsLog: [],
 };
 
 const noUnits = () => ({

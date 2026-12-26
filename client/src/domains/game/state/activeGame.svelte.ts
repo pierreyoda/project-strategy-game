@@ -18,10 +18,12 @@ import type {
   ProjectionMeta,
   ReachableData,
   ResourceChanges,
+  SettlementPage,
   TurnPhase,
   TurnRefusal,
   WorldProjection,
 } from "../session/protocol";
+import { type AlertView, NOTHING_PUT_AWAY, type PutAway, alertsOf, stillPutAway, withPutAway } from "./alerts";
 import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
   type Lens,
@@ -64,7 +66,9 @@ export type GameLogEntry =
   | { kind: "event"; event: GameEvent }
   | { kind: "rejected"; rejection: CommandRejection }
   | { kind: "turnRefused"; refusal: TurnRefusal }
-  | { kind: "turnCancelled" };
+  | { kind: "turnCancelled" }
+  /** What an alerts script printed, or the error it stopped on. */
+  | { kind: "alertsScript"; message: string };
 
 /** The viewer's unit the player is giving orders to, with what the panel shows of it. */
 export type SelectedUnit = {
@@ -157,6 +161,13 @@ export type ActiveGame = {
   readonly supplyMarks: readonly SupplyMark[];
   /** Whether the grid panel is open: the player's doing, or a turn's that cannot end without it. */
   readonly gridOpen: boolean;
+  /** What there is to alert the player to, the most pressing first, but for what they put away. */
+  readonly alerts: readonly AlertView[];
+  /**
+   * Put an alert away, until it is more pressing, leads somewhere new, or is over and raised again. Nothing for
+   * one that is going wrong now: it stays.
+   */
+  putAway: (alert: string) => void;
   toggleGrid: () => void;
   closeGrid: () => void;
   readonly selected: SelectedUnit | null;
@@ -206,8 +217,14 @@ export type ActiveGame = {
   readonly settlement: SettlementView | null;
   /** Which of that settlement's seven tiles is in hand: described under them, and what its orders are for. */
   readonly inHand: TileView | null;
-  /** Open one of the viewer's settlements in the dock, with one of its tiles in hand: its own, by default. */
-  openSettlement: (settlement: number, tile?: number) => void;
+  /** Which side of that settlement the dock shows: its districts again whenever another tile is taken in hand. */
+  readonly settlementPage: SettlementPage;
+  showSettlementPage: (page: SettlementPage) => void;
+  /**
+   * Open one of the viewer's settlements in the dock, with one of its tiles in hand - its own, by default - and
+   * on one of its sides, its districts by default.
+   */
+  openSettlement: (settlement: number, tile?: number, page?: SettlementPage) => void;
   closeSettlement: () => void;
   /** Order a building of `template` on a tile, an outpost or not. A refusal lands in the turn log. */
   orderBuild: (tile: number, template: string) => Promise<void>;
@@ -286,6 +303,10 @@ export const createActiveGame = (): ActiveGame => {
   let inspectedTile = $state<number | null>(null);
   let openId = $state<number | null>(null);
   let handTile = $state<number | null>(null);
+  let settlementPage = $state<SettlementPage>("districts");
+  let putAway = $state.raw<PutAway>(NOTHING_PUT_AWAY);
+  /** What the alerts scripts said last: they run on every projection, and say the same thing for a while. */
+  let alertsLog: readonly string[] = [];
   let gridOpen = $state(false);
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
@@ -297,6 +318,7 @@ export const createActiveGame = (): ActiveGame => {
   const inspected = $derived(inspectedTile !== null && world && meta ? tileViewOf(world, inspectedTile, viewer) : null);
   const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
+  const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
   const inHand = $derived(settlement?.ring.find(({ details }) => details.index === handTile) ?? null);
 
   /** Units set aside by the player this turn. Cleared when the turn ends, like their points refill. */
@@ -371,6 +393,10 @@ export const createActiveGame = (): ActiveGame => {
     entities = mapEntitiesOf(applied.state);
     constructions = constructionsOf(applied.state);
     deposits = mapDepositsOf(applied.state, justExhausted);
+    putAway = stillPutAway(putAway, meta.alerts);
+    const said = alertsLog;
+    alertsLog = meta.alertsLog;
+    record(alertsLog.filter((line) => !said.includes(line)).map((message) => ({ kind: "alertsScript", message })));
   };
 
   /**
@@ -396,9 +422,16 @@ export const createActiveGame = (): ActiveGame => {
     await refreshReach();
   };
 
+  const takeInHand = (tile: number) => {
+    if (tile !== handTile) {
+      handTile = tile;
+      settlementPage = "districts";
+    }
+  };
+
   const showTile = (tile: number) => {
     if (settlement?.ring.some(({ details }) => details.index === tile)) {
-      handTile = tile;
+      takeInHand(tile);
       inspectedTile = null;
     } else {
       inspectedTile = tile;
@@ -464,6 +497,9 @@ export const createActiveGame = (): ActiveGame => {
     inspectedTile = null;
     openId = null;
     handTile = null;
+    settlementPage = "districts";
+    putAway = NOTHING_PUT_AWAY;
+    alertsLog = [];
     gridOpen = false;
     lens = NO_LENS;
     try {
@@ -531,6 +567,9 @@ export const createActiveGame = (): ActiveGame => {
     get gridOpen() {
       return gridOpen;
     },
+    get alerts() {
+      return alerts;
+    },
     get selected() {
       // a delta patches the world in place, so the projection's fresh `meta` is what says the unit
       // may have moved since this was last read
@@ -577,6 +616,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     get inHand() {
       return inHand;
+    },
+    get settlementPage() {
+      return settlementPage;
     },
     get phase() {
       return phase;
@@ -649,7 +691,7 @@ export const createActiveGame = (): ActiveGame => {
         // dock, which has room for both
         inspectedTile = null;
         if (settlement?.ring.some(({ details }) => details.index === index)) {
-          handTile = index;
+          takeInHand(index);
         }
         selectedUnit = own.id;
         await refreshReach();
@@ -725,17 +767,24 @@ export const createActiveGame = (): ActiveGame => {
     },
 
     showTile,
-    openSettlement: (id: number, tile?: number) => {
+    showSettlementPage: (page: SettlementPage) => (settlementPage = page),
+    openSettlement: (id: number, tile?: number, page: SettlementPage = "districts") => {
       const seat = world?.settlements.get(id)?.tile;
       if (seat === undefined) {
         return;
       }
       openId = id;
       handTile = tile ?? seat;
+      settlementPage = page;
       // the dock shows it now
       inspectedTile = null;
     },
     closeSettlement: () => (openId = null),
+    putAway: (alert: string) => {
+      if (meta) {
+        putAway = withPutAway(putAway, meta.alerts, alert);
+      }
+    },
     toggleGrid: () => (gridOpen = !gridOpen),
     closeGrid: () => (gridOpen = false),
     closeInspection: () => (inspectedTile = null),

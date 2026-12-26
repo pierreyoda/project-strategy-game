@@ -3,7 +3,7 @@ import type { HexMapData, OffsetCoords } from "./hexMap";
 /** The dimensions of a map, all these helpers need of it. */
 type MapSize = Pick<HexMapData, "columns" | "rows">;
 
-type Point = { x: number; y: number };
+export type Point = { x: number; y: number };
 
 /**
  * Pixel layout of pointy-top hexes in the "odd-r" layout, like `ImageRenderer` in the `procgen` crate:

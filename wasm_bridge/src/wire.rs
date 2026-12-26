@@ -33,7 +33,10 @@ use asterra_core::{
     },
 };
 use asterra_procgen::nations::GenerationReport;
-use asterra_scripting::{ScriptKind, ScriptSource};
+use asterra_scripting::{
+    Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertSubject, AlertsReport,
+    ScriptKind, ScriptSource, SettlementPage,
+};
 
 /// Offset coordinates, the way the client thinks of the map.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -63,9 +66,10 @@ pub struct NewGameSettings {
     /// Share of the map covered by the seas, from 0.0 to 1.0.
     #[serde(default = "default_ocean_coverage")]
     pub ocean_coverage: f64,
-    /// The scripts the game runs: one scenario, which a game cannot start without, and at most one
-    /// AI script. For now the AI script plays every nation but the local player's - the stub does
-    /// without one - and nothing yet hands part of the player's nation to a script.
+    /// The scripts the game runs: one scenario, which a game cannot start without, at most one AI
+    /// script, and any number of alerts scripts. For now the AI script plays every nation but the local
+    /// player's - the stub does without one - and nothing yet hands part of the player's nation to a
+    /// script.
     #[serde(default)]
     pub scripts: Vec<ScriptSourceWire>,
 }
@@ -84,6 +88,7 @@ pub struct ScriptSourceWire {
 pub enum ScriptKindWire {
     Ai,
     Scenario,
+    Alerts,
 }
 
 impl From<ScriptSourceWire> for ScriptSource {
@@ -93,6 +98,7 @@ impl From<ScriptSourceWire> for ScriptSource {
             kind: match value.kind {
                 ScriptKindWire::Ai => ScriptKind::Ai,
                 ScriptKindWire::Scenario => ScriptKind::Scenario,
+                ScriptKindWire::Alerts => ScriptKind::Alerts,
             },
             source: value.source,
         }
@@ -504,6 +510,116 @@ pub struct MetaWire {
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
     pub unit_templates: Vec<UnitTemplateWire>,
+    /// What there is to alert the viewer to, in the order its scripts raised them.
+    pub alerts: Vec<AlertWire>,
+    /// What the alerts scripts printed, and the errors they stopped on.
+    pub alerts_log: Vec<String>,
+}
+
+/// Something worth the player's attention, like `Alert` in the `scripting` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertWire {
+    pub id: String,
+    pub level: &'static str,
+    /// One of the client's icons, by name.
+    pub icon: String,
+    pub title: String,
+    pub figure: Option<String>,
+    pub text: Option<String>,
+    pub rows: Vec<AlertRowWire>,
+    pub opens: Vec<AlertPlaceWire>,
+}
+
+/// A line of an alert's details, like `AlertRow` in the `scripting` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertRowWire {
+    pub subject: AlertSubjectWire,
+    pub note: Option<String>,
+    pub figure: Option<AlertFigureWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AlertSubjectWire {
+    Settlement { settlement: u32 },
+    Building { building: u32 },
+    Text { text: String },
+}
+
+/// Exact below 2^53, like `MetaWire::version`: past any figure of the game's.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AlertFigureWire {
+    Amount { value: i64, of: Option<i64> },
+    Change { change: i64 },
+}
+
+/// Where an alert leads, like `AlertPlace` in the `scripting` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum AlertPlaceWire {
+    Panel { panel: &'static str },
+    Settlement { settlement: u32, page: &'static str },
+}
+
+impl From<&Alert> for AlertWire {
+    fn from(value: &Alert) -> Self {
+        Self {
+            id: value.id.clone(),
+            level: match value.level {
+                AlertLevel::Critical => "critical",
+                AlertLevel::Warning => "warning",
+                AlertLevel::Notice => "notice",
+            },
+            icon: value.icon.clone(),
+            title: value.title.clone(),
+            figure: value.figure.clone(),
+            text: value.text.clone(),
+            rows: value.rows.iter().map(AlertRowWire::from).collect(),
+            opens: value.opens.iter().map(AlertPlaceWire::from).collect(),
+        }
+    }
+}
+
+impl From<&AlertRow> for AlertRowWire {
+    fn from(value: &AlertRow) -> Self {
+        Self {
+            subject: match &value.subject {
+                AlertSubject::Settlement(id) => AlertSubjectWire::Settlement {
+                    settlement: id.raw(),
+                },
+                AlertSubject::Building(id) => AlertSubjectWire::Building { building: id.raw() },
+                AlertSubject::Text(text) => AlertSubjectWire::Text { text: text.clone() },
+            },
+            note: value.note.clone(),
+            figure: value.figure.map(|figure| match figure {
+                AlertFigure::Amount { value, of } => AlertFigureWire::Amount { value, of },
+                AlertFigure::Change(change) => AlertFigureWire::Change { change },
+            }),
+        }
+    }
+}
+
+impl From<&AlertPlace> for AlertPlaceWire {
+    fn from(value: &AlertPlace) -> Self {
+        match *value {
+            AlertPlace::Panel(panel) => Self::Panel {
+                panel: match panel {
+                    AlertPanel::Electricity => "electricity",
+                },
+            },
+            AlertPlace::Settlement { settlement, page } => Self::Settlement {
+                settlement: settlement.raw(),
+                page: match page {
+                    SettlementPage::Districts => "districts",
+                    SettlementPage::Balance => "balance",
+                    SettlementPage::People => "people",
+                },
+            },
+        }
+    }
 }
 
 /// A building template, like `projection::BuildingTemplateMeta` in the `core` crate.
@@ -756,8 +872,9 @@ pub struct ResourceWire {
     pub depletion: u16,
 }
 
-impl From<&SnapshotMeta> for MetaWire {
-    fn from(value: &SnapshotMeta) -> Self {
+impl MetaWire {
+    /// What `core` says of the world, and what the alerts scripts make of it for the same viewer.
+    pub fn new(value: &SnapshotMeta, alerts: AlertsReport) -> Self {
         Self {
             version: value.version as f64,
             turn: value.turn,
@@ -780,6 +897,8 @@ impl From<&SnapshotMeta> for MetaWire {
                     companies: template.companies,
                 })
                 .collect(),
+            alerts: alerts.alerts.iter().map(AlertWire::from).collect(),
+            alerts_log: alerts.log,
         }
     }
 }

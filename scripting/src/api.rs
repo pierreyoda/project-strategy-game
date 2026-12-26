@@ -3,13 +3,14 @@
 //! Rust types never leak to the script side - the rule `properties.rs` already states. Coordinates
 //! are object maps `#{q, r}` (axial), IDs are plain integers, terrain and visibility are strings.
 //!
-//! The custom types a script is handed - `View`, `Orders`, `Rng` - are shared handles: Rhai clones
-//! every value it passes to a function, and a copy of a handle still points at the same orders and
-//! the same random stream.
+//! The custom types a script is handed - `View`, `Orders`, `Alerts`, `Rng` - are shared handles: Rhai
+//! clones every value it passes to a function, and a copy of a handle still points at the same orders
+//! and the same random stream.
 //!
 //! **NB** Every number a script hands back is checked before it reaches `core`, whose constructors
 //! assert on what they are given: a panic in the worker is the end of the game.
 
+mod alerts;
 mod common;
 mod coords;
 mod orders;
@@ -21,6 +22,7 @@ use rhai::{Engine, EvalAltResult, INT};
 
 use asterra_core::simulation::ids::EntityIndex;
 
+pub use alerts::Alerts;
 pub use common::Fields;
 pub use orders::Orders;
 pub use rng::ScriptRng;
@@ -29,6 +31,7 @@ pub use view::ScriptView;
 
 /// Register everything a script may call.
 pub fn register(engine: &mut Engine) {
+    alerts::register(engine);
     coords::register(engine);
     orders::register(engine);
     rng::register(engine);
