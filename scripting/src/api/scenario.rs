@@ -10,9 +10,10 @@ use std::{cell::RefCell, rc::Rc};
 use rhai::{Engine, INT, Map};
 
 use asterra_core::simulation::{
-    buildings::{BuildingLevel, BuildingTemplate, MAX_BUILDING_LEVELS},
+    buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
+    outposts::OutpostLevel,
     people::rules::PeopleRules,
     resources::Resource,
     settlements::{SettlementLevel, SettlementLevels, SettlementStage},
@@ -127,19 +128,9 @@ impl BuildingDefinition {
             )
             .into());
         }
-        let levels = fields.maps("levels")?;
-        if !(1..=MAX_BUILDING_LEVELS).contains(&levels.len()) {
-            return Err(format!(
-                "building template `{id}` has {} levels; it takes from 1 to {MAX_BUILDING_LEVELS}",
-                levels.len()
-            )
-            .into());
-        }
-        let levels = levels
-            .iter()
-            .enumerate()
-            .map(|(index, level)| read_level(&id, &kind, deposit, index + 1, level))
-            .collect::<ScriptResult<_>>()?;
+        let levels = read_levels("building", &id, &fields, |number, level| {
+            read_level(&id, &kind, deposit, number, level)
+        })?;
         Ok(Self {
             id,
             kind,
@@ -147,6 +138,99 @@ impl BuildingDefinition {
             levels,
         })
     }
+
+    /// An outpost, which belongs to no settlement: it extracts and makes nothing, and houses nobody.
+    fn read_outpost(definition: &Map) -> ScriptResult<Self> {
+        let fields = Fields::new("an outpost template", definition, &["id", "type", "levels"])?;
+        let id = fields.text("id")?;
+        let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
+        let levels = read_levels("outpost", &id, &fields, |number, level| {
+            read_outpost_level(&id, &kind, number, level)
+        })?;
+        Ok(Self {
+            id,
+            kind,
+            deposit: None,
+            levels,
+        })
+    }
+}
+
+/// The levels of the `what` template `id`, each read by `read` with its number, from 1.
+fn read_levels(
+    what: &str,
+    id: &str,
+    fields: &Fields<'_>,
+    read: impl Fn(usize, &Map) -> ScriptResult<BuildingLevel>,
+) -> ScriptResult<Vec<BuildingLevel>> {
+    let levels = fields.maps("levels")?;
+    if !(1..=MAX_BUILDING_LEVELS).contains(&levels.len()) {
+        return Err(format!(
+            "{what} template `{id}` has {} levels; it takes from 1 to {MAX_BUILDING_LEVELS}",
+            levels.len()
+        )
+        .into());
+    }
+    levels
+        .iter()
+        .enumerate()
+        .map(|(index, level)| read(index + 1, level))
+        .collect()
+}
+
+/// The turns reaching a level takes, `what` it is.
+fn read_turns(what: &str, fields: &Fields<'_>) -> ScriptResult<u16> {
+    match fields.number("turns")? {
+        0 => Err(format!("{what} takes no turns; reaching a level takes at least one").into()),
+        turns => Ok(turns),
+    }
+}
+
+/// What the client draws a level with: the naming its art follows, unless the level points at other
+/// art.
+fn read_sprite(kind: &str, number: usize, fields: &Fields<'_>) -> ScriptResult<String> {
+    Ok(fields
+        .optional_text("sprite")?
+        .unwrap_or_else(|| format!("{kind}_{number}")))
+}
+
+/// Level `number` of the outpost `id`, of type `kind`.
+fn read_outpost_level(
+    id: &str,
+    kind: &str,
+    number: usize,
+    definition: &Map,
+) -> ScriptResult<BuildingLevel> {
+    let what = format!("level {number} of `{id}`");
+    let fields = Fields::new(
+        &what,
+        definition,
+        &[
+            "cost",
+            "turns",
+            "maintenance",
+            "supply",
+            "sight",
+            "opens_land",
+            "stops_rivals",
+            "sprite",
+        ],
+    )?;
+    let watching = OutpostLevel::default();
+    Ok(BuildingLevel {
+        cost: fields.stocks("cost")?,
+        turns: read_turns(&what, &fields)?,
+        maintenance: fields.quantities("maintenance")?,
+        production: BuildingProduction::new(),
+        housing: 0,
+        outpost: Some(OutpostLevel {
+            supply: fields.optional_number("supply")?,
+            sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
+            opens: fields.optional_flag("opens_land")?.unwrap_or(false),
+            stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
+        }),
+        sprite: read_sprite(kind, number, &fields)?,
+    })
 }
 
 /// Level `number` of the template `id`, of type `kind`, extracting `deposit` if any.
@@ -170,10 +254,7 @@ fn read_level(
             "sprite",
         ],
     )?;
-    let turns: u16 = fields.number("turns")?;
-    if turns == 0 {
-        return Err(format!("{what} takes no turns; reaching a level takes at least one").into());
-    }
+    let turns = read_turns(&what, &fields)?;
     let production = fields.quantities("production")?;
     // an extractor that extracts nothing is a typo, not a design
     if let Some(resource) = deposit
@@ -191,10 +272,8 @@ fn read_level(
         maintenance: fields.quantities("maintenance")?,
         production,
         housing: fields.optional_number("housing")?.unwrap_or(0),
-        // the naming the client's art follows, unless the level points at other art
-        sprite: fields
-            .optional_text("sprite")?
-            .unwrap_or_else(|| format!("{kind}_{number}")),
+        outpost: None,
+        sprite: read_sprite(kind, number, &fields)?,
     };
     if level.power_supply() > 0 && level.power_demand() > 0 {
         return Err(format!(
@@ -263,12 +342,7 @@ fn read_settlement_level(
     if !founded {
         level.people = fields.number("people")?;
         level.cost = fields.stocks("cost")?;
-        level.turns = fields.number("turns")?;
-        if level.turns == 0 {
-            return Err(
-                format!("{what} takes no turns; reaching a level takes at least one").into(),
-            );
-        }
+        level.turns = read_turns(&what, &fields)?;
     }
     Ok(level)
 }
@@ -314,11 +388,22 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
 #[derive(Debug, Default)]
 pub struct Definitions {
     pub units: Vec<UnitDefinition>,
+    /// The outposts among them, which are buildings of their own kind.
     pub buildings: Vec<BuildingDefinition>,
     /// The levels of its settlements; none, and they stay the footholds they are founded as.
     pub settlement_levels: Option<SettlementLevels>,
     /// The figures its people live by; none, and nothing becomes of them.
     pub people_rules: Option<PeopleRules>,
+}
+
+impl Definitions {
+    fn add_building(&mut self, building: BuildingDefinition) -> ScriptResult<()> {
+        if self.buildings.iter().any(|known| known.id == building.id) {
+            return Err(format!("building template `{}` is defined twice", building.id).into());
+        }
+        self.buildings.push(building);
+        Ok(())
+    }
 }
 
 /// The handle a scenario's top level defines through. Shared, like `Orders`.
@@ -351,18 +436,14 @@ pub fn register(engine: &mut Engine) {
             "define_building_template",
             |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
                 let building = BuildingDefinition::read(&definition)?;
-                let mut definitions = scenario.0.borrow_mut();
-                if definitions
-                    .buildings
-                    .iter()
-                    .any(|known| known.id == building.id)
-                {
-                    return Err(
-                        format!("building template `{}` is defined twice", building.id).into(),
-                    );
-                }
-                definitions.buildings.push(building);
-                Ok(())
+                scenario.0.borrow_mut().add_building(building)
+            },
+        )
+        .register_fn(
+            "define_outpost_template",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let outpost = BuildingDefinition::read_outpost(&definition)?;
+                scenario.0.borrow_mut().add_building(outpost)
             },
         )
         .register_fn(

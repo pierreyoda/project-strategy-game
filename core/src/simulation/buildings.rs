@@ -5,6 +5,7 @@ use crate::hex_map::coordinates::CubeCoords;
 use super::{
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::{NationId, SettlementId, SimulationID},
+    outposts::OutpostLevel,
     resources::{Resource, ResourceQuantity},
 };
 
@@ -30,6 +31,8 @@ pub struct BuildingLevel {
     pub production: BuildingProduction,
     /// The people of its settlement it houses while it works at this level.
     pub housing: u32,
+    /// What an outpost does at this level; `None` for a building that belongs to a settlement.
+    pub outpost: Option<OutpostLevel>,
     /// What the client draws the level with: a key into its art, opaque to the simulation.
     pub sprite: String,
 }
@@ -94,6 +97,16 @@ impl BuildingTemplate {
                 .all(|level| level.power_supply() == 0 || level.power_demand() == 0),
             "a level makes electricity or draws it, not both"
         );
+        assert!(
+            levels
+                .iter()
+                .all(|level| level.outpost.is_some() == levels[0].outpost.is_some()),
+            "a template is an outpost at every level, or at none"
+        );
+        assert!(
+            levels[0].outpost.is_none() || deposit.is_none(),
+            "an outpost extracts nothing"
+        );
         Self {
             id,
             r#type,
@@ -108,6 +121,11 @@ impl BuildingTemplate {
 
     pub fn deposit(&self) -> Option<Resource> {
         self.deposit
+    }
+
+    /// Whether it stands on its own, away from any settlement: see `simulation::outposts`.
+    pub fn is_outpost(&self) -> bool {
+        self.levels[0].outpost.is_some()
     }
 
     pub fn levels(&self) -> &[BuildingLevel] {
@@ -184,7 +202,8 @@ pub struct Building {
     /// Template it was built from. Must be a `SimulationID::Abstract`.
     template: SimulationID,
     owner: NationId,
-    settlement: SettlementId,
+    /// The settlement it belongs to; an outpost has none.
+    settlement: Option<SettlementId>,
     position: CubeCoords,
     health_points: u16,
     /// The level it works at, from 1 - or 0 while it is first being built. What the map draws it
@@ -204,6 +223,26 @@ impl Building {
         template: SimulationID,
         owner: NationId,
         settlement: SettlementId,
+        position: CubeCoords,
+        turns: u16,
+    ) -> Self {
+        Self::start(template, owner, Some(settlement), position, turns)
+    }
+
+    /// An outpost just ordered, likewise: it belongs to its nation alone.
+    pub fn order_outpost(
+        template: SimulationID,
+        owner: NationId,
+        position: CubeCoords,
+        turns: u16,
+    ) -> Self {
+        Self::start(template, owner, None, position, turns)
+    }
+
+    fn start(
+        template: SimulationID,
+        owner: NationId,
+        settlement: Option<SettlementId>,
         position: CubeCoords,
         turns: u16,
     ) -> Self {
@@ -228,8 +267,12 @@ impl Building {
         self.owner
     }
 
-    pub fn settlement(&self) -> SettlementId {
+    pub fn settlement(&self) -> Option<SettlementId> {
         self.settlement
+    }
+
+    pub fn is_outpost(&self) -> bool {
+        self.settlement.is_none()
     }
 
     pub fn position(&self) -> CubeCoords {
@@ -316,6 +359,7 @@ mod tests {
             maintenance: Default::default(),
             production: [(Resource::Metals, metals)].into(),
             housing: 0,
+            outpost: None,
             sprite: "mine".to_string(),
         }
     }

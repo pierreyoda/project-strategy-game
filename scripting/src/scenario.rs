@@ -11,9 +11,11 @@ use rhai::{AST, Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
+    economy::ConstructionCosts,
     ids::SimulationID,
     military::UnitTemplate,
     nations::Nation,
+    outposts::OutpostRules,
     people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
     settlements::SettlementLevels,
@@ -21,7 +23,7 @@ use asterra_core::simulation::{
 
 use crate::{
     api::{Definitions, Fields, ScenarioHandle, UnitDefinition},
-    engine::{DISTRICT, Hook, NATION, Runtime, STARTING_UNITS, ScriptError, declares},
+    engine::{DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError, declares},
 };
 
 /// What one nation starts as, as the scenario decided it for its slot.
@@ -97,10 +99,22 @@ impl Scenario {
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,
     /// and then the game has no districts.
     pub fn district_rules(&self) -> Option<ScriptedDistrictRules> {
-        declares(&self.ast, &DISTRICT).then(|| ScriptedDistrictRules {
+        self.rule(&DISTRICT).map(ScriptedDistrictRules)
+    }
+
+    /// How the price of its outposts rises, through its `fn outpost(nation)`: it does not, if it
+    /// declares none.
+    pub fn outpost_rules(&self) -> Option<ScriptedOutpostRules> {
+        self.rule(&OUTPOST).map(ScriptedOutpostRules)
+    }
+
+    /// A hook of the scenario's for the game to ask, if it declares it.
+    fn rule(&self, hook: &'static Hook) -> Option<Rule> {
+        declares(&self.ast, hook).then(|| Rule {
             runtime: Rc::clone(&self.runtime),
             script: self.script.clone(),
             ast: Rc::clone(&self.ast),
+            hook,
         })
     }
 
@@ -211,6 +225,69 @@ impl Scenario {
     }
 }
 
+/// A hook of a scenario's that a game asks a rule of, long after it was set up.
+struct Rule {
+    runtime: Rc<Runtime>,
+    script: String,
+    ast: Rc<AST>,
+    hook: &'static Hook,
+}
+
+impl fmt::Debug for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // the engine and the script's AST have nothing worth printing
+        f.debug_struct("Rule")
+            .field("script", &self.script)
+            .field("hook", &self.hook.name)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Rule {
+    /// Hand the hook what it weighs, and read the map it returns. Refused with the reason it threw,
+    /// or with what went wrong.
+    fn ask<T>(
+        &self,
+        site: Map,
+        read: impl FnOnce(&Map) -> Result<T, Box<EvalAltResult>>,
+    ) -> Result<T, String> {
+        let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
+            CallFnOptions::new().eval_ast(false),
+            &mut Scope::new(),
+            &self.ast,
+            self.hook.name,
+            (site,),
+        );
+        // a rule has no turn log of its own to print to
+        self.runtime.take_printed();
+        let returned = result.map_err(|error| self.refusal(&error))?;
+        let type_name = returned.type_name();
+        let terms = returned.try_cast::<Map>().ok_or_else(|| {
+            self.failure(format!(
+                "`fn {}` must return a map, not {type_name}",
+                self.hook.signature
+            ))
+        })?;
+        // checked, so that `core`'s asserts never fire
+        read(&terms)
+            .map_err(|error| self.failure(thrown(&error).unwrap_or_else(|| error.to_string())))
+    }
+
+    /// Why the hook stopped: the reason it threw, when it refused on purpose; what went wrong, when
+    /// it failed.
+    fn refusal(&self, error: &EvalAltResult) -> String {
+        thrown(error).unwrap_or_else(|| self.runtime.describe(&self.script, error).to_string())
+    }
+
+    fn failure(&self, message: String) -> String {
+        ScriptError::Runtime {
+            script: self.script.clone(),
+            message,
+        }
+        .to_string()
+    }
+}
+
 /// What a district costs, as a scenario's `fn district(settlement)` says: the `DistrictRules` a
 /// game is set up with.
 ///
@@ -218,20 +295,8 @@ impl Scenario {
 /// settlement was raised to, "foothold" to "city"; `capital` whether its nation rules from it - and
 /// returns `#{ cost, turns }`, or `throw`s why the settlement cannot have one, which is the
 /// reason the order is refused with.
-pub struct ScriptedDistrictRules {
-    runtime: Rc<Runtime>,
-    script: String,
-    ast: Rc<AST>,
-}
-
-impl fmt::Debug for ScriptedDistrictRules {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // the engine and the script's AST have nothing worth printing
-        f.debug_struct("ScriptedDistrictRules")
-            .field("script", &self.script)
-            .finish_non_exhaustive()
-    }
-}
+#[derive(Debug)]
+pub struct ScriptedDistrictRules(Rule);
 
 impl DistrictRules for ScriptedDistrictRules {
     fn terms(&self, site: &DistrictSite) -> Result<DistrictTerms, String> {
@@ -240,51 +305,32 @@ impl DistrictRules for ScriptedDistrictRules {
         settlement.insert("stage".into(), site.stage.name().into());
         settlement.insert("capital".into(), site.capital.into());
         settlement.insert("population".into(), INT::from(site.population).into());
-        let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
-            CallFnOptions::new().eval_ast(false),
-            &mut Scope::new(),
-            &self.ast,
-            DISTRICT.name,
-            (settlement,),
-        );
-        // a rule has no turn log of its own to print to
-        self.runtime.take_printed();
-        let returned = result.map_err(|error| self.refusal(&error))?;
-        self.read(returned)
-    }
-}
-
-impl ScriptedDistrictRules {
-    /// Why the hook stopped: the reason it threw, when it refused on purpose; what went wrong, when
-    /// it failed.
-    fn refusal(&self, error: &EvalAltResult) -> String {
-        thrown(error).unwrap_or_else(|| self.runtime.describe(&self.script, error).to_string())
-    }
-
-    /// The terms the hook returned, checked, so that `core`'s asserts never fire.
-    fn read(&self, returned: Dynamic) -> Result<DistrictTerms, String> {
-        let failed = |message: String| {
-            ScriptError::Runtime {
-                script: self.script.clone(),
-                message,
-            }
-            .to_string()
-        };
-        let type_name = returned.type_name();
-        let terms = returned.try_cast::<Map>().ok_or_else(|| {
-            failed(format!(
-                "`fn {}` must return a map, not {type_name}",
-                DISTRICT.signature
-            ))
-        })?;
-        let checked = || -> Result<DistrictTerms, Box<EvalAltResult>> {
-            let fields = Fields::new("a district's terms", &terms, &["cost", "turns"])?;
+        self.0.ask(settlement, |terms| {
+            let fields = Fields::new("a district's terms", terms, &["cost", "turns"])?;
             Ok(DistrictTerms {
                 cost: fields.stocks("cost")?,
                 turns: fields.number("turns")?,
             })
-        };
-        checked().map_err(|error| failed(thrown(&error).unwrap_or_else(|| error.to_string())))
+        })
+    }
+}
+
+/// How the price of outposts rises, as a scenario's `fn outpost(nation)` says: the `OutpostRules` a
+/// game is set up with.
+///
+/// The hook is handed `#{ outposts }`, how many the nation has already, and returns `#{ cost }`,
+/// what the next one costs on top of its template's price - or `throw`s why it cannot have one
+/// more.
+#[derive(Debug)]
+pub struct ScriptedOutpostRules(Rule);
+
+impl OutpostRules for ScriptedOutpostRules {
+    fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String> {
+        let mut nation = Map::new();
+        nation.insert("outposts".into(), INT::from(owned).into());
+        self.0.ask(nation, |terms| {
+            Fields::new("an outpost's surcharge", terms, &["cost"])?.stocks("cost")
+        })
     }
 }
 

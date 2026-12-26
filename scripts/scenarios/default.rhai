@@ -165,6 +165,49 @@ scenario.define_building_template(#{
     ]
 });
 
+// The outposts: they belong to no settlement, and are built on any empty tile in sight and in supply,
+// away from rivals and their land, with no deposit under it. One out of supply stops working, and its
+// works wait. While it works, a level may:
+//   - carry `supply` on, as far as so many movement points around it, once supply reaches it;
+//   - see `sight` tiles around it, 2 unless it says;
+//   - open the land next to it to extractors, with `opens_land`;
+//   - stop the units of rivals next to it, and their supply, with `stops_rivals`.
+// TODO: placeholder figures, to tune with the economy and with combat.
+scenario.define_outpost_template(#{
+    id: "extraction_node",
+    levels: [
+        #{ cost: #{ credits: 200, metals: 100 }, turns: 3,
+           maintenance: #{ credits: 2, electricity: 1 }, opens_land: true }
+    ]
+});
+scenario.define_outpost_template(#{
+    id: "logistics_node",
+    levels: [
+        #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
+           maintenance: #{ credits: 3, electricity: 1 }, supply: 5 },
+        #{ cost: #{ credits: 400, metals: 200 }, turns: 4,
+           maintenance: #{ credits: 5, electricity: 2 }, supply: 8 },
+        #{ cost: #{ credits: 650, metals: 350 }, turns: 5,
+           maintenance: #{ credits: 8, electricity: 3 }, supply: 10 }
+    ]
+});
+scenario.define_outpost_template(#{
+    id: "observation_post",
+    levels: [
+        #{ cost: #{ credits: 100, metals: 40 }, turns: 2,
+           maintenance: #{ credits: 1 }, sight: 5 }
+    ]
+});
+// No electricity: a shortage never weakens a defence.
+// TODO: what it does for the units defending it comes with combat.
+scenario.define_outpost_template(#{
+    id: "fort",
+    levels: [
+        #{ cost: #{ credits: 300, metals: 200 }, turns: 4,
+           maintenance: #{ credits: 3 }, sight: 3, stops_rivals: true }
+    ]
+});
+
 // The levels of a settlement. It is founded a foothold, and raised when its nation orders it: that
 // takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
 // whatever becomes of its people. At each, it houses `housing` people itself, takes `districts` at
@@ -207,6 +250,15 @@ scenario.define_population(#{
 fn district(settlement) {
     let n = settlement.districts;
     #{ cost: #{ credits: 100 + 50 * n, metals: 40 + 20 * n }, turns: 2 + n / 2 }
+}
+
+// What a nation's next outpost costs on top of its template's price. `nation` is #{ outposts }: how
+// many it has already, of any kind, those being built included. Returns #{ cost } - or `throw` why it
+// cannot have one more, the reason its order is refused with.
+// TODO: placeholder figures, to tune with the economy.
+fn outpost(nation) {
+    let n = nation.outposts;
+    #{ cost: #{ credits: 50 * n, metals: 20 * n } }
 }
 
 // What a slot's capital is called. A scenario with more slots than names numbers the rest.

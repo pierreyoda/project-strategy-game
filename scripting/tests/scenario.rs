@@ -3,7 +3,9 @@
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
+    economy::ConstructionCosts,
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
+    outposts::{OutpostLevel, OutpostRules},
     people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
     settlements::{SettlementLevels, SettlementStage},
@@ -83,9 +85,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         recycling_plant,
         farm,
         habitat,
+        outposts @ ..,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings, got {buildings:?}");
+        panic!("eleven buildings and the outposts, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -184,6 +187,65 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         }
     }
 
+    // what each outpost does, by level, and the electricity it draws
+    let figures: Vec<(&str, Vec<(OutpostLevel, u16)>)> = outposts
+        .iter()
+        .map(|outpost| {
+            let levels = outpost.levels().iter().map(|level| {
+                (
+                    level.outpost.expect("it is an outpost"),
+                    level.power_demand(),
+                )
+            });
+            (outpost.r#type(), levels.collect())
+        })
+        .collect();
+    let watching = OutpostLevel::default();
+    let carrying = |supply| OutpostLevel {
+        supply: Some(supply),
+        ..watching
+    };
+    assert_eq!(
+        figures,
+        [
+            (
+                "extraction_node",
+                vec![(
+                    OutpostLevel {
+                        opens: true,
+                        ..watching
+                    },
+                    1
+                )]
+            ),
+            (
+                "logistics_node",
+                vec![(carrying(5), 1), (carrying(8), 2), (carrying(10), 3)]
+            ),
+            (
+                "observation_post",
+                vec![(
+                    OutpostLevel {
+                        sight: 5,
+                        ..watching
+                    },
+                    0
+                )]
+            ),
+            (
+                "fort",
+                vec![(
+                    OutpostLevel {
+                        sight: 3,
+                        stops_rivals: true,
+                        ..watching
+                    },
+                    0
+                )]
+            ),
+        ]
+    );
+
     assert_eq!(solar_plant.deposit(), None, "it extracts nothing");
     assert_eq!(solar_plant.max_level(), 3);
 
@@ -257,13 +319,15 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     );
 
     for template in &buildings {
-        assert_eq!(template.max_level(), 3, "{}", template.r#type());
+        if !template.is_outpost() {
+            assert_eq!(template.max_level(), 3, "{}", template.r#type());
+        }
         let sprites: Vec<&str> = template
             .levels()
             .iter()
             .map(|level| level.sprite.as_str())
             .collect();
-        let expected: Vec<String> = (1..=3)
+        let expected: Vec<String> = (1..=template.max_level())
             .map(|n| format!("{}_{n}", template.r#type()))
             .collect();
         assert_eq!(sprites, expected, "the client's naming, by default");
@@ -299,6 +363,10 @@ fn test_every_sprite_the_default_scenario_names_has_its_art() {
     let engine = load(DEFAULT_SCENARIO).expect("the default scenario loads");
     let art = building_art();
     for template in engine.scenario().unwrap().building_templates() {
+        // TODO: the outposts' art is still being drawn: check them like the rest once it is in
+        if template.is_outpost() {
+            continue;
+        }
         for (index, level) in template.levels().iter().enumerate() {
             assert!(
                 art.contains(&level.sprite),
@@ -524,6 +592,54 @@ fn test_a_district_hook_answering_wrong_fails_with_why() {
     }
 }
 
+/// What a scenario's `fn outpost(nation)` adds to the price of the outpost after `owned`.
+fn outpost_surcharge(source: &str, owned: u32) -> Result<ConstructionCosts, String> {
+    load(source)
+        .expect("the scenario loads")
+        .scenario()
+        .unwrap()
+        .outpost_rules()
+        .expect("it declares the hook")
+        .surcharge(owned)
+}
+
+#[test]
+fn test_the_default_scenario_makes_each_outpost_dearer_than_the_last() {
+    assert_eq!(
+        outpost_surcharge(DEFAULT_SCENARIO, 0),
+        Ok([(Resource::Credits, 0), (Resource::Metals, 0)].into())
+    );
+    assert_eq!(
+        outpost_surcharge(DEFAULT_SCENARIO, 3),
+        Ok([(Resource::Credits, 150), (Resource::Metals, 60)].into())
+    );
+}
+
+#[test]
+fn test_an_outpost_hook_is_optional_refuses_by_throwing_and_is_checked() {
+    let engine = load(HOOKS).unwrap();
+    assert!(engine.scenario().unwrap().outpost_rules().is_none());
+    for (body, expected) in [
+        (
+            "if nation.outposts > 1 { throw `${nation.outposts} are enough` } #{}",
+            "2 are enough",
+        ),
+        ("3", "`fn outpost(nation)` must return a map, not i64"),
+        (
+            "#{ price: 2 }",
+            "an outpost's surcharge has no `price`; it takes cost",
+        ),
+        (
+            "#{ cost: #{ electricity: 1 } }",
+            "an outpost's surcharge's `cost` holds electricity, which is never stored",
+        ),
+    ] {
+        let hook = format!("{HOOKS} fn outpost(nation) {{ {body} }}");
+        let message = outpost_surcharge(&hook, 2).unwrap_err();
+        assert!(message.contains(expected), "{body}: {message}");
+    }
+}
+
 #[test]
 fn test_a_scenario_must_declare_both_hooks() {
     let only_nation = r#"fn nation(slot) { #{} }"#;
@@ -672,6 +788,36 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
                 ]
             })"#,
             "level 2 of `dam` both makes and draws electricity",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", deposit: "oil", levels: [#{ turns: 1 }] })"#,
+            "an outpost template has no `deposit`; it takes id, type, levels",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", levels: [] })"#,
+            "outpost template `fort` has 0 levels; it takes from 1 to 255",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1, housing: 10 }] })"#,
+            "level 1 of `fort` has no `housing`; it takes cost, turns, maintenance, supply, sight, \
+             opens_land, stops_rivals, sprite",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 0 }] })"#,
+            "level 1 of `fort` takes no turns",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1, stops_rivals: 1 }] })"#,
+            "level 1 of `fort`'s `stops_rivals` must be true or false, got 1",
+        ),
+        (
+            r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1, supply: 300 }] })"#,
+            "level 1 of `fort`'s `supply` is out of range: 300",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "fort", levels: [#{ turns: 1 }] });
+               scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1 }] })"#,
+            "building template `fort` is defined twice",
         ),
         (
             "scenario.define_settlement_levels(#{

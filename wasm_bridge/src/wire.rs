@@ -229,6 +229,8 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
+            CommandRejection::OutpostRefused(_) => "outpostRefused",
+            CommandRejection::LandBuiltOn => "landBuiltOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
         Self {
@@ -287,7 +289,8 @@ pub enum EventWire {
     ConstructionStarted {
         nation: u16,
         building: u32,
-        settlement: u32,
+        /// None for an outpost.
+        settlement: Option<u32>,
     },
     #[serde(rename_all = "camelCase")]
     UpgradeStarted {
@@ -308,6 +311,10 @@ pub enum EventWire {
         /// `"unpaid"` or `"unpowered"`.
         cause: &'static str,
     },
+    #[serde(rename_all = "camelCase")]
+    OutpostCutOff { nation: u16, building: u32 },
+    #[serde(rename_all = "camelCase")]
+    OutpostResupplied { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
     BuildingDemolished { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
@@ -375,7 +382,7 @@ impl From<&GameEvent> for EventWire {
             } => Self::ConstructionStarted {
                 nation: nation.raw(),
                 building: building.raw(),
-                settlement: settlement.raw(),
+                settlement: settlement.map(|id| id.raw()),
             },
             GameEvent::UpgradeStarted {
                 nation,
@@ -406,6 +413,14 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpaid => "unpaid",
                     HaltCause::Unpowered => "unpowered",
                 },
+            },
+            GameEvent::OutpostCutOff { nation, building } => Self::OutpostCutOff {
+                nation: nation.raw(),
+                building: building.raw(),
+            },
+            GameEvent::OutpostResupplied { nation, building } => Self::OutpostResupplied {
+                nation: nation.raw(),
+                building: building.raw(),
             },
             GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
                 nation: nation.raw(),
@@ -507,6 +522,19 @@ pub struct BuildingLevelWire {
     pub production: BTreeMap<&'static str, u16>,
     /// The people it houses while it works at this level.
     pub housing: u32,
+    /// What an outpost does at this level; none for any other building.
+    pub outpost: Option<OutpostLevelWire>,
+}
+
+/// What an outpost does while it works, like `outposts::OutpostLevel` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutpostLevelWire {
+    /// How far it carries supply on, in movement points.
+    pub supply: Option<u8>,
+    pub sight: u8,
+    pub opens_land: bool,
+    pub stops_rivals: bool,
 }
 
 /// Figures by the names the client knows the resources by, as on the rest of the wire.
@@ -533,6 +561,12 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     maintenance: named(&level.maintenance),
                     production: named(&level.production),
                     housing: level.housing,
+                    outpost: level.outpost.map(|does| OutpostLevelWire {
+                        supply: does.supply,
+                        sight: does.sight,
+                        opens_land: does.opens,
+                        stops_rivals: does.stops_rivals,
+                    }),
                 })
                 .collect(),
         }

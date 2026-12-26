@@ -12,6 +12,9 @@ use crate::simulation::{
 #[derive(Debug, Default)]
 pub struct HexMapArtificialTileData {
     owner: Option<NationId>,
+    /// The outpost that holds it for its owner, if it is an outpost's land rather than a settlement's:
+    /// gone with the outpost, see `simulation::outposts`.
+    held_by: Option<BuildingId>,
     infrastructure: Vec<InfrastructureId>,
     settlement: Option<SettlementId>,
     /// Unlike what else stands on a tile, kept here rather than referenced: a district is a state
@@ -31,6 +34,14 @@ impl HexMapArtificialTileData {
 
     pub fn set_owner(&mut self, owner: Option<NationId>) {
         self.owner = owner;
+    }
+
+    pub fn held_by(&self) -> Option<BuildingId> {
+        self.held_by
+    }
+
+    pub fn set_held_by(&mut self, outpost: Option<BuildingId>) {
+        self.held_by = outpost;
     }
 
     pub fn infrastructure(&self) -> &[InfrastructureId] {

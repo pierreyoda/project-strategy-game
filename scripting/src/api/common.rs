@@ -127,6 +127,18 @@ impl<'a> Fields<'a> {
             .transpose()
     }
 
+    /// Whether something is so, `true` or `false`; none when the key is left out.
+    pub fn optional_flag(&self, key: &str) -> ScriptResult<Option<bool>> {
+        self.map
+            .get(key)
+            .map(|value| {
+                value.as_bool().map_err(|_| {
+                    format!("{}'s `{key}` must be true or false, got {value}", self.what).into()
+                })
+            })
+            .transpose()
+    }
+
     /// The definition map under `key`, `#{...}`: required.
     pub fn map(&self, key: &str) -> ScriptResult<Map> {
         let value = self

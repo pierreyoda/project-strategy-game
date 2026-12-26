@@ -77,6 +77,8 @@ export type CommandRejection = {
     | "tooFewPeople"
     | "noDistrict"
     | "districtRefused"
+    | "outpostRefused"
+    | "landBuiltOn"
     | "notImplemented";
   message: string;
 };
@@ -101,12 +103,15 @@ export type GameEvent =
    * The building events name the nation they are about: how its buildings fare is its own to know,
    * like `BuildingHalted` and the rest of them in the `core` crate.
    */
-  | { type: "constructionStarted"; nation: number; building: number; settlement: number }
+  /** `settlement` is null for an outpost, which belongs to none. */
+  | { type: "constructionStarted"; nation: number; building: number; settlement: number | null }
   | { type: "upgradeStarted"; nation: number; building: number; level: number }
   /** Its works completed: it works at `level` from the next turn on. */
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
   /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
+  | { type: "outpostCutOff"; nation: number; building: number }
+  | { type: "outpostResupplied"; nation: number; building: number }
   | { type: "buildingDemolished"; nation: number; building: number }
   /** The works to raise it to `stage` were ordered. */
   | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
@@ -339,6 +344,20 @@ export type BuildingLevelMeta = {
   production: ResourceAmounts;
   /** The people it houses, while it works. */
   housing: number;
+  /** What an outpost does at this level, while it works; null for any other building. */
+  outpost: OutpostLevelMeta | null;
+};
+
+/** What an outpost does, like `OutpostLevelWire` in the `wasm_bridge` crate. */
+export type OutpostLevelMeta = {
+  /** How far it carries supply on, in movement points. */
+  supply: number | null;
+  /** How far it watches around itself. */
+  sight: number;
+  /** Whether it opens the land next to it to extractors. */
+  opensLand: boolean;
+  /** Whether it stops the units and the supply of rivals next to it. */
+  stopsRivals: boolean;
 };
 
 export type BuildingTemplateMeta = {

@@ -82,6 +82,7 @@ fn game_with(
             maintenance: Default::default(),
             production: Default::default(),
             housing: 0,
+            outpost: None,
             sprite: "hut_1".to_string(),
         }],
     ));

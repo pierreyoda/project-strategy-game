@@ -26,6 +26,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate},
         districts::{DISTRICT_DISTANCE, District, DistrictRules, DistrictSite, DistrictTerms},
+        economy::ConstructionCosts,
         fog::{FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
@@ -35,6 +36,7 @@ use crate::{
         logistics::SupplyMap,
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
+        outposts::{self, OutpostRules},
         people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
         resources::{ResourceDeposit, ResourceQuantity},
         settlements::{Settlement, SettlementLevels},
@@ -72,6 +74,9 @@ pub struct World {
     /// Behaviour rather than data, unlike the rest of the world: a save will have to set it up
     /// again from its scenario, like the templates.
     district_rules: Option<Box<dyn DistrictRules>>,
+    /// The scenario's rule for how the price of outposts rises; none, and it does not. Behaviour,
+    /// likewise.
+    outpost_rules: Option<Box<dyn OutpostRules>>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -105,6 +110,7 @@ impl World {
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
             district_rules: None,
+            outpost_rules: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             fog: FogOfWar::new(shape.tiles_count()),
@@ -329,6 +335,15 @@ impl World {
         Ok(terms)
     }
 
+    /// What a nation's next outpost costs on top of its template's price, by the scenario's rules - or
+    /// why it cannot have one more.
+    pub fn outpost_surcharge(&self, nation: NationId) -> Result<ConstructionCosts, String> {
+        match &self.outpost_rules {
+            Some(rules) => rules.surcharge(outposts::owned_by(self, nation)),
+            None => Ok(ConstructionCosts::new()),
+        }
+    }
+
     /// The scenario's table of what each level of a settlement takes and gives.
     pub fn settlement_levels(&self) -> &SettlementLevels {
         &self.settlement_levels
@@ -445,6 +460,11 @@ impl World {
     /// Set the scenario's rule for what a district costs. See `register_unit_template`.
     pub fn set_district_rules(&mut self, rules: Box<dyn DistrictRules>) {
         self.district_rules = Some(rules);
+    }
+
+    /// Set the scenario's rule for how the price of outposts rises. See `register_unit_template`.
+    pub fn set_outpost_rules(&mut self, rules: Box<dyn OutpostRules>) {
+        self.outpost_rules = Some(rules);
     }
 
     /// Set the scenario's table of what each level of a settlement takes and gives. See
@@ -574,6 +594,8 @@ impl<'a> WorldMut<'a> {
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
+            // a settlement's land from now on, whatever becomes of the outpost that held it
+            tile.artificial_mut().set_held_by(None);
         }
         if let Some(nation) = self.nation_mut(owner) {
             nation.add_settlement(id);
@@ -610,12 +632,15 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    /// Take a building off the map: its tile is free again.
+    /// Take a building off the map: its tile is free again, and so is the land an outpost held.
     pub fn remove_building(&mut self, id: BuildingId) -> Option<Building> {
         let building = self.world.buildings.remove(id)?;
         self.changes.mark_removed(EntityRef::Building(id));
         if let Some(tile) = self.tile_mut(building.position()) {
             tile.artificial_mut().remove_building(id);
+        }
+        if building.is_outpost() {
+            outposts::release_land(self, id, &building);
         }
         Some(building)
     }

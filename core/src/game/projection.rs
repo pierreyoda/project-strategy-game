@@ -882,7 +882,7 @@ fn holdings_of(
         buildings: world
             .buildings()
             .iter()
-            .filter(|(_, building)| building.settlement() == id)
+            .filter(|(_, building)| building.settlement() == Some(id))
             .map(|(id, _)| BuildingShare {
                 id: id.raw(),
                 changes: share_of(Consumer::Building(id)),

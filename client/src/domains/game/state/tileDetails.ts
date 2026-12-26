@@ -417,7 +417,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     return {
       district,
       options: templates
-        .filter(({ deposit }) => takes(deposit))
+        .filter(({ deposit, levels: [first] }) => takes(deposit) && !first?.outpost)
         .map(({ id, type, deposit, levels: [first] }) => ({
           template: id,
           type,

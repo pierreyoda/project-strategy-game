@@ -39,7 +39,9 @@ use asterra_procgen::{
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
-use asterra_scripting::{NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules};
+use asterra_scripting::{
+    NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules, ScriptedOutpostRules,
+};
 
 use crate::wire::{
     CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, TurnRefusalWire,
@@ -888,6 +890,8 @@ struct StartingContent {
     building_templates: Vec<BuildingTemplate>,
     /// What a district costs; none, and the game has no districts.
     district_rules: Option<ScriptedDistrictRules>,
+    /// How the price of outposts rises; none, and it does not.
+    outpost_rules: Option<ScriptedOutpostRules>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -907,6 +911,7 @@ impl StartingContent {
             unit_templates: scenario.unit_templates().collect(),
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
+            outpost_rules: scenario.outpost_rules(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             nations: (0..nations as usize)
@@ -927,6 +932,9 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     }
     if let Some(rules) = content.district_rules {
         world.set_district_rules(Box::new(rules));
+    }
+    if let Some(rules) = content.outpost_rules {
+        world.set_outpost_rules(Box::new(rules));
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);

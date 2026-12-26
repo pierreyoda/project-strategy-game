@@ -48,6 +48,7 @@ fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> Buildi
         maintenance: [(Resource::Credits, upkeep)].into(),
         production: [made].into(),
         housing: 0,
+        outpost: None,
         sprite: String::new(),
     }
 }

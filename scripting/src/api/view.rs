@@ -247,21 +247,24 @@ impl ScriptView {
         }
         let buildings = view
             .own_buildings()
-            .map(|(id, building)| OwnBuilding {
-                id,
-                tile: building.position(),
-                settlement: building.settlement(),
-                template: template_name(building.template()),
-                level: building.level(),
-                halted: building.halted(),
-                switched_off: building.switched_off(),
-                works: building
-                    .works()
-                    .map(|works| (works.turns_left(), works.turns_total())),
+            .filter_map(|(id, building)| {
+                Some(OwnBuilding {
+                    id,
+                    tile: building.position(),
+                    settlement: building.settlement()?,
+                    template: template_name(building.template()),
+                    level: building.level(),
+                    halted: building.halted(),
+                    switched_off: building.switched_off(),
+                    works: building
+                        .works()
+                        .map(|works| (works.turns_left(), works.turns_total())),
+                })
             })
             .collect();
         let templates = view
             .building_templates()
+            .filter(|(_, template)| !template.is_outpost())
             .map(|(id, template)| TemplateData {
                 id: template_name(id),
                 kind: template.r#type().into(),

@@ -36,6 +36,7 @@ const level = (
   maintenance: electricity ? { credits: turns, electricity } : { credits: turns },
   production,
   housing: 0,
+  outpost: null,
 });
 
 /** The templates' indices, as a test tile's building names them. */

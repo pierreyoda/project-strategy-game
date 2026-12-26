@@ -64,6 +64,7 @@ describe("the buildings on the grid", () => {
     maintenance: drawn ? { credits: 1, electricity: drawn } : { credits: 1 },
     production: made ? { electricity: made } : {},
     housing: 0,
+    outpost: null,
   });
   const template = (id: string, ...levels: BuildingLevelMeta[]) => ({ id, type: id, deposit: null, levels });
 

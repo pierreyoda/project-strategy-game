@@ -59,7 +59,10 @@
         return `Nation ${event.nation + 1} founded a settlement.`;
       // how a nation's buildings fare is its own to know: a rival's are not told
       case "constructionStarted":
-        return event.nation === viewer ? "A construction was started." : null;
+        if (event.nation !== viewer) {
+          return null;
+        }
+        return event.settlement === null ? "An outpost was started." : "A construction was started.";
       case "upgradeStarted":
         return event.nation === viewer ? `An upgrade to level ${event.level} was started.` : null;
       case "buildingCompleted":
@@ -74,6 +77,10 @@
         return event.cause === "unpaid"
           ? "A building halted: its upkeep could not be paid."
           : "A building halted: there was no electricity left for it.";
+      case "outpostCutOff":
+        return event.nation === viewer ? "An outpost was cut off: out of supply, it no longer works." : null;
+      case "outpostResupplied":
+        return event.nation === viewer ? "An outpost is back in supply." : null;
       case "buildingDemolished":
         return event.nation === viewer ? "A building was demolished." : null;
       case "settlementUpgradeStarted":

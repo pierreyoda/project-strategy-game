@@ -1,17 +1,22 @@
 //! Supply: how far a nation's settlements reach across the land, and what being out of it does.
 //!
 //! It spreads the way a unit moves, by the entry cost of the ground, so hills and forests shorten it
-//! and water stops it. Worked out once a turn, in its logistics phase, and good until the next: what
-//! a player reads during a turn is what the turn is played on.
+//! and water stops it. A logistics node it reaches carries it on, with a range of its own. Worked out
+//! once a turn, in its logistics phase, and good until the next: what a player reads during a turn is
+//! what the turn is played on.
 
-use std::collections::{BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
 use crate::{
-    game::state::{TileIndex, World, WorldMut},
+    game::{
+        events::{EventBuffer, GameEvent},
+        state::{TileIndex, World, WorldMut},
+    },
     simulation::{
         fog::TileBitSet,
-        ids::{EntityIndex, NationId, UnitId},
+        ids::{BuildingId, EntityIndex, NationId, UnitId},
         movement::{IMPASSABLE, entry_cost},
+        outposts,
     },
 };
 
@@ -53,9 +58,13 @@ impl SupplyMap {
     }
 }
 
-/// The tiles in supply of `nation`, as things stand on the map.
+/// The tiles in supply of `nation`, as things stand on the map: around its settlements, and around
+/// the nodes that carry it on.
 ///
 /// Everywhere, in a scenario whose settlements have no supply range: one played without supply.
+///
+/// What a rival's fort stops depends on whether it works, and so on that rival's own supply: it is
+/// read as of the last time supply was worked out, for all nations' to be settled together.
 pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     let mut area = TileBitSet::with_len(world.tiles_count());
     let levels = world.settlement_levels();
@@ -66,17 +75,30 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
         return area;
     }
 
-    // supply does not cross a tile a rival's unit stands on, nor leave one
-    let blocked: BTreeSet<TileIndex> = world
-        .units()
+    // supply does not cross a tile a rival's unit stands on or a rival's fort watches, nor leave one
+    let mut blocked = outposts::strongholds_against(world, nation);
+    blocked.extend(
+        world
+            .units()
+            .iter()
+            .filter(|(_, unit)| unit.owner() != nation)
+            .filter_map(|(_, unit)| world.tile_index(unit.position())),
+    );
+    // not what is in supply, which is what is being worked out: what would work, were it reached
+    let relays: BTreeMap<TileIndex, u8> = world
+        .buildings()
         .iter()
-        .filter(|(_, unit)| unit.owner() != nation)
-        .filter_map(|(_, unit)| world.tile_index(unit.position()))
+        .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+        .filter_map(|(_, building)| {
+            let range = outposts::able_to_work(world, building)?.supply?;
+            Some((world.tile_index(building.position())?, range))
+        })
         .collect();
 
     let mut spread = Spread {
         world,
         blocked: &blocked,
+        relays: &relays,
         left: vec![None; world.tiles_count()],
         frontier: BinaryHeap::new(),
     };
@@ -101,17 +123,24 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
 struct Spread<'a> {
     world: &'a World,
     blocked: &'a BTreeSet<TileIndex>,
+    /// The nodes that carry supply on, and how far each does.
+    relays: &'a BTreeMap<TileIndex, u8>,
     left: Vec<Option<u8>>,
     /// The tiles to spread from, those with the most points left first.
     frontier: BinaryHeap<(u8, TileIndex)>,
 }
 
 impl Spread<'_> {
-    /// Supply gets to a tile with this many points left, unless more already had.
+    /// Supply gets to a tile with this many points left, unless more already had. A node there gives
+    /// it its own range, if that is more.
     fn reach(&mut self, index: TileIndex, left: u8) {
         if self.blocked.contains(&index) {
             return;
         }
+        let left = self
+            .relays
+            .get(&index)
+            .map_or(left, |&range| range.max(left));
         let known = &mut self.left[index as usize];
         if known.is_none_or(|known| known < left) {
             *known = Some(left);
@@ -143,20 +172,51 @@ impl Spread<'_> {
     }
 }
 
-/// Work out what a nation supplies, for the turns until the next time. Only the tiles whose supply
-/// changed are marked.
-pub fn resupply(world: &mut WorldMut<'_>, nation: NationId) {
-    let area = supply_area(world.world(), nation);
-    let Some(before) = world.supply_mut().replace(nation, area) else {
-        return;
-    };
-    let changed: Vec<usize> = world
-        .world()
-        .supply_of(nation)
-        .map(|area| area.symmetric_difference(&before).collect())
-        .unwrap_or_default();
-    for index in changed {
-        world.mark_tile_index(index as TileIndex);
+/// Work out what every nation supplies, until the next time, and tell each of its outposts cut off or
+/// back in supply. Only the tiles whose supply changed are marked.
+pub fn resupply(world: &mut WorldMut<'_>, events: &mut EventBuffer) {
+    let state = world.world();
+    // all of them before any is replaced: none depends on the order the nations come in
+    let areas: Vec<(NationId, TileBitSet)> = state
+        .nations()
+        .ids()
+        .map(|nation| (nation, supply_area(state, nation)))
+        .collect();
+    let supplied: Vec<(BuildingId, NationId, bool)> = state
+        .buildings()
+        .iter()
+        .filter(|(_, building)| building.is_outpost())
+        .map(|(id, building)| {
+            let supplied = state.supplies(building.owner(), building.position());
+            (id, building.owner(), supplied)
+        })
+        .collect();
+
+    for (nation, area) in areas {
+        let Some(before) = world.supply_mut().replace(nation, area) else {
+            continue;
+        };
+        let changed: Vec<usize> = world
+            .world()
+            .supply_of(nation)
+            .map(|area| area.symmetric_difference(&before).collect())
+            .unwrap_or_default();
+        for index in changed {
+            world.mark_tile_index(index as TileIndex);
+        }
+    }
+
+    for (building, nation, before) in supplied {
+        let state = world.world();
+        let supplied = state
+            .buildings()
+            .get(building)
+            .is_some_and(|outpost| state.supplies(nation, outpost.position()));
+        match (before, supplied) {
+            (true, false) => events.push(GameEvent::OutpostCutOff { nation, building }),
+            (false, true) => events.push(GameEvent::OutpostResupplied { nation, building }),
+            _ => {}
+        }
     }
 }
 
