@@ -44,6 +44,8 @@ export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> =
     { effect: "smoke", x: 683, y: 288, scale: 0.55 },
     { effect: "smoke", x: 838, y: 303, scale: 0.55 },
   ],
+  small_arms_factory_2: [{ effect: "smoke", x: 536, y: 256, scale: 0.5 }],
+  small_arms_factory_3: [{ effect: "smoke", x: 526, y: 222, scale: 0.55 }],
 };
 
 /** Anchor effects to each cluster in the same frame the sprite builder uses. */

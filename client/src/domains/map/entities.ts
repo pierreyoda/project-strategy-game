@@ -141,6 +141,9 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   logistics_node: "Logistics node",
   observation_post: "Observation post",
   fort: "Fort",
+  small_arms_factory: "Small arms factory",
+  vehicle_factory: "Vehicle factory",
+  oil_silo: "Oil silo",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */
