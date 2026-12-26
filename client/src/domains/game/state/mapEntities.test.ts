@@ -37,6 +37,8 @@ const meta: ProjectionMeta = {
     { id: "mine", type: "mine", deposit: "metals", levels: [level("mine_1"), level("mine_2"), level("mine_2")] },
   ],
   unitTemplates: [],
+  alerts: [],
+  alertsLog: [],
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });

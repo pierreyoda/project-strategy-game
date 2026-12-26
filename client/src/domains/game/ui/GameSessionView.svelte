@@ -130,6 +130,8 @@
         return `The turn cannot end: ${entry.refusal.message}.`;
       case "turnCancelled":
         return "The turn was interrupted.";
+      case "alertsScript":
+        return entry.message;
     }
   };
 </script>
@@ -283,6 +285,7 @@
         <SettlementDock
           {settlement}
           inHand={game.inHand}
+          bind:section={() => game.settlementPage, (page) => game.showSettlementPage(page)}
           {picture}
           viewer={game.viewer}
           tint={nationColor(game.viewer)}

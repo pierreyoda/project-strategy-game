@@ -4,6 +4,7 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
   import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
+  import type { SettlementPage } from "../../session/protocol";
   import type { SettlementView } from "../../state/settlement";
   import type { TileView } from "../../state/tileDetails";
   import Changes from "../building/Changes.svelte";
@@ -24,8 +25,7 @@
     { id: "districts", name: "Districts", icon: "district" },
     { id: "balance", name: "Balance", icon: "balance" },
     { id: "people", name: "People", icon: "population" },
-  ] as const satisfies readonly { id: string; name: string; icon: IconName }[];
-  type SectionId = (typeof SECTIONS)[number]["id"];
+  ] as const satisfies readonly { id: SettlementPage; name: string; icon: IconName }[];
 </script>
 
 <script lang="ts">
@@ -33,6 +33,8 @@
     settlement: SettlementView;
     /** Which of its tiles is in hand. */
     inHand: TileView;
+    /** The side of it that is shown. */
+    section?: SettlementPage;
     /** The map's ground under its tiles, `null` until it is pictured. */
     picture: HTMLCanvasElement | null;
     /** The nation being played. */
@@ -56,9 +58,10 @@
     onLocate: () => void;
     onClose: () => void;
   };
-  const {
+  let {
     settlement,
     inHand,
+    section = $bindable("districts"),
     picture,
     viewer,
     tint,
@@ -77,11 +80,6 @@
   }: SettlementDockProps = $props();
 
   const inHandIndex = $derived(inHand.details.index);
-  // back to the tiles whenever another one is taken in hand, from the map too
-  let section = $derived.by<SectionId>(() => {
-    void inHandIndex;
-    return "districts";
-  });
 
   const electricity = $derived(settlement.balance.total.electricity ?? 0);
   const stored = $derived({ ...settlement.balance.total, electricity: 0 });

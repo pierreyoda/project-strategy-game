@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GameSessionHandle } from "../session/gameSession";
-import type { GameCommand, SettlementMeta, WorldSnapshotData } from "../session/protocol";
+import type { AlertMeta, GameCommand, SettlementMeta, WorldSnapshotData } from "../session/protocol";
 import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
 import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
 
@@ -164,11 +164,89 @@ describe("what a click and Escape do", () => {
       expect(shown().selected).toBeNull();
     });
 
+    it("opens on its districts or on the side asked for, and goes back to its districts with another tile", async () => {
+      game.openSettlement(CAPITAL, undefined, "people");
+      expect([game.settlementPage, shown().inHand]).toStrictEqual(["people", CAPITAL]);
+      game.showTile(CAPITAL);
+      expect(game.settlementPage, "the tile already in hand").toBe("people");
+      await click(NEXT);
+      expect(game.settlementPage).toBe("districts");
+
+      game.showSettlementPage("balance");
+      await click(PLAIN);
+      expect(game.settlementPage, "the bar's tile, not the dock's").toBe("balance");
+      game.closeSettlement();
+      game.openSettlement(CAPITAL);
+      expect(game.settlementPage).toBe("districts");
+    });
+
     it("does not follow into another game", async () => {
       game.openSettlement(CAPITAL);
       await game.startNewGame();
       expect(shown()).toStrictEqual({ open: null, inHand: null, inspected: null, selected: null });
     });
+  });
+});
+
+describe("the alerts", () => {
+  let game: ActiveGame;
+  const LOW: AlertMeta = {
+    id: "default/electricity",
+    level: "warning",
+    icon: "electricity",
+    title: "Electricity is low",
+    figure: null,
+    text: null,
+    rows: [],
+    opens: [{ type: "panel", panel: "electricity" }],
+  };
+  const NONE: AlertMeta = { ...LOW, level: "critical", title: "No more electricity" };
+  /** The next projection raises `alerts`, its scripts saying `alertsLog`. */
+  const raise = (alerts: AlertMeta[], alertsLog: string[] = []) => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], alerts, alertsLog }, ROW);
+  };
+  const titles = () => game.alerts.map(({ title }) => title);
+  const said = () => game.log.flatMap((entry) => (entry.kind === "alertsScript" ? [entry.message] : []));
+
+  beforeEach(async () => {
+    raise([LOW]);
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("follow every projection, put away or not", async () => {
+    expect(titles()).toStrictEqual(["Electricity is low"]);
+    game.putAway(LOW.id);
+    expect(titles()).toStrictEqual([]);
+    await game.endTurn();
+    expect(titles(), "nothing new about it").toStrictEqual([]);
+
+    raise([NONE]);
+    await game.endTurn();
+    expect(titles()).toStrictEqual(["No more electricity"]);
+    game.putAway(NONE.id);
+    expect(titles(), "not one that is going wrong").toStrictEqual(["No more electricity"]);
+  });
+
+  it("are all shown in another game", async () => {
+    game.putAway(LOW.id);
+    await game.startNewGame();
+    expect(titles()).toStrictEqual(["Electricity is low"]);
+  });
+
+  it("have what their scripts say told once, for as long as they say the same", async () => {
+    raise([], ["it failed"]);
+    await game.endTurn();
+    await game.endTurn();
+    expect(said()).toStrictEqual(["it failed"]);
+    raise([], ["it failed", "so did another"]);
+    await game.endTurn();
+    expect(said()).toStrictEqual(["it failed", "so did another"]);
+    raise([]);
+    await game.endTurn();
+    raise([], ["it failed"]);
+    await game.endTurn();
+    expect(said()).toStrictEqual(["it failed", "so did another", "it failed"]);
   });
 });
 

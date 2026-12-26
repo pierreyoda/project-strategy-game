@@ -13,7 +13,7 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
 use asterra_core::{
     game::{
-        ai::{ControllerSlot, stub_ai_for},
+        ai::{ControllerSlot, NationView, stub_ai_for},
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
         projection::{Projection, WorldDelta, WorldSnapshot},
@@ -41,7 +41,8 @@ use asterra_procgen::{
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
 use asterra_scripting::{
-    NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules, ScriptedOutpostRules,
+    AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules,
+    ScriptedOutpostRules,
 };
 
 use crate::wire::{
@@ -88,6 +89,9 @@ impl Ground {
 #[wasm_bindgen]
 pub struct GameSession {
     inner: CoreSession,
+    /// What the player is alerted to, as its scripts say. Outside of `core`, which knows nothing of
+    /// alerts: they read the world and change none of it.
+    alerts: AlertScripts,
     ground: Ground,
 }
 
@@ -169,6 +173,7 @@ impl GameSession {
 
         Ok(Self {
             inner,
+            alerts: scripts.into_alerts(),
             ground: Ground {
                 terrain,
                 vegetation: vegetation.iter().map(|&grown| grown as u8).collect(),
@@ -261,9 +266,11 @@ impl GameSession {
 
     /// Everything the viewer can see, from scratch.
     pub fn snapshot(&self, viewer: u16) -> WorldSnapshotView {
+        let viewer = NationId::from_index(viewer as usize);
         WorldSnapshotView::build(
-            self.inner.snapshot(NationId::from_index(viewer as usize)),
+            self.inner.snapshot(viewer),
             &self.ground,
+            self.alerts_of(viewer),
         )
     }
 
@@ -275,13 +282,30 @@ impl GameSession {
         match self.inner.project(viewer, since.max(0.0) as u64) {
             Projection::Delta(delta) => WorldProjectionView {
                 full: None,
-                delta: Some(WorldDeltaView::build(delta, &self.ground)),
+                delta: Some(WorldDeltaView::build(
+                    delta,
+                    &self.ground,
+                    self.alerts_of(viewer),
+                )),
             },
             Projection::Full(snapshot) => WorldProjectionView {
-                full: Some(WorldSnapshotView::build(snapshot, &self.ground)),
+                full: Some(WorldSnapshotView::build(
+                    snapshot,
+                    &self.ground,
+                    self.alerts_of(viewer),
+                )),
                 delta: None,
             },
         }
+    }
+}
+
+impl GameSession {
+    /// What there is to alert `viewer` to, as things stand. It goes with every projection: nothing the
+    /// alerts are about changes without one.
+    fn alerts_of(&self, viewer: NationId) -> AlertsReport {
+        self.alerts
+            .raise(&NationView::new(self.inner.world(), viewer))
     }
 }
 
@@ -586,7 +610,7 @@ impl WorldSnapshotView {
 }
 
 impl WorldSnapshotView {
-    fn build(snapshot: WorldSnapshot, ground: &Ground) -> Self {
+    fn build(snapshot: WorldSnapshot, ground: &Ground, alerts: AlertsReport) -> Self {
         let (terrain, vegetation) = snapshot
             .visibility
             .iter()
@@ -594,7 +618,7 @@ impl WorldSnapshotView {
             .map(|(index, &visibility)| ground.seen(index, visibility))
             .unzip();
         Self {
-            meta: meta_json(&MetaWire::from(&snapshot.meta)),
+            meta: meta_json(&MetaWire::new(&snapshot.meta, alerts)),
             columns: snapshot.columns,
             rows: snapshot.rows,
             terrain,
@@ -861,7 +885,7 @@ impl WorldDeltaView {
 }
 
 impl WorldDeltaView {
-    fn build(delta: WorldDelta, ground: &Ground) -> Self {
+    fn build(delta: WorldDelta, ground: &Ground, alerts: AlertsReport) -> Self {
         let (terrain, vegetation) = delta
             .tile_indices
             .iter()
@@ -869,7 +893,7 @@ impl WorldDeltaView {
             .map(|(&index, &visibility)| ground.seen(index as usize, visibility))
             .unzip();
         Self {
-            meta: meta_json(&MetaWire::from(&delta.meta)),
+            meta: meta_json(&MetaWire::new(&delta.meta, alerts)),
             terrain,
             vegetation,
             inner: delta,
@@ -1132,17 +1156,29 @@ mod tests {
         })
     }
 
+    /// The default alerts, as the client sends them.
+    fn default_alerts() -> serde_json::Value {
+        serde_json::json!({
+            "name": "default",
+            "kind": "alerts",
+            "source": include_str!("../../scripts/alerts/default.rhai"),
+        })
+    }
+
     /// A game on `seed` with the client's default scripts, played for `turns` turns by its AI
-    /// nations alone: every order they gave, and where every unit ended up.
+    /// nations alone: every order they gave, and where every unit ended up. The player is shown the
+    /// world after each, alerts and all, which must weigh on nothing.
     fn scripted_game(seed: u32, turns: usize) -> (Vec<LoggedCommand>, String) {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "seed": seed,
             "nations": 3,
-            "scripts": [default_scenario(), default_ai()],
+            "scripts": [default_scenario(), default_ai(), default_alerts()],
         })))
         .expect("the settings are valid");
         for _ in 0..turns {
             resolve_turn(&mut session);
+            let meta = meta_of(&session.snapshot(0).meta());
+            assert_eq!(meta["alertsLog"], serde_json::json!([]));
         }
         let world = session.inner.world();
         (
@@ -1171,6 +1207,92 @@ mod tests {
 
         let (other_orders, _) = scripted_game(8, 5);
         assert_ne!(other_orders, orders, "another seed is another game");
+    }
+
+    fn meta_of(json: &str) -> serde_json::Value {
+        serde_json::from_str(json).expect("the metadata is JSON")
+    }
+
+    #[test]
+    fn test_every_projection_carries_the_viewers_alerts() {
+        let script = r#"
+            fn alerts(view, alerts) {
+                let home = view.settlements[0];
+                alerts.raise(#{
+                    id: "home", level: "notice", icon: "settlement", title: "Home",
+                    figure: `turn ${view.turn}`,
+                    rows: [
+                        #{ settlement: home.id, value: home.people, of: home.housing },
+                        #{ label: "Electricity", note: "next turn", change: -view.power.balance }
+                    ],
+                    opens: [#{ panel: "electricity" }, #{ settlement: home.id, page: "people" }]
+                });
+                throw "and then it failed";
+            }
+        "#;
+        let mut session = GameSession::new_game(&settings(serde_json::json!({
+            "scripts": [
+                default_scenario(),
+                { "name": "probe", "kind": "alerts", "source": script },
+            ],
+        })))
+        .expect("the settings are valid");
+        let home = session
+            .inner
+            .world()
+            .settlements()
+            .iter()
+            .find(|(_, settlement)| settlement.owner() == NationId::from_index(0))
+            .map(|(id, _)| id.raw())
+            .expect("the player's capital");
+
+        let meta = meta_of(&session.snapshot(0).meta());
+        assert_eq!(
+            meta["alerts"],
+            serde_json::json!([{
+                "id": "probe/home",
+                "level": "notice",
+                "icon": "settlement",
+                "title": "Home",
+                "figure": "turn 1",
+                "text": null,
+                "rows": [
+                    {
+                        "subject": { "type": "settlement", "settlement": home },
+                        "note": null,
+                        "figure": { "type": "amount", "value": 800, "of": 1500 },
+                    },
+                    {
+                        "subject": { "type": "text", "text": "Electricity" },
+                        "note": "next turn",
+                        "figure": { "type": "change", "change": -3 },
+                    },
+                ],
+                "opens": [
+                    { "type": "panel", "panel": "electricity" },
+                    { "type": "settlement", "settlement": home, "page": "people" },
+                ],
+            }])
+        );
+        let log = meta["alertsLog"].as_array().expect("a list");
+        assert_eq!(log.len(), 1);
+        assert!(log[0].as_str().unwrap().contains("and then it failed"));
+
+        // a rival is told of its own home, not of the player's
+        let rival = meta_of(&session.snapshot(1).meta());
+        assert_ne!(
+            rival["alerts"][0]["opens"][1]["settlement"],
+            serde_json::json!(home)
+        );
+
+        let since = session.version();
+        resolve_turn(&mut session);
+        let mut projection = session.project(0, since);
+        let meta = projection.take_delta().map_or_else(
+            || projection.take_full().expect("one or the other").meta(),
+            |delta| delta.meta(),
+        );
+        assert_eq!(meta_of(&meta)["alerts"][0]["figure"], "turn 2");
     }
 
     #[test]
