@@ -672,6 +672,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
                     SettlementPage::Districts => "districts",
                     SettlementPage::Balance => "balance",
                     SettlementPage::People => "people",
+                    SettlementPage::Divisions => "divisions",
                     SettlementPage::Mayor => "mayor",
                 },
             },
@@ -688,6 +689,8 @@ pub struct BuildingTemplateWire {
     pub r#type: String,
     /// The resource it extracts from the deposit it stands on, if any.
     pub deposit: Option<&'static str>,
+    /// The `id` of the outposts it stands beside: `null` for one that goes with none.
+    pub beside: Option<String>,
     pub levels: Vec<BuildingLevelWire>,
 }
 
@@ -705,6 +708,8 @@ pub struct BuildingLevelWire {
     pub production: BTreeMap<&'static str, u16>,
     /// The people it houses while it works at this level.
     pub housing: u32,
+    /// What its nation has more room for while it works at this level.
+    pub stores: BTreeMap<&'static str, u16>,
     /// What an outpost does at this level; none for any other building.
     pub outpost: Option<OutpostLevelWire>,
 }
@@ -734,6 +739,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
             id: value.id.clone(),
             r#type: value.r#type.clone(),
             deposit: value.deposit.map(Resource::name),
+            beside: value.beside.clone(),
             levels: value
                 .levels
                 .iter()
@@ -744,6 +750,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     maintenance: named(&level.maintenance),
                     production: named(&level.production),
                     housing: level.housing,
+                    stores: named(&level.stores),
                     outpost: level.outpost.map(|does| OutpostLevelWire {
                         supply: does.supply,
                         sight: does.sight,
@@ -759,11 +766,26 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnitTemplateWire {
+    /// What an order to raise one names it by.
+    pub id: String,
     pub r#type: String,
     pub movement: u8,
     pub sight: u8,
     /// Companies a unit is recruited with.
     pub companies: u8,
+    /// What one takes every turn.
+    pub upkeep: BTreeMap<&'static str, u16>,
+    /// What raising one asks: `null` for one no settlement raises.
+    pub recruitment: Option<RecruitmentWire>,
+}
+
+/// What raising a unit asks of a settlement, like `military::Recruitment` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecruitmentWire {
+    pub cost: BTreeMap<&'static str, u16>,
+    pub people: u32,
+    pub turns: u16,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -777,8 +799,20 @@ pub struct NationWire {
     pub district_offers: Vec<DistrictOfferWire>,
     /// The viewer's only, likewise.
     pub outposts: Option<OutpostsWire>,
+    /// The viewer's only, likewise.
+    pub payroll: Option<PayrollWire>,
     /// The viewer's only, likewise, and `null` in a scenario without roads to lay.
     pub roads: Option<RoadsWire>,
+}
+
+/// What a nation's units take of its next turn, like `projection::PayrollMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PayrollWire {
+    pub paid: BTreeMap<&'static str, u16>,
+    /// The units that went unpaid the last turn, and those the next one leaves nothing for.
+    pub unpaid: Vec<u32>,
+    pub short: Vec<u32>,
 }
 
 /// What laying roads asks, and those under way, like `projection::RoadsMeta` in the `core` crate.
@@ -855,8 +889,10 @@ pub struct OutpostsWire {
     /// What the next one costs on top of its template's price, or the `refusal` to have one more.
     pub surcharge: Option<BTreeMap<&'static str, u16>>,
     pub refusal: Option<String>,
-    /// Those still being built included.
+    /// Those still being built included, and what stands beside them.
     pub buildings: Vec<BuildingShareWire>,
+    /// The outpost each building beside one works with, by ID.
+    pub hosts: BTreeMap<u32, u32>,
     /// Those out of supply, and the buildings that stop with them.
     pub cut_off: Vec<u32>,
 }
@@ -880,6 +916,10 @@ pub struct SettlementHoldingsWire {
     /// Turns the works raising it have left: zero without any, like `turns_total`.
     pub turns_left: u16,
     pub turns_total: u16,
+    /// The unit it is raising: `null` when it raises none.
+    pub raising: Option<RaisingWire>,
+    /// The people it can raise units out of: `null` at a level that raises none.
+    pub recruits: Option<u32>,
     pub people: PeopleWire,
     /// Its districts, those being laid out included.
     pub districts: Vec<DistrictWire>,
@@ -896,6 +936,16 @@ pub struct SettlementHoldingsWire {
     /// What each level of each building template comes to in it, by the template's `id`: what
     /// `MetaWire::building_templates` says before anything moves it.
     pub building_figures: BTreeMap<String, Vec<BuildingFiguresWire>>,
+}
+
+/// A unit a settlement is raising, like `projection::RaisingMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaisingWire {
+    /// Its rank among `MetaWire::unit_templates`.
+    pub kind: u8,
+    pub turns_left: u16,
+    pub turns_total: u16,
 }
 
 /// Who runs a settlement, like `projection::MayorMeta` in the `core` crate.
@@ -957,6 +1007,8 @@ pub struct SettlementLevelWire {
     pub districts: DistrictCapWire,
     /// The electricity it draws each turn.
     pub electricity: u16,
+    /// The people it keeps when it raises units: `null` for a level that raises none.
+    pub recruits_above: Option<u32>,
 }
 
 /// The most districts a level takes, like `settlements::DistrictCap` in the `core` crate: `from`, and one
@@ -1061,8 +1113,10 @@ pub struct ResourceWire {
     pub quantity: u16,
     /// Gained next turn, buildings' production included.
     pub income: u16,
-    /// Lost next turn, buildings' maintenance included.
+    /// Lost next turn, buildings' maintenance and units' upkeep included.
     pub depletion: u16,
+    /// The most there is room for: `null` without a limit.
+    pub limit: Option<u16>,
 }
 
 impl MetaWire {
@@ -1084,10 +1138,17 @@ impl MetaWire {
                 .unit_templates
                 .iter()
                 .map(|template| UnitTemplateWire {
+                    id: template.id.clone(),
                     r#type: template.r#type.clone(),
                     movement: template.movement,
                     sight: template.sight,
                     companies: template.companies,
+                    upkeep: named(&template.upkeep),
+                    recruitment: template.recruitment.as_ref().map(|terms| RecruitmentWire {
+                        cost: named(&terms.cost),
+                        people: terms.people,
+                        turns: terms.turns,
+                    }),
                 })
                 .collect(),
             alerts: alerts.alerts.iter().map(AlertWire::from).collect(),
@@ -1109,6 +1170,11 @@ impl From<&NationMeta> for NationWire {
                 .map(DistrictOfferWire::from)
                 .collect(),
             outposts: value.outposts.as_ref().map(OutpostsWire::from),
+            payroll: value.payroll.as_ref().map(|payroll| PayrollWire {
+                paid: named(&payroll.paid),
+                unpaid: payroll.unpaid.clone(),
+                short: payroll.short.clone(),
+            }),
             roads: value.roads.as_ref().map(RoadsWire::from),
         }
     }
@@ -1141,6 +1207,7 @@ impl From<&OutpostsMeta> for OutpostsWire {
                 .iter()
                 .map(BuildingShareWire::from)
                 .collect(),
+            hosts: value.hosts.clone(),
             cut_off: value.cut_off.clone(),
         }
     }
@@ -1172,6 +1239,12 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
             next_level: value.next_level.as_ref().map(SettlementLevelWire::from),
             turns_left: value.turns_left,
             turns_total: value.turns_total,
+            raising: value.raising.as_ref().map(|raising| RaisingWire {
+                kind: raising.kind,
+                turns_left: raising.turns_left,
+                turns_total: raising.turns_total,
+            }),
+            recruits: value.recruits,
             people: PeopleWire::from(&value.people),
             districts: value
                 .districts
@@ -1263,6 +1336,7 @@ impl From<&SettlementLevelMeta> for SettlementLevelWire {
                 per: rules.districts.per,
             },
             electricity: rules.power_demand,
+            recruits_above: rules.recruits_above,
         }
     }
 }
@@ -1325,6 +1399,7 @@ impl From<&ResourceMeta> for ResourceWire {
             quantity: value.quantity,
             income: value.income,
             depletion: value.depletion,
+            limit: value.limit,
         }
     }
 }

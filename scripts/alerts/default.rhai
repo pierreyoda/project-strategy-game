@@ -21,7 +21,8 @@
 // can be, `of`; or in a `change`, more or less of something.
 //
 // A place to open is a panel, #{ panel: "electricity" }, or a side of a settlement,
-// #{ settlement: 3, page: "people" } - or "districts", or "balance". An alert with several shows how many.
+// #{ settlement: 3, page: "people" } - or "districts", "balance", "divisions" or "mayor". An alert with several
+// shows how many.
 //
 // The player can put away a warning or a notice. It is back once it is more pressing, leads somewhere it did
 // not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
