@@ -11,8 +11,9 @@ use rhai::{Array, Engine, INT, Map};
 
 use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
+    economy::MaintenanceCosts,
     ids::SimulationID,
-    military::UnitTemplate,
+    military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
     people::{
         mayors::MayorRules,
@@ -39,11 +40,13 @@ pub struct UnitDefinition {
     sight: u8,
     companies: u8,
     recovery: Recovery,
+    upkeep: MaintenanceCosts,
+    raised: Option<Recruitment>,
 }
 
 impl UnitDefinition {
     pub fn template(&self) -> UnitTemplate {
-        UnitTemplate::new(
+        let template = UnitTemplate::new(
             SimulationID::new_abstract_id(&self.id),
             self.kind.clone(),
             self.movement,
@@ -51,13 +54,27 @@ impl UnitDefinition {
             self.companies,
             self.recovery,
         )
+        .kept_for(self.upkeep.clone());
+        match &self.raised {
+            Some(terms) => template.raised_for(terms.clone()),
+            None => template,
+        }
     }
 
     fn read(definition: &Map) -> ScriptResult<Self> {
         let fields = Fields::new(
             "a unit template",
             definition,
-            &["id", "type", "movement", "sight", "companies", "recovery"],
+            &[
+                "id",
+                "type",
+                "movement",
+                "sight",
+                "companies",
+                "recovery",
+                "upkeep",
+                "raised",
+            ],
         )?;
         let id = fields.text("id")?;
         let companies: u8 = fields.number("companies")?;
@@ -92,9 +109,25 @@ impl UnitDefinition {
             sight: fields.number("sight")?,
             companies,
             recovery,
+            upkeep: fields.stocks("upkeep")?,
+            raised: fields
+                .optional_map("raised")?
+                .map(|raised| read_recruitment(&id, &raised))
+                .transpose()?,
             id,
         })
     }
+}
+
+/// What raising a unit of the template `id` asks: `#{ cost: #{ credits: 150 }, people: 1000, turns: 5 }`.
+fn read_recruitment(id: &str, definition: &Map) -> ScriptResult<Recruitment> {
+    let what = format!("raising `{id}`");
+    let fields = Fields::new(&what, definition, &["cost", "people", "turns"])?;
+    Ok(Recruitment {
+        cost: fields.stocks("cost")?,
+        people: fields.optional_number("people")?.unwrap_or(0),
+        turns: read_turns(&what, &fields)?,
+    })
 }
 
 /// A building template, as a scenario defines it: checked, so that `core`'s asserts never fire.
@@ -206,7 +239,7 @@ fn read_levels(
 /// The turns reaching a level takes, `what` it is.
 fn read_turns(what: &str, fields: &Fields<'_>) -> ScriptResult<u16> {
     match fields.number("turns")? {
-        0 => Err(format!("{what} takes no turns; reaching a level takes at least one").into()),
+        0 => Err(format!("{what} takes no turns; it takes at least one").into()),
         turns => Ok(turns),
     }
 }
@@ -350,7 +383,13 @@ fn read_settlement_level(
     let what = format!("settlement level `{}`", stage.name());
     // left out, a level houses anyone, takes any number of districts and draws nothing; and without a
     // `supply` at any, the game is played without
-    let given = ["housing", "districts", "electricity", "supply"];
+    let given = [
+        "housing",
+        "districts",
+        "electricity",
+        "supply",
+        "recruits_above",
+    ];
     let reached = ["people", "cost", "turns"];
     let founded = stage == SettlementStage::Foothold;
     // a settlement is founded a foothold: there is nothing to reach, so nothing to say of it
@@ -368,6 +407,7 @@ fn read_settlement_level(
             .optional_number("electricity")?
             .unwrap_or(open.power_demand),
         supply: fields.optional_number("supply")?,
+        recruits_above: fields.optional_number("recruits_above")?,
         ..open
     };
     if !founded {

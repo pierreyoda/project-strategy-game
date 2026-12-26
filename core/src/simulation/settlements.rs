@@ -1,6 +1,6 @@
 use crate::{
     hex_map::coordinates::CubeCoords,
-    simulation::ids::{LeaderId, NationId, PopulationGroupId},
+    simulation::ids::{LeaderId, NationId, PopulationGroupId, SimulationID},
 };
 
 use super::{
@@ -87,6 +87,9 @@ pub struct SettlementLevel {
     /// How far it supplies the land around it, in movement points. `None` in a scenario played
     /// without supply: see `SettlementLevels::supply_matters`.
     pub supply: Option<u8>,
+    /// The people it keeps when it raises units, out of those beyond them; `None` for a level that raises
+    /// none. See `recruiting`.
+    pub recruits_above: Option<u32>,
 }
 
 impl Default for SettlementLevel {
@@ -100,6 +103,7 @@ impl Default for SettlementLevel {
             districts: DistrictCap::flat(u8::MAX),
             power_demand: 0,
             supply: None,
+            recruits_above: None,
         }
     }
 }
@@ -117,6 +121,7 @@ impl SettlementLevel {
             supply: self
                 .supply
                 .map(|supply| u8::try_from(effects.moved(Stat::Supply, supply)).unwrap_or(u8::MAX)),
+            recruits_above: self.recruits_above,
         }
     }
 
@@ -186,6 +191,24 @@ impl SettlementLevels {
     }
 }
 
+/// A unit a settlement is raising: its people have left already.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Raising {
+    /// The unit's, a `SimulationID::Abstract`.
+    template: SimulationID,
+    works: Works,
+}
+
+impl Raising {
+    pub fn template(&self) -> &SimulationID {
+        &self.template
+    }
+
+    pub fn works(&self) -> &Works {
+        &self.works
+    }
+}
+
 #[derive(Debug)]
 pub struct Settlement {
     name: String,
@@ -196,6 +219,8 @@ pub struct Settlement {
     stage: SettlementStage,
     /// The works under way to raise it to the next stage.
     works: Option<Works>,
+    /// The unit it is raising, one at a time, whatever its works.
+    raising: Option<Raising>,
     /// Whether it went without electricity the last time the economy ran.
     dark: bool,
     /// Whether its people went unfed, likewise.
@@ -213,6 +238,7 @@ impl Settlement {
             population: Vec::new(),
             stage: SettlementStage::Foothold,
             works: None,
+            raising: None,
             dark: false,
             starving: false,
         }
@@ -272,6 +298,29 @@ impl Settlement {
             self.stage = next;
         }
         true
+    }
+
+    pub fn raising(&self) -> Option<&Raising> {
+        self.raising.as_ref()
+    }
+
+    /// Start raising a unit. Whether it may is the command's to check.
+    pub fn start_raising(&mut self, template: SimulationID, turns: u16) {
+        debug_assert!(self.raising.is_none(), "one unit at a time");
+        let works = Works::new(turns);
+        self.raising = Some(Raising { template, works });
+    }
+
+    /// One turn of raising a unit. Returns whether it was the last, which is when the unit is there.
+    pub fn advance_raising(&mut self) -> bool {
+        let ready = self
+            .raising
+            .as_mut()
+            .is_some_and(|raising| raising.works.advance());
+        if ready {
+            self.raising = None;
+        }
+        ready
     }
 
     pub fn dark(&self) -> bool {

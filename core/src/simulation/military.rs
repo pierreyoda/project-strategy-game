@@ -13,13 +13,25 @@ use super::{
     strength::{Damage, MAX_UNIT_COMPANIES, Recovery, Strength, StrengthOutcome},
 };
 
+/// What raising a unit asks of the settlement that does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recruitment {
+    pub cost: ConstructionCosts,
+    /// The people who leave the settlement to join it.
+    pub people: u32,
+    /// Turns it takes, at least 1.
+    pub turns: u16,
+}
+
 /// Template of a military unit, as defined by a script.
 #[derive(Debug)]
 pub struct UnitTemplate {
     /// Must be a `SimulationID::Abstract`.
     id: SimulationID,
     r#type: String,
-    cost: ConstructionCosts,
+    /// What raising one asks; `None` when a nation only has those it starts with.
+    recruitment: Option<Recruitment>,
+    /// What one takes every turn: see `recruiting`.
     upkeep: MaintenanceCosts,
     /// Movement points a unit of this template gets at the start of every turn.
     movement: u8,
@@ -46,7 +58,7 @@ impl UnitTemplate {
         Self {
             id,
             r#type,
-            cost: ConstructionCosts::new(),
+            recruitment: None,
             upkeep: MaintenanceCosts::new(),
             movement,
             sight,
@@ -56,12 +68,36 @@ impl UnitTemplate {
         }
     }
 
+    /// The same, for a unit settlements raise.
+    pub fn raised_for(mut self, recruitment: Recruitment) -> Self {
+        assert!(
+            recruitment.turns >= 1,
+            "raising a unit takes at least a turn"
+        );
+        assert!(
+            recruitment.cost.keys().all(|resource| resource.is_stored()),
+            "electricity pays for nothing"
+        );
+        self.recruitment = Some(recruitment);
+        self
+    }
+
+    /// The same, for a unit that takes `upkeep` every turn.
+    pub fn kept_for(mut self, upkeep: MaintenanceCosts) -> Self {
+        assert!(
+            upkeep.keys().all(|resource| resource.is_stored()),
+            "a unit draws no electricity"
+        );
+        self.upkeep = upkeep;
+        self
+    }
+
     pub fn r#type(&self) -> &str {
         &self.r#type
     }
 
-    pub fn cost(&self) -> &ConstructionCosts {
-        &self.cost
+    pub fn recruitment(&self) -> Option<&Recruitment> {
+        self.recruitment.as_ref()
     }
 
     pub fn upkeep(&self) -> &MaintenanceCosts {
@@ -106,8 +142,10 @@ pub struct Unit {
     strength: Strength,
     /// Movement left this turn, in half points, refilled by `TurnPhase::Finalize`.
     movement_left: u8,
-    /// Turns in a row it has ended out of its nation's supply: see `logistics`.
+    /// Turns in a row it has ended out of its nation's supply, or unpaid: see `logistics`.
     turns_unsupplied: u8,
+    /// Whether its upkeep could not be paid the last time the economy ran.
+    unpaid: bool,
 }
 
 impl Unit {
@@ -120,6 +158,7 @@ impl Unit {
             strength: Strength::full(template.companies()),
             movement_left: 0,
             turns_unsupplied: 0,
+            unpaid: false,
         }
     }
 
@@ -160,13 +199,22 @@ impl Unit {
         self.movement_left = half_points;
     }
 
-    /// Turns in a row it has ended out of supply, as of the last one: 0 for a unit in supply.
+    /// Turns in a row it has ended out of supply or unpaid, as of the last one: 0 for a unit that wants for
+    /// nothing.
     pub fn turns_unsupplied(&self) -> u8 {
         self.turns_unsupplied
     }
 
     pub fn set_turns_unsupplied(&mut self, turns: u8) {
         self.turns_unsupplied = turns;
+    }
+
+    pub fn unpaid(&self) -> bool {
+        self.unpaid
+    }
+
+    pub fn set_unpaid(&mut self, unpaid: bool) {
+        self.unpaid = unpaid;
     }
 }
 

@@ -24,6 +24,7 @@ use crate::{
         ids::{BuildingId, EntityIndex, NationId, UnitId},
         logistics, military, movement, outposts,
         people::rules::Outlook,
+        recruiting,
         resources::ResourceDataStore,
         roads::{self, works::run_road_works},
         storage,
@@ -375,10 +376,12 @@ impl GameSession {
                 self.events
                     .push(GameEvent::ResourceShortage { nation, resource });
             }
-            // its income is in: its people pay and eat, then its buildings pay and make
+            // its income is in: its people pay and eat, its buildings pay and make, its units are paid
             economy::run_people(&mut world, nation, &mut self.events);
             economy::run_buildings(&mut world, nation, &limits, &mut self.events);
+            recruiting::run_payroll(&mut world, nation, &mut self.events);
             economy::run_settlement_works(&mut world, nation, &mut self.events);
+            recruiting::run_raising(&mut world, nation, &mut self.events);
             run_road_works(&mut world, nation, &mut self.events);
         }
         state.advance_cursor(end - start.min(end));

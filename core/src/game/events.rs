@@ -37,6 +37,22 @@ pub enum GameEvent {
         nation: NationId,
         tile: TileIndex,
     },
+    /// A settlement started raising a unit, out of its people.
+    RaisingStarted {
+        nation: NationId,
+        settlement: SettlementId,
+    },
+    /// A unit a settlement was raising is there: it can move from the next turn on.
+    UnitRaised {
+        nation: NationId,
+        unit: UnitId,
+        settlement: SettlementId,
+    },
+    /// The upkeep of a unit could not be paid: it gets by as one out of supply does. Told the turn it
+    /// begins, once.
+    UnitUnpaid { nation: NationId, unit: UnitId },
+    /// A nation disbanded a unit: it is gone from the world.
+    UnitDisbanded { nation: NationId, unit: UnitId },
     SettlementFounded {
         settlement: SettlementId,
         nation: NationId,

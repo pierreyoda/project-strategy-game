@@ -176,6 +176,10 @@ pub enum CommandWire {
     #[serde(rename_all = "camelCase")]
     UpgradeSettlement { settlement: u32 },
     #[serde(rename_all = "camelCase")]
+    RaiseUnit { settlement: u32, template: String },
+    #[serde(rename_all = "camelCase")]
+    DisbandUnit { unit: u32 },
+    #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
 }
 
@@ -213,6 +217,16 @@ impl From<CommandWire> for GameCommand {
             },
             CommandWire::UpgradeSettlement { settlement } => Self::UpgradeSettlement {
                 settlement: SettlementId::from_index(settlement as usize),
+            },
+            CommandWire::RaiseUnit {
+                settlement,
+                template,
+            } => Self::RaiseUnit {
+                settlement: SettlementId::from_index(settlement as usize),
+                template: SimulationID::new_abstract_id(&template),
+            },
+            CommandWire::DisbandUnit { unit } => Self::DisbandUnit {
+                unit: UnitId::from_index(unit as usize),
             },
             CommandWire::SwitchBuildings { buildings, on } => Self::SwitchBuildings {
                 buildings: buildings
@@ -254,6 +268,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::OutpostRefused(_) => "outpostRefused",
+            CommandRejection::UnitRefused(_) => "unitRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
@@ -303,6 +318,18 @@ pub enum EventWire {
     UnitMoved { unit: u32, from: u32, to: u32 },
     #[serde(rename_all = "camelCase")]
     UnitDestroyed { unit: u32, nation: u16, tile: u32 },
+    #[serde(rename_all = "camelCase")]
+    RaisingStarted { nation: u16, settlement: u32 },
+    #[serde(rename_all = "camelCase")]
+    UnitRaised {
+        nation: u16,
+        unit: u32,
+        settlement: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    UnitUnpaid { nation: u16, unit: u32 },
+    #[serde(rename_all = "camelCase")]
+    UnitDisbanded { nation: u16, unit: u32 },
     #[serde(rename_all = "camelCase")]
     SettlementFounded {
         settlement: u32,
@@ -389,6 +416,27 @@ impl From<&GameEvent> for EventWire {
                 unit: unit.raw(),
                 nation: nation.raw(),
                 tile: *tile,
+            },
+            GameEvent::RaisingStarted { nation, settlement } => Self::RaisingStarted {
+                nation: nation.raw(),
+                settlement: settlement.raw(),
+            },
+            GameEvent::UnitRaised {
+                nation,
+                unit,
+                settlement,
+            } => Self::UnitRaised {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                settlement: settlement.raw(),
+            },
+            GameEvent::UnitUnpaid { nation, unit } => Self::UnitUnpaid {
+                nation: nation.raw(),
+                unit: unit.raw(),
+            },
+            GameEvent::UnitDisbanded { nation, unit } => Self::UnitDisbanded {
+                nation: nation.raw(),
+                unit: unit.raw(),
             },
             GameEvent::SettlementFounded {
                 settlement,

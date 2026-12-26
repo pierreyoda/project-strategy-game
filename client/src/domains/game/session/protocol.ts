@@ -60,6 +60,10 @@ export type GameCommand =
   | { type: "layRoad"; path: readonly OffsetCoordsWire[] }
   /** The settlement's next level, once it has the people for it. */
   | { type: "upgradeSettlement"; settlement: number }
+  /** Out of the settlement's people, who leave it at once; one at a time. */
+  | { type: "raiseUnit"; settlement: number; template: string }
+  /** At once and for nothing back. */
+  | { type: "disbandUnit"; unit: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
 
@@ -82,6 +86,7 @@ export type CommandRejection = {
     | "noDistrict"
     | "districtRefused"
     | "outpostRefused"
+    | "unitRefused"
     | "dependedOn"
     | "notImplemented";
   message: string;
@@ -102,12 +107,18 @@ export type GameEvent =
   | { type: "unitMoved"; unit: number; from: number; to: number }
   /** A unit lost its last company: it is gone. `tile` is where it stood. */
   | { type: "unitDestroyed"; unit: number; nation: number; tile: number }
+  /** A nation raises and pays its units out of sight of the others: these are its own to know. */
+  | { type: "raisingStarted"; nation: number; settlement: number }
+  | { type: "unitRaised"; nation: number; unit: number; settlement: number }
+  /** Its upkeep could not be paid; told the turn it begins, once. */
+  | { type: "unitUnpaid"; nation: number; unit: number }
+  | { type: "unitDisbanded"; nation: number; unit: number }
   | { type: "settlementFounded"; settlement: number; nation: number; tile: number }
   /*
    * The building events name the nation they are about: how its buildings fare is its own to know,
    * like `BuildingHalted` and the rest of them in the `core` crate.
    */
-  /** `settlement` is null for an outpost, which belongs to none. */
+  /** `settlement` is null for an outpost and what stands beside one, which belong to none. */
   | { type: "constructionStarted"; nation: number; building: number; settlement: number | null }
   | { type: "upgradeStarted"; nation: number; building: number; level: number }
   /** Its works completed: it works at `level` from the next turn on. */

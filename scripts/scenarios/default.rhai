@@ -7,15 +7,27 @@
 // The divisions, named after the client's counters. A division fights with its companies, 1 to 8;
 // combat suppresses some and destroys others. At the end of every turn its suppressed companies
 // recover: `recovery` is "all" of them, the default, or at most so many.
-// TODO: placeholder strengths, to tune with combat.
+//
+// `upkeep` is what one takes every turn, those a nation starts with included. It is paid last, after the
+// people and the buildings; unpaid, a division gets by as one out of supply does. `raised` is what raising
+// one asks of a settlement: its `people` leave and its `cost` is paid when it is ordered, then come its
+// `turns`. A division without it is never raised.
+// TODO: placeholder strengths, to tune with combat. Credits and metals stand for the equipment that the
+// factories by a fort will make.
 scenario.define_unit_template(#{
-    id: "infantry_division", movement: 2, sight: 2, companies: 4, recovery: "all"
+    id: "infantry_division", movement: 2, sight: 2, companies: 4, recovery: "all",
+    upkeep: #{ credits: 1 },
+    raised: #{ cost: #{ credits: 150, metals: 60 }, people: 1000, turns: 5 }
 });
 scenario.define_unit_template(#{
-    id: "motorized_division", movement: 4, sight: 3, companies: 3, recovery: 2
+    id: "motorized_division", movement: 4, sight: 3, companies: 3, recovery: 2,
+    upkeep: #{ credits: 2 },
+    raised: #{ cost: #{ credits: 250, metals: 150 }, people: 800, turns: 6 }
 });
 scenario.define_unit_template(#{
-    id: "light_tank_division", movement: 3, sight: 2, companies: 3, recovery: 1
+    id: "light_tank_division", movement: 3, sight: 2, companies: 3, recovery: 1,
+    upkeep: #{ credits: 3 },
+    raised: #{ cost: #{ credits: 350, metals: 250 }, people: 600, turns: 7 }
 });
 
 // The buildings, named after the client's sprites, by level: a level's cost and turns are what
@@ -245,18 +257,20 @@ scenario.define_building_template(#{
 // for every `per` people beyond those the level takes, up to `to`. A plain number is as many whoever lives
 // there. People who leave take none away: a settlement with more than it may have lays out no other. They
 // fill the six tiles next to it, then the twelve around those, water and what is built on aside.
+//
+// A level with `recruits_above` raises divisions, one at a time, out of its people beyond that many.
 // TODO: placeholder figures, to tune with the economy.
 scenario.define_settlement_levels(#{
     foothold: #{ housing: 1500, electricity: 1, supply: 5,
                  districts: #{ from: 1, to: 2, per: 500 } },
     colony: #{ people: 1000, cost: #{ credits: 300, metals: 150 }, turns: 4,
-               housing: 3000, electricity: 2, supply: 5,
+               housing: 3000, electricity: 2, supply: 5, recruits_above: 1000,
                districts: #{ from: 4, to: 6, per: 1500 } },
     town: #{ people: 5000, cost: #{ credits: 800, metals: 400 }, turns: 6,
-             housing: 8000, electricity: 4, supply: 5,
+             housing: 8000, electricity: 4, supply: 5, recruits_above: 1000,
              districts: #{ from: 7, to: 10, per: 4000 } },
     city: #{ people: 20000, cost: #{ credits: 2000, metals: 1000 }, turns: 10,
-             housing: 20000, electricity: 8, supply: 5,
+             housing: 20000, electricity: 8, supply: 5, recruits_above: 1000,
              districts: #{ from: 11, to: 18, per: 4000 } }
 });
 
@@ -456,7 +470,8 @@ fn nation(slot) {
         // TODO: placeholder: a few turns short of what a colony takes
         population: 800,
         stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
-        income: #{ credits: 10, water: 4, food: 4, electricity: 4, metals: 2 }
+        // the credits: 6 of them go to the divisions it starts with
+        income: #{ credits: 16, water: 4, food: 4, electricity: 4, metals: 2 }
     }
 }
 

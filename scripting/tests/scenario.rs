@@ -77,6 +77,33 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             "light_tank_division 3 2 3 UpTo(1)"
         ]
     );
+    // what each takes every turn, and what raising one asks
+    let bill = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
+    let paid: Vec<_> = scenario
+        .unit_templates()
+        .map(|template| {
+            let raised = template.recruitment().expect("settlements raise it");
+            (
+                bill(template.upkeep()),
+                bill(&raised.cost),
+                raised.people,
+                raised.turns,
+            )
+        })
+        .collect();
+    let costs = |credits, metals| vec![(Resource::Credits, credits), (Resource::Metals, metals)];
+    let credits = |amount| vec![(Resource::Credits, amount)];
+    assert_eq!(
+        paid,
+        [
+            (credits(1), costs(150, 60), 1_000, 5),
+            (credits(2), costs(250, 150), 800, 6),
+            (credits(3), costs(350, 250), 600, 7),
+        ]
+    );
+    let recruits =
+        SettlementStage::LEVELS.map(|stage| scenario.settlement_levels().of(stage).recruits_above);
+    assert_eq!(recruits, [None, Some(1_000), Some(1_000), Some(1_000)]);
     let buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
     let [
         mine,
@@ -743,6 +770,24 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "a unit template has no `speed`",
         ),
         (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, upkeep: #{ electricity: 1 }
+            })"#,
+            "a unit template's `upkeep` holds electricity, which is never stored",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, raised: #{ people: 10 }
+            })"#,
+            "raising `scout` needs `turns`",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, raised: #{ turns: 0 }
+            })"#,
+            "raising `scout` takes no turns; it takes at least one",
+        ),
+        (
             r#"scenario.define_unit_template(#{ movement: 2, sight: 1, companies: 3 })"#,
             "a unit template needs `id`",
         ),
@@ -974,7 +1019,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ people: 10, turns: 0 } })",
-            "settlement level `colony` takes no turns; reaching a level takes at least one",
+            "settlement level `colony` takes no turns; it takes at least one",
         ),
         (
             "scenario.define_settlement_levels(#{

@@ -18,6 +18,7 @@ use super::{
     outposts,
     people::rules::{Lot, Need, Outlook, Surplus},
     power::{self, Consumer, Grid, Ledger},
+    recruiting::{self, Payroll},
     resources::{
         Resource, ResourceData, ResourceDataStorage, ResourceDataStore, ResourceDeposit,
         ResourceQuantity, quantity,
@@ -276,6 +277,8 @@ pub struct NationForecast {
     pub people: Vec<Outlook>,
     /// Its buildings that are cut off, those still being built included, in ID order.
     pub cut_off: Vec<BuildingId>,
+    /// What its units take, and those there is nothing left for.
+    pub payroll: Payroll,
 }
 
 impl NationForecast {
@@ -323,7 +326,7 @@ impl Share {
 /// The phase itself, played on a copy of the stockpile: its income and depletion, then its people's
 /// taxes and meals, then its buildings and settlements in the order they are settled in - each
 /// building paid for and powered works and makes what its deposit yields; one that is not, halted or
-/// not, makes nothing. Played rather than summed, so that the figure the player is shown is the
+/// not, makes nothing - and last its units' upkeep. Played rather than summed, so that the figure the player is shown is the
 /// change the turn makes, shortfalls and all.
 ///
 /// Who comes and who leaves is read from it too, and the turn does as it says: see `move_people`.
@@ -442,6 +445,11 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         }
         shares.push(share);
     }
+    let payroll = recruiting::pay_units(world, nation, &mut stockpile);
+    for (&resource, &amount) in &payroll.paid {
+        let entry = forecast.entry(resource).or_default();
+        entry.spent = entry.spent.saturating_add(amount);
+    }
     for &resource in stockpile.keys() {
         forecast.entry(resource).or_default();
     }
@@ -491,6 +499,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         shares,
         people,
         cut_off: cut_off.into_iter().collect(),
+        payroll,
     }
 }
 
