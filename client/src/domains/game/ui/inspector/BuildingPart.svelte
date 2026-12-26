@@ -5,14 +5,16 @@
   import { formatChange, formatQuantity } from "../../resources";
   import type { SlotFigures, SlotView, TileDetails } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
-  import { buildingStatus } from "../building/buildingStatus";
+  import { buildingStatus, cutOffText } from "../building/buildingStatus";
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import type { Choice } from "../building/choices";
   import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
+  import { outpostText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
+  import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
   import WorksRing from "../building/WorksRing.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
@@ -33,6 +35,7 @@
     onUpgrade?: () => void;
     onSwitch?: (on: boolean) => void;
     onDemolish?: () => void;
+    onPreview?: PreviewSupply;
   };
   const {
     details,
@@ -47,6 +50,7 @@
     onUpgrade,
     onSwitch,
     onDemolish,
+    onPreview,
   }: BuildingPartProps = $props();
 
   const building = $derived(
@@ -124,6 +128,11 @@
         <PeopleCount count={figures.housing} prefix="houses" />
       </span>
     </div>
+    {#if figures.outpost}
+      <div class={["max-w-72 text-xs leading-4", status.idle ? "idle" : "text-fg-muted"]}>
+        {outpostText(figures.outpost)}
+      </div>
+    {/if}
     {#if status.note}
       <p class={["m-0 max-w-72 text-xs leading-4", status.note.alarming ? "text-danger" : "text-fg-subtle"]}>
         {status.note.text}
@@ -137,7 +146,7 @@
   </div>
   <div class="flex flex-wrap items-start gap-2 self-center">
     {#if figures.upgrade && !status.upgrading}
-      <div class="flex flex-col items-start gap-1">
+      <div class="flex flex-col items-start gap-1" {@attach previewsSupply(figures.upgrade.outpost?.supply, onPreview)}>
         <OrderButton
           label="Level {slot.building.level + 1}"
           icon="upgrade"
@@ -147,6 +156,9 @@
           {unavailable}
           onclick={onUpgrade}
         />
+        {#if figures.upgrade.outpost}
+          <span class="text-xs leading-4 text-fg-muted">{outpostText(figures.upgrade.outpost)}</span>
+        {/if}
         <GridEffectText effect={figures.upgrade.grid} when="once finished" />
       </div>
     {/if}
@@ -165,10 +177,13 @@
   </div>
 {:else if slot.state === "construction"}
   {@render works(slot.building.name, "Level 1 under way", slot.turnsLeft, slot.turnsTotal)}
+  {#if slot.building.cutOff}
+    <p class="m-0 max-w-64 text-xs leading-4 text-danger">{cutOffText(slot.building.outpost, true)}</p>
+  {/if}
   <div class="self-center">{@render demolish(slot.building.id)}</div>
 {:else if slot.state === "laying"}
   {@render works("District", "Being laid out", slot.turnsLeft, slot.turnsTotal)}
-{:else if slot.state === "free" || slot.state === "land"}
+{:else if slot.state === "free" || slot.state === "land" || slot.state === "open"}
   {#if only}
     <BuildingThumb sprite={null} {tint} />
     <div class="flex min-w-0 flex-col gap-0.5">
@@ -182,6 +197,7 @@
             ? `, and houses ${formatQuantity(only.housing)} people`
             : ""}.
         {:else}
+          {#if only.outpost}{outpostText(only.outpost)}.{/if}
           <span class="inline-flex flex-wrap items-center gap-x-1.5">
             {only.name}:
             <span class="inline-flex gap-1.5 text-success"><Amounts amounts={only.output} sign={1} /></span>
@@ -194,7 +210,7 @@
         {/if}
       </p>
     </div>
-    <div class="flex flex-col items-start gap-1 self-center">
+    <div class="flex flex-col items-start gap-1 self-center" {@attach previewsSupply(only.outpost?.supply, onPreview)}>
       <OrderButton
         label={only.order === "district" ? "Lay out a district" : `Build ${only.name.toLowerCase()}`}
         icon="plus"
@@ -210,14 +226,22 @@
     <BuildingThumb sprite={null} {tint} />
     <div class="flex min-w-0 flex-col gap-0.5">
       <div class="flex items-center gap-2">
-        {@render title(details.district ? "Free district" : "Nothing built")}
+        {@render title(details.district ? "Free district" : slot.state === "open" ? "Open ground" : "Nothing built")}
         <Badge tone="accent" size="sm">Buildable</Badge>
       </div>
-      <p class="m-0 text-xs leading-4 text-fg-muted">
-        {choices.length === 0
-          ? "Nothing the nation can build suits this tile."
-          : "One building fits here: pick it above."}
+      <p class="m-0 max-w-80 text-xs leading-4 text-fg-muted">
+        {#if choices.length === 0}
+          Nothing the nation can build suits this tile.
+        {:else if slot.state === "free"}
+          One building fits here: pick it above.
+        {:else}
+          {slot.state === "land" ? "A district fits here, or an" : "An"}
+          <ConceptTerm id="outpost" text="outpost" {chain} />{slot.state === "land" ? "" : " fits here"}: pick it above.
+        {/if}
       </p>
+      {#if slot.state === "open" && slot.note}
+        <p class="m-0 max-w-80 text-xs leading-4 text-fg-subtle">{slot.note}</p>
+      {/if}
     </div>
   {:else}
     <span
@@ -225,7 +249,7 @@
     >
       Build
     </span>
-    <BuildingChoices {choices} {tint} {unavailable} {onChoose} />
+    <BuildingChoices {choices} {tint} {unavailable} {onChoose} {onPreview} />
   {/if}
 {:else if slot.state === "foreign" && slot.building}
   <BuildingThumb {sprite} tint={slot.owner.color} />

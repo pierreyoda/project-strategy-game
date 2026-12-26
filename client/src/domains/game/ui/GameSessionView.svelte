@@ -254,6 +254,8 @@
         selectedTile={game.selected?.tile ?? null}
         reach={game.reach}
         previewPath={game.previewPath}
+        supplyPreview={game.supplyPreview}
+        supplyMarks={game.supplyMarks}
         viewer={game.viewer}
         lens={game.lens}
         onTileHover={(tile) => {
@@ -293,6 +295,7 @@
           onSwitch={(on) => switchBuilding(game.inHand, on)}
           onDemolish={() => void game.orderDemolish(index)}
           onRaise={() => void game.orderRaise(settlement.id)}
+          onPreview={(range) => void game.previewSupply(index, range)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
         />
@@ -304,6 +307,7 @@
         <GridPanel
           grid={game.grid}
           buildings={game.gridBuildings}
+          outposts={game.outpostChanges}
           unavailable={game.resolving ? WHILE_RESOLVING : null}
           onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
           onShow={(tile) => {
@@ -336,6 +340,7 @@
               selected={game.selected}
               viewer={game.viewer}
               hasNext={game.hasNextUnit}
+              chain={concepts}
               onSkip={() => game.skipUnit()}
               onNext={() => game.nextUnit()}
             />
@@ -398,6 +403,7 @@
               onUpgrade={() => void game.orderUpgrade(details.index)}
               onSwitch={(on) => switchBuilding(game.inspected, on)}
               onDemolish={() => void game.orderDemolish(details.index)}
+              onPreview={(range) => void game.previewSupply(details.index, range)}
               onOpen={(id) => void openSettlement(id, details.index)}
               onClose={() => game.closeInspection()}
             />
@@ -436,7 +442,12 @@
     {#if concept.id === "population"}
       <PeopleBreakdown people={game.people} />
     {:else if concept.resource}
-      <ResourceBreakdown resource={concept.resource} stocks={game.stocks} grid={game.grid} />
+      <ResourceBreakdown
+        resource={concept.resource}
+        stocks={game.stocks}
+        grid={game.grid}
+        outposts={game.outpostChanges}
+      />
     {/if}
   {/snippet}
 </ConceptChain>

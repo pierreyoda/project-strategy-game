@@ -116,6 +116,7 @@ describe("the buildings on the grid", () => {
         housing: 0,
         on: true,
         short: false,
+        cutOff: false,
       },
       {
         id: 1,
@@ -127,6 +128,7 @@ describe("the buildings on the grid", () => {
         housing: 0,
         on: false,
         short: false,
+        cutOff: false,
       },
       {
         id: 4,
@@ -138,7 +140,18 @@ describe("the buildings on the grid", () => {
         housing: 0,
         on: true,
         short: true,
+        cutOff: false,
       },
+    ]);
+  });
+
+  it("name those cut off, which are off the grid whatever their switch says", () => {
+    const world = worldOf(GRID, building(0, "mine", 1), building(1, "mine", 1));
+    const [viewer, rival] = world.meta.nations;
+    world.meta.nations = [{ ...viewer, outposts: { surcharge: {}, refusal: null, buildings: [], cutOff: [1] } }, rival];
+    expect(gridBuildingsOf(world).map(({ id, cutOff }) => [id, cutOff])).toStrictEqual([
+      [0, false],
+      [1, true],
     ]);
   });
 

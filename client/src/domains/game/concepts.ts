@@ -75,6 +75,7 @@ export type GameConceptId =
   | "stability"
   | "shortage"
   | "supply"
+  | "outpost"
   | "upkeep"
   | "research"
   | "settlement"
@@ -162,7 +163,19 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     id: "supply",
     title: "Supply",
     kind: "Mechanic",
-    summary: conceptText("The line from a [[settlement]] to what it feeds. Cut, buildings go cold and units run down."),
+    icon: "supply",
+    summary: conceptText(
+      "Spreads over land from every [[settlement]], less far through hills and forests, and a logistics node carries it on. Out of it, an [[outpost]] stops, and a unit recovers no suppressed company, then moves half as far.",
+    ),
+  },
+  outpost: {
+    id: "outpost",
+    title: "Outpost",
+    kind: "Building",
+    icon: "outpost",
+    summary: conceptText(
+      "Stands on its own, part of no [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Each one a [[nation]] has makes the next dearer.",
+    ),
   },
   upkeep: {
     id: "upkeep",
@@ -193,7 +206,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Fission reactor",
     kind: "Building",
     summary: conceptText(
-      "Burns [[uranium]] into electricity each turn. Costs credits in [[upkeep]]; goes cold the turn its [[supply]] is cut.",
+      "Burns [[uranium]] into electricity each turn. Costs credits in [[upkeep]]; goes cold the turn there is none left.",
     ),
   },
   deposit: {

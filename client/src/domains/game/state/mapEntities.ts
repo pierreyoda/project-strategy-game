@@ -9,6 +9,7 @@ import {
 } from "../../map/entities";
 import { nationColor } from "../nations";
 import { BuildingState, TileFlags, TileVisibility } from "../session/protocol";
+import { cutOffOf } from "./outposts";
 import type { WorldState } from "./worldState";
 
 /**
@@ -44,6 +45,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
   });
   // a counter or a settlement is drawn over the building of its tile, chimneys and all
   const covered = new Set([...world.settlements.values(), ...world.units.values()].map(({ tile }) => tile));
+  const cutOff = cutOffOf(world.meta);
   for (const { id, tile, owner, sprite, level, state } of world.buildings.values()) {
     const drawing = buildingDrawing(sprite, level);
     if (drawing) {
@@ -55,7 +57,11 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         // still going up: faded, a rival's as much as the viewer's - scaffolding shows from afar
         ghost: (state & BuildingState.UnderConstruction) !== 0,
         // seen at work: what the viewer last saw of a tile in the fog says nothing of what goes on there
-        emits: (state & IDLE_STATES) === 0 && world.visibility[tile] === TileVisibility.Visible && !covered.has(tile),
+        emits:
+          (state & IDLE_STATES) === 0 &&
+          !cutOff.has(id) &&
+          world.visibility[tile] === TileVisibility.Visible &&
+          !covered.has(tile),
       });
     }
   }

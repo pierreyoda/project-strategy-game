@@ -78,6 +78,7 @@ const snapshot = (): WorldSnapshotData => ({
     lost: new Uint8Array(),
     kinds: new Uint8Array(),
     movementLeft: new Uint8Array(),
+    turnsUnsupplied: new Uint8Array(),
   },
   settlements: { ...none(), stages: new Uint8Array() },
   buildings: buildings(
@@ -176,6 +177,7 @@ describe("buildings at work on the map", () => {
           lost: new Uint8Array([0]),
           kinds: new Uint8Array([0]),
           movementLeft: new Uint8Array([2]),
+          turnsUnsupplied: new Uint8Array([0]),
         },
       }),
     ).toStrictEqual([2]);
@@ -227,6 +229,7 @@ describe("units on the map", () => {
       lost: new Uint8Array([0, 2]),
       kinds: new Uint8Array([0, 0]),
       movementLeft: new Uint8Array([2, 2]),
+      turnsUnsupplied: new Uint8Array([0, 0]),
     },
   });
 

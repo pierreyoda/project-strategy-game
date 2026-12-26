@@ -6,6 +6,7 @@ import {
   type GridMeta,
   type ProjectionMeta,
 } from "../session/protocol";
+import { cutOffOf } from "./outposts";
 import type { BuildingView, WorldState } from "./worldState";
 
 /** Nothing made and nothing asked for: before a game, and for a viewer that is not a nation. */
@@ -59,6 +60,8 @@ export type GridBuilding = {
   on: boolean;
   /** Whether it goes without next turn: there is not enough left for it. */
   short: boolean;
+  /** Whether it is out of supply: then it neither makes nor draws any, on or off. */
+  cutOff: boolean;
 };
 
 const levelOf = (templates: readonly BuildingTemplateMeta[], { template, level }: BuildingView) =>
@@ -71,6 +74,7 @@ const levelOf = (templates: readonly BuildingTemplateMeta[], { template, level }
 export const gridBuildingsOf = (world: WorldState): GridBuilding[] => {
   const { viewer, buildingTemplates } = world.meta;
   const { short } = gridOf(world.meta, viewer);
+  const cutOff = cutOffOf(world.meta);
   const buildings = [...world.buildings.values()]
     .filter(({ owner }) => owner === viewer)
     .map((building) => ({ building, level: levelOf(buildingTemplates, building) }))
@@ -84,6 +88,7 @@ export const gridBuildingsOf = (world: WorldState): GridBuilding[] => {
       housing: level?.housing ?? 0,
       on: (building.state & BuildingState.SwitchedOff) === 0,
       short: short.includes(building.id),
+      cutOff: cutOff.has(building.id),
     }))
     .sort((first, second) => first.id - second.id);
   return [...buildings.filter(({ power }) => power > 0), ...buildings.filter(({ power }) => power < 0)];

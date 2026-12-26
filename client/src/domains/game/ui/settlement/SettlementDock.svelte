@@ -7,6 +7,7 @@
   import type { SettlementView } from "../../state/settlement";
   import type { TileView } from "../../state/tileDetails";
   import Changes from "../building/Changes.svelte";
+  import type { PreviewSupply } from "../building/supplyPreview";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
@@ -49,6 +50,8 @@
     onDemolish: () => void;
     /** Raise the settlement to its next level. */
     onRaise: () => void;
+    /** Show on the map how far a node would carry supply, before it is ordered. */
+    onPreview?: PreviewSupply;
     /** Bring the camera to the settlement. */
     onLocate: () => void;
     onClose: () => void;
@@ -68,6 +71,7 @@
     onSwitch,
     onDemolish,
     onRaise,
+    onPreview,
     onLocate,
     onClose,
   }: SettlementDockProps = $props();
@@ -157,6 +161,7 @@
           {onSwitch}
           {onDemolish}
           {onRaise}
+          {onPreview}
         />
       {:else if section === "balance"}
         <SettlementBalance balance={settlement.balance} />

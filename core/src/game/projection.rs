@@ -17,7 +17,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingLevel, HaltCause},
         districts::DistrictTerms,
-        economy::{self, NationForecast},
+        economy::{self, ConstructionCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
@@ -117,6 +117,21 @@ pub struct NationMeta {
     pub grid: Option<Grid>,
     /// What each of its settlements' next district asks. Only for the viewer, likewise.
     pub district_offers: Vec<DistrictOfferMeta>,
+    /// Its outposts, and what one more asks. Only for the viewer, likewise.
+    pub outposts: Option<OutpostsMeta>,
+}
+
+/// What a nation has out of its settlements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutpostsMeta {
+    /// What the next one costs on top of its template's price, by the scenario's rules - or why there
+    /// cannot be one: the terms its order will be judged by.
+    pub surcharge: Result<ConstructionCosts, String>,
+    /// In ID order, those still being built included.
+    pub buildings: Vec<BuildingShare>,
+    /// Those cut off, and the buildings on land they opened that stop with them (see
+    /// `outposts::cut_off`).
+    pub cut_off: Vec<u32>,
 }
 
 /// What one settlement's next district costs and takes, by the scenario's rules - or why it cannot
@@ -247,6 +262,8 @@ pub struct WorldSnapshot {
     pub unit_kinds: Vec<u8>,
     /// Movement points left this turn.
     pub unit_movement_left: Vec<u8>,
+    /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
+    pub unit_turns_unsupplied: Vec<u8>,
     pub settlement_ids: Vec<u32>,
     pub settlement_tiles: Vec<u32>,
     pub settlement_owners: Vec<u16>,
@@ -328,6 +345,8 @@ pub struct WorldDelta {
     pub unit_kinds: Vec<u8>,
     /// Movement points left this turn.
     pub unit_movement_left: Vec<u8>,
+    /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
+    pub unit_turns_unsupplied: Vec<u8>,
     /// Units the viewer must drop: destroyed, or simply no longer in sight.
     pub units_removed: Vec<u32>,
     pub settlement_ids: Vec<u32>,
@@ -385,6 +404,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         unit_lost: Vec::new(),
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
+        unit_turns_unsupplied: Vec::new(),
         settlement_ids: Vec::new(),
         settlement_tiles: Vec::new(),
         settlement_owners: Vec::new(),
@@ -436,6 +456,9 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         snapshot.unit_lost.push(strength.lost());
         snapshot.unit_kinds.push(unit_kind_of(&unit_kinds, unit));
         snapshot.unit_movement_left.push(unit.movement_left());
+        snapshot
+            .unit_turns_unsupplied
+            .push(turns_unsupplied_of(viewer, unit));
     }
 
     for (id, settlement) in world.settlements().iter() {
@@ -504,6 +527,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         unit_lost: Vec::new(),
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
+        unit_turns_unsupplied: Vec::new(),
         units_removed: Vec::new(),
         settlement_ids: Vec::new(),
         settlement_tiles: Vec::new(),
@@ -621,6 +645,9 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
                     delta.unit_lost.push(strength.lost());
                     delta.unit_kinds.push(unit_kind_of(&unit_kinds, unit));
                     delta.unit_movement_left.push(unit.movement_left());
+                    delta
+                        .unit_turns_unsupplied
+                        .push(turns_unsupplied_of(viewer, unit));
                 } else {
                     delta.units_removed.push(id.raw());
                 }
@@ -817,6 +844,32 @@ fn flags_of(
     flags
 }
 
+/// The turns a unit has gone without supply, for its owner alone.
+fn turns_unsupplied_of(viewer: NationId, unit: &Unit) -> u8 {
+    if unit.owner() == viewer {
+        unit.turns_unsupplied()
+    } else {
+        0
+    }
+}
+
+/// What a nation has out of its settlements, `forecast` being its own.
+fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> OutpostsMeta {
+    OutpostsMeta {
+        surcharge: world.outpost_surcharge(nation),
+        buildings: world
+            .buildings()
+            .iter()
+            .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+            .map(|(id, _)| BuildingShare {
+                id: id.raw(),
+                changes: forecast.changes_of(Consumer::Building(id)),
+            })
+            .collect(),
+        cut_off: forecast.cut_off.iter().map(|id| id.raw()).collect(),
+    }
+}
+
 /// The next district of each of a nation's settlements, in ID order.
 fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
     world
@@ -838,17 +891,10 @@ fn holdings_of(
     settlement: &Settlement,
     forecast: &NationForecast,
 ) -> SettlementHoldings {
-    let share_of = |consumer| {
-        forecast
-            .shares
-            .iter()
-            .find(|share| share.consumer == consumer)
-            .map(|share| share.changes.clone())
-            .unwrap_or_default()
-    };
     let levels = world.settlement_levels();
     // a settlement's share is its people's, but for its electricity
-    let (own, changes) = share_of(Consumer::Settlement(id))
+    let (own, changes) = forecast
+        .changes_of(Consumer::Settlement(id))
         .into_iter()
         .partition(|&(resource, _)| resource == Resource::Electricity);
     let works = settlement.works();
@@ -885,7 +931,7 @@ fn holdings_of(
             .filter(|(_, building)| building.settlement() == Some(id))
             .map(|(id, _)| BuildingShare {
                 id: id.raw(),
-                changes: share_of(Consumer::Building(id)),
+                changes: forecast.changes_of(Consumer::Building(id)),
             })
             .collect(),
     }
@@ -965,6 +1011,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     resources: Vec::new(),
                     grid: None,
                     district_offers: Vec::new(),
+                    outposts: None,
                 };
                 if id == viewer {
                     meta.resources = forecast
@@ -979,6 +1026,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                         .collect();
                     meta.grid = Some(forecast.grid.clone());
                     meta.district_offers = district_offers(world, id);
+                    meta.outposts = Some(outposts_of(world, id, &forecast));
                 }
                 meta
             })

@@ -352,6 +352,7 @@ mod tests {
             economy::{self, ConstructionCosts},
             fog::TileVisibility,
             ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
+            logistics,
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
@@ -1250,6 +1251,133 @@ mod tests {
         for col in 6..=8 {
             assert!(!field.supplied(col, 4), "({col}, 4)");
         }
+    }
+
+    #[test]
+    fn test_what_a_node_would_supply_is_what_it_does_once_built() {
+        // hills past it, so that not all of it is as far
+        let mut field = Field::on(
+            |col, _| match col {
+                10..=11 => TerrainKind::Hills,
+                _ => TerrainKind::Flat,
+            },
+            &[],
+        );
+        let site = field.world().tile_index(at(8, 4)).unwrap();
+        let known = |field: &Field, index: u32| {
+            let fog = field.world().fog_of(field.first).unwrap();
+            fog.visibility(index as usize) != TileVisibility::Unexplored
+        };
+        let supply = |field: &Field| -> Vec<u32> {
+            let area = field.world().supply_of(field.first).unwrap();
+            (0..30 * 9)
+                .filter(|&index| area.contains(index as usize))
+                .collect()
+        };
+        let before = supply(&field);
+        let brought = logistics::supply_brought(field.world(), field.first, site, 4);
+        assert!(!brought.is_empty());
+        assert!(brought.iter().all(|&index| known(&field, index)));
+
+        let explored: Vec<u32> = (0..30 * 9).filter(|&index| known(&field, index)).collect();
+        field.build(DEPOT, 8, 4);
+        let gained: Vec<u32> = supply(&field)
+            .into_iter()
+            .filter(|index| !before.contains(index) && explored.contains(index))
+            .collect();
+        assert_eq!(brought, gained);
+        // now that it stands, one more there would bring nothing
+        let again = logistics::supply_brought(field.world(), field.first, site, 4);
+        assert!(again.iter().all(|&index| !explored.contains(&index)));
+    }
+
+    #[test]
+    fn test_the_supply_a_node_would_bring_gives_no_unseen_unit_away() {
+        // a corridor one tile wide: whatever stands in it stops supply
+        let mut field = Field::on(
+            |_, row| match row {
+                4 => TerrainKind::Flat,
+                _ => TerrainKind::ShallowWater,
+            },
+            &[],
+        );
+        let (scout, rival) = (field.scout, field.rival);
+        let brought = |field: &Field| {
+            let site = field.world().tile_index(at(8, 4)).unwrap();
+            logistics::supply_brought(field.world(), field.first, site, 4).len()
+        };
+        // it explores the corridor, then leaves
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(8, 4)));
+        field.play_turn();
+        assert_eq!(brought(&field), 4);
+        field.set_up(|world| {
+            world.unit_mut(scout).unwrap().set_position(at(3, 4));
+            world.unit_mut(rival).unwrap().set_position(at(11, 4));
+        });
+        field.play_turn();
+        assert_eq!(brought(&field), 4, "nobody watches it");
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(7, 4)));
+        field.play_turn();
+        assert_eq!(brought(&field), 2, "in sight, it is in the way");
+    }
+
+    #[test]
+    fn test_the_turns_a_unit_goes_without_supply_are_told_to_its_owner_alone() {
+        let mut field = Field::new();
+        let scout = field.scout;
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(15, 4)));
+        field.play_turn();
+        field.play_turn();
+        let turns_shown = |field: &Field, viewer: NationId| {
+            let snapshot = field.session.snapshot(viewer);
+            let index = snapshot
+                .unit_ids
+                .iter()
+                .position(|&id| id == scout.raw())
+                .expect("in sight");
+            snapshot.unit_turns_unsupplied[index]
+        };
+        assert_eq!(turns_shown(&field, field.first), 2);
+        // seen whole by a rival standing next to it, but for that
+        let rival = field.rival;
+        field.set_up(|world| world.unit_mut(rival).unwrap().set_position(at(17, 4)));
+        field.play_turn();
+        assert_eq!(turns_shown(&field, field.first), 3);
+        assert_eq!(turns_shown(&field, field.second), 0);
+    }
+
+    #[test]
+    fn test_a_nations_outposts_and_what_is_cut_off_are_shown_to_it_alone() {
+        let mut field = Field::new();
+        let near = field.build(DEPOT, 8, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4)])
+            .unwrap();
+        let far = field.build(POST, 12, 4);
+        field.switch(near, false);
+        field.play_turn();
+        let shown = |field: &Field, viewer: NationId| {
+            let meta = field.session.snapshot(viewer).meta;
+            let of = |nation: NationId| {
+                let nation = meta.nations.iter().find(|meta| meta.id == nation.raw());
+                nation.unwrap().outposts.clone()
+            };
+            (of(field.first), of(field.second))
+        };
+        let (own, rivals) = shown(&field, field.first);
+        let own = own.expect("its own outposts");
+        assert_eq!(own.surcharge, Ok([(Resource::Credits, 100)].into()));
+        assert_eq!(own.cut_off, [far.raw()]);
+        let ids: Vec<u32> = own.buildings.iter().map(|building| building.id).collect();
+        assert_eq!(ids, [near.raw(), far.raw()]);
+        assert!(
+            own.buildings
+                .iter()
+                .all(|building| building.changes.is_empty()),
+            "one is off, the other cut off"
+        );
+        assert_eq!(rivals, None);
+        assert_eq!(shown(&field, field.second).0, None);
     }
 
     #[test]

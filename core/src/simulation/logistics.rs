@@ -13,7 +13,7 @@ use crate::{
         state::{TileIndex, World, WorldMut},
     },
     simulation::{
-        fog::TileBitSet,
+        fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
         movement::{IMPASSABLE, entry_cost},
         outposts,
@@ -84,24 +84,8 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
             .filter(|(_, unit)| unit.owner() != nation)
             .filter_map(|(_, unit)| world.tile_index(unit.position())),
     );
-    // not what is in supply, which is what is being worked out: what would work, were it reached
-    let relays: BTreeMap<TileIndex, u8> = world
-        .buildings()
-        .iter()
-        .filter(|(_, building)| building.owner() == nation && building.is_outpost())
-        .filter_map(|(_, building)| {
-            let range = outposts::able_to_work(world, building)?.supply?;
-            Some((world.tile_index(building.position())?, range))
-        })
-        .collect();
-
-    let mut spread = Spread {
-        world,
-        blocked: &blocked,
-        relays: &relays,
-        left: vec![None; world.tiles_count()],
-        frontier: BinaryHeap::new(),
-    };
+    let relays = relays_of(world, nation);
+    let mut spread = Spread::new(world, &blocked, &relays);
     for (_, settlement) in world.settlements().iter() {
         if settlement.owner() == nation
             && let Some(range) = levels.of(settlement.stage()).supply
@@ -119,6 +103,65 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     area
 }
 
+/// The nodes of a nation that carry supply on, and how far each does. Not those in supply, which is
+/// what is being worked out: those that would work, were they reached.
+fn relays_of(world: &World, nation: NationId) -> BTreeMap<TileIndex, u8> {
+    world
+        .buildings()
+        .iter()
+        .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+        .filter_map(|(_, building)| {
+            let range = outposts::able_to_work(world, building)?.supply?;
+            Some((world.tile_index(building.position())?, range))
+        })
+        .collect()
+}
+
+/// The tiles a node on `tile`, carrying supply `range` points on, would bring into supply for
+/// `viewer`, in tile order: those its other nodes would reach from there included.
+///
+/// As far as the viewer knows, like `movement::reachable`: only the rivals' units it sees and the forts
+/// it knows of are in the way, and nothing is said of ground it never explored, nor of what is past it.
+pub fn supply_brought(
+    world: &World,
+    viewer: NationId,
+    tile: TileIndex,
+    range: u8,
+) -> Vec<TileIndex> {
+    let visibility = |index: usize| {
+        world
+            .fog_of(viewer)
+            .map_or(TileVisibility::Unexplored, |fog| fog.visibility(index))
+    };
+    let mut blocked = outposts::known_strongholds(world, viewer);
+    blocked.extend(
+        (0..world.tiles_count())
+            .filter(|&index| visibility(index) == TileVisibility::Unexplored)
+            .map(|index| index as TileIndex),
+    );
+    blocked.extend(
+        world
+            .units()
+            .iter()
+            .filter(|(_, unit)| unit.owner() != viewer)
+            .filter_map(|(_, unit)| world.tile_index(unit.position()))
+            .filter(|&index| visibility(index as usize) == TileVisibility::Visible),
+    );
+    let relays = relays_of(world, viewer);
+    let mut spread = Spread::new(world, &blocked, &relays);
+    if (tile as usize) < world.tiles_count() {
+        spread.reach(tile, range);
+        spread.run();
+    }
+    (0..world.tiles_count() as TileIndex)
+        .filter(|&index| spread.left[index as usize].is_some())
+        .filter(|&index| {
+            let supplied = world.supply_of(viewer);
+            !supplied.is_some_and(|area| area.contains(index as usize))
+        })
+        .collect()
+}
+
 /// Supply on its way across the map: the points it has left on every tile reached so far.
 struct Spread<'a> {
     world: &'a World,
@@ -130,7 +173,21 @@ struct Spread<'a> {
     frontier: BinaryHeap<(u8, TileIndex)>,
 }
 
-impl Spread<'_> {
+impl<'a> Spread<'a> {
+    fn new(
+        world: &'a World,
+        blocked: &'a BTreeSet<TileIndex>,
+        relays: &'a BTreeMap<TileIndex, u8>,
+    ) -> Self {
+        Self {
+            world,
+            blocked,
+            relays,
+            left: vec![None; world.tiles_count()],
+            frontier: BinaryHeap::new(),
+        }
+    }
+
     /// Supply gets to a tile with this many points left, unless more already had. A node there gives
     /// it its own range, if that is more.
     fn reach(&mut self, index: TileIndex, left: u8) {

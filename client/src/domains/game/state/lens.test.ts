@@ -10,6 +10,8 @@ describe("switching lenses", () => {
     const resources = lensToggled(NO_LENS, "resources");
     expect(resources).toStrictEqual({ kind: "resources", filter: "all" });
     expect(lensToggled(resources, "political")).toStrictEqual({ kind: "political" });
+    expect(lensToggled(resources, "supply")).toStrictEqual({ kind: "supply" });
+    expect(lensToggled({ kind: "supply" }, "supply")).toStrictEqual(NO_LENS);
     expect(lensToggled(resources, "resources")).toStrictEqual(NO_LENS);
   });
 
@@ -38,6 +40,7 @@ describe("the lens hotkeys", () => {
     expect(press("r")).toBe("resources");
     expect(press("R")).toBe("resources");
     expect(press("p")).toBe("political");
+    expect(press("s")).toBe("supply");
     expect(press("x")).toBeNull();
     expect(press("Escape")).toBeNull();
   });

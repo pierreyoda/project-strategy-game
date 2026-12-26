@@ -251,6 +251,17 @@ pub struct NationForecast {
     pub cut_off: Vec<BuildingId>,
 }
 
+impl NationForecast {
+    /// What a settlement or a building has to do with it: nothing for one without a share.
+    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i32> {
+        self.shares
+            .iter()
+            .find(|share| share.consumer == consumer)
+            .map(|share| share.changes.clone())
+            .unwrap_or_default()
+    }
+}
+
 /// What one building or settlement changes of its nation's next turn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Share {

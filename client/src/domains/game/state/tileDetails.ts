@@ -1,5 +1,4 @@
 import { BUILDING_TYPE_NAMES, type SettlementStage } from "../../map/entities";
-import { neighborAcross } from "../../map/hexLayout";
 import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
@@ -7,16 +6,20 @@ import { nationColor } from "../nations";
 import { type Resource, isStored } from "../resources";
 import {
   BuildingState,
+  type BuildingTemplateMeta,
   type DistrictOffer,
+  type GridMeta,
   NO_NATION,
+  type OutpostLevelMeta,
   type ResourceAmounts,
   type ResourceChanges,
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
 import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
+import { type OutpostSite, cutOffOf, isSupplied, outpostSiteOf, outpostTemplateOf, outpostsOf } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
-import { type WorldState, tileIndex } from "./worldState";
+import { type WorldState, neighborsOf } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
 export type TileNation = { nation: number; name: string; color: number };
@@ -40,6 +43,10 @@ export type TileBuilding = {
   /** Its works' turns: zero without works, and for a rival's. */
   turnsLeft: number;
   turnsTotal: number;
+  /** Whether it is an outpost, which goes with no settlement. */
+  outpost: boolean;
+  /** Whether it is out of supply, or on land an outpost that stopped had opened. Never told of a rival's. */
+  cutOff: boolean;
 };
 
 /** The settlement standing on a tile. */
@@ -88,6 +95,8 @@ export type TileDetails = {
   district: { works: TileWorks | null } | null;
   /** The district a settlement of the viewer's next to the tile could lay out on it, if any. */
   districtOffer: DistrictOffer | null;
+  /** Whether an outpost of the viewer's can stand on it, once empty; `null` when the scenario has none. */
+  outpostSite: OutpostSite | null;
   building: TileBuilding | null;
   movementCost?: number;
   /** As a share: 0.25 is +25%. */
@@ -113,6 +122,8 @@ export type SlotView =
   | { state: "free" }
   /** No slot yet, but a settlement next to the tile can lay a district out on it. */
   | { state: "land" }
+  /** Nothing a settlement can use, but an outpost can stand there. `note` says why no district can. */
+  | { state: "open"; note: string | null }
   /** The district is being laid out: it takes a building once it is done. */
   | { state: "laying"; turnsLeft: number; turnsTotal: number }
   | { state: "construction"; building: TileBuilding; turnsLeft: number; turnsTotal: number }
@@ -139,11 +150,15 @@ export type SlotOption = {
   housing?: number;
   /** What building it does to the viewer's electricity, left out when it neither makes nor draws any. */
   grid?: GridEffect;
+  /** What an outpost does at its first level. */
+  outpost?: OutpostLevelMeta;
 };
 
 /** What a slot's actions cost and give, read from its templates. */
 export type SlotFigures = {
   options?: SlotOption[];
+  /** The outposts that can stand on the tile, at what the next one costs. */
+  outposts?: SlotOption[];
   /** What laying a district out on the tile asks, and the people it houses. */
   district?: { settlement: number; cost: ResourceAmounts; turns: number; housing: number };
   /** Per turn, at the level the building works at. Electricity is neither: see `power`. */
@@ -153,6 +168,8 @@ export type SlotFigures = {
   power?: number;
   /** The people it houses at that level while it works, left out when it houses none. */
   housing?: number;
+  /** What an outpost does at that level while it works. */
+  outpost?: OutpostLevelMeta;
   /** Whether there is not enough electricity for it next turn. */
   short?: boolean;
   /** What switching it does to the viewer's electricity: off when it is on, on when it is off. */
@@ -166,6 +183,7 @@ export type SlotFigures = {
     upkeep?: ResourceAmounts;
     power: number;
     housing?: number;
+    outpost?: OutpostLevelMeta;
     grid?: GridEffect;
   };
   /** What the works under way were paid. */
@@ -192,18 +210,6 @@ const nationOf = (world: WorldState, nation: number): TileNation | null =>
 
 export const buildingName = (type: string | null): string =>
   type === null ? "Unknown building" : (BUILDING_TYPE_NAMES[type] ?? type);
-
-/** The edges of a hex, as `neighborAcross` numbers them. */
-const EDGES = [0, 1, 2, 3, 4, 5];
-
-/** The tiles next to one, by edge, `null` beyond the poles. */
-export const neighborsOf = (world: WorldState, index: number): (number | null)[] => {
-  const coords = { col: index % world.columns, row: Math.floor(index / world.columns) };
-  return EDGES.map((edge) => {
-    const next = neighborAcross(world, coords, edge);
-    return next && tileIndex(world, next);
-  });
-};
 
 /**
  * The settlement of the viewer's a tile goes with. Two whose rings overlap share tiles: a district or a
@@ -280,7 +286,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
         }
       : null,
     ground: settlementGroundOf(world, index),
-    supplied: (flags & TileFlags.Supplied) !== 0,
+    supplied: isSupplied(world, index),
     infrastructure: (flags & TileFlags.Infrastructure) !== 0,
     hasDeposit: (flags & TileFlags.Deposit) !== 0,
     district:
@@ -288,6 +294,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
         ? { works: (flags & TileFlags.DistrictWorks) !== 0 ? districtWorksOf(world, index) : null }
         : null,
     districtOffer: districtOfferOf(world, index),
+    outpostSite: outpostSiteOf(world, index),
     deposit:
       deposit && deposit.resource
         ? {
@@ -310,6 +317,8 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
           state: building.state,
           turnsLeft: building.turnsLeft,
           turnsTotal: building.turnsTotal,
+          outpost: outpostTemplateOf(world.meta, building.template) !== undefined,
+          cutOff: cutOffOf(world.meta).has(building.id),
         }
       : null,
   };
@@ -320,8 +329,8 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
  *
  * Presentation only: the simulation judges every order. What is here mirrors its rules - a nation
  * builds on its own land, never on water, one building to a tile; an extractor on its deposit, and
- * anything else on a district laid out - so that the panel only offers what an order would be
- * accepted for.
+ * anything else on a district laid out, but for an outpost, which stands on empty ground - so that the
+ * panel only offers what an order would be accepted for.
  */
 export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.terrain === null) {
@@ -342,8 +351,15 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (isWater(details.terrain)) {
     return { state: "none", reason: "Nothing can be built on water." };
   }
+  const site = details.outpostSite;
   if (!details.owner) {
-    return { state: "none", reason: "Only the nation's own land can be built on." };
+    if (site?.refusal === null) {
+      return { state: "open", note: null };
+    }
+    return {
+      state: "none",
+      reason: site ? `No outpost can stand here: ${site.refusal}.` : "Only the nation's own land can be built on.",
+    };
   }
   if (details.district?.works) {
     return { state: "laying", ...details.district.works };
@@ -354,17 +370,53 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.districtOffer?.terms) {
     return { state: "land" };
   }
-  return {
-    state: "none",
-    reason: details.districtOffer?.refusal
-      ? `No district can be laid out here: ${details.districtOffer.refusal}.`
-      : "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.",
-  };
+  const noDistrict = details.districtOffer?.refusal
+    ? `No district can be laid out here: ${details.districtOffer.refusal}.`
+    : "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.";
+  if (site?.refusal === null) {
+    return { state: "open", note: details.districtOffer?.refusal ? noDistrict : null };
+  }
+  return { state: "none", reason: site ? `${noDistrict} Nor an outpost: ${site.refusal}.` : noDistrict };
 };
 
 /** Figures without the electricity, which is no stock to pay from nor to add to. */
 const storedOf = (amounts: ResourceAmounts | undefined): ResourceAmounts | undefined =>
   amounts && Object.fromEntries(Object.entries(amounts).filter(([resource]) => isStored(resource as Resource)));
+
+/** The sum of two costs. */
+const costsTogether = (first: ResourceAmounts, second: ResourceAmounts): ResourceAmounts => {
+  const total = { ...first };
+  for (const [resource, amount] of Object.entries(second) as [Resource, number][]) {
+    total[resource] = (total[resource] ?? 0) + amount;
+  }
+  return total;
+};
+
+/** What a template asks and gives at its first level, as the panels offer it. */
+const optionOf = ({ id, type, levels: [first] }: BuildingTemplateMeta, grid: GridMeta): SlotOption => ({
+  template: id,
+  type,
+  sprite: first?.sprite ?? null,
+  cost: first?.cost ?? {},
+  turns: first?.turns ?? 0,
+  output: storedOf(first?.production),
+  upkeep: storedOf(first?.maintenance),
+  housing: first?.housing || undefined,
+  grid: effectOfWorks(grid, powerOf(first)),
+});
+
+/** The outposts that can stand on a tile, each at its template's price and what those there are already add. */
+const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] => {
+  const surcharge = outpostsOf(world.meta)?.surcharge;
+  if (outpostSite?.refusal !== null || !surcharge) {
+    return [];
+  }
+  return world.meta.buildingTemplates.flatMap((template) => {
+    const outpost = template.levels[0]?.outpost;
+    const option = optionOf(template, grid);
+    return outpost ? [{ ...option, cost: costsTogether(option.cost ?? {}, surcharge), outpost }] : [];
+  });
+};
 
 /** The turn at the end of which works complete: their last is the one they reach 1 on. */
 const endsTurnOf = (world: WorldState, turnsLeft: number): number => world.meta.turn + turnsLeft - 1;
@@ -386,8 +438,9 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     terms && details.districtOffer && !details.district
       ? { settlement: details.districtOffer.settlement, ...terms, housing: details.districtOffer.housing }
       : undefined;
-  if (slot.state === "land") {
-    return { district };
+  if (slot.state === "land" || slot.state === "open") {
+    const outposts = outpostOptionsOf(world, details, grid);
+    return { ...(district && { district }), ...(outposts.length > 0 && { outposts }) };
   }
   if (slot.state === "settlement") {
     const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;
@@ -418,17 +471,9 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       district,
       options: templates
         .filter(({ deposit, levels: [first] }) => takes(deposit) && !first?.outpost)
-        .map(({ id, type, deposit, levels: [first] }) => ({
-          template: id,
-          type,
-          sprite: first?.sprite ?? null,
-          cost: first?.cost ?? {},
-          turns: first?.turns ?? 0,
-          favoured: deposit === null ? undefined : "Deposit",
-          output: storedOf(first?.production),
-          upkeep: storedOf(first?.maintenance),
-          housing: first?.housing || undefined,
-          grid: effectOfWorks(grid, powerOf(first)),
+        .map((template) => ({
+          ...optionOf(template, grid),
+          favoured: template.deposit === null ? undefined : "Deposit",
         })),
     };
   }
@@ -446,7 +491,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   const next = template.levels[building.level];
   const underWay = building.turnsTotal > 0;
   const on = (building.state & BuildingState.SwitchedOff) === 0;
-  // an upkeep unpaid already takes it off the grid: switching it off would change nothing
+  // an upkeep unpaid already takes it off the grid, and so does being cut off: switching it off would change nothing
   const unpaid = (building.state & BuildingState.Halted) !== 0;
   const power = powerOf(current);
   return {
@@ -454,9 +499,10 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     upkeep: storedOf(current?.maintenance),
     power,
     housing: current?.housing || undefined,
+    ...(current?.outpost && { outpost: current.outpost }),
     short: grid.short.includes(building.id),
-    switched: unpaid ? undefined : effectOfSwitch(grid, power, !on),
-    // switched off, it counts for nothing whatever its level
+    switched: unpaid || building.cutOff ? undefined : effectOfSwitch(grid, power, !on),
+    // switched off or cut off, it counts for nothing whatever its level
     upgrade: next && {
       cost: next.cost,
       turns: next.turns,
@@ -464,7 +510,8 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       upkeep: storedOf(next.maintenance),
       power: powerOf(next),
       housing: next.housing || undefined,
-      grid: on ? effectOfWorks(grid, powerOf(next) - power) : undefined,
+      ...(next.outpost && { outpost: next.outpost }),
+      grid: on && !building.cutOff ? effectOfWorks(grid, powerOf(next) - power) : undefined,
     },
     spent: underWay ? next?.cost : undefined,
     endsTurn: underWay ? endsTurnOf(world, building.turnsLeft) : undefined,

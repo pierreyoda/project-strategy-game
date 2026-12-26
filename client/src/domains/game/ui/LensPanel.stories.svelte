@@ -21,6 +21,7 @@
     resources: { kind: "resources", filter: "all" },
     filtered: { kind: "resources", filter: "oil" },
     political: { kind: "political" },
+    supply: { kind: "supply" },
   } satisfies Record<string, Lens>;
 </script>
 
@@ -58,4 +59,8 @@
 
 <Story name="Political" asChild>
   {@render playable("political")}
+</Story>
+
+<Story name="Supply" asChild>
+  {@render playable("supply")}
 </Story>

@@ -5,7 +5,7 @@
   import Panel from "../../../../shared/ui/Panel.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import { formatChange, formatQuantity } from "../../resources";
-  import type { GridMeta } from "../../session/protocol";
+  import type { GridMeta, ResourceChanges } from "../../session/protocol";
   import { type GridBuilding, effectOfSwitch } from "../../state/grid";
   import { buildingName } from "../../state/tileDetails";
   import GridBreakdown from "./GridBreakdown.svelte";
@@ -17,6 +17,8 @@
     grid: GridMeta;
     /** The buildings that make electricity or draw it, in the order they are served. */
     buildings: readonly GridBuilding[];
+    /** What the nation's outposts change of the turn, all together. */
+    outposts?: ResourceChanges;
     /** Why nothing can be switched, as the switches' tooltip; `null` lets them be. */
     unavailable?: string | null;
     onSwitch: (buildings: readonly number[], on: boolean) => void;
@@ -24,10 +26,11 @@
     onShow: (tile: number) => void;
     onClose: () => void;
   };
-  const { grid, buildings, unavailable = null, onSwitch, onShow, onClose }: GridPanelProps = $props();
+  const { grid, buildings, outposts, unavailable = null, onSwitch, onShow, onClose }: GridPanelProps = $props();
 
-  const switchText = ({ power, on, housing }: GridBuilding) => {
-    const effect = effectOfSwitch(grid, power, !on);
+  const switchText = ({ power, on, housing, cutOff }: GridBuilding) => {
+    // cut off, it draws nothing until it is supplied again, whatever its switch says
+    const effect = cutOff ? undefined : effectOfSwitch(grid, power, !on);
     const housed = housing > 0 ? `, ${on ? "no longer " : ""}housing ${formatQuantity(housing)} people` : "";
     return `Switch ${on ? "off" : "on"}${effect ? `: ${effectText(effect)}` : ""}${housed}`;
   };
@@ -68,7 +71,7 @@
   {/if}
 
   <div class="p-3 text-sm">
-    <GridBreakdown {grid} />
+    <GridBreakdown {grid} {outposts} />
     {#if grid.dark.length > 0}
       <p class="m-0 mt-2 text-xs text-warning">
         There is not enough for {counted(grid.dark.length, "settlement")}: the works there wait, and nobody more comes
@@ -104,13 +107,19 @@
           </button>
           {#if !building.on}
             <Badge size="sm">Off</Badge>
+          {:else if building.cutOff}
+            <Badge tone="warning" size="sm">Cut off</Badge>
           {:else if building.short}
             <Badge tone="danger" size="sm">No power</Badge>
           {/if}
           <span
             class={[
               "w-8 text-right font-display text-[15px] font-semibold tabular-nums",
-              !building.on || building.short ? "text-fg-subtle" : building.power > 0 ? "text-success" : "text-danger",
+              !building.on || building.short || building.cutOff
+                ? "text-fg-subtle"
+                : building.power > 0
+                  ? "text-success"
+                  : "text-danger",
             ]}
           >
             {formatChange(building.power)}

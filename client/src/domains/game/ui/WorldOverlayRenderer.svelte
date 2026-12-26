@@ -3,8 +3,10 @@
 
   import { type PixiContext, tokenColor } from "../../../shared/pixi";
   import { type HexLayout, hexCenter, hexCorners, neighborAcross, pathCenters, wrapBounds } from "../../map/hexLayout";
+  import type { OffsetCoords } from "../../map/hexMap";
   import { nationColor } from "../nations";
   import { NO_NATION, type ReachableData, TileVisibility } from "../session/protocol";
+  import { type SupplyMark, isSupplied } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
 
   /** The unseen is drawn in the background's own color rather than in black, which would look like a hole. */
@@ -17,6 +19,18 @@
    * on the inside of each side's territory, in its own colour - as wide as `border` times a hex's radius.
    */
   const POLITICAL = { owner: 0.35, sphere: 0.15, border: 0.1, borderAlpha: 0.9 };
+  /**
+   * What the viewer's supply reaches, drawn in the supply lens only: a tint, and a line where it ends. Over it,
+   * the hexes of what it comes from, of what is cut off and of the units that go without.
+   */
+  const SUPPLY = { area: 0.3, border: 0.08, borderAlpha: 0.9, mark: 0.12, cutOff: 0.35 };
+  const SUPPLY_MARK_TOKENS: Record<SupplyMark["kind"], string> = {
+    source: "--color-success",
+    cutOff: "--color-danger",
+    unit: "--color-warning",
+  };
+  /** The tiles a logistics node about to be ordered would add to it. */
+  const SUPPLY_PREVIEW = { tint: 0.3, edgeAlpha: 0.75 };
   /** The tiles the selected unit can reach: a tint and a thin edge, both in the viewer's colour. */
   const REACH_TINT_ALPHA = 0.28;
   const REACH_EDGE_ALPHA = 0.6;
@@ -27,6 +41,9 @@
   const PATH_ALPHA = 0.85;
   /** Drawn over the map, see `GameView`. */
   const OVERLAY_Z_INDEX = 10;
+
+  /** What the rows show besides the fog, as the lens asks: who holds what, or what supply reaches. */
+  export type OverlayShown = "territory" | "supply" | null;
 
   /**
    * The drawn overlay, kept addressable row by row.
@@ -42,8 +59,7 @@
     entities: GraphicsContext;
     /** The path preview, apart from them for it to have more copies: it may run past the map's edges. */
     path: GraphicsContext;
-    /** Whether the rows show who holds what, as the political lens does. */
-    political: boolean;
+    shown: OverlayShown;
   };
 
   /**
@@ -55,10 +71,18 @@
     return world.visibility[index] === TileVisibility.Unexplored ? null : world.tileOwner[index];
   };
 
-  const paintRow = (drawn: DrawnOverlay, world: WorldState, layout: HexLayout, row: number, political: boolean) => {
+  /** Whether a tile is in the viewer's supply, `null` likewise. */
+  const knownSupply = (world: WorldState, col: number, row: number): boolean | null => {
+    const index = row * world.columns + col;
+    return world.visibility[index] === TileVisibility.Unexplored ? null : isSupplied(world, index);
+  };
+
+  const paintRow = (drawn: DrawnOverlay, world: WorldState, layout: HexLayout, row: number) => {
     const context = drawn.rows[row].clear();
     const corners = hexCorners(layout);
-    const borderWidth = POLITICAL.border * layout.size;
+    const political = drawn.shown === "territory";
+    const borderWidth = (political ? POLITICAL.border : SUPPLY.border) * layout.size;
+    const supplyColor = tokenColor("--color-success");
     // the border's corners, pulled in for the line to lie along the inside of the edge
     const inner = corners.map((corner) => corner * (1 - borderWidth / (Math.sqrt(3) * layout.size)));
     for (let col = 0; col < world.columns; col++) {
@@ -69,6 +93,20 @@
       const { x, y } = hexCenter(layout, { col, row });
       const hex = () => context.poly(corners.map((corner, i) => corner + (i % 2 === 0 ? x : y)));
       const explored = visibility !== TileVisibility.Unexplored;
+      /** A line along the edges a border runs on, going by the tile across each. */
+      const line = (borders: (across: OffsetCoords) => boolean, color: number, alpha: number) => {
+        for (let edge = 0; edge < 6; edge++) {
+          const across = neighborAcross(world, { col, row }, edge);
+          if (!across || !borders(across)) {
+            continue;
+          }
+          const next = (edge + 1) % 6;
+          context
+            .moveTo(x + inner[2 * edge], y + inner[2 * edge + 1])
+            .lineTo(x + inner[2 * next], y + inner[2 * next + 1])
+            .stroke({ width: borderWidth, color, alpha, cap: "round" });
+        }
+      };
 
       if (political && explored && owner !== NO_NATION) {
         hex().fill({ color: nationColor(owner), alpha: POLITICAL.owner });
@@ -77,6 +115,10 @@
         hex().fill(FOG_COLOR);
       } else if (visibility === TileVisibility.Fogged) {
         hex().fill({ color: FOG_COLOR, alpha: FOGGED_ALPHA });
+      }
+      if (drawn.shown === "supply" && explored && isSupplied(world, index)) {
+        hex().fill({ color: supplyColor, alpha: SUPPLY.area });
+        line(({ col, row }) => knownSupply(world, col, row) === false, supplyColor, SUPPLY.borderAlpha);
       }
       if (!political) {
         continue;
@@ -90,18 +132,11 @@
       if (!explored || owner === NO_NATION) {
         continue;
       }
-      for (let edge = 0; edge < 6; edge++) {
-        const neighbor = neighborAcross(world, { col, row }, edge);
-        const across = neighbor && knownOwner(world, neighbor.col, neighbor.row);
-        if (across === null || across === owner) {
-          continue;
-        }
-        const next = (edge + 1) % 6;
-        context
-          .moveTo(x + inner[2 * edge], y + inner[2 * edge + 1])
-          .lineTo(x + inner[2 * next], y + inner[2 * next + 1])
-          .stroke({ width: borderWidth, color: nationColor(owner), alpha: POLITICAL.borderAlpha, cap: "round" });
-      }
+      const isAcross = ({ col, row }: OffsetCoords) => {
+        const across = knownOwner(world, col, row);
+        return across !== null && across !== owner;
+      };
+      line(isAcross, nationColor(owner), POLITICAL.borderAlpha);
     }
   };
 
@@ -118,6 +153,10 @@
     previewPath: readonly number[] | null;
     /** The viewer's nation, whose colour tints the reach. */
     viewer: number | null;
+    /** The tiles a node about to be ordered would bring into supply. */
+    supplyPreview: Uint32Array | null;
+    /** What the supply lens marks, nothing out of it. */
+    supplyMarks: readonly SupplyMark[];
   };
 
   const paintEntities = (drawn: DrawnOverlay, world: WorldState, layout: HexLayout, orders: Orders) => {
@@ -141,6 +180,21 @@
               alpha: REACH_EDGE_ALPHA,
             });
         }
+      }
+    }
+    for (const { tile, kind } of orders.supplyMarks) {
+      const color = tokenColor(SUPPLY_MARK_TOKENS[kind]);
+      if (kind === "cutOff") {
+        hexAt(tile).fill({ color, alpha: SUPPLY.cutOff });
+      }
+      hexAt(tile).stroke({ width: Math.max(layout.size * SUPPLY.mark, 2), color, alignment: 1 });
+    }
+    if (orders.supplyPreview) {
+      const accent = tokenColor("--color-accent");
+      for (const tile of orders.supplyPreview) {
+        hexAt(tile)
+          .fill({ color: accent, alpha: SUPPLY_PREVIEW.tint })
+          .stroke({ width: Math.max(layout.size * 0.05, 1), color: accent, alpha: SUPPLY_PREVIEW.edgeAlpha });
       }
     }
     for (const tile of orders.openTiles) {
@@ -177,7 +231,7 @@
     context.circle(end.x, end.y, layout.size * 0.14).fill({ color: PATH_COLOR, alpha: PATH_ALPHA });
   };
 
-  const drawOverlay = (pixi: PixiContext, world: WorldState, layout: HexLayout, political: boolean): DrawnOverlay => {
+  const drawOverlay = (pixi: PixiContext, world: WorldState, layout: HexLayout, shown: OverlayShown): DrawnOverlay => {
     const layer = new Container({ label: "world-overlay", zIndex: OVERLAY_Z_INDEX });
     // drawn twice side by side to wrap around east-west, like the map under it
     const { period } = wrapBounds(layout, world);
@@ -201,9 +255,9 @@
       layer.addChild(new Graphics({ context: path, x }));
     }
 
-    const drawn: DrawnOverlay = { layer, rows, entities, path, political };
+    const drawn: DrawnOverlay = { layer, rows, entities, path, shown };
     for (let row = 0; row < world.rows; row++) {
-      paintRow(drawn, world, layout, row, political);
+      paintRow(drawn, world, layout, row);
     }
     pixi.world.addChild(layer);
     return drawn;
@@ -236,8 +290,15 @@
     previewPath?: readonly number[] | null;
     /** The nation being played, for the reach's colour. */
     viewer?: number | null;
-    /** Draws who holds what - territories, spheres, borders - as the political lens does. */
-    political?: boolean;
+    /** The tiles a logistics node about to be ordered would bring into supply, in the accent. */
+    supplyPreview?: Uint32Array | null;
+    /** What the supply lens marks over the area in supply. */
+    supplyMarks?: readonly SupplyMark[];
+    /**
+     * Draws who holds what - territories, spheres, borders - as the political lens does, or what the
+     * viewer's supply reaches as the supply lens does.
+     */
+    shown?: OverlayShown;
   };
   const {
     pixi,
@@ -251,7 +312,9 @@
     reach = null,
     previewPath = null,
     viewer = null,
-    political = false,
+    supplyPreview = null,
+    supplyMarks = [],
+    shown = null,
   }: WorldOverlayRendererProps = $props();
 
   let drawn = $state.raw<DrawnOverlay | null>(null);
@@ -262,7 +325,7 @@
       pixi,
       world,
       layout,
-      untrack(() => political),
+      untrack(() => shown),
     );
     drawn = currentDrawn;
     return () => {
@@ -276,31 +339,41 @@
     };
   });
 
-  // repainted whole when the political lens comes or goes
+  // repainted whole when the lens asks for something else
   $effect(() => {
-    const showPolitical = political;
+    const nowShown = shown;
     const currentDrawn = drawn;
-    if (!currentDrawn || currentDrawn.political === showPolitical) {
+    if (!currentDrawn || currentDrawn.shown === nowShown) {
       return;
     }
-    currentDrawn.political = showPolitical;
+    currentDrawn.shown = nowShown;
     for (let row = 0; row < world.rows; row++) {
-      paintRow(currentDrawn, world, layout, row, showPolitical);
+      paintRow(currentDrawn, world, layout, row);
     }
   });
 
   // and row by row when a delta says which tiles moved
   $effect(() => {
     const changed = dirtyTiles;
-    const orders: Orders = { selectedTile, inspectedTile, handTile, openTiles, reach, previewPath, viewer };
+    const orders: Orders = {
+      selectedTile,
+      inspectedTile,
+      handTile,
+      openTiles,
+      reach,
+      previewPath,
+      viewer,
+      supplyPreview,
+      supplyMarks,
+    };
     const currentDrawn = drawn;
     if (!currentDrawn) {
       return;
     }
     if (changed) {
-      // a border is drawn by the tiles on both of its sides, so a tile changing hands repaints the
-      // rows above and below its own as well, where the political lens draws borders
-      const spread = currentDrawn.political ? 1 : 0;
+      // a border is drawn by the tiles next to it, so a tile changing hands repaints the rows above and
+      // below its own as well, where a lens draws borders
+      const spread = currentDrawn.shown === null ? 0 : 1;
       // each row painted once, however many of its tiles changed
       const dirtyRows = new Uint8Array(world.rows);
       for (const index of changed) {
@@ -312,7 +385,7 @@
       }
       for (let row = 0; row < world.rows; row++) {
         if (dirtyRows[row]) {
-          paintRow(currentDrawn, world, layout, row, currentDrawn.political);
+          paintRow(currentDrawn, world, layout, row);
         }
       }
     }

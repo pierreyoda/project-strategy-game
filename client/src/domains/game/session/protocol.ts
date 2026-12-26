@@ -48,6 +48,8 @@ export type GameCommand =
   | { type: "foundSettlement"; founder: number; name: string }
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
+  /** On a free land tile in sight and in supply, whoever's but a rival's. */
+  | { type: "buildOutpost"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
   | { type: "upgradeBuilding"; building: number }
   /** At once and for free, with nothing back: the district under it stays. */
@@ -212,7 +214,26 @@ export type NationMeta = {
   grid: GridMeta | null;
   /** What each of its settlements' next district asks. Only ever filled for the viewer, likewise. */
   districtOffers: DistrictOffer[];
+  /** Its outposts, and what one more asks. Only ever there for the viewer, likewise. */
+  outposts: OutpostsMeta | null;
 };
+
+/** What a nation has out of its settlements, like `OutpostsWire` in the `wasm_bridge` crate. */
+export type OutpostsMeta = {
+  /**
+   * What the next one costs on top of its template's price, by the scenario's rules, or the reason it cannot
+   * have one more - always one of the two.
+   */
+  surcharge: ResourceAmounts | null;
+  refusal: string | null;
+  /** Those still being built included. */
+  buildings: BuildingShare[];
+  /** Those out of supply, and the buildings on land they opened that stop with them. */
+  cutOff: number[];
+};
+
+/** A building's part in its nation's next turn, like `BuildingShareWire` in the `wasm_bridge` crate. */
+export type BuildingShare = { id: number; changes: ResourceChanges };
 
 /**
  * What a nation's electricity comes to next turn, like `GridWire` in the `wasm_bridge` crate: forecast by
@@ -273,7 +294,7 @@ export type SettlementHoldings = {
   /** What it takes itself, its people and its buildings aside. */
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
-  buildings: { id: number; changes: ResourceChanges }[];
+  buildings: BuildingShare[];
 };
 
 /** A level of a settlement's, like `SettlementLevelWire` in the `wasm_bridge` crate: the scenario's figures. */
@@ -395,6 +416,8 @@ export type UnitsBuffers = {
   kinds: Uint8Array;
   /** Movement points left this turn. */
   movementLeft: Uint8Array;
+  /** The turns each has gone without supply, 0 for a rival's. */
+  turnsUnsupplied: Uint8Array;
 };
 
 /** A unit whose template is unknown, like `projection::UNKNOWN_UNIT_KIND` in the `core` crate. */
@@ -550,6 +573,8 @@ export type GameSessionRequest =
   | { type: "project"; id: number; viewer: number; since: number }
   /** Where the viewer's unit can get to this turn. */
   | { type: "reachable"; id: number; viewer: number; unit: number }
+  /** What a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
+  | { type: "supplyBrought"; id: number; viewer: number; tile: number; range: number }
   /** Stop the turn being resolved, between two steps. Never by terminating the worker. */
   | { type: "cancelTurn" };
 
@@ -567,4 +592,6 @@ export type GameSessionResponse =
   | { type: "projection"; id: number; projection: WorldProjection }
   /** `null` for a unit the viewer does not own. */
   | { type: "reachable"; id: number; reach: ReachableData | null }
+  /** Row-major indices, ascending: explored tiles only, for as much as the viewer knows. */
+  | { type: "supplyBrought"; id: number; tiles: Uint32Array }
   | { type: "error"; id: number | null; message: string };

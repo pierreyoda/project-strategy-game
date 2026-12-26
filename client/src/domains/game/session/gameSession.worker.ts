@@ -67,6 +67,7 @@ const buffersOf = (projection: WorldProjection): Transferable[] => {
     units.lost.buffer,
     units.kinds.buffer,
     units.movementLeft.buffer,
+    units.turnsUnsupplied.buffer,
     settlements.ids.buffer,
     settlements.tiles.buffer,
     settlements.owners.buffer,
@@ -136,6 +137,7 @@ const readSnapshot = (view: {
   unitLost: Uint8Array;
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
+  unitTurnsUnsupplied: Uint8Array;
   settlementIds: Uint32Array;
   settlementTiles: Uint32Array;
   settlementOwners: Uint16Array;
@@ -187,6 +189,7 @@ const readUnits = (view: {
   unitLost: Uint8Array;
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
+  unitTurnsUnsupplied: Uint8Array;
 }): UnitsBuffers => ({
   ids: view.unitIds,
   tiles: view.unitTiles,
@@ -196,6 +199,7 @@ const readUnits = (view: {
   lost: view.unitLost,
   kinds: view.unitKinds,
   movementLeft: view.unitMovementLeft,
+  turnsUnsupplied: view.unitTurnsUnsupplied,
 });
 
 const readBuildings = (view: {
@@ -254,6 +258,7 @@ const readDelta = (view: {
   unitLost: Uint8Array;
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
+  unitTurnsUnsupplied: Uint8Array;
   unitsRemoved: Uint32Array;
   settlementIds: Uint32Array;
   settlementTiles: Uint32Array;
@@ -409,6 +414,11 @@ const handle = async (request: GameSessionRequest) => {
         reach.costs.buffer,
         reach.parents.buffer,
       ]);
+      return;
+    }
+    case "supplyBrought": {
+      const tiles = requireSession().supplyBrought(request.viewer, request.tile, request.range);
+      respond({ type: "supplyBrought", id: request.id, tiles }, [tiles.buffer]);
       return;
     }
     case "snapshot": {

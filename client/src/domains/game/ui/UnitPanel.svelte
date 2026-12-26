@@ -14,6 +14,9 @@
   import EntityPortrait from "../../map/components/EntityPortrait.svelte";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
+  import type { ConceptChain } from "./concepts/chain.svelte";
+  import ConceptTerm from "./concepts/ConceptTerm.svelte";
+  import { unitSupplyText } from "./unitSupplyText";
 
   const isUnitType = (type: string | null): type is UnitType => type !== null && type in UNIT_TYPE_NAMES;
   /**
@@ -33,16 +36,18 @@
     /** The nation being played, whose colour the glyph takes. */
     viewer: number;
     hasNext: boolean;
+    chain?: ConceptChain;
     onSkip: () => void;
     onNext: () => void;
   };
-  const { selected, viewer, hasNext, onSkip, onNext }: UnitPanelProps = $props();
+  const { selected, viewer, hasNext, chain, onSkip, onNext }: UnitPanelProps = $props();
 
   const unit = $derived(selected.unit);
   const type = $derived(isUnitType(unit.type) ? unit.type : null);
   const companies = $derived(companyStates(unit.strength));
   const strength = $derived(describeStrength(unit.strength));
   const spent = $derived(unit.movementLeft === 0);
+  const supply = $derived(unitSupplyText(selected.supply));
 </script>
 
 <Panel title="Unit" variant="glass" padding="sm" class="w-72">
@@ -95,7 +100,20 @@
     </dd>
     <dt class="flex items-center gap-2 text-fg-muted"><Icon name="map" />Sight</dt>
     <dd class="text-right font-display font-semibold tabular-nums">{unit.sight}</dd>
+    <dt class="flex items-center gap-2 text-fg-muted">
+      <Icon name="supply" /><ConceptTerm id="supply" {chain} />
+    </dt>
+    <dd class="text-right">
+      {#if supply.alarming}
+        <Badge tone="warning" size="sm">{supply.label}</Badge>
+      {:else}
+        <span class="font-display font-semibold">{supply.label}</span>
+      {/if}
+    </dd>
   </dl>
+  {#if supply.cost}
+    <p class={["m-0 mt-1.5 text-xs leading-4", supply.alarming ? "text-warning" : "text-fg-subtle"]}>{supply.cost}</p>
+  {/if}
 
   {#snippet footer()}
     <Button variant="ghost" size="sm" disabled={selected.skipped} onclick={onSkip}>Skip</Button>

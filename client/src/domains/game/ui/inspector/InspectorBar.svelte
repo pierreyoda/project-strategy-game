@@ -6,6 +6,7 @@
   import { type SlotFigures, type SlotView, type TileDetails, isWater } from "../../state/tileDetails";
   import { type Choice, choicesOf } from "../building/choices";
   import Pips from "../building/Pips.svelte";
+  import type { PreviewSupply } from "../building/supplyPreview";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import TileHex from "../tile/TileHex.svelte";
@@ -17,15 +18,18 @@
   const CHOICES_IN_BAR = 3;
 
   /**
-   * Whether the building part has anything to say: on water or on nobody's land nothing can be built, which
-   * goes without saying, and so does a rival's empty tile.
+   * Whether the building part has anything to say: on water nothing can be built, which goes without saying,
+   * and so does a rival's empty tile - or nobody's land in a scenario without outposts.
    */
   const hasBuildingPart = (details: TileDetails, slot: SlotView, viewer: number): boolean => {
     switch (slot.state) {
       case "foreign":
         return slot.building !== null;
       case "none":
-        return details.terrain === null || (details.owner?.nation === viewer && !isWater(details.terrain));
+        return (
+          details.terrain === null ||
+          (!isWater(details.terrain) && (details.owner?.nation === viewer || details.outpostSite !== null))
+        );
       default:
         return true;
     }
@@ -54,6 +58,8 @@
     onSwitch?: (on: boolean) => void;
     /** Demolish the tile's building. */
     onDemolish?: () => void;
+    /** Show on the map how far a node would carry supply, before it is ordered. */
+    onPreview?: PreviewSupply;
     /** Open the settlement of the viewer's the tile goes with. */
     onOpen?: (settlement: number) => void;
     onClose: () => void;
@@ -71,12 +77,15 @@
     onUpgrade,
     onSwitch,
     onDemolish,
+    onPreview,
     onOpen,
     onClose,
   }: InspectorBarProps = $props();
 
   const ownership = $derived(ownershipText(details, viewer));
-  const choices = $derived(slot.state === "free" || slot.state === "land" ? choicesOf(figures) : []);
+  const choices = $derived(
+    slot.state === "free" || slot.state === "land" || slot.state === "open" ? choicesOf(figures) : [],
+  );
   /** The settlement to open from here, if any. */
   const opens = $derived(onOpen ? details.ground : null);
   const inTray = $derived(choices.length > CHOICES_IN_BAR);
@@ -98,7 +107,7 @@
 <div class="flex max-w-310 min-w-0 flex-col items-center gap-2">
   {#if inTray}
     <div class="glass flex w-full flex-wrap items-center gap-2 p-2">
-      <BuildingChoices {choices} {tint} {unavailable} onChoose={choose} />
+      <BuildingChoices {choices} {tint} {unavailable} onChoose={choose} {onPreview} />
     </div>
   {/if}
 
@@ -135,8 +144,12 @@
             details.defense > 0 ? "text-success" : details.defense < 0 ? "text-danger" : "",
           )}
         {/if}
-        {#if details.supplied}
-          {@render fact("Supply", "In reach")}
+        {#if !isWater(details.terrain)}
+          {@render fact(
+            "Supply",
+            details.supplied ? "In reach" : "Out of reach",
+            details.supplied ? "" : "text-fg-muted",
+          )}
         {/if}
         {#if details.infrastructure}
           {@render fact("Infrastructure", "Built")}
@@ -175,6 +188,7 @@
           {onUpgrade}
           {onSwitch}
           {onDemolish}
+          {onPreview}
         />
       </div>
     {:else if !opens}

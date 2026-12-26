@@ -1,22 +1,29 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GameSessionHandle } from "../session/gameSession";
-import type { SettlementMeta, WorldSnapshotData } from "../session/protocol";
+import type { GameCommand, SettlementMeta, WorldSnapshotData } from "../session/protocol";
 import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
-import { type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
+import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
+/** The orders it was given. */
+const submitted: GameCommand[] = [];
+let supplyBrought: (tile: number, range: number) => Promise<Uint32Array>;
 
 vi.mock("../session/gameSession", () => ({
   createGameSession: (): GameSessionHandle => ({
     start: () => Promise.resolve({ localPlayer: VIEWER, turn: 1, version: 1 }),
-    submit: () => Promise.resolve(null),
+    submit: (command) => {
+      submitted.push(command);
+      return Promise.resolve(null);
+    },
     endTurn: () => Promise.resolve({ type: "complete", turn: 2, version: 2 }),
     cancelTurn: () => {},
     snapshot: () => Promise.resolve({ kind: "full", snapshot }),
     project: () => Promise.resolve({ kind: "full", snapshot }),
     reachable: () => Promise.resolve(null),
+    supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
     subscribe: () => () => {},
     dispose: () => {},
   }),
@@ -47,6 +54,8 @@ describe("what a click and Escape do", () => {
 
   beforeEach(async () => {
     snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    supplyBrought = () => Promise.resolve(new Uint32Array());
+    submitted.length = 0;
     game = createActiveGame();
     await game.startNewGame();
   });
@@ -160,5 +169,54 @@ describe("what a click and Escape do", () => {
       await game.startNewGame();
       expect(shown()).toStrictEqual({ open: null, inHand: null, inspected: null, selected: null });
     });
+  });
+});
+
+describe("ordering an outpost", () => {
+  let game: ActiveGame;
+  const EMPTY = 3;
+  const OTHER = 4;
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], outposts: NO_OUTPOSTS }, ROW);
+    supplyBrought = (tile, range) => Promise.resolve(new Uint32Array([tile, range]));
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("is told apart from a building by its template", async () => {
+    await game.orderBuild(EMPTY, "node");
+    await game.orderBuild(EMPTY, "mine");
+    expect(submitted.map(({ type }) => type)).toStrictEqual(["buildOutpost", "constructBuilding"]);
+  });
+
+  it("shows what a node would supply while it is considered, on the tile shown alone", async () => {
+    game.showTile(EMPTY);
+    await game.previewSupply(EMPTY, 5);
+    expect(game.supplyPreview).toStrictEqual(new Uint32Array([EMPTY, 5]));
+
+    game.showTile(OTHER);
+    expect(game.supplyPreview, "another tile is shown").toBeNull();
+
+    game.showTile(EMPTY);
+    await game.previewSupply(EMPTY, 5);
+    await game.previewSupply(EMPTY, null);
+    expect(game.supplyPreview, "no longer pointed at").toBeNull();
+
+    await game.previewSupply(EMPTY, 5);
+    await game.orderBuild(EMPTY, "node");
+    expect(game.supplyPreview, "ordered").toBeNull();
+  });
+
+  it("drops an answer that comes once it is no longer considered", async () => {
+    let answer: (tiles: Uint32Array) => void = () => {};
+    supplyBrought = () => new Promise((resolve) => (answer = resolve));
+    game.showTile(EMPTY);
+    const late = game.previewSupply(EMPTY, 5);
+    await game.previewSupply(EMPTY, null);
+    answer(new Uint32Array([1]));
+    await late;
+    expect(game.supplyPreview).toBeNull();
   });
 });

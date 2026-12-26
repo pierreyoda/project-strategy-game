@@ -17,6 +17,7 @@ import type {
   NewGameSettings,
   ProjectionMeta,
   ReachableData,
+  ResourceChanges,
   TurnPhase,
   TurnRefusal,
   WorldProjection,
@@ -33,6 +34,14 @@ import {
 } from "./lens";
 import { mapDepositsOf } from "./mapDeposits";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
+import {
+  type SupplyMark,
+  type UnitSupply,
+  outpostChangesOf,
+  outpostTemplateOf,
+  supplyMarksOf,
+  unitSupplyOf,
+} from "./outposts";
 import { type NationPeople, nationPeopleOf } from "./people";
 import { type SettlementView, settlementViewOf } from "./settlement";
 import { stocksOf } from "./stocks";
@@ -62,6 +71,7 @@ export type SelectedUnit = {
   id: number;
   tile: number;
   unit: UnitView;
+  supply: UnitSupply;
   /** Set aside for this turn by the player: `nextUnit` passes over it. UI state, nothing more. */
   skipped: boolean;
 };
@@ -141,6 +151,10 @@ export type ActiveGame = {
   readonly people: NationPeople;
   /** The viewer's buildings that make or draw it, for the grid panel. */
   readonly gridBuildings: readonly GridBuilding[];
+  /** What the viewer's outposts change of the next turn, all together. */
+  readonly outpostChanges: ResourceChanges;
+  /** What the supply lens marks: what supply comes from, and what goes without. */
+  readonly supplyMarks: readonly SupplyMark[];
   /** Whether the grid panel is open: the player's doing, or a turn's that cannot end without it. */
   readonly gridOpen: boolean;
   toggleGrid: () => void;
@@ -153,6 +167,13 @@ export type ActiveGame = {
   readonly reach: ReachableData | null;
   /** The steps to the hovered tile when it is in reach, for the map to preview; `null` otherwise. */
   readonly previewPath: readonly number[] | null;
+  /**
+   * The tiles a node being considered on the tile shown would bring into supply, as the simulation answered;
+   * `null` while none is.
+   */
+  readonly supplyPreview: Uint32Array | null;
+  /** Consider a node carrying supply `range` points on, on a tile; `null` once it no longer is. */
+  previewSupply: (tile: number, range: number | null) => Promise<void>;
   /** A tile worth framing the camera on, such as the viewer's unit when a new game starts. */
   readonly focusTile: number | null;
   readonly phase: TurnPhase | null;
@@ -188,7 +209,7 @@ export type ActiveGame = {
   /** Open one of the viewer's settlements in the dock, with one of its tiles in hand: its own, by default. */
   openSettlement: (settlement: number, tile?: number) => void;
   closeSettlement: () => void;
-  /** Order a building of `template` on a tile. A refusal lands in the turn log. */
+  /** Order a building of `template` on a tile, an outpost or not. A refusal lands in the turn log. */
   orderBuild: (tile: number, template: string) => Promise<void>;
   /** Order the next level of a tile's building. A refusal lands in the turn log. */
   orderUpgrade: (tile: number) => Promise<void>;
@@ -269,11 +290,13 @@ export const createActiveGame = (): ActiveGame => {
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
   let hoveredIndex = $state<number | null>(null);
+  let supplyPreview = $state.raw<{ tile: number; tiles: Uint32Array } | null>(null);
   let lens = $state.raw<Lens>(NO_LENS);
 
   // a delta patches the world in place: the projection's fresh `meta` is what says these may have changed
   const inspected = $derived(inspectedTile !== null && world && meta ? tileViewOf(world, inspectedTile, viewer) : null);
   const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
+  const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const inHand = $derived(settlement?.ring.find(({ details }) => details.index === handTile) ?? null);
 
   /** Units set aside by the player this turn. Cleared when the turn ends, like their points refill. */
@@ -285,6 +308,8 @@ export const createActiveGame = (): ActiveGame => {
   const justExhausted = new SvelteSet<number>();
   /** The latest reachability request: an older answer arriving late must not overwrite a newer one. */
   let reachRequest = 0;
+  /** The latest supply preview asked for, or given up: likewise. */
+  let previewRequest = 0;
 
   const record = (entries: GameLogEntry[]) => {
     if (entries.length > 0) {
@@ -400,8 +425,14 @@ export const createActiveGame = (): ActiveGame => {
     }
   });
 
+  const forgetPreview = () => {
+    previewRequest++;
+    supplyPreview = null;
+  };
+
   /** Give an order, and catch up with what it changed - or tell the turn log why it was refused. */
   const order = async (command: GameCommand) => {
+    forgetPreview();
     const rejection = await session.submit(command);
     if (rejection) {
       record([{ kind: "rejected", rejection }]);
@@ -425,6 +456,7 @@ export const createActiveGame = (): ActiveGame => {
     deposits = [];
     selectedUnit = null;
     reach = null;
+    forgetPreview();
     hoveredIndex = null;
     skipped.clear();
     justExhausted.clear();
@@ -483,6 +515,19 @@ export const createActiveGame = (): ActiveGame => {
       // read `meta` for the same reason as `selected`, below
       return world && meta ? gridBuildingsOf(world) : [];
     },
+    get outpostChanges() {
+      return outpostChangesOf(meta);
+    },
+    get supplyMarks() {
+      return supplyMarks;
+    },
+    get supplyPreview() {
+      // the tile it was asked for may have been put away since
+      const shown = supplyPreview?.tile;
+      return shown !== undefined && (shown === inspectedTile || shown === inHand?.details.index)
+        ? (supplyPreview?.tiles ?? null)
+        : null;
+    },
     get gridOpen() {
       return gridOpen;
     },
@@ -493,7 +538,9 @@ export const createActiveGame = (): ActiveGame => {
         return null;
       }
       const unit = world.units.get(selectedUnit);
-      return unit ? { id: unit.id, tile: unit.tile, unit, skipped: skipped.has(unit.id) } : null;
+      return unit
+        ? { id: unit.id, tile: unit.tile, unit, supply: unitSupplyOf(world, unit), skipped: skipped.has(unit.id) }
+        : null;
     },
     get hasNextUnit() {
       // read `meta` for the same reason as `selected`
@@ -613,7 +660,8 @@ export const createActiveGame = (): ActiveGame => {
 
     orderBuild: async (tile: number, template: string) => {
       if (world && !resolving) {
-        await order({ type: "constructBuilding", template, tile: tileDetailsOf(world, tile).coords });
+        const type = outpostTemplateOf(world.meta, template) ? "buildOutpost" : "constructBuilding";
+        await order({ type, template, tile: tileDetailsOf(world, tile).coords });
       }
     },
 
@@ -707,6 +755,19 @@ export const createActiveGame = (): ActiveGame => {
         reach = null;
       } else {
         lens = NO_LENS;
+      }
+    },
+
+    previewSupply: async (tile: number, range: number | null) => {
+      forgetPreview();
+      // resolving, the answer would wait for the turn to end
+      if (range === null || !world || resolving) {
+        return;
+      }
+      const request = previewRequest;
+      const tiles = await session.supplyBrought(viewer, tile, range);
+      if (request === previewRequest) {
+        supplyPreview = { tile, tiles };
       }
     },
 

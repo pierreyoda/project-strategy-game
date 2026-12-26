@@ -14,15 +14,17 @@
   import type { ResourceAmounts } from "../../session/protocol";
   import type { TileBuilding, TileView } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
-  import { buildingStatus } from "../building/buildingStatus";
+  import { buildingStatus, cutOffText } from "../building/buildingStatus";
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import Changes from "../building/Changes.svelte";
   import { type Choice, choiceKey, choicesOf } from "../building/choices";
   import DemolishButton from "../building/DemolishButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
+  import { outpostText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
+  import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
   import WorksBar from "../building/WorksBar.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
@@ -72,6 +74,8 @@
     onDemolish: () => void;
     /** Raise the settlement to its next level, its own tile being in hand. */
     onRaise: () => void;
+    /** Show on the map how far a node would carry supply, before it is ordered. */
+    onPreview?: PreviewSupply;
   };
   const {
     tile,
@@ -85,13 +89,16 @@
     onSwitch,
     onDemolish,
     onRaise,
+    onPreview,
   }: TileInHandProps = $props();
 
   const { details, slot, figures } = $derived(tile);
   const place = $derived(`${details.coords.col}, ${details.coords.row}`);
   const at = $derived(`tile ${place}`);
   /** What the building stands on, before where. */
-  const ground = $derived(`${details.district || !details.deposit ? "District" : depositName(details)} · ${at}`);
+  const ground = $derived(
+    `${details.building?.outpost ? "Outpost" : details.district || !details.deposit ? "District" : depositName(details)} · ${at}`,
+  );
 
   const choose = ({ order }: Choice) => (order === "district" ? onDistrict() : onBuild(order.template));
 </script>
@@ -104,7 +111,7 @@
   name: string,
   under: string,
   art: { sprite: EntitySprite | null; icon?: IconName; tint?: number; ghost?: boolean; zoom?: number },
-  badge?: { text: string; tone: "neutral" | "accent" | "success" | "danger" } | null,
+  badge?: { text: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" } | null,
   building?: TileBuilding,
 )}
   <header class="flex items-center gap-3">
@@ -151,6 +158,50 @@
 <!-- asked of one building, never of the next one in hand -->
 {#snippet demolish(building: TileBuilding)}
   {#key building.id}<DemolishButton {unavailable} {onDemolish} />{/key}
+{/snippet}
+
+<!-- what the tile can take, each with its button -->
+{#snippet offers(choices: readonly Choice[])}
+  <ul class="m-0 flex list-none flex-col p-0">
+    {#each choices as choice (choiceKey(choice))}
+      <li
+        class="flex items-center gap-2.5 border-t border-line py-2 first:border-t-0 first:pt-0"
+        {@attach previewsSupply(choice.outpost?.supply, onPreview)}
+      >
+        <BuildingThumb sprite={choice.sprite} {tint} size={48} />
+        <div class="flex min-w-0 grow flex-col">
+          <div class="flex flex-wrap items-center gap-x-2">
+            {@render title(choice.name)}
+            {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
+          </div>
+          {#if choice.outpost}<span class="text-xs text-fg-muted">{outpostText(choice.outpost)}</span>{/if}
+          {#if choice.order === "district"}
+            <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted">
+              Room for any building <PeopleCount count={choice.housing} prefix="houses" />
+            </span>
+          {:else}
+            <span class="figures">
+              <span class="contents text-success"><Amounts amounts={choice.output} sign={1} /></span>
+              <span class="contents text-success"><PeopleCount count={choice.housing} prefix="houses" /></span>
+              <span class="contents text-danger"><Amounts amounts={choice.upkeep} sign={-1} /></span>
+              <GridEffectText effect={choice.grid} />
+            </span>
+          {/if}
+          <span class="figures text-[13px]! leading-4! text-fg-muted">
+            <Amounts amounts={choice.cost} />
+            <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
+          </span>
+        </div>
+        <OrderButton
+          label={choice.order === "district" ? "Lay out" : "Build"}
+          {unavailable}
+          onclick={() => choose(choice)}
+        />
+      </li>
+    {:else}
+      <li>{@render note("Nothing the nation can build suits this tile.")}</li>
+    {/each}
+  </ul>
 {/snippet}
 
 <!-- The tile in hand, under the settlement's seven: what it is, what it comes to, and the orders it takes. -->
@@ -209,11 +260,16 @@
       </tbody>
     </table>
     {@render deposit()}
+    {#if figures.outpost}
+      <p class={["m-0 text-[13px] leading-[18px]", status.idle ? "idle" : "text-fg-muted"]}>
+        {outpostText(figures.outpost)}
+      </p>
+    {/if}
     {#if status.note}{@render note(status.note.text, status.note.alarming)}{/if}
     {#if status.upgrading}
       <WorksBar turnsLeft={building.turnsLeft} turnsTotal={building.turnsTotal} endsTurn={figures.endsTurn} />
     {:else if next}
-      <div class="flex flex-col gap-1.5">
+      <div class="flex flex-col gap-1.5" {@attach previewsSupply(next.outpost?.supply, onPreview)}>
         <OrderButton
           label="Level {building.level + 1}"
           icon="upgrade"
@@ -224,6 +280,7 @@
           {unavailable}
           onclick={onUpgrade}
         />
+        {#if next.outpost}<span class="text-xs leading-4 text-fg-muted">{outpostText(next.outpost)}</span>{/if}
         <GridEffectText effect={next.grid} when="once finished" />
       </div>
     {/if}
@@ -247,6 +304,7 @@
       { text: "Being built", tone: "accent" },
     )}
     <WorksBar turnsLeft={slot.turnsLeft} turnsTotal={slot.turnsTotal} endsTurn={figures.endsTurn} />
+    {#if building.cutOff}{@render note(cutOffText(building.outpost, true), true)}{/if}
     {#if figures.upgrade}
       {@const { output, upkeep, power, housing } = figures.upgrade}
       {#snippet value()}
@@ -291,49 +349,21 @@
         onclick={onDistrict}
       />
     {/if}
+    {#if figures.outposts}
+      <h3 class="m-0 font-display text-2xs font-semibold tracking-wider text-fg-subtle uppercase">Or an outpost</h3>
+      {@render offers(choicesOf({ outposts: figures.outposts }))}
+    {/if}
+  {:else if slot.state === "open"}
+    {@render head(details.terrainName, `Room for an outpost · ${at}`, { sprite: null, icon: "map" })}
+    {#if slot.note}{@render note(slot.note)}{/if}
+    {@render offers(choicesOf(figures))}
   {:else if slot.state === "free"}
-    {@const choices = choicesOf(figures)}
     <header class="flex items-baseline justify-between gap-3">
       {@render title(details.district ? "Free district" : depositName(details))}
       <span class="text-xs text-fg-subtle tabular-nums">Tile {place}</span>
     </header>
     {@render deposit()}
-    <ul class="m-0 flex list-none flex-col p-0">
-      {#each choices as choice (choiceKey(choice))}
-        <li class="flex items-center gap-2.5 border-t border-line py-2 first:border-t-0 first:pt-0">
-          <BuildingThumb sprite={choice.sprite} {tint} size={48} />
-          <div class="flex min-w-0 grow flex-col">
-            <div class="flex flex-wrap items-center gap-x-2">
-              {@render title(choice.name)}
-              {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
-            </div>
-            {#if choice.order === "district"}
-              <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted">
-                Room for any building <PeopleCount count={choice.housing} prefix="houses" />
-              </span>
-            {:else}
-              <span class="figures">
-                <span class="contents text-success"><Amounts amounts={choice.output} sign={1} /></span>
-                <span class="contents text-success"><PeopleCount count={choice.housing} prefix="houses" /></span>
-                <span class="contents text-danger"><Amounts amounts={choice.upkeep} sign={-1} /></span>
-                <GridEffectText effect={choice.grid} />
-              </span>
-            {/if}
-            <span class="figures text-[13px]! leading-4! text-fg-muted">
-              <Amounts amounts={choice.cost} />
-              <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
-            </span>
-          </div>
-          <OrderButton
-            label={choice.order === "district" ? "Lay out" : "Build"}
-            {unavailable}
-            onclick={() => choose(choice)}
-          />
-        </li>
-      {:else}
-        <li>{@render note("Nothing the nation can build suits this tile.")}</li>
-      {/each}
-    </ul>
+    {@render offers(choicesOf(figures))}
   {:else if slot.state === "settlement"}
     {@const { settlement } = slot}
     {@const holding = figures.holding}

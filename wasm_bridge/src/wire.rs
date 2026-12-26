@@ -17,8 +17,9 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, PeopleMeta, ResourceMeta,
-            SettlementHoldings, SettlementLevelMeta, SettlementMeta, SnapshotMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, NationMeta, OutpostsMeta,
+            PeopleMeta, ResourceMeta, SettlementHoldings, SettlementLevelMeta, SettlementMeta,
+            SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -148,6 +149,11 @@ pub enum CommandWire {
         tile: OffsetCoordsWire,
     },
     #[serde(rename_all = "camelCase")]
+    BuildOutpost {
+        template: String,
+        tile: OffsetCoordsWire,
+    },
+    #[serde(rename_all = "camelCase")]
     UpgradeBuilding { building: u32 },
     #[serde(rename_all = "camelCase")]
     LayOutDistrict {
@@ -174,6 +180,10 @@ impl From<CommandWire> for GameCommand {
                 name,
             },
             CommandWire::ConstructBuilding { template, tile } => Self::ConstructBuilding {
+                template: SimulationID::new_abstract_id(&template),
+                tile: tile.into(),
+            },
+            CommandWire::BuildOutpost { template, tile } => Self::BuildOutpost {
                 template: SimulationID::new_abstract_id(&template),
                 tile: tile.into(),
             },
@@ -592,6 +602,21 @@ pub struct NationWire {
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
     pub district_offers: Vec<DistrictOfferWire>,
+    /// The viewer's only, likewise.
+    pub outposts: Option<OutpostsWire>,
+}
+
+/// What a nation has out of its settlements, like `projection::OutpostsMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutpostsWire {
+    /// What the next one costs on top of its template's price, or the `refusal` to have one more.
+    pub surcharge: Option<BTreeMap<&'static str, u16>>,
+    pub refusal: Option<String>,
+    /// Those still being built included.
+    pub buildings: Vec<BuildingShareWire>,
+    /// Those out of supply, and the buildings that stop with them.
+    pub cut_off: Vec<u32>,
 }
 
 /// A settlement the viewer knows of, like `projection::SettlementMeta` in the `core` crate.
@@ -771,6 +796,31 @@ impl From<&NationMeta> for NationWire {
                 .iter()
                 .map(DistrictOfferWire::from)
                 .collect(),
+            outposts: value.outposts.as_ref().map(OutpostsWire::from),
+        }
+    }
+}
+
+impl From<&OutpostsMeta> for OutpostsWire {
+    fn from(value: &OutpostsMeta) -> Self {
+        Self {
+            surcharge: value.surcharge.as_ref().ok().map(named),
+            refusal: value.surcharge.as_ref().err().cloned(),
+            buildings: value
+                .buildings
+                .iter()
+                .map(BuildingShareWire::from)
+                .collect(),
+            cut_off: value.cut_off.clone(),
+        }
+    }
+}
+
+impl From<&BuildingShare> for BuildingShareWire {
+    fn from(value: &BuildingShare) -> Self {
+        Self {
+            id: value.id,
+            changes: named(&value.changes),
         }
     }
 }
@@ -806,10 +856,7 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
             buildings: value
                 .buildings
                 .iter()
-                .map(|building| BuildingShareWire {
-                    id: building.id,
-                    changes: named(&building.changes),
-                })
+                .map(BuildingShareWire::from)
                 .collect(),
         }
     }

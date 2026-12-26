@@ -9,11 +9,14 @@
   import { type SlotFigures, type TileBuilding, type TileDetails, slotOf } from "../../state/tileDetails";
   import { DARK, GROWING } from "../settlement/peopleSamples";
   import {
+    CUT_OFF_NODE_FIGURES,
     DISTRICT_OPTIONS,
     DISTRICT_TERMS,
     FIGURES,
     HILLS,
     MINE_OPTION,
+    NODE_FIGURES,
+    OUTPOST_OPTIONS,
     PLOT,
     RIVAL,
     SPARSE,
@@ -34,6 +37,7 @@
       onUpgrade: fn(),
       onSwitch: fn(),
       onDemolish: fn(),
+      onPreview: fn(),
       onClose: fn(),
     },
     parameters: { layout: "fullscreen" },
@@ -54,6 +58,18 @@
     district: { works: null },
     ground: { settlement: 0, name: "Landfall", as: "district" },
   };
+  /** Nobody's land, watched and in supply. */
+  const OPEN: TileDetails = {
+    ...SPARSE,
+    visibility: TileVisibility.Visible,
+    supplied: true,
+    outpostSite: { refusal: null },
+  };
+  const node = (level: number, overrides: Partial<TileBuilding> = {}): TileDetails => ({
+    ...OPEN,
+    owner: YOU,
+    building: building("logistics_node", "Logistics node", level, { outpost: true, ...overrides }),
+  });
 </script>
 
 <!-- centred on the bottom edge, as the game holds it; the column narrows the way a small window does -->
@@ -180,6 +196,55 @@
 <Story
   name="A rival's building"
   args={tile({ ...HILLS, owner: RIVAL, building: building("solar_plant", "Solar power plant", 1) })}
+  template={docked}
+/>
+
+<!-- An empty tile takes an outpost: what each does, and what it costs with those the nation has. -->
+<Story name="Room for an outpost" args={tile(OPEN, { outposts: OUTPOST_OPTIONS })} template={docked} />
+
+<!-- Next to a settlement that cannot have another district: an outpost still fits. -->
+<Story
+  name="Room for an outpost, not for a district"
+  args={tile(
+    {
+      ...OPEN,
+      owner: YOU,
+      ground: PLOT.ground,
+      districtOffer: {
+        settlement: 0,
+        terms: null,
+        refusal: "its level, colony, takes 4 districts at most",
+        housing: 500,
+      },
+    },
+    { outposts: OUTPOST_OPTIONS },
+  )}
+  template={docked}
+/>
+
+<Story
+  name="No outpost, out of supply"
+  args={tile({ ...OPEN, supplied: false, outpostSite: { refusal: "it is out of supply" } })}
+  template={docked}
+/>
+
+<Story name="Logistics node" args={tile(node(1), NODE_FIGURES)} template={docked} />
+
+<Story
+  name="Logistics node, cut off"
+  args={tile({ ...node(1, { cutOff: true }), supplied: false }, CUT_OFF_NODE_FIGURES)}
+  template={docked}
+/>
+
+<Story
+  name="Outpost being built, cut off"
+  args={tile(
+    {
+      ...node(0, { state: BuildingState.UnderConstruction, turnsLeft: 2, turnsTotal: 3, cutOff: true }),
+      supplied: false,
+    },
+    { endsTurn: 43 },
+  )}
   template={docked}
 />
 

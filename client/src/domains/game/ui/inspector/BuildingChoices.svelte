@@ -5,7 +5,9 @@
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import { type Choice, choiceKey } from "../building/choices";
   import GridEffectText from "../building/GridEffectText.svelte";
+  import { outpostText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
+  import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
 
   type BuildingChoicesProps = {
     choices: readonly Choice[];
@@ -13,8 +15,10 @@
     /** Why nothing can be ordered, as the choices' tooltip; `null` lets them be. */
     unavailable?: string | null;
     onChoose: (choice: Choice) => void;
+    /** Show on the map how far a node pointed at would carry supply. */
+    onPreview?: PreviewSupply;
   };
-  const { choices, tint, unavailable = null, onChoose }: BuildingChoicesProps = $props();
+  const { choices, tint, unavailable = null, onChoose, onPreview }: BuildingChoicesProps = $props();
 </script>
 
 {#snippet chip(choice: Choice)}
@@ -28,6 +32,7 @@
     ]}
     disabled={unavailable !== null}
     onclick={() => onChoose(choice)}
+    {@attach previewsSupply(choice.outpost?.supply, onPreview)}
   >
     <BuildingThumb sprite={choice.sprite} {tint} size={40} />
     <span class="flex min-w-0 flex-col gap-0.5 text-xs text-fg-muted">
@@ -42,6 +47,7 @@
           Room for any building <PeopleCount count={choice.housing} prefix="· houses" />
         </span>
       {:else}
+        {#if choice.outpost}<span class="leading-4">{outpostText(choice.outpost)}</span>{/if}
         <!-- what it changes every turn, once built -->
         <span class="flex flex-wrap items-center gap-x-1.5 font-display text-[13px] leading-4 font-semibold">
           <span class="inline-flex gap-1.5 text-success empty:hidden">

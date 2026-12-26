@@ -5,6 +5,8 @@ import {
   type BuildingLevelMeta,
   type DistrictOffer,
   type GridMeta,
+  type OutpostLevelMeta,
+  type OutpostsMeta,
   type ProjectionMeta,
   type PeopleMeta,
   type ResourceAmounts,
@@ -13,6 +15,7 @@ import {
   type SettlementMeta,
   SettlementStage,
   TileFlags,
+  TileVisibility,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { NO_GRID } from "./grid";
@@ -42,6 +45,39 @@ const level = (
 /** The templates' indices, as a test tile's building names them. */
 export const MINE = 0;
 export const PLANT = 1;
+export const POST = 2;
+export const NODE = 3;
+
+/** An outpost that only watches, unless told otherwise. */
+const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
+  supply: null,
+  sight: 2,
+  opensLand: false,
+  stopsRivals: false,
+  ...overrides,
+});
+
+/** Outposts, for the worlds that have some: one that watches, and one that carries supply on. */
+export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
+  {
+    id: "post",
+    type: "post",
+    deposit: null,
+    levels: [{ ...level({ credits: 100 }, 2, {}), outpost: does({ sight: 5 }) }],
+  },
+  {
+    id: "node",
+    type: "node",
+    deposit: null,
+    levels: [
+      { ...level({ credits: 250, metals: 120 }, 3, {}, 1), outpost: does({ supply: 5 }) },
+      { ...level({ credits: 400, metals: 200 }, 4, {}, 2), outpost: does({ supply: 8 }) },
+    ],
+  },
+];
+
+/** A nation with no outpost yet, whose next one costs its template's price. */
+export const NO_OUTPOSTS: OutpostsMeta = { surcharge: {}, refusal: null, buildings: [], cutOff: [] };
 
 /** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
 const meta: ProjectionMeta = {
@@ -76,9 +112,16 @@ export type TestTile = {
   settlement?: boolean;
   /** Whether a unit of the owner's stands on it, able to move. */
   unit?: boolean;
+  /** In supply of the viewer's. */
+  supplied?: boolean;
+  /** The turns the unit on it has gone without. */
+  turnsUnsupplied?: number;
+  /** Whether the viewer sees it, as it does unless told otherwise. */
+  visibility?: TileVisibility;
 };
 
-const flagsOf = ({ deposit, district }: TestTile) =>
+const flagsOf = ({ deposit, district, supplied }: TestTile) =>
+  (supplied ? TileFlags.Supplied : 0) |
   (deposit ? TileFlags.Deposit : 0) |
   (district ? TileFlags.District : 0) |
   (district === "under way" ? TileFlags.DistrictWorks : 0);
@@ -133,6 +176,8 @@ export type TestViewer = {
   districtOffers?: DistrictOffer[];
   grid?: GridMeta;
   settlements?: SettlementMeta[];
+  /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
+  outposts?: OutpostsMeta;
 };
 
 /**
@@ -142,7 +187,7 @@ export type TestViewer = {
  */
 export const snapshotOf = (
   columns: number,
-  { districtOffers = [], grid = NO_GRID, settlements = [] }: TestViewer,
+  { districtOffers = [], grid = NO_GRID, settlements = [], outposts }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
   const posted = tiles.flatMap((tile, index) => (tile.unit ? [{ index, owner: tile.owner ?? NOBODY }] : []));
@@ -152,15 +197,16 @@ export const snapshotOf = (
   return {
     meta: {
       ...meta,
-      nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers, grid }],
+      nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers, grid, outposts: outposts ?? NO_OUTPOSTS }],
       settlements,
+      buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
     },
     columns,
     rows: tiles.length / columns,
     terrain: new Uint8Array(tiles.map(({ terrain = TerrainKind.Flat }) => terrain)),
     vegetation: new Uint8Array(tiles.length).fill(Vegetation.None),
     elevations: new Int16Array(tiles.length),
-    visibility: new Uint8Array(tiles.length).fill(2),
+    visibility: new Uint8Array(tiles.map(({ visibility = TileVisibility.Visible }) => visibility)),
     tileOwner: new Uint16Array(tiles.map(({ owner = NOBODY }) => owner)),
     tileSphere: new Uint16Array(tiles.length).fill(NOBODY),
     tileFlags: new Uint8Array(tiles.map(flagsOf)),
@@ -173,6 +219,7 @@ export const snapshotOf = (
       lost: new Uint8Array(posted.length),
       kinds: new Uint8Array(posted.length),
       movementLeft: new Uint8Array(posted.length).fill(2),
+      turnsUnsupplied: new Uint8Array(posted.map(({ index }) => tiles[index].turnsUnsupplied ?? 0)),
     },
     settlements: {
       ids: new Uint32Array(settled.map(({ index }) => index)),
