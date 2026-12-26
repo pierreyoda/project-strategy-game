@@ -68,8 +68,7 @@ impl SupplyMap {
 /// read as of the last time supply was worked out, for all nations' to be settled together.
 pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     let mut area = TileBitSet::with_len(world.tiles_count());
-    let levels = world.settlement_levels();
-    if !levels.supply_matters() {
+    if !world.settlement_levels().supply_matters() {
         for index in 0..world.tiles_count() {
             area.insert(index);
         }
@@ -87,9 +86,9 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     );
     let relays = relays_of(world, nation);
     let mut spread = Spread::new(world, &blocked, &relays);
-    for (_, settlement) in world.settlements().iter() {
+    for (id, settlement) in world.settlements().iter() {
         if settlement.owner() == nation
-            && let Some(range) = levels.of(settlement.stage()).supply
+            && let Some(range) = world.settlement_level(id).and_then(|level| level.supply)
             && let Some(index) = world.tile_index(settlement.position())
         {
             spread.start(index, range);

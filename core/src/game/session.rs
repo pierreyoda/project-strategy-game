@@ -20,6 +20,7 @@ use crate::{
     },
     simulation::{
         economy,
+        effects::Stat,
         ids::{BuildingId, EntityIndex, NationId, UnitId},
         logistics, military, movement, outposts,
         people::rules::Outlook,
@@ -28,7 +29,7 @@ use crate::{
     },
 };
 
-/// How far a settlement watches around itself.
+/// How far a settlement watches around itself, unless something moves it.
 const SETTLEMENT_SIGHT: u32 = 2;
 
 /// One playthrough.
@@ -435,14 +436,15 @@ impl GameSession {
                 .map_or(1, |template| template.sight());
             watched.extend(self.world.tiles_in_sight(unit.position(), sight as u32));
         }
-        for (_, settlement) in self.world.settlements().iter() {
+        for (id, settlement) in self.world.settlements().iter() {
             if settlement.owner() != nation {
                 continue;
             }
-            watched.extend(
-                self.world
-                    .tiles_in_sight(settlement.position(), SETTLEMENT_SIGHT),
-            );
+            let sight = self
+                .world
+                .effects_on(id)
+                .moved(Stat::Sight, SETTLEMENT_SIGHT);
+            watched.extend(self.world.tiles_in_sight(settlement.position(), sight));
         }
 
         for (_, building) in self.world.buildings().iter() {

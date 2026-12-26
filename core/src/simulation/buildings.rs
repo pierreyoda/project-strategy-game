@@ -4,9 +4,10 @@ use crate::hex_map::coordinates::CubeCoords;
 
 use super::{
     economy::{ConstructionCosts, MaintenanceCosts},
+    effects::{Effects, Flow, Project, Stat},
     ids::{NationId, SettlementId, SimulationID},
     outposts::OutpostLevel,
-    resources::{Resource, ResourceQuantity},
+    resources::{Resource, ResourceQuantity, quantity},
 };
 
 /// Resources output of a building, per turn.
@@ -38,6 +39,17 @@ pub struct BuildingLevel {
 }
 
 impl BuildingLevel {
+    /// What the level comes to in a settlement under `effects`.
+    pub fn under(&self, effects: &Effects) -> BuildingFigures {
+        BuildingFigures {
+            cost: effects.cost(Project::Building, &self.cost),
+            turns: effects.turns(Project::Building, self.turns),
+            maintenance: effects.flow(Stat::Maintenance, &self.maintenance),
+            production: effects.flow(Stat::Production, &self.production),
+            housing: effects.moved(Stat::Housing, self.housing),
+        }
+    }
+
     /// The electricity it makes: written among its production, but never stored.
     pub fn power_supply(&self) -> ResourceQuantity {
         self.production
@@ -53,6 +65,34 @@ impl BuildingLevel {
             .copied()
             .unwrap_or(0)
     }
+}
+
+/// What a level of a building comes to in the settlement it belongs to, once everything that bears on that
+/// settlement is counted: see `BuildingLevel::under`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildingFigures {
+    pub cost: ConstructionCosts,
+    pub turns: u16,
+    /// Per turn, to the hundredth: how much of it a given turn has is `Figure::on_turn`'s to say.
+    pub maintenance: Flow,
+    pub production: Flow,
+    pub housing: u32,
+}
+
+impl BuildingFigures {
+    /// The electricity it makes and draws: the same every turn, which leaves none of it to the next.
+    pub fn power_supply(&self) -> ResourceQuantity {
+        power(&self.production)
+    }
+
+    pub fn power_demand(&self) -> ResourceQuantity {
+        power(&self.maintenance)
+    }
+}
+
+fn power(flow: &Flow) -> ResourceQuantity {
+    flow.get(&Resource::Electricity)
+        .map_or(0, |power| quantity(power.rounded()))
 }
 
 /// Template of a building, as defined by a script: a list of levels.

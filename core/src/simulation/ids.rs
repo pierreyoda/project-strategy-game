@@ -56,6 +56,14 @@ impl SimulationID {
         Self::Property(unique_id)
     }
 
+    /// The name it was given, which scripts and the client know it by: unlike its `Display`, two IDs of
+    /// different kinds may share one.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Abstract(name) | Self::Property(name) => name,
+        }
+    }
+
     pub fn as_unique_string(&self) -> String {
         format!("{}", self)
     }

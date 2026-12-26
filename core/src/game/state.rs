@@ -14,15 +14,16 @@ use std::{
 };
 
 use crate::{
-    game::{GameTurnScalar, genesis::WorldGenesis, journal::TurnChanges},
+    game::{GameTurnScalar, genesis::WorldGenesis, journal::TurnChanges, rng::GameSeed},
     hex_map::{
         HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape, terrain::TerrainKind,
         tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
-        buildings::{Building, BuildingTemplate},
+        buildings::{Building, BuildingFigures, BuildingTemplate},
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
+        effects::{Effects, Stat},
         fog::{FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
@@ -33,10 +34,13 @@ use crate::{
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
         outposts::{self, OutpostRules},
-        people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
+        people::{
+            leaders::Leader, mayors::MayorRules, population::PopulationGroup, rules::PeopleRules,
+            traits::Trait,
+        },
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
-        settlements::{Settlement, SettlementLevels},
+        settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         store::EntityStore,
     },
 };
@@ -66,6 +70,10 @@ pub struct World {
     /// Script-defined definitions, keyed by their `SimulationID::Abstract`.
     unit_templates: BTreeMap<SimulationID, UnitTemplate>,
     building_templates: BTreeMap<SimulationID, BuildingTemplate>,
+    traits: BTreeMap<SimulationID, Trait>,
+    /// What the scenario makes mayors out of, and the seed they are drawn from; none, and settlements
+    /// run themselves.
+    mayor_rules: Option<(MayorRules, GameSeed)>,
     /// The scenario's rule for what a district costs; none, and no district can be laid out.
     ///
     /// Behaviour rather than data, unlike the rest of the world: a save will have to set it up
@@ -108,6 +116,8 @@ impl World {
             deposits: EntityStore::new(),
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
+            traits: BTreeMap::new(),
+            mayor_rules: None,
             district_rules: None,
             outpost_rules: None,
             settlement_levels: SettlementLevels::default(),
@@ -254,6 +264,65 @@ impl World {
         &self.leaders
     }
 
+    /// Who runs a settlement, if anyone does.
+    pub fn mayor_of(&self, settlement: SettlementId) -> Option<&Leader> {
+        self.leaders
+            .get(self.settlements.get(settlement)?.leader()?)
+    }
+
+    pub fn trait_named(&self, id: &SimulationID) -> Option<&Trait> {
+        self.traits.get(id)
+    }
+
+    /// Everything that moves the figures of a settlement, added up: for now, what its mayor's traits do.
+    ///
+    /// The one place where effects are gathered. Whatever comes to have some - a technology of its
+    /// nation's, one of its buildings, an event - is chained here, and every figure below follows.
+    pub fn effects_on(&self, settlement: SettlementId) -> Effects {
+        let mayor = self.mayor_of(settlement);
+        mayor
+            .into_iter()
+            .flat_map(|mayor| mayor.traits())
+            .filter_map(|id| self.trait_named(id))
+            .map(|had| &had.effects)
+            .sum()
+    }
+
+    /// What level `level` of a building template comes to in a settlement: what an order for one is judged
+    /// by, and what the turn makes of it. As it is defined for an outpost, which belongs to none.
+    pub fn building_figures(
+        &self,
+        template: &BuildingTemplate,
+        level: u8,
+        settlement: Option<SettlementId>,
+    ) -> Option<BuildingFigures> {
+        let effects = settlement.map(|settlement| self.effects_on(settlement));
+        Some(template.level(level)?.under(&effects.unwrap_or_default()))
+    }
+
+    /// The level a settlement was raised to, as it has it.
+    pub fn settlement_level(&self, settlement: SettlementId) -> Option<SettlementLevel> {
+        let stage = self.settlements.get(settlement)?.stage();
+        let level = self.settlement_levels.of(stage);
+        Some(level.under(&self.effects_on(settlement)))
+    }
+
+    /// The stage it is raised to next, and that level as it would have it; `None` past the last.
+    pub fn next_settlement_level(
+        &self,
+        settlement: SettlementId,
+    ) -> Option<(SettlementStage, SettlementLevel)> {
+        let stage = self.settlements.get(settlement)?.stage();
+        let (next, level) = self.settlement_levels.after(stage)?;
+        Some((next, level.under(&self.effects_on(settlement))))
+    }
+
+    /// The people each of a settlement's districts houses once laid out.
+    pub fn district_housing(&self, settlement: SettlementId) -> u32 {
+        let housing = self.people_rules.district_housing;
+        self.effects_on(settlement).moved(Stat::Housing, housing)
+    }
+
     pub fn population_groups(&self) -> &EntityStore<PopulationGroupId, PopulationGroup> {
         &self.population_groups
     }
@@ -327,7 +396,7 @@ impl World {
         if terms.turns == 0 {
             return Err("laying out a district takes at least a turn".to_string());
         }
-        Ok(terms)
+        Ok(terms.under(&self.effects_on(settlement)))
     }
 
     /// What a nation's next outpost costs on top of its template's price, by the scenario's rules - or
@@ -354,21 +423,21 @@ impl World {
 
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
-    pub fn housing_of(&self, id: SettlementId, settlement: &Settlement) -> u32 {
+    pub fn housing_of(&self, settlement: SettlementId) -> u32 {
         let districts = self
-            .districts_of(id)
+            .districts_of(settlement)
             .iter()
             .filter(|(_, district)| district.is_laid_out())
             .count() as u32;
-        self.settlement_levels
-            .of(settlement.stage())
-            .housing
-            .saturating_add(districts.saturating_mul(self.people_rules.district_housing))
+        self.settlement_level(settlement)
+            .map_or(0, |level| level.housing)
+            .saturating_add(districts.saturating_mul(self.district_housing(settlement)))
     }
 
     /// The electricity a settlement draws every turn, by its level.
-    pub fn power_demand_of(&self, settlement: &Settlement) -> ResourceQuantity {
-        self.settlement_levels.of(settlement.stage()).power_demand
+    pub fn power_demand_of(&self, settlement: SettlementId) -> ResourceQuantity {
+        self.settlement_level(settlement)
+            .map_or(0, |level| level.power_demand)
     }
 
     pub fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {
@@ -454,6 +523,17 @@ impl World {
         use crate::simulation::ids::WithSimulationID;
         self.building_templates
             .insert(template.id().clone(), template);
+    }
+
+    /// Register a script-defined trait. See `register_unit_template`.
+    pub fn register_trait(&mut self, defined: Trait) {
+        self.traits.insert(defined.id.clone(), defined);
+    }
+
+    /// Set what the scenario makes mayors out of, for every settlement founded from then on, and the seed
+    /// of the playthrough, which they are drawn from. See `register_unit_template`.
+    pub fn set_mayor_rules(&mut self, rules: MayorRules, seed: GameSeed) {
+        self.mayor_rules = Some((rules, seed));
     }
 
     /// Set the scenario's rule for what a district costs. See `register_unit_template`.
@@ -592,10 +672,12 @@ impl<'a> WorldMut<'a> {
         Some(unit)
     }
 
+    /// Put a settlement on the map, with a mayor to run it if the scenario has any.
     pub fn insert_settlement(&mut self, settlement: Settlement) -> SettlementId {
         let (position, owner) = (settlement.position(), settlement.owner());
         let id = self.world.settlements.insert(settlement);
         self.changes.mark_settlement(id);
+        self.appoint_mayor(id);
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
@@ -606,6 +688,17 @@ impl<'a> WorldMut<'a> {
             nation.add_settlement(id);
         }
         id
+    }
+
+    fn appoint_mayor(&mut self, id: SettlementId) {
+        let Some((rules, seed)) = &self.world.mayor_rules else {
+            return;
+        };
+        let mayor = rules.appoint(*seed, id, self.world.traits.values());
+        let mayor = self.world.leaders.insert(mayor);
+        if let Some(settlement) = self.world.settlements.get_mut(id) {
+            settlement.set_leader(Some(mayor));
+        }
     }
 
     /// Say how many people a settlement has. They are one group, made the first time.

@@ -113,9 +113,8 @@ fn is_plant(world: &World, id: BuildingId) -> bool {
         .buildings()
         .get(id)
         .and_then(|building| {
-            world
-                .building_template(building.template())?
-                .level(building.level())
+            let template = world.building_template(building.template())?;
+            template.level(building.level())
         })
         .is_some_and(|level| level.power_supply() > 0)
 }
@@ -123,14 +122,13 @@ fn is_plant(world: &World, id: BuildingId) -> bool {
 /// How much a nation's balance changes by once every works under way on its buildings and its
 /// settlements completes. A building switched off stays off, and counts for nothing.
 pub fn coming(world: &World, nation: NationId) -> i32 {
-    let levels = world.settlement_levels();
     let raised: i32 = world
         .settlements()
         .iter()
         .filter(|(_, settlement)| settlement.owner() == nation && settlement.works().is_some())
-        .filter_map(|(_, settlement)| {
-            let (_, next) = levels.after(settlement.stage())?;
-            let now = levels.of(settlement.stage());
+        .filter_map(|(id, _)| {
+            let (_, next) = world.next_settlement_level(id)?;
+            let now = world.settlement_level(id)?;
             Some(i32::from(now.power_demand) - i32::from(next.power_demand))
         })
         .sum();
@@ -144,7 +142,8 @@ pub fn coming(world: &World, nation: NationId) -> i32 {
             let template = world.building_template(building.template())?;
             // level 0, a building still being built, neither makes nor draws anything
             let net = |level| {
-                template.level(level).map_or(0, |level| {
+                let level = world.building_figures(template, level, building.settlement());
+                level.map_or(0, |level| {
                     i32::from(level.power_supply()) - i32::from(level.power_demand())
                 })
             };

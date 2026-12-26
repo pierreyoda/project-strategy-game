@@ -8,12 +8,11 @@
 //!
 //! For instance, mayors of significant cities will be important to be represented, but not their entire cabinet.
 
-use crate::simulation::{
-    economy::MaintenanceCosts,
-    ids::{SimulationID, WithSimulationID},
-};
+use std::fmt;
 
-#[derive(Debug)]
+use crate::simulation::{economy::MaintenanceCosts, ids::SimulationID};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndividualName {
     /// Firstname/Surname.
     ///
@@ -23,18 +22,30 @@ pub enum IndividualName {
     HumanLike(String, String),
 }
 
+impl fmt::Display for IndividualName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::HumanLike(first, last) => write!(f, "{first} {last}"),
+        }
+    }
+}
+
 /// Basic information identifying a Leader or Ancestor.
 ///
 /// All information contained here is publicly accessible in the game's world.
 ///
 /// It carries no ID: a leader is a runtime instance, so it is identified by the `LeaderId` of the
 /// store it lives in, and an ancestor only ever exists inside the `Lineage` that owns it.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndividualIDCard {
     name: IndividualName,
 }
 
 impl IndividualIDCard {
+    pub fn new(name: IndividualName) -> Self {
+        Self { name }
+    }
+
     pub fn name(&self) -> &IndividualName {
         &self.name
     }
@@ -52,11 +63,11 @@ impl IndividualIDCard {
 ///
 /// An Ancestor will be represented by much less "data" compared to a Leader,
 /// which is needed for performance reasons first and foremost (including in-memory or on-disk storage size).
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ancestor {
     id_card: IndividualIDCard,
     /// See `Leader.traits`.
-    traits: Vec<Trait>,
+    traits: Vec<SimulationID>,
 }
 
 impl Ancestor {
@@ -64,7 +75,7 @@ impl Ancestor {
         &self.id_card
     }
 
-    pub fn traits(&self) -> &[Trait] {
+    pub fn traits(&self) -> &[SimulationID] {
         &self.traits
     }
 }
@@ -73,7 +84,7 @@ impl Ancestor {
 ///
 /// There is no optimization of storage or runtime access speed, so a leader lineage
 /// should not be too deep - for now.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lineage {
     /// Stored as (parent1, parent2).
     ///
@@ -93,16 +104,26 @@ impl Lineage {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Leader {
     id_card: IndividualIDCard,
     lineage: Option<Lineage>,
-    /// See `Leader.traits`
-    traits: Vec<Trait>,
+    /// What sets them apart, by the IDs of the traits the scenario defines: see `traits::Trait`.
+    traits: Vec<SimulationID>,
     upkeep: MaintenanceCosts,
 }
 
 impl Leader {
+    /// Someone of whose lineage nothing is known, and who asks for nothing.
+    pub fn new(id_card: IndividualIDCard, traits: Vec<SimulationID>) -> Self {
+        Self {
+            id_card,
+            lineage: None,
+            traits,
+            upkeep: MaintenanceCosts::new(),
+        }
+    }
+
     pub fn id_card(&self) -> &IndividualIDCard {
         &self.id_card
     }
@@ -111,81 +132,11 @@ impl Leader {
         self.lineage.as_ref()
     }
 
-    pub fn traits(&self) -> &[Trait] {
+    pub fn traits(&self) -> &[SimulationID] {
         &self.traits
     }
 
     pub fn upkeep(&self) -> &MaintenanceCosts {
         &self.upkeep
     }
-}
-
-/// A Trait is a singular characteristic of a Leader.
-///
-/// Script-defined, so identified by a `SimulationID`: unlike a leader, a trait is a definition.
-#[derive(Debug)]
-pub enum Trait {
-    /// A trait pertaining to a singular physical characteristic of an individual.
-    /// It must be interesting to keep track of in the simulation.
-    ///
-    /// Examples: wounded in battle, cannot have children.
-    Physical(TraitPhysical),
-    /// A trait pertaining to a singular personality aspect of an individual.
-    ///
-    /// Examples: honest, corrupt.
-    TraitPersonality(TraitPersonality),
-    /// A trait pertaining to a singular, publicly-known ability for an individual.
-    ///
-    /// Examples: excellent logistician.
-    Ability(TraitAbility),
-    /// A trait pertaining to lifestyle styles, by choice or not.
-    ///
-    /// Examples: athletic.
-    Lifestyle(TraitLifestyle),
-    /// A custom trait, not belonging to any other category.
-    ///
-    /// Made for scripting purposes.
-    Custom(TraitCustom),
-}
-
-impl WithSimulationID for Trait {
-    fn id(&self) -> &SimulationID {
-        match self {
-            Self::Physical(t) => &t.id,
-            Self::TraitPersonality(t) => &t.id,
-            Self::Ability(t) => &t.id,
-            Self::Lifestyle(t) => &t.id,
-            Self::Custom(t) => &t.id,
-        }
-    }
-}
-
-#[derive(Debug)]
-pub struct TraitPhysical {
-    /// Must be a `SimulationID::Abstract`.
-    id: SimulationID,
-}
-
-#[derive(Debug)]
-pub struct TraitPersonality {
-    /// Must be a `SimulationID::Abstract`.
-    id: SimulationID,
-}
-
-#[derive(Debug)]
-pub struct TraitAbility {
-    /// Must be a `SimulationID::Abstract`.
-    id: SimulationID,
-}
-
-#[derive(Debug)]
-pub struct TraitLifestyle {
-    /// Must be a `SimulationID::Abstract`.
-    id: SimulationID,
-}
-
-#[derive(Debug)]
-pub struct TraitCustom {
-    /// Must be a `SimulationID::Abstract`.
-    id: SimulationID,
 }

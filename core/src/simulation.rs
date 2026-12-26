@@ -5,6 +5,7 @@
 pub mod buildings;
 pub mod districts;
 pub mod economy;
+pub mod effects;
 pub mod fog;
 pub mod ids;
 pub mod infrastructure;

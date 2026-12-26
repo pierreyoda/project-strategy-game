@@ -15,13 +15,13 @@ use crate::{
         state::{TileIndex, World},
     },
     simulation::{
-        buildings::{Building, BuildingLevel, HaltCause},
+        buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
         districts::{self, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
-        people::rules::Need,
+        people::{rules::Need, traits::Trait},
         power::{Consumer, Grid},
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
         roads::planning::{self, RoadRules},
@@ -203,6 +203,19 @@ pub struct SettlementHoldings {
     pub own: BTreeMap<Resource, i32>,
     /// Its buildings in ID order, those still being built included.
     pub buildings: Vec<BuildingShare>,
+    /// Who runs it; none in a scenario without any mayors.
+    pub mayor: Option<MayorMeta>,
+    /// What each level of each building template comes to in it, by the template's name: what
+    /// `SnapshotMeta::building_templates` says before anything moves it. An outpost belongs to no
+    /// settlement, and is left out.
+    pub building_figures: BTreeMap<String, Vec<BuildingFigures>>,
+}
+
+/// Who runs a settlement.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MayorMeta {
+    pub name: String,
+    pub traits: Vec<Trait>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -950,7 +963,7 @@ fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
                 .collect(),
             rings: districts::reach_of(world, id),
             terms: world.district_terms(id),
-            housing: world.people_rules().district_housing,
+            housing: world.district_housing(id),
         })
         .collect()
 }
@@ -962,31 +975,49 @@ fn holdings_of(
     settlement: &Settlement,
     forecast: &NationForecast,
 ) -> SettlementHoldings {
-    let levels = world.settlement_levels();
+    let effects = world.effects_on(id);
     // a settlement's share is its people's, but for its electricity
     let (own, changes) = forecast
         .changes_of(Consumer::Settlement(id))
         .into_iter()
         .partition(|&(resource, _)| resource == Resource::Electricity);
     let works = settlement.works();
-    let level = levels.of(settlement.stage());
+    let level = world
+        .settlement_levels()
+        .of(settlement.stage())
+        .under(&effects);
     let population = world.population_of(settlement);
     SettlementHoldings {
         most_districts: level.districts_with(population),
         more_districts_at: level.people_for_more_districts(population),
         level: SettlementLevelMeta {
             stage: settlement.stage(),
-            rules: level.clone(),
+            rules: level,
         },
-        next_level: levels
-            .after(settlement.stage())
-            .map(|(stage, rules)| SettlementLevelMeta {
-                stage,
-                rules: rules.clone(),
-            }),
+        next_level: world
+            .next_settlement_level(id)
+            .map(|(stage, rules)| SettlementLevelMeta { stage, rules }),
+        mayor: world.mayor_of(id).map(|mayor| MayorMeta {
+            name: mayor.id_card().name().to_string(),
+            traits: mayor
+                .traits()
+                .iter()
+                .filter_map(|had| world.trait_named(had))
+                .cloned()
+                .collect(),
+        }),
+        building_figures: world
+            .building_templates()
+            .filter(|(_, template)| !template.is_outpost())
+            .map(|(template, defined)| {
+                let levels = defined.levels().iter();
+                let figures = levels.map(|level| level.under(&effects)).collect();
+                (template.name().to_string(), figures)
+            })
+            .collect(),
         turns_left: works.map_or(0, |works| works.turns_left()),
         turns_total: works.map_or(0, |works| works.turns_total()),
-        people: people_of(world, id, settlement, forecast, changes),
+        people: people_of(world, id, forecast, changes),
         districts: world
             .districts_of(id)
             .into_iter()
@@ -1016,7 +1047,6 @@ fn holdings_of(
 fn people_of(
     world: &World,
     id: SettlementId,
-    settlement: &Settlement,
     forecast: &NationForecast,
     changes: BTreeMap<Resource, i32>,
 ) -> PeopleMeta {
@@ -1027,8 +1057,8 @@ fn people_of(
     else {
         return PeopleMeta::default();
     };
-    let by_level = world.settlement_levels().of(settlement.stage()).housing;
-    let without_buildings = world.housing_of(id, settlement);
+    let by_level = world.settlement_level(id).map_or(0, |level| level.housing);
+    let without_buildings = world.housing_of(id);
     PeopleMeta {
         count: outlook.people,
         change: outlook.change,
@@ -1112,9 +1142,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
         building_templates: world
             .building_templates()
             .map(|(id, template)| BuildingTemplateMeta {
-                id: match id {
-                    SimulationID::Abstract(name) | SimulationID::Property(name) => name.clone(),
-                },
+                id: id.name().to_string(),
                 r#type: template.r#type().to_string(),
                 deposit: template.deposit(),
                 levels: template.levels().to_vec(),

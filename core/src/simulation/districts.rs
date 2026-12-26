@@ -16,6 +16,7 @@ use crate::{game::state::World, hex_map::coordinates::CubeCoords};
 use super::{
     buildings::Works,
     economy::ConstructionCosts,
+    effects::{Effects, Project},
     fog::TileVisibility,
     ids::{NationId, SettlementId},
     settlements::SettlementStage,
@@ -90,6 +91,16 @@ pub struct DistrictTerms {
     pub cost: ConstructionCosts,
     /// At least 1.
     pub turns: u16,
+}
+
+impl DistrictTerms {
+    /// The terms as a settlement under `effects` has them.
+    pub fn under(&self, effects: &Effects) -> Self {
+        Self {
+            cost: effects.cost(Project::District, &self.cost),
+            turns: effects.turns(Project::District, self.turns),
+        }
+    }
 }
 
 /// How far a settlement lays districts out as things stand: on the ring next to it, and on the second

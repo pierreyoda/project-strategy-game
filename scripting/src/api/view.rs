@@ -1020,9 +1020,7 @@ fn tile(coords: CubeCoords) -> Dynamic {
 }
 
 fn template_name(template: &SimulationID) -> ImmutableString {
-    match template {
-        SimulationID::Abstract(name) | SimulationID::Property(name) => name.as_str().into(),
-    }
+    template.name().into()
 }
 
 /// By the names the resources have, for a script to look for what makes them.
