@@ -1,4 +1,4 @@
-import { TerrainKind } from "../../map/terrain";
+import { TerrainKind, type UNKNOWN_TERRAIN } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
 import { RESOURCES } from "../resources";
 import {
@@ -104,7 +104,7 @@ const meta: ProjectionMeta = {
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */
 export type TestTile = {
-  terrain?: TerrainKind;
+  terrain?: TerrainKind | typeof UNKNOWN_TERRAIN;
   owner?: number;
   /** `[resource, level]` of the deposit on it. */
   deposit?: [(typeof RESOURCES)[number], number];
@@ -123,7 +123,8 @@ export type TestTile = {
   visibility?: TileVisibility;
 };
 
-const flagsOf = ({ deposit, district, supplied }: TestTile) =>
+const flagsOf = ({ deposit, district, supplied, settlement }: TestTile) =>
+  (settlement ? TileFlags.Settlement : 0) |
   (supplied ? TileFlags.Supplied : 0) |
   (deposit ? TileFlags.Deposit : 0) |
   (district ? TileFlags.District : 0) |

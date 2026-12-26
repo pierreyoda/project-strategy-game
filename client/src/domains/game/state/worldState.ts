@@ -1,11 +1,14 @@
 import type { EntityStrength } from "../../map/entities";
 import { neighborAcross } from "../../map/hexLayout";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
+import { TerrainKind, isExplored } from "../../map/terrain";
 import { RESOURCES, type Resource } from "../resources";
 import {
   type BuildingsBuffers,
   type DepositsBuffers,
+  NO_NATION,
   NO_TURNS_LEFT,
+  TileFlags,
   type ProjectionMeta,
   type SettlementStage,
   UNKNOWN_BUILDING_KIND,
@@ -102,6 +105,8 @@ export type WorldState = {
   /** Spheres of influence, as far as the viewer knows them. */
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  /** The streets drawn on each tile, see `HexMapData`. Cosmetic, and the client's own: no rule reads them. */
+  roadMasks: Uint8Array;
   units: Map<number, UnitView>;
   settlements: Map<number, SettlementView>;
   buildings: Map<number, BuildingView>;
@@ -134,6 +139,71 @@ export const neighborsOf = (world: Pick<WorldState, "columns" | "rows">, index: 
   });
 };
 
+/** What the streets are worked out from: what is known of the world, before them. */
+type Unpaved = Omit<WorldState, "roadMasks">;
+
+// Local streets are cosmetic. Only connect finished sites known to this viewer, and never over mountains.
+const paved = (state: Unpaved, i: number) => {
+  const flags = state.tileFlags[i];
+  return (
+    state.tileOwner[i] !== NO_NATION &&
+    isExplored(state.terrain[i]) &&
+    state.terrain[i] !== TerrainKind.Mountains &&
+    ((flags & TileFlags.Settlement) !== 0 ||
+      (flags & (TileFlags.District | TileFlags.DistrictWorks)) === TileFlags.District)
+  );
+};
+
+/**
+ * The edges a district tries for its street, in order. Of two that lead nearer its settlement, always side by
+ * side, exactly one is even: taking it first has neighbors share a junction rather than each get its own.
+ */
+const STREET_EDGES = [0, 2, 4, 1, 3, 5];
+
+/**
+ * The streets of every settlement: a single one from each of its districts, to the next site on the shortest
+ * way there. Linking all neighbors instead would make a grid of roundabouts out of a settlement that filled up.
+ */
+const streetsOf = (state: Unpaved): Uint8Array => {
+  const masks = new Uint8Array(state.tileFlags.length);
+  const reached = [...state.settlements.values()].map(({ tile }) => tile).filter((tile) => paved(state, tile));
+  const steps = new Map(reached.map((tile) => [tile, 0]));
+  // the list grows as it is gone through, nearest first
+  for (const tile of reached) {
+    const step = steps.get(tile)!;
+    const neighbors = neighborsOf(state, tile).map((next) =>
+      next !== null && state.tileOwner[next] === state.tileOwner[tile] ? next : null,
+    );
+    for (const next of neighbors) {
+      if (next !== null && !steps.has(next) && paved(state, next)) {
+        steps.set(next, step + 1);
+        reached.push(next);
+      }
+    }
+    const edge = STREET_EDGES.find((candidate) => {
+      const next = neighbors[candidate];
+      return next !== null && steps.get(next) === step - 1;
+    });
+    if (edge !== undefined) {
+      masks[tile] |= 1 << edge;
+      masks[neighbors[edge]!] |= 1 << ((edge + 3) % 6);
+    }
+  }
+  return masks;
+};
+
+/** Bring the streets up to date in place, for the map drawn from them, and tell every tile to repaint. */
+const refreshStreets = (state: WorldState, changed: Uint32Array): Uint32Array => {
+  const dirty = new Set(changed);
+  streetsOf(state).forEach((mask, tile) => {
+    if (mask !== state.roadMasks[tile]) {
+      state.roadMasks[tile] = mask;
+      dirty.add(tile);
+    }
+  });
+  return dirty.size === changed.length ? changed : Uint32Array.from(dirty).sort();
+};
+
 /** The view the existing map renderer takes, so it can draw a session's world unchanged. */
 export const toHexMapData = (state: WorldState): HexMapData => ({
   columns: state.columns,
@@ -141,6 +211,7 @@ export const toHexMapData = (state: WorldState): HexMapData => ({
   elevations: state.elevations,
   terrain: state.terrain,
   vegetation: state.vegetation,
+  roadMasks: state.roadMasks,
 });
 
 /** Fold a projection's units into a map of views, the kinds resolved against that projection's meta. */
@@ -225,7 +296,7 @@ const fromSnapshot = (snapshot: WorldSnapshotData): WorldState => {
   readBuildings(buildings, snapshot.buildings, snapshot.meta);
   const deposits = new Map<number, DepositView>();
   readDeposits(deposits, snapshot.deposits);
-  return {
+  const state: Unpaved = {
     meta: snapshot.meta,
     columns: snapshot.columns,
     rows: snapshot.rows,
@@ -241,6 +312,7 @@ const fromSnapshot = (snapshot: WorldSnapshotData): WorldState => {
     buildings,
     deposits,
   };
+  return { ...state, roadMasks: streetsOf(state) };
 };
 
 const patch = (state: WorldState, delta: WorldDeltaData): WorldState => {
@@ -298,5 +370,6 @@ export const applyProjection = (previous: WorldState | null, projection: WorldPr
   if (!previous) {
     throw new Error("a delta arrived before any snapshot: ask for a full projection first.");
   }
-  return { state: patch(previous, projection.delta), dirtyTiles: projection.delta.tileIndices };
+  const state = patch(previous, projection.delta);
+  return { state, dirtyTiles: refreshStreets(state, projection.delta.tileIndices) };
 };
