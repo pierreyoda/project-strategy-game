@@ -1488,6 +1488,16 @@ mod tests {
             "the default scenario's first district"
         );
 
+        // on the land next to it, all of it free yet
+        let seat = world.settlements().get(capital).unwrap().position();
+        let mut next_to_it: Vec<u32> = world
+            .shape()
+            .neighbors(seat)
+            .filter(|&coords| !world.tile(coords).unwrap().natural().terrain().is_water())
+            .filter_map(|coords| world.tile_index(coords))
+            .collect();
+        next_to_it.sort();
+
         // and the viewer is told of it, but nothing of what its rival's would ask
         let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
         assert_eq!(
@@ -1497,13 +1507,15 @@ mod tests {
                 "terms": { "cost": { "credits": 100, "metals": 40 }, "turns": 2 },
                 "housing": 500,
                 "refusal": null,
+                "sites": next_to_it,
+                "rings": 1,
             }])
         );
         assert_eq!(meta["nations"][1]["districtOffers"], serde_json::json!([]));
     }
 
-    /// The offsets of a land tile 2 away from a nation's capital, and its row-major index: in sight and
-    /// in supply from the start, and on no settlement's land.
+    /// The offsets of a land tile out of both rings around a nation's capital, and its row-major index: in
+    /// supply from the start, and in sight of the units that land there.
     fn beyond_the_capital(session: &GameSession, viewer: u16) -> (serde_json::Value, u32) {
         use asterra_core::{hex_map::coordinates::OffsetCoords, simulation::outposts};
 
@@ -1512,14 +1524,12 @@ mod tests {
         let capital = world.nations().get(nation).unwrap().capital().unwrap();
         let seat = world.settlements().get(capital).unwrap().position();
         let site = world
-            .tiles_within(seat, 2)
+            .tiles_within(seat, 5)
             .into_iter()
             .filter_map(|index| world.tile_coords(index))
-            .find(|&coords| {
-                world.shape().distance(seat, coords) == 2
-                    && outposts::site_refusal(world, nation, coords).is_none()
-            })
-            .expect("some free land by the capital");
+            .find(|&coords| outposts::site_refusal(world, nation, coords).is_none())
+            .expect("some free land beyond the capital's districts");
+        assert!(world.shape().distance(seat, site) > 2);
         let offset = OffsetCoords::from(site);
         (
             serde_json::json!({ "col": offset.col(), "row": offset.row() }),
@@ -1765,7 +1775,13 @@ mod tests {
         assert_eq!(landfall["people"]["meals"]["food"], 1);
         assert_eq!(landfall["people"]["changes"]["credits"], 2);
         assert_eq!(landfall["level"]["stage"], 0);
-        assert_eq!(landfall["level"]["districts"], 2);
+        assert_eq!(
+            landfall["level"]["districts"],
+            serde_json::json!({ "from": 1, "to": 2, "per": 500 })
+        );
+        // its 800 people make it two, and more takes its next level
+        assert_eq!(landfall["mostDistricts"], 2);
+        assert_eq!(landfall["moreDistrictsAt"], serde_json::Value::Null);
         assert_eq!(landfall["nextLevel"]["stage"], 1);
         assert_eq!(landfall["nextLevel"]["people"], 1_000);
         assert_eq!(landfall["nextLevel"]["cost"]["credits"], 300);

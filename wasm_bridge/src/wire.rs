@@ -757,6 +757,10 @@ pub struct SettlementHoldingsWire {
     pub people: PeopleWire,
     /// Its districts, those being laid out included.
     pub districts: Vec<DistrictWire>,
+    /// The most it can have, with its level and its people.
+    pub most_districts: u8,
+    /// The people it takes for one more: `null` when that takes its next level.
+    pub more_districts_at: Option<u32>,
     /// What it takes itself next turn, its people and its buildings aside.
     pub own: BTreeMap<&'static str, i32>,
     /// Its buildings, those still being built included.
@@ -775,9 +779,19 @@ pub struct SettlementLevelWire {
     pub turns: u16,
     /// What it gives: the people the settlement houses itself, and the most districts it can have.
     pub housing: u32,
-    pub districts: u8,
+    pub districts: DistrictCapWire,
     /// The electricity it draws each turn.
     pub electricity: u16,
+}
+
+/// The most districts a level takes, like `settlements::DistrictCap` in the `core` crate: `from`, and one
+/// more for every `per` people beyond those the level takes, up to `to`.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DistrictCapWire {
+    pub from: u8,
+    pub to: u8,
+    pub per: u32,
 }
 
 /// The people of a settlement, like `projection::PeopleMeta` in the `core` crate.
@@ -848,6 +862,10 @@ pub struct GridWire {
 #[serde(rename_all = "camelCase")]
 pub struct DistrictOfferWire {
     pub settlement: u32,
+    /// Row-major indices of the tiles it could go on, whatever its terms.
+    pub sites: Vec<u32>,
+    /// How many rings around the settlement it goes on: 2 once the first has no room left.
+    pub rings: u32,
     pub terms: Option<DistrictTermsWire>,
     pub refusal: Option<String>,
     /// The people the district would house.
@@ -971,6 +989,8 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
                     turns_total: district.turns_total,
                 })
                 .collect(),
+            most_districts: value.most_districts,
+            more_districts_at: value.more_districts_at,
             own: named(&value.own),
             buildings: value
                 .buildings
@@ -989,7 +1009,11 @@ impl From<&SettlementLevelMeta> for SettlementLevelWire {
             cost: named(&rules.cost),
             turns: rules.turns,
             housing: rules.housing,
-            districts: rules.districts,
+            districts: DistrictCapWire {
+                from: rules.districts.from,
+                to: rules.districts.to,
+                per: rules.districts.per,
+            },
             electricity: rules.power_demand,
         }
     }
@@ -1034,6 +1058,8 @@ impl From<&DistrictOfferMeta> for DistrictOfferWire {
     fn from(value: &DistrictOfferMeta) -> Self {
         Self {
             settlement: value.settlement,
+            sites: value.sites.clone(),
+            rings: value.rings,
             terms: value.terms.as_ref().ok().map(|terms| DistrictTermsWire {
                 cost: named(&terms.cost),
                 turns: terms.turns,

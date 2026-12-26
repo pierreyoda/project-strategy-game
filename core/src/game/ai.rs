@@ -26,7 +26,7 @@ use crate::{
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
         buildings::{Building, BuildingTemplate},
-        districts::{District, DistrictTerms},
+        districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
@@ -160,6 +160,15 @@ impl<'a> NationView<'a> {
             return Vec::new();
         }
         self.world.districts_of(settlement)
+    }
+
+    /// The tiles one of this nation's settlements could lay its next district out on, its terms aside:
+    /// none for a rival's.
+    pub fn district_sites(&self, settlement: SettlementId) -> Vec<CubeCoords> {
+        if !self.owns(settlement) {
+            return Vec::new();
+        }
+        districts::sites_of(self.world, settlement)
     }
 
     /// What one of this nation's settlements' next district costs and takes, by the scenario's

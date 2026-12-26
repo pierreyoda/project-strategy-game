@@ -36,6 +36,35 @@ impl SettlementStage {
     }
 }
 
+/// How many districts a level lets a settlement have: more of them as its people grow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DistrictCap {
+    /// With the people the level takes, or fewer.
+    pub from: u8,
+    /// However many live there.
+    pub to: u8,
+    /// The people each one from `from` to `to` takes, beyond those the level does.
+    pub per: u32,
+}
+
+impl DistrictCap {
+    /// The same however many people there are.
+    pub const fn flat(districts: u8) -> Self {
+        Self {
+            from: districts,
+            to: districts,
+            per: 0,
+        }
+    }
+
+    fn with(&self, beyond: u32) -> u8 {
+        let more = beyond.checked_div(self.per).unwrap_or(0);
+        u8::try_from(more)
+            .map_or(self.to, |more| self.from.saturating_add(more))
+            .min(self.to)
+    }
+}
+
 /// What reaching a stage takes, and what a settlement has once there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettlementLevel {
@@ -46,8 +75,8 @@ pub struct SettlementLevel {
     pub turns: u16,
     /// The people it houses itself, its districts and buildings aside.
     pub housing: u32,
-    /// The most districts it can have.
-    pub districts: u8,
+    /// The most districts it can have, by how many people live there: see `districts_with`.
+    pub districts: DistrictCap,
     /// The electricity it draws per turn.
     pub power_demand: ResourceQuantity,
     /// How far it supplies the land around it, in movement points. `None` in a scenario played
@@ -63,10 +92,29 @@ impl Default for SettlementLevel {
             cost: ConstructionCosts::new(),
             turns: 1,
             housing: u32::MAX,
-            districts: u8::MAX,
+            districts: DistrictCap::flat(u8::MAX),
             power_demand: 0,
             supply: None,
         }
+    }
+}
+
+impl SettlementLevel {
+    /// The most districts a settlement of `people` can have at it. One that has more already, its people
+    /// having left, keeps them.
+    pub fn districts_with(&self, people: u32) -> u8 {
+        self.districts.with(people.saturating_sub(self.people))
+    }
+
+    /// How many people it takes for one district more than `people` allow; `None` when only a level
+    /// further does.
+    pub fn people_for_more_districts(&self, people: u32) -> Option<u32> {
+        let DistrictCap { from, to, per } = self.districts;
+        let most = self.districts_with(people);
+        (most < to).then(|| {
+            self.people
+                .saturating_add(per.saturating_mul(u32::from(most - from) + 1))
+        })
     }
 }
 
@@ -230,7 +278,7 @@ mod tests {
         simulation::ids::{EntityIndex, NationId},
     };
 
-    use super::{Settlement, SettlementLevel, SettlementLevels, SettlementStage};
+    use super::{DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage};
 
     fn drawing(power_demand: u16) -> SettlementLevel {
         SettlementLevel {
@@ -270,6 +318,43 @@ mod tests {
         );
         assert_eq!(table.after(SettlementStage::City), None);
         assert_eq!(table.after(SettlementStage::Capital), None);
+    }
+
+    #[test]
+    fn test_a_level_lets_more_districts_in_as_people_come_up_to_its_most() {
+        let colony = SettlementLevel {
+            people: 1000,
+            districts: DistrictCap {
+                from: 4,
+                to: 6,
+                per: 1500,
+            },
+            ..SettlementLevel::default()
+        };
+        for (people, most, for_more) in [
+            // a level is kept whatever becomes of its people, and what it starts from with it
+            (0, 4, Some(2500)),
+            (1000, 4, Some(2500)),
+            (2499, 4, Some(2500)),
+            (2500, 5, Some(4000)),
+            (4000, 6, None),
+            (u32::MAX, 6, None),
+        ] {
+            assert_eq!(colony.districts_with(people), most, "{people} people");
+            assert_eq!(
+                colony.people_for_more_districts(people),
+                for_more,
+                "{people} people"
+            );
+        }
+
+        let flat = SettlementLevel {
+            districts: DistrictCap::flat(3),
+            ..SettlementLevel::default()
+        };
+        assert_eq!(flat.districts_with(0), 3);
+        assert_eq!(flat.districts_with(u32::MAX), 3);
+        assert_eq!(flat.people_for_more_districts(0), None);
     }
 
     #[test]

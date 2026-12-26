@@ -25,7 +25,9 @@ use asterra_core::{
         outposts::OutpostLevel,
         people::rules::PeopleRules,
         resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-        settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
+        settlements::{
+            DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
+        },
         strength::Recovery,
     },
 };
@@ -665,6 +667,40 @@ fn test_without_a_free_district_it_lays_one_out_then_builds_on_it() {
 }
 
 #[test]
+fn test_with_the_tiles_next_to_it_built_on_it_goes_on_to_those_around_them_and_no_further() {
+    let Game { mut session, .. } = game_with(20_000, false, false);
+    let foothold = session.world().settlements().ids().next().unwrap();
+    let rings = |session: &GameSession| {
+        let world = session.world();
+        let districts = world.districts_of(foothold);
+        let around = |ring| {
+            districts
+                .iter()
+                .filter(|(tile, _)| {
+                    world
+                        .shape()
+                        .distance(at(SETTLEMENT.0, SETTLEMENT.1), *tile)
+                        == ring
+                })
+                .count()
+        };
+        (around(1), around(2), districts.len())
+    };
+    // one works at a time: a district, then the plant that stands on it
+    for turn in 0..50 {
+        let events = end_turn(&mut session);
+        let refused = events
+            .iter()
+            .any(|event| matches!(event, GameEvent::CommandRejected { .. }));
+        assert!(!refused, "turn {turn}: {events:?}");
+        let (next_to_it, around_those, all) = rings(&session);
+        assert!(around_those == 0 || next_to_it == 6, "turn {turn}");
+        assert_eq!(all, next_to_it + around_those, "turn {turn}");
+    }
+    assert_eq!(rings(&session), (6, 12, 18));
+}
+
+#[test]
 fn test_its_income_is_what_the_turn_does_to_its_stockpile_buildings_and_all() {
     // the default AI builds its mine on turn 1 out of 110 credits; it works from turn 3
     let Game {
@@ -741,7 +777,7 @@ fn habitat() -> BuildingTemplate {
 fn levels(districts: u8, housing: u32) -> SettlementLevels {
     SettlementLevels::new(vec![
         SettlementLevel {
-            districts,
+            districts: DistrictCap::flat(districts),
             housing,
             ..SettlementLevel::default()
         },
@@ -986,7 +1022,8 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
         fn plan(view, orders, rng) {
             let foothold = view.settlements[0];
             print(`${foothold.stage} ${foothold.people} ${foothold.change} ${foothold.housing} ${foothold.wants} ${foothold.works}`);
-            print(`${foothold.level.housing} ${foothold.level.districts} ${foothold.level.electricity}`);
+            print(`${foothold.level.housing} ${foothold.level.districts.to} ${foothold.level.electricity}`);
+            print(`${foothold.most_districts} ${foothold.more_districts_at} ${foothold.district_sites.len()}`);
             let next = foothold.next_level;
             if next != () {
                 print(`${next.stage} ${next.people} ${next.cost.credits} ${next.turns} ${next.electricity}`);
@@ -1036,6 +1073,8 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
             // more of them than it houses: some leave
             "foothold 199 -9 150 [\"housing\"] ",
             "150 6 0",
+            // all six laid out: the twelve around those are next, once it is a colony
+            "6  12",
             "colony 200 300 2 0",
             "0 500 0",
         ]
@@ -1095,9 +1134,8 @@ fn camp_and_depot() -> Vec<BuildingTemplate> {
     ]
 }
 
-/// The scripted nation with `credits`, supplied up to `supply` points around its foothold, whose next
-/// level takes metals: the only ones there are lie at `deposit`, beyond its land.
-fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
+/// A foothold supplied up to `supply` points around, and a colony of 200 people that takes metals.
+fn wanting_metals(supply: u8) -> SettlementLevels {
     let supplied = SettlementLevel {
         supply: Some(supply),
         ..SettlementLevel::default()
@@ -1108,6 +1146,12 @@ fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
         turns: 2,
         ..supplied.clone()
     };
+    SettlementLevels::new(vec![supplied, colony])
+}
+
+/// The scripted nation with `credits`, `wanting_metals`: the only ones there are lie at `deposit`, beyond
+/// its land.
+fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
     game_set_up(
         credits,
         Some(deposit),
@@ -1115,7 +1159,7 @@ fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
         (0, 0),
         camp_and_depot(),
         None,
-        SettlementLevels::new(vec![supplied, colony]),
+        wanting_metals(supply),
         |_, _| {},
     )
 }
@@ -1164,11 +1208,37 @@ fn test_it_opens_the_land_around_a_deposit_beyond_its_own() {
 }
 
 #[test]
-fn test_it_carries_supply_to_a_deposit_out_of_reach() {
-    let deposit = (3, 6);
+fn test_it_lays_a_district_out_on_a_deposit_its_settlement_grows_up_to() {
+    // two tiles away, where no outpost can stand: every tile before it has its district
+    let deposit = (6, 6);
     let Game {
         mut session, ai, ..
-    } = game_beyond(10_000, 2, deposit);
+    } = game_set_up(
+        10_000,
+        Some(deposit),
+        true,
+        (0, 0),
+        camp_and_depot(),
+        None,
+        wanting_metals(3),
+        |_, _| {},
+    );
+    let built = built_over(&mut session, ai, 10);
+    assert_eq!(names(&built), ["mine"]);
+    let deposit = at(deposit.0, deposit.1);
+    assert_eq!(built[0].1, deposit);
+    let ground = session.world().tile(deposit).unwrap().artificial();
+    assert_eq!(ground.owner(), Some(ai), "it is its land now");
+    assert!(ground.district().is_some());
+}
+
+#[test]
+fn test_it_carries_supply_to_a_deposit_out_of_reach() {
+    // the settlement's own range ends 3 tiles away, and no outpost stands nearer
+    let deposit = (2, 6);
+    let Game {
+        mut session, ai, ..
+    } = game_beyond(10_000, 3, deposit);
     let built = built_over(&mut session, ai, 60);
     assert_eq!(names(&built), ["depot", "camp", "mine"]);
     assert_eq!(built[2].1, at(deposit.0, deposit.1));

@@ -16,7 +16,7 @@ use crate::{
     hex_map::coordinates::CubeCoords,
     simulation::{
         buildings::Building,
-        districts::{DISTRICT_DISTANCE, District},
+        districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         movement::{self, Obstacles, StepRefusal},
@@ -593,37 +593,15 @@ fn lay_out_district(
                 settlement,
             )));
         }
-        let off_map = CommandRejection::IllegalPlacement {
-            reason: "the tile is off the map",
-        };
-        let position = state.shape().wrap(tile).ok_or(off_map.clone())?;
-        let ground = state.tile(position).ok_or(off_map)?;
-        if state.shape().distance(seat.position(), position) != DISTRICT_DISTANCE {
-            return Err(CommandRejection::IllegalPlacement {
-                reason: "a district is laid out next to its settlement",
-            });
+        if let Some(reason) = districts::site_refusal(state, settlement, tile) {
+            return Err(CommandRejection::IllegalPlacement { reason });
         }
-        if ground.artificial().owner() != Some(issuer) {
-            return Err(CommandRejection::IllegalPlacement {
-                reason: "the tile is not the nation's land",
-            });
-        }
-        if ground.natural().terrain().is_water() {
-            return Err(CommandRejection::IllegalPlacement {
-                reason: "a district cannot be laid out on water",
-            });
-        }
-        if ground.artificial().district().is_some() {
-            return Err(CommandRejection::IllegalPlacement {
-                reason: "a district is already laid out on the tile",
-            });
-        }
-        if ground.artificial().settlement().is_some() || !ground.artificial().buildings().is_empty()
-        {
-            return Err(CommandRejection::IllegalPlacement {
-                reason: "the tile is already built on",
-            });
-        }
+        let position = state
+            .shape()
+            .wrap(tile)
+            .ok_or(CommandRejection::IllegalPlacement {
+                reason: "the tile is off the map",
+            })?;
         let terms = state
             .district_terms(settlement)
             .map_err(CommandRejection::DistrictRefused)?;
@@ -633,9 +611,11 @@ fn lay_out_district(
 
     pay(world, issuer, &terms.cost);
     if let Some(ground) = world.tile_mut(position) {
-        ground
-            .artificial_mut()
-            .set_district(Some(District::order(settlement, terms.turns)));
+        let ground = ground.artificial_mut();
+        ground.set_district(Some(District::order(settlement, terms.turns)));
+        // the settlement's land from now on, whether it was nobody's or an outpost held it
+        ground.set_owner(Some(issuer));
+        ground.set_held_by(None);
     }
 
     events.push(GameEvent::Log {

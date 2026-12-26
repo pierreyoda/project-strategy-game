@@ -146,7 +146,11 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
             (
                 level.housing,
-                level.districts,
+                (
+                    level.districts.from,
+                    level.districts.to,
+                    level.districts.per,
+                ),
                 level.power_demand,
                 level.supply,
             ),
@@ -155,10 +159,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     assert_eq!(
         figures,
         [
-            ((0, 0, 0, 1), (1_500, 2, 1, Some(5))),
-            ((1_000, 300, 150, 4), (3_000, 4, 2, Some(5))),
-            ((5_000, 800, 400, 6), (8_000, 5, 4, Some(5))),
-            ((20_000, 2_000, 1_000, 10), (20_000, 6, 8, Some(5))),
+            ((0, 0, 0, 1), (1_500, (1, 2, 500), 1, Some(5))),
+            ((1_000, 300, 150, 4), (3_000, (4, 6, 1_500), 2, Some(5))),
+            ((5_000, 800, 400, 6), (8_000, (7, 10, 4_000), 4, Some(5))),
+            (
+                (20_000, 2_000, 1_000, 10),
+                (20_000, (11, 18, 4_000), 8, Some(5))
+            ),
         ]
     );
     let rules = scenario.people_rules();
@@ -175,10 +182,25 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             founders: 100,
         }
     );
+    // raising a settlement always lets one more district in, whatever people have come before, and its
+    // people let in all that its level takes before there are enough of them for the next one
+    for stage in SettlementStage::LEVELS {
+        let level = levels.of(stage);
+        if let Some((next, terms)) = levels.after(stage) {
+            assert_eq!(level.districts_with(terms.people), level.districts.to);
+            assert!(
+                terms.districts_with(terms.people) > level.districts.to,
+                "{next:?}"
+            );
+        }
+    }
+    // up to all the ground there is, both rings of it
+    assert_eq!(levels.of(SettlementStage::City).districts.to, 6 + 12);
+
     // each level holds the people the next one takes, but for a city, which takes habitats
     for stage in SettlementStage::LEVELS {
         let level = levels.of(stage);
-        let holds = level.housing + rules.district_housing * u32::from(level.districts);
+        let holds = level.housing + rules.district_housing * u32::from(level.districts.to);
         if let Some((next, terms)) = levels.after(stage) {
             assert!(
                 holds >= terms.people || next == SettlementStage::City,
@@ -833,6 +855,22 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "scenario.define_settlement_levels(#{ foothold: #{ people: 100 } })",
             "settlement level `foothold` has no `people`; it takes housing, districts, \
              electricity, supply",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ foothold: #{ districts: #{ from: 1, upto: 3 } } })",
+            "settlement level `foothold`'s `districts` has no `upto`; it takes from, to, per",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ foothold: #{ districts: #{ from: 4, to: 2, per: 500 } } })",
+            "settlement level `foothold`'s `districts` go from 4 down to 2",
+        ),
+        (
+            "scenario.define_settlement_levels(#{ foothold: #{ districts: #{ from: 1, to: 2, per: 0 } } })",
+            "settlement level `foothold`'s `districts` take no people each; write how many `per` district",
+        ),
+        (
+            r#"scenario.define_settlement_levels(#{ foothold: #{ districts: "many" } })"#,
+            "settlement level `foothold`'s `districts` is out of range: many",
         ),
         (
             "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ turns: 3 } })",

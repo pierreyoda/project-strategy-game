@@ -415,12 +415,12 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             let does = depot.levels[0].outpost;
             print(`${depot.id} ${does.supply} ${does.sight} ${does.opens_land} ${does.stops_rivals}`);
             print(`${view.templates.map(|template| template.id)} ${view.outpost_surcharge}`);
-            // the tile it is settled on and the six around it, all but the first free
+            // all it supplies, and what a scout sees of it out of both rings around the settlement
             print(`${view.supply.len()} ${view.outpost_sites.len()}`);
             let near = offset(8, 6);
             let far = offset(2, 2);
             print(`${view.supplied(near)} ${view.supplied(far)} ${view.entry_cost(near)}`);
-            print(`${view.owner(offset(9, 6)) == view.nation} ${view.owner(near) == ()}`);
+            print(`${view.owner(offset(11, 6)) == view.nation} ${view.owner(near) == ()}`);
             for outpost in view.outposts {
                 print(`${outpost.level} ${outpost.settlement == ()} ${outpost.cut_off} ${outpost.works}`);
             }
@@ -435,7 +435,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
     } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
         let ai = world.units().get(scouts[0]).unwrap().owner();
         world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
-            supply: Some(1),
+            supply: Some(3),
             ..SettlementLevel::default()
         }]));
         world.set_outpost_rules(Box::new(Rising));
@@ -458,8 +458,8 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
         ));
         let mut changes = TurnChanges::new();
         let mut gate = WorldMut::new(world, &mut changes);
-        gate.insert_settlement(Settlement::found("Camp".to_string(), ai, at(9, 6)));
-        let ground = gate.tile_mut(at(9, 6)).unwrap().artificial_mut();
+        gate.insert_settlement(Settlement::found("Camp".to_string(), ai, at(11, 6)));
+        let ground = gate.tile_mut(at(11, 6)).unwrap().artificial_mut();
         ground.set_owner(Some(ai));
     });
 
@@ -469,7 +469,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
         [
             "depot 2 2 false false",
             "[\"hut\"] #{\"credits\": 0}",
-            "7 6",
+            "23 4",
             "true false 1",
             "true true",
         ]

@@ -25,7 +25,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingTemplate},
-        districts::{DISTRICT_DISTANCE, District, DistrictRules, DistrictSite, DistrictTerms},
+        districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         fog::{FogOfWar, NationFog, TileBitSet},
         ids::{
@@ -281,12 +281,12 @@ impl World {
             .sum()
     }
 
-    /// A settlement's districts, with their tiles, in tile order: those on the ring around it.
+    /// A settlement's districts, with their tiles, in tile order: they are all on the two rings around it.
     pub fn districts_of(&self, settlement: SettlementId) -> Vec<(CubeCoords, &District)> {
         let Some(seat) = self.settlements.get(settlement) else {
             return Vec::new();
         };
-        self.tiles_within(seat.position(), DISTRICT_DISTANCE)
+        self.tiles_within(seat.position(), DISTRICT_REACH)
             .into_iter()
             .filter_map(|index| {
                 let coords = self.tile_coords(index)?;
@@ -306,26 +306,30 @@ impl World {
                 .nations
                 .get(seat.owner())
                 .is_some_and(|nation| nation.capital() == Some(settlement)),
-            // at most the six tiles of its ring
+            // at most the eighteen tiles of its two rings
             districts: self.districts_of(settlement).len() as u8,
             population: self.population_of(seat),
         })
     }
 
     /// What a settlement's next district costs and takes, by the scenario's rules - or why it
-    /// cannot have one: its level has all it takes, or the rules say no.
+    /// cannot have one: it has all its level and its people allow, or the rules say no.
     pub fn district_terms(&self, settlement: SettlementId) -> Result<DistrictTerms, String> {
         let rules = self
             .district_rules
             .as_ref()
             .ok_or("the scenario defines no districts")?;
         let site = self.district_site(settlement).ok_or("no such settlement")?;
-        let most = self.settlement_levels.of(site.stage).districts;
+        let level = self.settlement_levels.of(site.stage);
+        let most = level.districts_with(site.population);
         if site.districts >= most {
-            return Err(format!(
-                "its level, {}, takes {most} districts at most",
-                site.stage.name()
-            ));
+            let stage = site.stage.name();
+            return Err(match level.people_for_more_districts(site.population) {
+                Some(people) => {
+                    format!("a {stage} needs {people} people for more than {most} districts")
+                }
+                None => format!("its level, {stage}, takes {most} districts at most"),
+            });
         }
         let terms = rules.terms(&site)?;
         // checked here rather than trusted: the rules are a script's, and works take a turn at least
