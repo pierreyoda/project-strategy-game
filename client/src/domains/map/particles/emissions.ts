@@ -16,27 +16,33 @@ export type Emission = { effect: ParticleEffect; x: number; y: number; scale: nu
  * building or makes of its levels. A key missing here gives off nothing.
  */
 export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> = {
-  mine_2: [{ effect: "smoke", x: 435, y: 345, scale: 0.42 }],
+  mine_2: [{ effect: "smoke", x: 368, y: 448, scale: 0.42 }],
   mine_3: [
-    { effect: "smoke", x: 385, y: 216, scale: 0.5 },
-    { effect: "smoke", x: 435, y: 256, scale: 0.46 },
+    { effect: "smoke", x: 267, y: 405, scale: 0.5 },
+    { effect: "smoke", x: 365, y: 369, scale: 0.46 },
   ],
-  oil_well_1: [{ effect: "flame", x: 733, y: 523, scale: 0.86 }],
-  oil_well_2: [{ effect: "flame", x: 775, y: 432, scale: 1.06 }],
-  oil_well_3: [{ effect: "flame", x: 829, y: 321, scale: 1.25 }],
-  oil_plant_1: [{ effect: "smoke", x: 579, y: 427, scale: 0.44 }],
-  oil_plant_2: [{ effect: "smoke", x: 589, y: 311, scale: 0.58 }],
+  oil_well_1: [{ effect: "flame", x: 853, y: 514, scale: 0.86 }],
+  oil_well_2: [{ effect: "flame", x: 906, y: 485, scale: 1.06 }],
+  oil_well_3: [{ effect: "flame", x: 992, y: 573, scale: 1.25 }],
+  oil_plant_1: [{ effect: "smoke", x: 771, y: 286, scale: 0.44 }],
+  oil_plant_2: [{ effect: "smoke", x: 832, y: 296, scale: 0.58 }],
   oil_plant_3: [
-    { effect: "smoke", x: 607, y: 217, scale: 0.62 },
-    { effect: "smoke", x: 697, y: 265, scale: 0.62 },
+    { effect: "smoke", x: 774, y: 285, scale: 0.62 },
+    { effect: "smoke", x: 910, y: 318, scale: 0.62 },
   ],
-  fission_reactor_1: [{ effect: "steam", x: 681, y: 640, scale: 0.42 }],
-  fission_reactor_2: [{ effect: "steam", x: 555, y: 401, scale: 0.72 }],
-  fission_reactor_3: [{ effect: "steam", x: 555, y: 301, scale: 1.08 }],
-  workshop_2: [{ effect: "smoke", x: 559, y: 363, scale: 0.5 }],
-  workshop_3: [{ effect: "smoke", x: 559, y: 283, scale: 0.58 }],
-  recycling_plant_2: [{ effect: "smoke", x: 569, y: 328, scale: 0.52 }],
-  recycling_plant_3: [{ effect: "smoke", x: 569, y: 251, scale: 0.7 }],
+  fission_reactor_1: [{ effect: "steam", x: 453, y: 318, scale: 0.42 }],
+  fission_reactor_2: [{ effect: "steam", x: 367, y: 288, scale: 0.72 }],
+  fission_reactor_3: [
+    { effect: "steam", x: 293, y: 285, scale: 0.85 },
+    { effect: "steam", x: 821, y: 285, scale: 0.85 },
+  ],
+  workshop_2: [{ effect: "smoke", x: 825, y: 407, scale: 0.5 }],
+  workshop_3: [{ effect: "smoke", x: 899, y: 338, scale: 0.58 }],
+  recycling_plant_2: [{ effect: "smoke", x: 804, y: 323, scale: 0.52 }],
+  recycling_plant_3: [
+    { effect: "smoke", x: 683, y: 288, scale: 0.55 },
+    { effect: "smoke", x: 838, y: 303, scale: 0.55 },
+  ],
 };
 
 /**

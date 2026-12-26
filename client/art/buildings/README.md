@@ -1,5 +1,17 @@
 # Building sprites
 
+## Industrial buildings
+
+Run `node art/buildings/industry/build.mjs` from `client/` to build 33 base and nation-mask pairs across three levels per building. The generator writes three comparison sheets.
+
+- [Mine, Solar Power Plant and Water Pump](industry/compare.png)
+- [Oil Well, Oil-fired Plant, Uranium Mine and Fission Reactor](industry/energy-compare.png)
+- [Workshop, Recycling Plant, Farm and Habitat](industry/civic-compare.png)
+
+The third field in each row of `industry`, `energy` and `civic` selects A or B. When changing a selection, copy the printed particle coordinates into `src/domains/map/particles/emissions.ts`. These eleven buildings use the PNG sheets in `industry/`. Keep their older SVGs for reference only.
+
+## Other buildings and original SVGs
+
 Procedural sources of the sprites in `raw-assets/entities/buildings{m}{tps}/`, drawn in the same grammar as the
 settlement sprites documented on the "Settlements" and "Buildings" artboards of the UI-kit design canvas.
 
