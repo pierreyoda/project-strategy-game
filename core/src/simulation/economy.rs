@@ -14,6 +14,7 @@ use super::{
     buildings::{BuildingProduction, HaltCause},
     effects::{Effects, Figure, Flow},
     ids::{BuildingId, DepositId, NationId, SettlementId},
+    nations::Nation,
     outposts,
     people::rules::{Lot, Need, Outlook, Surplus},
     power::{self, Consumer, Grid, Ledger},
@@ -22,6 +23,7 @@ use super::{
         ResourceQuantity, quantity,
     },
     roads,
+    storage::{self, Storage},
 };
 
 // `BTreeMap` rather than `HashMap`: costs are iterated during turn resolution, and a resolution
@@ -154,15 +156,29 @@ fn settlements_of(world: &World, nation: NationId) -> Vec<SettlementId> {
 /// Working first is what makes an upgrading building keep its level until the upgrade is done: the
 /// turn its works complete, it was already settled at the level it had. The order is fixed so that
 /// a playthrough replays: a building's production can pay for a later one's maintenance in the same
-/// turn, and when the stockpile or the electricity runs short, the earlier one is the one served.
-pub fn run_buildings(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+/// turn, and when the stockpile or the electricity runs short, the earlier one is the one served. None makes
+/// what there is no room for under `limits`, worked out before the turn.
+pub fn run_buildings(
+    world: &mut WorldMut<'_>,
+    nation: NationId,
+    limits: &Storage,
+    events: &mut EventBuffer,
+) {
     let base = world.world().nations().get(nation);
     let mut ledger = Ledger::new(base.map_or(0, |nation| nation.power_supply()));
     let cut_off = outposts::cut_off(world.world(), nation);
     for consumer in power::settling_order(world.world(), nation) {
         match consumer {
             Consumer::Building(building) => {
-                operate(world, nation, building, &cut_off, &mut ledger, events);
+                operate(
+                    world,
+                    nation,
+                    building,
+                    &cut_off,
+                    limits,
+                    &mut ledger,
+                    events,
+                );
                 if !cut_off.contains(&building) {
                     advance_works(world, nation, building, events);
                 }
@@ -322,7 +338,8 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         coming: power::coming(world, nation),
         ..Grid::default()
     };
-    stockpile.update_with(&mut |resource, income, depletion| {
+    let limits = storage::limits_of(world, nation);
+    stockpile.update_with(&limits, &mut |resource, income, depletion| {
         let entry = forecast.entry(resource).or_default();
         entry.gained = entry.gained.saturating_add(income);
         entry.spent = entry.spent.saturating_add(depletion);
@@ -398,19 +415,23 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         {
             *housing = housing.saturating_add(shift.housing);
         }
+        let made = output(
+            &shift,
+            |resource| shift.room_for(&limits, &stockpile, resource),
+            |deposit, wanted| {
+                world
+                    .deposits()
+                    .get(deposit)
+                    .and_then(held)
+                    .map_or(0, |(_, data)| yield_of(data, wanted))
+            },
+        );
         take(&mut stockpile, &shift.maintenance);
         for (&resource, &amount) in &shift.maintenance {
             let entry = forecast.entry(resource).or_default();
             entry.spent = entry.spent.saturating_add(amount);
             share.add(resource, -i32::from(amount));
         }
-        let made = output(&shift, |deposit, wanted| {
-            world
-                .deposits()
-                .get(deposit)
-                .and_then(held)
-                .map_or(0, |(_, data)| yield_of(data, wanted))
-        });
         for (resource, amount) in made {
             if amount > 0 {
                 stockpile.replenish(resource, amount);
@@ -525,6 +546,17 @@ impl Shift {
         ledger.supply(self.power_supply);
         Verdict::Works
     }
+
+    /// How much more of a resource there is room for once it paid its maintenance.
+    fn room_for(
+        &self,
+        limits: &Storage,
+        stockpile: &ResourceDataStorage,
+        resource: Resource,
+    ) -> ResourceQuantity {
+        let spent = self.maintenance.get(&resource).copied().unwrap_or(0);
+        storage::room_for(limits, stockpile, resource, spent)
+    }
 }
 
 fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Option<Shift> {
@@ -573,13 +605,17 @@ fn demand_of(world: &World, id: SettlementId) -> ResourceQuantity {
     world.power_demand_of(id)
 }
 
-/// What a paid building makes: its production, the resource it extracts being what `draw` gets out
-/// of the deposit under it - nothing, without one.
+/// What a paid building makes: its production as far as there is `room` for it, the resource it extracts
+/// being what `draw` gets out of the deposit under it - nothing, without one.
 fn output(
     shift: &Shift,
+    room: impl Fn(Resource) -> ResourceQuantity,
     draw: impl FnOnce(DepositId, ResourceQuantity) -> ResourceQuantity,
 ) -> BuildingProduction {
     let mut made = shift.production.clone();
+    for (&resource, amount) in &mut made {
+        *amount = (*amount).min(room(resource));
+    }
     if let Some((resource, deposit)) = shift.extracted {
         let wanted = made.get(&resource).copied().unwrap_or(0);
         made.insert(resource, deposit.map_or(0, |deposit| draw(deposit, wanted)));
@@ -592,6 +628,7 @@ fn operate(
     nation: NationId,
     id: BuildingId,
     cut_off: &BTreeSet<BuildingId>,
+    limits: &Storage,
     ledger: &mut Ledger,
     events: &mut EventBuffer,
 ) {
@@ -627,9 +664,17 @@ fn operate(
         return;
     }
 
-    let made = output(&shift, |deposit, wanted| {
-        draw(world, nation, deposit, wanted, shift.pace, events)
-    });
+    let stockpile = world.world().nations().get(nation).map(Nation::resources);
+    let rooms: Storage = shift
+        .production
+        .keys()
+        .filter_map(|&resource| Some((resource, shift.room_for(limits, stockpile?, resource))))
+        .collect();
+    let made = output(
+        &shift,
+        |resource| rooms.get(&resource).copied().unwrap_or(0),
+        |deposit, wanted| draw(world, nation, deposit, wanted, shift.pace, events),
+    );
     if let Some(payer) = world.nation_mut(nation) {
         let stockpile = payer.resources_mut();
         take(stockpile, &shift.maintenance);

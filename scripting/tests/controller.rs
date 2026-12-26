@@ -92,6 +92,7 @@ fn game_with(
             maintenance: Default::default(),
             production: Default::default(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: "hut_1".to_string(),
         }],
@@ -456,6 +457,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
                 maintenance: Default::default(),
                 production: Default::default(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: Some(OutpostLevel {
                     supply: Some(2),
                     ..OutpostLevel::default()
@@ -683,6 +685,7 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
                 maintenance: Default::default(),
                 production: [(Resource::Metals, 5)].into(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             }],

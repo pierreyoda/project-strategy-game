@@ -34,6 +34,7 @@ use asterra_core::{
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
+        storage::Storage,
     },
 };
 use asterra_procgen::{
@@ -996,6 +997,8 @@ struct StartingContent {
     people_rules: PeopleRules,
     /// What laying roads asks; none, and none can be laid.
     road_rules: Option<RoadRules>,
+    /// The most a nation holds of some resources, its buildings aside.
+    storage: Storage,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1018,6 +1021,7 @@ impl StartingContent {
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
+            storage: scenario.storage(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1053,6 +1057,7 @@ fn set_up_world(
     if let Some(rules) = content.road_rules {
         world.set_road_rules(rules);
     }
+    world.set_storage(content.storage);
     for defined in content.traits {
         world.register_trait(defined);
     }

@@ -26,6 +26,7 @@ use crate::{
         people::rules::Outlook,
         resources::ResourceDataStore,
         roads::{self, works::run_road_works},
+        storage,
     },
 };
 
@@ -364,17 +365,19 @@ impl GameSession {
             // the very figures its player ended the turn on
             let forecast = economy::forecast(&self.world, nation);
             self.outlooks.extend(forecast.people);
+            let limits = storage::limits_of(&self.world, nation);
             let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
-            let shortage = world
-                .nation_mut(nation)
-                .and_then(|nation| nation.resources_mut().update());
+            let shortage = world.nation_mut(nation).and_then(|nation| {
+                let stockpile = nation.resources_mut();
+                stockpile.update_with(&limits, &mut |_, _, _| {})
+            });
             if let Some(resource) = shortage {
                 self.events
                     .push(GameEvent::ResourceShortage { nation, resource });
             }
             // its income is in: its people pay and eat, then its buildings pay and make
             economy::run_people(&mut world, nation, &mut self.events);
-            economy::run_buildings(&mut world, nation, &mut self.events);
+            economy::run_buildings(&mut world, nation, &limits, &mut self.events);
             economy::run_settlement_works(&mut world, nation, &mut self.events);
             run_road_works(&mut world, nation, &mut self.events);
         }
@@ -583,6 +586,7 @@ mod tests {
                 maintenance: Default::default(),
                 production: Default::default(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: "mine_1".to_string(),
             }],
@@ -1522,6 +1526,7 @@ mod tests {
                 .filter(|&(_, n)| n > 0)
                 .collect(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: String::new(),
         }
@@ -2706,6 +2711,7 @@ mod tests {
             maintenance: [(Resource::Credits, upkeep)].into(),
             production: [(Resource::Food, food)].into(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: String::new(),
         };
@@ -2729,6 +2735,7 @@ mod tests {
                 maintenance: Default::default(),
                 production: [(Resource::Water, 5)].into(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             }],
@@ -3077,6 +3084,7 @@ mod tests {
                     (Resource::Food, u16::from(demand > 0)),
                 ]),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             }],
@@ -3623,6 +3631,7 @@ mod tests {
                     maintenance,
                     production,
                     housing,
+                    stores: Default::default(),
                     outpost: None,
                     sprite: String::new(),
                 }],

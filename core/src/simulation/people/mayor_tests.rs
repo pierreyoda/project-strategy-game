@@ -95,6 +95,7 @@ fn level<const N: usize, const M: usize>(
         maintenance: maintenance.into(),
         production: production.into(),
         housing: 0,
+        stores: Default::default(),
         outpost: None,
         sprite: String::new(),
     }

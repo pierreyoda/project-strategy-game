@@ -422,6 +422,7 @@ mod tests {
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
             roads,
             settlements::{Settlement, SettlementLevel, SettlementLevels},
+            storage::{self, Storage},
             strength::Recovery,
         },
     };
@@ -436,6 +437,7 @@ mod tests {
     const HUT: &str = "hut";
     const SILO: &str = "silo";
     const SHED: &str = "shed";
+    const VAT: &str = "vat";
 
     fn at(col: i16, row: i16) -> CubeCoords {
         OffsetCoords::new(col, row).into()
@@ -452,6 +454,7 @@ mod tests {
             maintenance: [(Resource::Credits, 1), (Resource::Electricity, power)].into(),
             production: [(Resource::Metals, made)].into(),
             housing: 0,
+            stores: Default::default(),
             outpost,
             sprite: String::new(),
         }
@@ -497,6 +500,15 @@ mod tests {
         }
 
         fn on(terrain: impl Fn(i16, i16) -> TerrainKind, deposits: &[(i16, i16)]) -> Self {
+            Self::storing(Storage::new(), terrain, deposits)
+        }
+
+        /// The same, its nations holding no more than `storage`.
+        fn storing(
+            storage: Storage,
+            terrain: impl Fn(i16, i16) -> TerrainKind,
+            deposits: &[(i16, i16)],
+        ) -> Self {
             let shape = RectangularHexMapShape::new(30, 9);
             let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
             for coords in shape.coords() {
@@ -582,6 +594,15 @@ mod tests {
                 let levels = vec![level(None, 0, 2), level(None, 0, 4)];
                 world.register_building_template(template(id, None, levels).beside(named(DEPOT)));
             }
+            // and one that makes nothing, but keeps what others do
+            let levels = [20, 40].map(|metals| BuildingLevel {
+                stores: [(Resource::Metals, metals)].into(),
+                ..level(None, 0, 0)
+            });
+            world.register_building_template(
+                template(VAT, None, levels.into()).beside(named(DEPOT)),
+            );
+            world.set_storage(storage);
             world.set_outpost_rules(Box::new(Rising));
             world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
                 supply: Some(5),
@@ -1682,5 +1703,102 @@ mod tests {
         let silo = field.on_tile(7, 4);
         field.demolish(silo).expect("nothing depends on it");
         assert_eq!(field.owner(7, 4), None);
+    }
+
+    /// A mine that digs 5 metals a turn next to the settlement, and room for so many of them.
+    fn mining(room: u16) -> Field {
+        let limits = [(Resource::Metals, room)].into();
+        let mut field = Field::storing(limits, |_, _| TerrainKind::Flat, &[(4, 4)]);
+        let first = field.first;
+        field.set_up(|world| {
+            let land = world.tile_mut(at(4, 4)).unwrap().artificial_mut();
+            land.set_owner(Some(first));
+        });
+        field.add(MINE, 4, 4).expect("a deposit on its land");
+        field.play_turn();
+        field
+    }
+
+    /// Play a turn, the change to the metals being the one its forecast told.
+    fn metals_after(field: &mut Field) -> u16 {
+        let held = field.held(Resource::Metals);
+        let told = economy::forecast(field.world(), field.first).stocks[&Resource::Metals];
+        field.play_turn();
+        let after = field.held(Resource::Metals);
+        assert_eq!(after, held + told.gained - told.spent, "as forecast");
+        after
+    }
+
+    #[test]
+    fn test_a_full_stock_leaves_the_rest_in_the_ground() {
+        let mut field = mining(12);
+        let left = |field: &Field| {
+            let (_, deposit) = field.world().deposits().iter().next().unwrap();
+            deposit.amount()
+        };
+        for (held, in_ground) in [(5, 995), (10, 990), (12, 988), (12, 988)] {
+            assert_eq!(metals_after(&mut field), held);
+            assert_eq!(left(&field), in_ground);
+        }
+        let mine = field.on_tile(4, 4);
+        assert!(!field.world().buildings().get(mine).unwrap().halted());
+    }
+
+    #[test]
+    fn test_a_building_that_stores_makes_room_while_it_works() {
+        let mut field = mining(5);
+        let depot = field.build(DEPOT, 6, 4);
+        assert_eq!(field.held(Resource::Metals), 5);
+        field.add(VAT, 7, 4).expect("next to the depot");
+        let vat = field.on_tile(7, 4);
+        let room =
+            |field: &Field| storage::limits_of(field.world(), field.first)[&Resource::Metals];
+        assert_eq!(room(&field), 5, "none while it is being built");
+        assert_eq!(metals_after(&mut field), 5);
+        assert_eq!(room(&field), 25);
+        assert_eq!(metals_after(&mut field), 10);
+
+        // off, or cut off with its depot, it keeps what it holds and takes no more in
+        field.switch(vat, false);
+        assert_eq!((room(&field), metals_after(&mut field)), (5, 10));
+        field.switch(vat, true);
+        field.switch(depot, false);
+        assert_eq!((room(&field), metals_after(&mut field)), (5, 10));
+        field.switch(depot, true);
+        assert_eq!((room(&field), metals_after(&mut field)), (25, 15));
+
+        let upgrade = GameCommand::UpgradeBuilding { building: vat };
+        field.session.submit(upgrade).expect("a level above it");
+        assert_eq!(room(&field), 25, "at its level until it is raised");
+        assert_eq!(metals_after(&mut field), 20);
+        assert_eq!(room(&field), 45);
+    }
+
+    #[test]
+    fn test_what_no_longer_fits_is_lost_with_the_building_that_stored_it() {
+        let mut field = mining(5);
+        field.build(DEPOT, 6, 4);
+        field.build(DEPOT, 8, 4);
+        field.add(VAT, 7, 4).expect("next to the first");
+        field.add(VAT, 9, 4).expect("next to the second");
+        let vats = [field.on_tile(7, 4), field.on_tile(9, 4)];
+        for _ in 0..12 {
+            field.play_turn();
+        }
+        assert_eq!(field.held(Resource::Metals), 45, "full");
+
+        // the one left keeps what it holds, switched off or not
+        field.switch(vats[1], false);
+        field.demolish(vats[0]).expect("nothing depends on it");
+        assert_eq!(field.held(Resource::Metals), 25);
+        let told = field.session.drain_events();
+        assert!(told.iter().any(|event| matches!(
+            event,
+            GameEvent::Log { message, .. } if message.starts_with("20 metals")
+        )));
+        // and nothing is lost with a building that stored nothing
+        let mine = field.on_tile(4, 4);
+        field.demolish(mine).expect("nothing depends on it");
+        assert_eq!(field.held(Resource::Metals), 25);
     }
 }

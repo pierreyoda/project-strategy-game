@@ -210,6 +210,28 @@ scenario.define_outpost_template(#{
     ]
 });
 
+// What goes with an outpost stands `beside` it, on ground an outpost could stand on: one of each kind to an
+// outpost. It is no outpost itself, so it does not make the next one dearer; it works whenever its outpost
+// does, which cannot be pulled down before it.
+
+// The most a nation holds of a resource, wherever it holds it; those left out have no limit. It fills with
+// what a turn makes beyond its use, and once it is full the wells bring up no more than fits. A building
+// that `stores` some raises it while it works. One switched off or cut off keeps what it holds, and takes
+// no more in; pulled down, what no longer fits is lost.
+scenario.define_storage(#{ oil: 100 });
+scenario.define_building_template(#{
+    id: "oil_silo",
+    beside: "logistics_node",
+    levels: [
+        #{ cost: #{ credits: 200, metals: 100 }, turns: 3,
+           maintenance: #{ credits: 2 }, stores: #{ oil: 150 } },
+        #{ cost: #{ credits: 300, metals: 150 }, turns: 3,
+           maintenance: #{ credits: 3 }, stores: #{ oil: 300 } },
+        #{ cost: #{ credits: 450, metals: 250 }, turns: 4,
+           maintenance: #{ credits: 4 }, stores: #{ oil: 500 } }
+    ]
+});
+
 // The levels of a settlement. It is founded a foothold, and raised when its nation orders it: that
 // takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
 // whatever becomes of its people. At each, it houses `housing` people itself, takes so many `districts`

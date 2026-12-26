@@ -22,6 +22,7 @@ use asterra_core::simulation::{
     resources::Resource,
     roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
+    storage::Storage,
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
 
@@ -247,6 +248,7 @@ fn read_outpost_level(
         maintenance: fields.quantities("maintenance")?,
         production: BuildingProduction::new(),
         housing: 0,
+        stores: Storage::new(),
         outpost: Some(OutpostLevel {
             supply: fields.optional_number("supply")?,
             sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
@@ -268,7 +270,14 @@ fn read_level(
     definition: &Map,
 ) -> ScriptResult<BuildingLevel> {
     let what = format!("level {number} of `{id}`");
-    let mut known = vec!["cost", "turns", "maintenance", "production", "sprite"];
+    let mut known = vec![
+        "cost",
+        "turns",
+        "maintenance",
+        "production",
+        "stores",
+        "sprite",
+    ];
     if settled {
         known.push("housing");
     }
@@ -295,6 +304,7 @@ fn read_level(
         } else {
             0
         },
+        stores: fields.stocks("stores")?,
         outpost: None,
         sprite: read_sprite(kind, number, &fields)?,
     };
@@ -449,6 +459,26 @@ fn read_road_rules(definition: &Map) -> ScriptResult<RoadRules> {
     })
 }
 
+/// The most a nation holds of the resources it names, `#{ oil: 100 }`.
+fn read_storage(definition: &Map) -> ScriptResult<Storage> {
+    let mut known = Resource::ALL.to_vec();
+    known.retain(|resource| resource.is_stored());
+    let names: Vec<&str> = known.iter().map(|resource| resource.name()).collect();
+    let what = "the storage";
+    let fields = Fields::new(what, definition, &names)?;
+    let mut storage = Storage::new();
+    for resource in known {
+        if let Some(limit) = fields.optional_number(resource.name())? {
+            storage.insert(resource, limit);
+        }
+    }
+    // taxes come in wherever they fit: credits are no goods to find room for
+    if storage.contains_key(&Resource::Credits) {
+        return Err(format!("{what} limits credits, which take no room").into());
+    }
+    Ok(storage)
+}
+
 /// How often a trait comes up unless it says, against the others it is drawn among.
 const TRAIT_WEIGHT: u16 = 10;
 
@@ -520,6 +550,8 @@ pub struct Definitions {
     pub people_rules: Option<PeopleRules>,
     /// What laying roads asks; none, and none can be laid.
     pub road_rules: Option<RoadRules>,
+    /// The most a nation holds of some resources; none, and there is no limit.
+    pub storage: Option<Storage>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
@@ -538,6 +570,19 @@ impl Definitions {
     /// further down, and a building go with an outpost that is.
     pub fn check(&self) -> ScriptResult<()> {
         for building in &self.buildings {
+            let limited = |resource: &Resource| {
+                let storage = self.storage.as_ref();
+                storage.is_some_and(|limits| limits.contains_key(resource))
+            };
+            let mut stored = building.levels.iter().flat_map(|level| level.stores.keys());
+            if let Some(resource) = stored.find(|resource| !limited(resource)) {
+                return Err(format!(
+                    "building template `{}` stores {}, which the scenario sets no limit to",
+                    building.id,
+                    resource.name()
+                )
+                .into());
+            }
             let Some(beside) = &building.beside else {
                 continue;
             };
@@ -649,6 +694,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the roads are defined twice".into());
                 }
                 definitions.road_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_storage",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let storage = read_storage(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.storage.is_some() {
+                    return Err("the storage is defined twice".into());
+                }
+                definitions.storage = Some(storage);
                 Ok(())
             },
         )

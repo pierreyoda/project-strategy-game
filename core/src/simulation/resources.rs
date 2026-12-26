@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::hex_map::coordinates::CubeCoords;
 
-use super::{effects::Figure, ids::SimulationID};
+use super::{effects::Figure, ids::SimulationID, storage::Storage};
 
 pub type ResourceQuantity = u16;
 
@@ -90,12 +90,14 @@ pub trait ResourceDataStore {
     fn quantity_of(&self, resource: Resource) -> ResourceQuantity;
     /// Called every turn. If a resource lacks the quantity compared to its per-turn depletion, return its key.
     fn update(&mut self) -> Option<Resource> {
-        self.update_with(&mut |_, _, _| {})
+        self.update_with(&Storage::new(), &mut |_, _, _| {})
     }
-    /// `update`, telling `applied` what each resource it settled gained and lost - which is what a
-    /// forecast of the turn is read from, so that it cannot drift from the turn itself.
+    /// `update`, its income taking a resource no further than `limits`, and telling `applied` what each
+    /// resource it settled gained and lost - which is what a forecast of the turn is read from, so that it
+    /// cannot drift from the turn itself.
     fn update_with(
         &mut self,
+        limits: &Storage,
         applied: &mut dyn FnMut(Resource, ResourceQuantity, ResourceQuantity),
     ) -> Option<Resource>;
 }
@@ -155,10 +157,14 @@ impl ResourceDataStore for ResourceDataStorage {
 
     fn update_with(
         &mut self,
+        limits: &Storage,
         applied: &mut dyn FnMut(Resource, ResourceQuantity, ResourceQuantity),
     ) -> Option<Resource> {
         for (resource, resource_datum) in self.iter_mut() {
-            let income = resource_datum.income.unwrap_or(0);
+            let mut income = resource_datum.income.unwrap_or(0);
+            if let Some(limit) = limits.get(resource) {
+                income = income.min(limit.saturating_sub(resource_datum.quantity));
+            }
             resource_datum.quantity = resource_datum.quantity.saturating_add(income);
             if let Some(depletion) = resource_datum.depletion {
                 if depletion > resource_datum.quantity {
@@ -418,5 +424,22 @@ mod tests {
             .collect();
         // `Credits` < `Water` < `Food` in declaration order, and `Credits` is not short
         assert!(shortages.iter().all(|&s| s == Some(Resource::Water)));
+    }
+
+    #[test]
+    fn test_an_income_stops_at_the_limit_and_takes_nothing_from_a_stock_above_it() {
+        let mut resources = ResourceDataStorage::new();
+        resources.replenish(Resource::Oil, 7);
+        resources.set_income(Resource::Oil, 5);
+        let limits = [(Resource::Oil, 10)].into();
+        let mut turn = |resources: &mut ResourceDataStorage| {
+            let mut gained = 0;
+            resources.update_with(&limits, &mut |_, income, _| gained = income);
+            (gained, resources.quantity_of(Resource::Oil))
+        };
+        assert_eq!(turn(&mut resources), (3, 10));
+        assert_eq!(turn(&mut resources), (0, 10));
+        resources.replenish(Resource::Oil, 20);
+        assert_eq!(turn(&mut resources), (0, 30));
     }
 }

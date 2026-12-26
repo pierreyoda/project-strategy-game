@@ -28,6 +28,7 @@ use crate::{
             works::RoadWorks,
         },
         settlements::Settlement,
+        storage,
     },
 };
 
@@ -633,11 +634,20 @@ fn demolish_building(
     if target.is_outpost() && outposts::is_depended_on(state, building, target) {
         return Err(CommandRejection::DependedOn);
     }
-    world.remove_building(building);
+    let lost = world
+        .remove_building(building)
+        .map(|gone| storage::spill(world, &gone));
     events.push(GameEvent::BuildingDemolished {
         nation: issuer,
         building,
     });
+    for (resource, amount) in lost.unwrap_or_default() {
+        let what = resource.name();
+        events.push(GameEvent::Log {
+            nation: Some(issuer),
+            message: format!("{amount} {what} had nowhere left to go, and is lost."),
+        });
+    }
     Ok(())
 }
 

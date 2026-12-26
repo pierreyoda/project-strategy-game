@@ -8,6 +8,7 @@ use super::{
     ids::{BuildingId, NationId, SettlementId, SimulationID},
     outposts::OutpostLevel,
     resources::{Resource, ResourceQuantity, quantity},
+    storage::Storage,
 };
 
 /// Resources output of a building, per turn.
@@ -32,6 +33,8 @@ pub struct BuildingLevel {
     pub production: BuildingProduction,
     /// The people of its settlement it houses while it works at this level.
     pub housing: u32,
+    /// The room it adds for what its nation holds, while it works at this level: see `simulation::storage`.
+    pub stores: Storage,
     /// What an outpost does at this level; `None` for any other building.
     pub outpost: Option<OutpostLevel>,
     /// What the client draws the level with: a key into its art, opaque to the simulation.
@@ -432,6 +435,7 @@ mod tests {
             maintenance: Default::default(),
             production: [(Resource::Metals, metals)].into(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: "mine".to_string(),
         }

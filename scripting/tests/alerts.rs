@@ -50,6 +50,7 @@ fn on_the_grid(id: &str, levels: &[(u16, u16)]) -> BuildingTemplate {
                 maintenance: figures(drawn),
                 production: figures(made),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             })

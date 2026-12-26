@@ -91,9 +91,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         farm,
         habitat,
         outposts @ ..,
+        oil_silo,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings and the outposts, got {buildings:?}");
+        panic!("eleven buildings, the outposts and the silo, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -277,6 +278,49 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                     },
                     0
                 )]
+            ),
+        ]
+    );
+
+    // there is only so much room for oil, and a silo next to a logistics node makes some more
+    assert_eq!(scenario.storage(), [(Resource::Oil, 100)].into());
+    assert_eq!(
+        (oil_silo.r#type(), oil_silo.stands_beside()),
+        (
+            "oil_silo",
+            Some(&SimulationID::new_abstract_id("logistics_node"))
+        )
+    );
+    let figures = oil_silo.levels().iter().map(|level| {
+        let paid = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
+        (
+            paid(&level.cost),
+            level.turns,
+            paid(&level.maintenance),
+            paid(&level.stores),
+        )
+    });
+    let (credits, metals, oil) = (Resource::Credits, Resource::Metals, Resource::Oil);
+    assert_eq!(
+        figures.collect::<Vec<_>>(),
+        [
+            (
+                vec![(credits, 200), (metals, 100)],
+                3,
+                vec![(credits, 2)],
+                vec![(oil, 150)]
+            ),
+            (
+                vec![(credits, 300), (metals, 150)],
+                3,
+                vec![(credits, 3)],
+                vec![(oil, 300)]
+            ),
+            (
+                vec![(credits, 450), (metals, 250)],
+                4,
+                vec![(credits, 4)],
+                vec![(oil, 500)]
             ),
         ]
     );
@@ -852,6 +896,25 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "building template `fort` is defined twice",
         ),
         (
+            "scenario.define_storage(#{ credits: 100 })",
+            "the storage limits credits, which take no room",
+        ),
+        (
+            "scenario.define_storage(#{ electricity: 100 })",
+            "the storage has no `electricity`",
+        ),
+        (
+            "scenario.define_storage(#{}); scenario.define_storage(#{})",
+            "the storage is defined twice",
+        ),
+        (
+            r#"scenario.define_storage(#{ metals: 100 });
+               scenario.define_building_template(#{
+                   id: "tank", levels: [#{ turns: 1, stores: #{ oil: 50 } }]
+               })"#,
+            "building template `tank` stores oil, which the scenario sets no limit to",
+        ),
+        (
             r#"scenario.define_building_template(#{
                 id: "silo", beside: "node", deposit: "oil",
                 levels: [#{ turns: 1, production: #{ oil: 1 } }]
@@ -862,7 +925,8 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             r#"scenario.define_building_template(#{
                 id: "silo", beside: "node", levels: [#{ turns: 1, housing: 10 }]
             })"#,
-            "level 1 of `silo` has no `housing`; it takes cost, turns, maintenance, production, sprite",
+            "level 1 of `silo` has no `housing`; it takes cost, turns, maintenance, production, stores, \
+             sprite",
         ),
         (
             r#"scenario.define_building_template(#{ id: "silo", beside: "farm", levels: [#{ turns: 1 }] });
