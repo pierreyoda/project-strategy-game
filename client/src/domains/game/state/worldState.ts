@@ -1,4 +1,5 @@
 import type { EntityStrength } from "../../map/entities";
+import { neighborAcross } from "../../map/hexLayout";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
 import { RESOURCES, type Resource } from "../resources";
 import {
@@ -28,6 +29,8 @@ export type UnitView = {
   movement: number;
   movementLeft: number;
   sight: number;
+  /** The turns it has gone without supply. Always 0 for a rival's, which is its own to know. */
+  turnsUnsupplied: number;
 };
 
 export type SettlementView = {
@@ -119,6 +122,18 @@ export type AppliedProjection = {
 export const tileIndex = (state: Pick<WorldState, "columns">, { col, row }: OffsetCoords): number =>
   row * state.columns + col;
 
+/** The edges of a hex, as `neighborAcross` numbers them. */
+const EDGES = [0, 1, 2, 3, 4, 5];
+
+/** The tiles next to one, by edge, `null` beyond the poles. */
+export const neighborsOf = (world: Pick<WorldState, "columns" | "rows">, index: number): (number | null)[] => {
+  const coords = { col: index % world.columns, row: Math.floor(index / world.columns) };
+  return EDGES.map((edge) => {
+    const next = neighborAcross(world, coords, edge);
+    return next && tileIndex(world, next);
+  });
+};
+
 /** The view the existing map renderer takes, so it can draw a session's world unchanged. */
 export const toHexMapData = (state: WorldState): HexMapData => ({
   columns: state.columns,
@@ -147,6 +162,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       movement: template?.movement ?? 0,
       movementLeft: buffers.movementLeft[index],
       sight: template?.sight ?? 0,
+      turnsUnsupplied: buffers.turnsUnsupplied[index],
     });
   }
 };

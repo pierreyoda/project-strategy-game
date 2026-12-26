@@ -20,10 +20,13 @@ use asterra_core::{
     simulation::{
         buildings::{BuildingLevel, BuildingTemplate},
         districts::District,
+        economy::ConstructionCosts,
         ids::{NationId, SimulationID, UnitId},
         military::{self, Unit, UnitTemplate},
         nations::Nation,
-        settlements::Settlement,
+        outposts::{OutpostLevel, OutpostRules},
+        resources::Resource,
+        settlements::{Settlement, SettlementLevel, SettlementLevels},
         strength::{Damage, Recovery},
     },
 };
@@ -82,6 +85,7 @@ fn game_with(
             maintenance: Default::default(),
             production: Default::default(),
             housing: 0,
+            outpost: None,
             sprite: "hut_1".to_string(),
         }],
     ));
@@ -393,6 +397,97 @@ fn test_a_script_builds_by_the_rules_a_player_builds_by() {
     );
 }
 
+/// 40 credits more for each outpost owned.
+#[derive(Debug)]
+struct Rising;
+
+impl OutpostRules for Rising {
+    fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String> {
+        Ok([(Resource::Credits, 40 * owned as u16)].into())
+    }
+}
+
+#[test]
+fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let depot = view.outpost_templates[0];
+            let does = depot.levels[0].outpost;
+            print(`${depot.id} ${does.supply} ${does.sight} ${does.opens_land} ${does.stops_rivals}`);
+            print(`${view.templates.map(|template| template.id)} ${view.outpost_surcharge}`);
+            // the tile it is settled on and the six around it, all but the first free
+            print(`${view.supply.len()} ${view.outpost_sites.len()}`);
+            let near = offset(8, 6);
+            let far = offset(2, 2);
+            print(`${view.supplied(near)} ${view.supplied(far)} ${view.entry_cost(near)}`);
+            print(`${view.owner(offset(9, 6)) == view.nation} ${view.owner(near) == ()}`);
+            for outpost in view.outposts {
+                print(`${outpost.level} ${outpost.settlement == ()} ${outpost.cut_off} ${outpost.works}`);
+            }
+            if view.outposts.is_empty() {
+                orders.build_outpost("depot", near);
+                orders.build_outpost("depot", far);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+            supply: Some(1),
+            ..SettlementLevel::default()
+        }]));
+        world.set_outpost_rules(Box::new(Rising));
+        world.register_building_template(BuildingTemplate::new(
+            SimulationID::new_abstract_id("depot"),
+            "depot".to_string(),
+            None,
+            vec![BuildingLevel {
+                cost: Default::default(),
+                turns: 1,
+                maintenance: Default::default(),
+                production: Default::default(),
+                housing: 0,
+                outpost: Some(OutpostLevel {
+                    supply: Some(2),
+                    ..OutpostLevel::default()
+                }),
+                sprite: String::new(),
+            }],
+        ));
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        gate.insert_settlement(Settlement::found("Camp".to_string(), ai, at(9, 6)));
+        let ground = gate.tile_mut(at(9, 6)).unwrap().artificial_mut();
+        ground.set_owner(Some(ai));
+    });
+
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        [
+            "depot 2 2 false false",
+            "[\"hut\"] #{\"credits\": 0}",
+            "7 6",
+            "true false 1",
+            "true true",
+        ]
+    );
+    assert_eq!(
+        rejections(&events),
+        [&GameEvent::CommandRejected {
+            nation: ai,
+            reason: "cannot build here: the tile is out of sight".to_string(),
+        }]
+    );
+
+    // built by the same turn's Economy phase, and carrying supply on by its Logistics phase
+    let log = logged_by(ai, &end_turn(&mut session));
+    assert_eq!(log[1], "[\"hut\"] #{\"credits\": 40}");
+    assert_eq!(log.last().unwrap(), "1 true false ", "{log:?}");
+}
+
 #[test]
 fn test_numbers_a_script_makes_up_are_errors_not_panics() {
     // each of these reaches a `core` constructor that asserts on what it is given, unless checked
@@ -410,6 +505,10 @@ fn test_numbers_a_script_makes_up_are_errors_not_panics() {
         (
             "orders.construct_building(\"farm\", #{ q: 1 })",
             "coordinates need an integer `r`",
+        ),
+        (
+            "orders.build_outpost(\"fort\", #{ r: 1 })",
+            "coordinates need an integer `q`",
         ),
         (
             "orders.move_unit(0, [#{ q: \"east\", r: 0 }])",

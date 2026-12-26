@@ -17,8 +17,9 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingTemplateMeta, DistrictOfferMeta, NationMeta, PeopleMeta, ResourceMeta,
-            SettlementHoldings, SettlementLevelMeta, SettlementMeta, SnapshotMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, NationMeta, OutpostsMeta,
+            PeopleMeta, ResourceMeta, SettlementHoldings, SettlementLevelMeta, SettlementMeta,
+            SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -148,6 +149,11 @@ pub enum CommandWire {
         tile: OffsetCoordsWire,
     },
     #[serde(rename_all = "camelCase")]
+    BuildOutpost {
+        template: String,
+        tile: OffsetCoordsWire,
+    },
+    #[serde(rename_all = "camelCase")]
     UpgradeBuilding { building: u32 },
     #[serde(rename_all = "camelCase")]
     LayOutDistrict {
@@ -174,6 +180,10 @@ impl From<CommandWire> for GameCommand {
                 name,
             },
             CommandWire::ConstructBuilding { template, tile } => Self::ConstructBuilding {
+                template: SimulationID::new_abstract_id(&template),
+                tile: tile.into(),
+            },
+            CommandWire::BuildOutpost { template, tile } => Self::BuildOutpost {
                 template: SimulationID::new_abstract_id(&template),
                 tile: tile.into(),
             },
@@ -229,6 +239,8 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
+            CommandRejection::OutpostRefused(_) => "outpostRefused",
+            CommandRejection::LandBuiltOn => "landBuiltOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
         Self {
@@ -287,7 +299,8 @@ pub enum EventWire {
     ConstructionStarted {
         nation: u16,
         building: u32,
-        settlement: u32,
+        /// None for an outpost.
+        settlement: Option<u32>,
     },
     #[serde(rename_all = "camelCase")]
     UpgradeStarted {
@@ -308,6 +321,10 @@ pub enum EventWire {
         /// `"unpaid"` or `"unpowered"`.
         cause: &'static str,
     },
+    #[serde(rename_all = "camelCase")]
+    OutpostCutOff { nation: u16, building: u32 },
+    #[serde(rename_all = "camelCase")]
+    OutpostResupplied { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
     BuildingDemolished { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
@@ -375,7 +392,7 @@ impl From<&GameEvent> for EventWire {
             } => Self::ConstructionStarted {
                 nation: nation.raw(),
                 building: building.raw(),
-                settlement: settlement.raw(),
+                settlement: settlement.map(|id| id.raw()),
             },
             GameEvent::UpgradeStarted {
                 nation,
@@ -406,6 +423,14 @@ impl From<&GameEvent> for EventWire {
                     HaltCause::Unpaid => "unpaid",
                     HaltCause::Unpowered => "unpowered",
                 },
+            },
+            GameEvent::OutpostCutOff { nation, building } => Self::OutpostCutOff {
+                nation: nation.raw(),
+                building: building.raw(),
+            },
+            GameEvent::OutpostResupplied { nation, building } => Self::OutpostResupplied {
+                nation: nation.raw(),
+                building: building.raw(),
             },
             GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
                 nation: nation.raw(),
@@ -507,6 +532,19 @@ pub struct BuildingLevelWire {
     pub production: BTreeMap<&'static str, u16>,
     /// The people it houses while it works at this level.
     pub housing: u32,
+    /// What an outpost does at this level; none for any other building.
+    pub outpost: Option<OutpostLevelWire>,
+}
+
+/// What an outpost does while it works, like `outposts::OutpostLevel` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutpostLevelWire {
+    /// How far it carries supply on, in movement points.
+    pub supply: Option<u8>,
+    pub sight: u8,
+    pub opens_land: bool,
+    pub stops_rivals: bool,
 }
 
 /// Figures by the names the client knows the resources by, as on the rest of the wire.
@@ -533,6 +571,12 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     maintenance: named(&level.maintenance),
                     production: named(&level.production),
                     housing: level.housing,
+                    outpost: level.outpost.map(|does| OutpostLevelWire {
+                        supply: does.supply,
+                        sight: does.sight,
+                        opens_land: does.opens,
+                        stops_rivals: does.stops_rivals,
+                    }),
                 })
                 .collect(),
         }
@@ -558,6 +602,21 @@ pub struct NationWire {
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
     pub district_offers: Vec<DistrictOfferWire>,
+    /// The viewer's only, likewise.
+    pub outposts: Option<OutpostsWire>,
+}
+
+/// What a nation has out of its settlements, like `projection::OutpostsMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutpostsWire {
+    /// What the next one costs on top of its template's price, or the `refusal` to have one more.
+    pub surcharge: Option<BTreeMap<&'static str, u16>>,
+    pub refusal: Option<String>,
+    /// Those still being built included.
+    pub buildings: Vec<BuildingShareWire>,
+    /// Those out of supply, and the buildings that stop with them.
+    pub cut_off: Vec<u32>,
 }
 
 /// A settlement the viewer knows of, like `projection::SettlementMeta` in the `core` crate.
@@ -737,6 +796,31 @@ impl From<&NationMeta> for NationWire {
                 .iter()
                 .map(DistrictOfferWire::from)
                 .collect(),
+            outposts: value.outposts.as_ref().map(OutpostsWire::from),
+        }
+    }
+}
+
+impl From<&OutpostsMeta> for OutpostsWire {
+    fn from(value: &OutpostsMeta) -> Self {
+        Self {
+            surcharge: value.surcharge.as_ref().ok().map(named),
+            refusal: value.surcharge.as_ref().err().cloned(),
+            buildings: value
+                .buildings
+                .iter()
+                .map(BuildingShareWire::from)
+                .collect(),
+            cut_off: value.cut_off.clone(),
+        }
+    }
+}
+
+impl From<&BuildingShare> for BuildingShareWire {
+    fn from(value: &BuildingShare) -> Self {
+        Self {
+            id: value.id,
+            changes: named(&value.changes),
         }
     }
 }
@@ -772,10 +856,7 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
             buildings: value
                 .buildings
                 .iter()
-                .map(|building| BuildingShareWire {
-                    id: building.id,
-                    changes: named(&building.changes),
-                })
+                .map(BuildingShareWire::from)
                 .collect(),
         }
     }

@@ -10,25 +10,28 @@ import type { DepositResource, MapDeposit } from "../../map/deposits";
 import { NO_NATION, type NationMeta, TileVisibility } from "../session/protocol";
 import type { WorldState } from "./worldState";
 
-export const LENS_KINDS = ["resources", "political"] as const;
+export const LENS_KINDS = ["resources", "political", "supply"] as const;
 export type LensKind = (typeof LENS_KINDS)[number];
 
 /** Which deposits the resource lens shows: all of them, or those of one resource. */
 export type ResourceFilter = "all" | DepositResource;
 
-export type Lens = { kind: "none" } | { kind: "resources"; filter: ResourceFilter } | { kind: "political" };
+export type Lens =
+  { kind: "none" } | { kind: "resources"; filter: ResourceFilter } | { kind: "political" } | { kind: "supply" };
 
 export const NO_LENS: Lens = { kind: "none" };
 
 export const LENS_NAMES: Record<LensKind, string> = {
   resources: "Resources",
   political: "Political",
+  supply: "Supply",
 };
 
 /** The key switching each lens on and off, as the tooltips show it. */
 export const LENS_HOTKEYS: Record<LensKind, string> = {
   resources: "R",
   political: "P",
+  supply: "S",
 };
 
 /** The lens a click on `kind`'s button leaves: that one, or none when it was already on. */

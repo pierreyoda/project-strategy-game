@@ -1,0 +1,1422 @@
+//! Outposts: buildings that stand on their own, away from any settlement.
+//!
+//! An outpost is a building like the others - levels, works, upkeep, electricity, the off switch -
+//! that belongs to no settlement and lives off its nation's supply instead: out of it, it stops
+//! working and its works wait. It holds the tile it stands on for its nation, and one that opens the
+//! land also holds the free tiles next to it, for extractors to stand on.
+//!
+//! What supply reaches is worked out once a turn (see `logistics`), so what is cut off is known
+//! before a turn is played: the forecast and the turn read the same thing.
+
+use std::{collections::BTreeSet, fmt::Debug};
+
+use crate::{
+    game::state::{TileIndex, World, WorldMut},
+    hex_map::coordinates::CubeCoords,
+};
+
+use super::{
+    buildings::Building,
+    economy::ConstructionCosts,
+    fog::TileVisibility,
+    ids::{BuildingId, NationId},
+};
+
+/// How far an outpost watches around itself while it works, unless its level says otherwise.
+pub const OUTPOST_SIGHT: u8 = 2;
+
+/// How far one watches that does not work, or is still being built: the tiles next to it.
+const IDLE_SIGHT: u8 = 1;
+
+/// How far an outpost reaches with what it does to the land: the tiles next to it.
+pub const OUTPOST_REACH: u32 = 1;
+
+/// What an outpost does while it works at a level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutpostLevel {
+    /// How far it carries supply on, in movement points, once supply reaches it.
+    pub supply: Option<u8>,
+    /// How far it watches around itself.
+    pub sight: u8,
+    /// Whether it opens the land next to it to extractors.
+    pub opens: bool,
+    /// Whether a rival's unit has to stop next to it, and a rival's supply does not pass there.
+    pub stops_rivals: bool,
+}
+
+impl Default for OutpostLevel {
+    /// One that only watches.
+    fn default() -> Self {
+        Self {
+            supply: None,
+            sight: OUTPOST_SIGHT,
+            opens: false,
+            stops_rivals: false,
+        }
+    }
+}
+
+/// The scenario's rule for how the price of outposts rises: a script's function in a game, a plain
+/// struct in a test. Like `DistrictRules`, it is handed what it weighs and nothing else.
+pub trait OutpostRules: Debug {
+    /// What the next outpost costs on top of its template's price, for a nation that has `owned`
+    /// already, of any kind - or why it cannot have one more.
+    fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String>;
+}
+
+/// How many outposts a nation has, of any kind, those still being built included.
+pub fn owned_by(world: &World, nation: NationId) -> u32 {
+    world
+        .buildings()
+        .iter()
+        .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+        .count() as u32
+}
+
+/// What a standing outpost does at its level, whether or not it works.
+fn level_of<'a>(world: &'a World, building: &Building) -> Option<&'a OutpostLevel> {
+    world
+        .building_template(building.template())?
+        .level(building.level())?
+        .outpost
+        .as_ref()
+}
+
+/// What an outpost does right now: nothing while it is being built, switched off, out of supply, or
+/// halted the last time the economy ran.
+pub fn at_work<'a>(world: &'a World, building: &Building) -> Option<&'a OutpostLevel> {
+    if !world.supplies(building.owner(), building.position()) {
+        return None;
+    }
+    able_to_work(world, building)
+}
+
+/// Likewise, supply aside: what it does if supply reaches it.
+pub fn able_to_work<'a>(world: &'a World, building: &Building) -> Option<&'a OutpostLevel> {
+    if building.switched_off() || building.halted() {
+        return None;
+    }
+    level_of(world, building)
+}
+
+/// How far an outpost watches around itself, whatever becomes of it.
+pub fn sight_of(world: &World, building: &Building) -> u8 {
+    at_work(world, building).map_or(IDLE_SIGHT, |level| level.sight.max(IDLE_SIGHT))
+}
+
+/// The buildings of a nation that are cut off, in ID order: its outposts out of supply, and the
+/// extractors on land no outpost at work opens any longer. They neither cost, make nor draw
+/// anything, and their works wait.
+pub fn cut_off(world: &World, nation: NationId) -> BTreeSet<BuildingId> {
+    world
+        .buildings()
+        .iter()
+        .filter(|(_, building)| building.owner() == nation)
+        .filter(|(_, building)| {
+            if building.is_outpost() {
+                return !world.supplies(nation, building.position());
+            }
+            let held = world
+                .tile(building.position())
+                .is_some_and(|tile| tile.artificial().held_by().is_some());
+            held && openers(world, nation, building.position())
+                .all(|(_, opener)| at_work(world, opener).is_none())
+        })
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// The outposts of a nation next to a tile that stand at a level that opens the land, at work or not.
+fn openers(
+    world: &World,
+    nation: NationId,
+    tile: CubeCoords,
+) -> impl Iterator<Item = (BuildingId, &Building)> {
+    let around: Vec<CubeCoords> = world.shape().neighbors(tile).collect();
+    around
+        .into_iter()
+        .filter_map(|neighbor| world.tile(neighbor))
+        .flat_map(|ground| ground.artificial().buildings().iter().copied())
+        .filter_map(|id| Some((id, world.buildings().get(id)?)))
+        .filter(move |(_, building)| {
+            building.owner() == nation && level_of(world, building).is_some_and(|level| level.opens)
+        })
+}
+
+/// Who holds a tile for its nation once `leaving` is gone: the outpost standing on it, else one that
+/// opens the land next to it. `None`, and the tile is nobody's.
+fn heir(
+    world: &World,
+    nation: NationId,
+    tile: CubeCoords,
+    leaving: BuildingId,
+) -> Option<BuildingId> {
+    let standing = world.tile(tile).and_then(|ground| {
+        ground.artificial().buildings().iter().copied().find(|&id| {
+            id != leaving && world.buildings().get(id).is_some_and(Building::is_outpost)
+        })
+    });
+    standing.or_else(|| {
+        openers(world, nation, tile)
+            .map(|(id, _)| id)
+            .filter(|&id| id != leaving)
+            .min()
+    })
+}
+
+/// The tiles an outpost holds for its nation: its own and those it opened, unless they were someone's
+/// already.
+fn held_by(world: &World, outpost: BuildingId, position: CubeCoords) -> Vec<CubeCoords> {
+    world
+        .tiles_within(position, OUTPOST_REACH)
+        .into_iter()
+        .filter_map(|index| world.tile_coords(index))
+        .filter(|&coords| {
+            world
+                .tile(coords)
+                .is_some_and(|tile| tile.artificial().held_by() == Some(outpost))
+        })
+        .collect()
+}
+
+/// Whether a building stands on land only this outpost opens: it cannot go before that building does.
+pub fn is_depended_on(world: &World, id: BuildingId, outpost: &Building) -> bool {
+    held_by(world, id, outpost.position())
+        .into_iter()
+        .filter(|&tile| tile != outpost.position())
+        .any(|tile| {
+            let built_on = world
+                .tile(tile)
+                .is_some_and(|ground| !ground.artificial().buildings().is_empty());
+            built_on && heir(world, outpost.owner(), tile, id).is_none()
+        })
+}
+
+/// Have an outpost hold a tile for its nation, if the tile is nobody's.
+fn claim(world: &mut WorldMut<'_>, nation: NationId, outpost: BuildingId, tile: CubeCoords) {
+    let free = world
+        .world()
+        .tile(tile)
+        .is_some_and(|ground| ground.artificial().owner().is_none());
+    if free && let Some(ground) = world.tile_mut(tile) {
+        ground.artificial_mut().set_owner(Some(nation));
+        ground.artificial_mut().set_held_by(Some(outpost));
+    }
+}
+
+/// Have an outpost just ordered hold the tile it goes up on.
+pub fn settle_in(world: &mut WorldMut<'_>, id: BuildingId) {
+    if let Some((nation, position)) = place_of(world.world(), id) {
+        claim(world, nation, id, position);
+    }
+}
+
+/// Have an outpost whose works just completed open the land next to it, if it does at its level.
+pub fn open_land(world: &mut WorldMut<'_>, id: BuildingId) {
+    let state = world.world();
+    let opens = state
+        .buildings()
+        .get(id)
+        .and_then(|building| level_of(state, building))
+        .is_some_and(|level| level.opens);
+    let Some((nation, position)) = place_of(state, id).filter(|_| opens) else {
+        return;
+    };
+    let around: Vec<CubeCoords> = state.shape().neighbors(position).collect();
+    for tile in around {
+        claim(world, nation, id, tile);
+    }
+}
+
+fn place_of(world: &World, id: BuildingId) -> Option<(NationId, CubeCoords)> {
+    let building = world.buildings().get(id)?;
+    Some((building.owner(), building.position()))
+}
+
+/// Let go of the land an outpost that was just removed held: another that covers a tile takes it over,
+/// and a tile nothing covers is free again.
+pub fn release_land(world: &mut WorldMut<'_>, id: BuildingId, removed: &Building) {
+    for tile in held_by(world.world(), id, removed.position()) {
+        let heir = heir(world.world(), removed.owner(), tile, id);
+        if let Some(ground) = world.tile_mut(tile) {
+            ground.artificial_mut().set_held_by(heir);
+            if heir.is_none() {
+                ground.artificial_mut().set_owner(None);
+            }
+        }
+    }
+}
+
+/// The tiles where a rival's fort at work stops `nation`: its own and those next to it.
+///
+/// As things stand, for an order or for supply. What a nation knows of it is `known_strongholds`.
+pub fn strongholds_against(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
+    guarded(world, nation, |building| at_work(world, building).copied())
+}
+
+/// The tiles where a nation has to expect a rival's fort to stop it: next to those standing on ground
+/// it explored. Whether one works is its owner's business, so it is taken to.
+pub fn known_strongholds(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
+    guarded(world, nation, |building| {
+        let index = world.tile_index(building.position())?;
+        let fog = world.fog_of(nation)?;
+        let known = fog.visibility(index as usize) != TileVisibility::Unexplored;
+        level_of(world, building).copied().filter(|_| known)
+    })
+}
+
+fn guarded(
+    world: &World,
+    nation: NationId,
+    seen_as: impl Fn(&Building) -> Option<OutpostLevel>,
+) -> BTreeSet<TileIndex> {
+    world
+        .buildings()
+        .iter()
+        .filter(|(_, building)| building.owner() != nation && building.is_outpost())
+        .filter(|(_, building)| seen_as(building).is_some_and(|level| level.stops_rivals))
+        .flat_map(|(_, building)| world.tiles_within(building.position(), OUTPOST_REACH))
+        .collect()
+}
+
+/// Why a nation cannot place an outpost on a tile; `None` when it can, its price aside.
+///
+/// Out of sight comes first: a refusal says nothing of what stands on a tile nobody watches.
+pub fn site_refusal(world: &World, nation: NationId, tile: CubeCoords) -> Option<&'static str> {
+    let Some((index, ground)) = world.tile_index(tile).zip(world.tile(tile)) else {
+        return Some("the tile is off the map");
+    };
+    let in_sight = world
+        .fog_of(nation)
+        .is_some_and(|fog| fog.visibility(index as usize) == TileVisibility::Visible);
+    if !in_sight {
+        return Some("the tile is out of sight");
+    }
+    let (natural, artificial) = (ground.natural(), ground.artificial());
+    if natural.terrain().is_water() {
+        return Some("an outpost cannot stand on water");
+    }
+    if artificial.owner().is_some_and(|owner| owner != nation) {
+        return Some("the tile is a rival's land");
+    }
+    if artificial.settlement().is_some() || !artificial.buildings().is_empty() {
+        return Some("the tile is already built on");
+    }
+    if artificial.district().is_some() {
+        return Some("a district is laid out on the tile");
+    }
+    let holds = natural
+        .deposits()
+        .iter()
+        .filter_map(|&deposit| world.deposits().get(deposit))
+        .any(|deposit| deposit.amount() > 0);
+    if holds {
+        return Some("a deposit lies under the tile");
+    }
+    let close = world.tiles_within(tile, OUTPOST_REACH);
+    let threatened = world.units().iter().any(|(_, unit)| {
+        unit.owner() != nation
+            && world
+                .tile_index(unit.position())
+                .is_some_and(|index| close.contains(&index))
+    });
+    if threatened {
+        return Some("a rival's unit is too close");
+    }
+    if !world.supplies(nation, tile) {
+        return Some("the tile is out of supply");
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        game::{
+            commands::{CommandRejection, GameCommand},
+            events::GameEvent,
+            session::GameSession,
+            state::{World, WorldMut},
+            turn::{StepBudget, TurnProgress},
+        },
+        hex_map::{
+            HexMap, HexMapStorage,
+            coordinates::{CubeCoords, OffsetCoords},
+            shape::RectangularHexMapShape,
+            terrain::TerrainKind,
+            tile::HexMapTile,
+        },
+        simulation::{
+            buildings::{Building, BuildingLevel, BuildingTemplate},
+            districts::District,
+            economy::{self, ConstructionCosts},
+            fog::TileVisibility,
+            ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
+            logistics,
+            military::{Unit, UnitTemplate},
+            movement,
+            nations::Nation,
+            resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+            settlements::{Settlement, SettlementLevel, SettlementLevels},
+            strength::Recovery,
+        },
+    };
+
+    use super::{OutpostLevel, OutpostRules, cut_off, owned_by};
+
+    const NODE: &str = "node";
+    const DEPOT: &str = "depot";
+    const FORT: &str = "fort";
+    const POST: &str = "post";
+    const MINE: &str = "mine";
+    const HUT: &str = "hut";
+
+    fn at(col: i16, row: i16) -> CubeCoords {
+        OffsetCoords::new(col, row).into()
+    }
+
+    fn named(id: &str) -> SimulationID {
+        SimulationID::new_abstract_id(id)
+    }
+
+    fn level(outpost: Option<OutpostLevel>, power: u16, made: u16) -> BuildingLevel {
+        BuildingLevel {
+            cost: [(Resource::Credits, 100)].into(),
+            turns: 1,
+            maintenance: [(Resource::Credits, 1), (Resource::Electricity, power)].into(),
+            production: [(Resource::Metals, made)].into(),
+            housing: 0,
+            outpost,
+            sprite: String::new(),
+        }
+    }
+
+    fn template(
+        id: &str,
+        deposit: Option<Resource>,
+        levels: Vec<BuildingLevel>,
+    ) -> BuildingTemplate {
+        BuildingTemplate::new(named(id), id.to_string(), deposit, levels)
+    }
+
+    /// 50 credits more for each one owned.
+    #[derive(Debug)]
+    struct Rising;
+
+    impl OutpostRules for Rising {
+        fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String> {
+            match u16::try_from(owned) {
+                Ok(owned) if owned < 5 => Ok([(Resource::Credits, 50 * owned)].into()),
+                _ => Err("five are plenty".to_string()),
+            }
+        }
+    }
+
+    /// Two nations at either end of a plain of 30 by 9, each on its settlement: the first's on (3, 4),
+    /// the second's on (26, 4). A settlement supplies 5 points around it, a depot 4.
+    ///
+    /// Each has a scout that sees 6 tiles, on its settlement: enough to place an outpost anywhere in
+    /// supply.
+    struct Field {
+        session: GameSession,
+        first: NationId,
+        second: NationId,
+        scout: UnitId,
+        rival: UnitId,
+    }
+
+    impl Field {
+        fn new() -> Self {
+            Self::on(|_, _| TerrainKind::Flat, &[])
+        }
+
+        fn on(terrain: impl Fn(i16, i16) -> TerrainKind, deposits: &[(i16, i16)]) -> Self {
+            let shape = RectangularHexMapShape::new(30, 9);
+            let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+            for coords in shape.coords() {
+                tiles.insert(coords, HexMapTile::from_properties(120));
+            }
+            let mut world = World::new(shape, HexMap::from_tiles(tiles));
+            let kinds: Vec<TerrainKind> = shape
+                .coords()
+                .map(|coords| {
+                    let offset = OffsetCoords::from(coords);
+                    terrain(offset.col(), offset.row())
+                })
+                .collect();
+            world.paint_terrain(&kinds);
+            for &(col, row) in deposits {
+                let mut stock = ResourceDataStorage::new();
+                stock.replenish(Resource::Metals, 1_000);
+                world.place_deposit(ResourceDeposit::new(
+                    named("deposit"),
+                    at(col, row),
+                    stock,
+                    1_000,
+                ));
+            }
+            let scout =
+                UnitTemplate::new(named("scout"), "scout".to_string(), 6, 6, 4, Recovery::All);
+            world.register_unit_template(UnitTemplate::new(
+                named("scout"),
+                "scout".to_string(),
+                6,
+                6,
+                4,
+                Recovery::All,
+            ));
+            let does = OutpostLevel::default();
+            for (id, power, levels) in [
+                (
+                    NODE,
+                    1,
+                    vec![OutpostLevel {
+                        opens: true,
+                        ..does
+                    }],
+                ),
+                (
+                    DEPOT,
+                    1,
+                    vec![
+                        OutpostLevel {
+                            supply: Some(4),
+                            ..does
+                        },
+                        OutpostLevel {
+                            supply: Some(7),
+                            ..does
+                        },
+                    ],
+                ),
+                (
+                    FORT,
+                    0,
+                    vec![OutpostLevel {
+                        stops_rivals: true,
+                        ..does
+                    }],
+                ),
+                (POST, 0, vec![OutpostLevel { sight: 5, ..does }]),
+            ] {
+                let levels = levels
+                    .into_iter()
+                    .map(|outpost| level(Some(outpost), power, 0))
+                    .collect();
+                world.register_building_template(template(id, None, levels));
+            }
+            world.register_building_template(template(
+                MINE,
+                Some(Resource::Metals),
+                vec![level(None, 0, 5)],
+            ));
+            world.register_building_template(template(HUT, None, vec![level(None, 0, 0)]));
+            world.set_outpost_rules(Box::new(Rising));
+            world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+                supply: Some(5),
+                ..SettlementLevel::default()
+            }]));
+
+            let mut changes = crate::game::journal::TurnChanges::new();
+            let [first, second] = [("first", 3), ("second", 26)].map(|(name, col)| {
+                let mut nation = Nation::new(named(name), name.to_string());
+                nation.set_power_supply(3);
+                nation.resources_mut().replenish(Resource::Credits, 5_000);
+                nation.resources_mut().replenish(Resource::Metals, 0);
+                let nation = world.register_nation(nation);
+                WorldMut::new(&mut world, &mut changes).insert_settlement(Settlement::found(
+                    name.to_string(),
+                    nation,
+                    at(col, 4),
+                ));
+                nation
+            });
+            let unit = world.place_unit(Unit::recruit(&scout, first, at(3, 4)));
+            let rival = world.place_unit(Unit::recruit(&scout, second, at(26, 4)));
+            Self {
+                session: GameSession::new(world, 7, first),
+                first,
+                second,
+                scout: unit,
+                rival,
+            }
+        }
+
+        fn world(&self) -> &World {
+            self.session.world()
+        }
+
+        fn order(&mut self, template: &str, col: i16, row: i16) -> Result<(), CommandRejection> {
+            self.session.submit(GameCommand::BuildOutpost {
+                template: named(template),
+                tile: at(col, row),
+            })
+        }
+
+        /// An order, and a turn for its works to complete.
+        fn build(&mut self, template: &str, col: i16, row: i16) -> BuildingId {
+            self.order(template, col, row)
+                .unwrap_or_else(|refusal| panic!("a {template} on ({col}, {row}): {refusal}"));
+            self.play_turn();
+            self.on_tile(col, row)
+        }
+
+        fn on_tile(&self, col: i16, row: i16) -> BuildingId {
+            self.world()
+                .tile(at(col, row))
+                .unwrap()
+                .artificial()
+                .buildings()[0]
+        }
+
+        /// Something of the rival's, or that an order would not do, written into the world as it is.
+        fn set_up<T>(&mut self, write: impl FnOnce(&mut WorldMut<'_>) -> T) -> T {
+            self.session.write(write)
+        }
+
+        /// A standing outpost of the rival's.
+        fn rival_outpost(&mut self, template: &str, col: i16, row: i16) -> BuildingId {
+            let owner = self.second;
+            self.set_up(|world| {
+                let id = world.insert_building(Building::order_outpost(
+                    named(template),
+                    owner,
+                    at(col, row),
+                    1,
+                ));
+                super::settle_in(world, id);
+                world.building_mut(id).unwrap().advance_works();
+                super::open_land(world, id);
+                id
+            })
+        }
+
+        fn play_turn(&mut self) -> Vec<GameEvent> {
+            self.session
+                .begin_turn()
+                .expect("nothing holds the turn back");
+            while !matches!(
+                self.session.step(StepBudget::default()),
+                TurnProgress::Done { .. }
+            ) {}
+            self.session.drain_events()
+        }
+
+        fn walk(&mut self, path: &[(i16, i16)]) -> Result<(), CommandRejection> {
+            self.session.submit(GameCommand::MoveUnit {
+                unit: self.scout,
+                path: path.iter().map(|&(col, row)| at(col, row)).collect(),
+            })
+        }
+
+        fn stands(&self, unit: UnitId) -> (CubeCoords, u8) {
+            let unit = self.world().units().get(unit).unwrap();
+            (unit.position(), unit.movement_left())
+        }
+
+        fn switch(&mut self, building: BuildingId, on: bool) {
+            self.session
+                .submit(GameCommand::SwitchBuildings {
+                    buildings: vec![building],
+                    on,
+                })
+                .expect("its own building");
+        }
+
+        fn owner(&self, col: i16, row: i16) -> Option<NationId> {
+            self.world()
+                .tile(at(col, row))
+                .unwrap()
+                .artificial()
+                .owner()
+        }
+
+        fn supplied(&self, col: i16, row: i16) -> bool {
+            self.world().supplies(self.first, at(col, row))
+        }
+
+        fn is_cut_off(&self, building: BuildingId) -> bool {
+            cut_off(self.world(), self.first).contains(&building)
+        }
+
+        fn held(&self, resource: Resource) -> u16 {
+            let nation = self.world().nations().get(self.first).unwrap();
+            nation.resources().quantity_of(resource)
+        }
+    }
+
+    fn refused(reason: &'static str) -> Result<(), CommandRejection> {
+        Err(CommandRejection::IllegalPlacement { reason })
+    }
+
+    #[test]
+    fn test_an_outpost_stands_on_an_empty_tile_in_sight_and_in_supply() {
+        let mut field = Field::on(
+            |col, row| match (col, row) {
+                (5, 3) => TerrainKind::ShallowWater,
+                _ => TerrainKind::Flat,
+            },
+            &[(4, 2)],
+        );
+        let (first, second) = (field.first, field.second);
+        field.set_up(|world| {
+            let settlement = world.world().settlements().ids().next().unwrap();
+            let district = world.tile_mut(at(2, 4)).unwrap().artificial_mut();
+            district.set_owner(Some(first));
+            district.set_district(Some(District::laid_out(settlement)));
+            let land = world.tile_mut(at(5, 6)).unwrap().artificial_mut();
+            land.set_owner(Some(second));
+        });
+
+        assert_eq!(
+            field.order(POST, 15, 4),
+            refused("the tile is out of sight")
+        );
+        assert_eq!(
+            field.order(POST, 5, 3),
+            refused("an outpost cannot stand on water")
+        );
+        assert_eq!(
+            field.order(POST, 5, 6),
+            refused("the tile is a rival's land")
+        );
+        assert_eq!(
+            field.order(POST, 3, 4),
+            refused("the tile is already built on")
+        );
+        assert_eq!(
+            field.order(POST, 2, 4),
+            refused("a district is laid out on the tile")
+        );
+        assert_eq!(
+            field.order(NODE, 4, 2),
+            refused("a deposit lies under the tile")
+        );
+        assert_eq!(
+            field.order(POST, 9, 4),
+            refused("the tile is out of supply")
+        );
+        assert_eq!(
+            field.order(HUT, 6, 4),
+            refused("only an outpost stands away from a settlement")
+        );
+        assert_eq!(
+            field.order("castle", 6, 4),
+            Err(CommandRejection::UnknownDefinition(named("castle")))
+        );
+        assert_eq!(
+            field.held(Resource::Credits),
+            5_000,
+            "a refusal costs nothing"
+        );
+
+        assert_eq!(field.order(POST, 6, 4), Ok(()));
+        assert_eq!(
+            field.order(POST, 6, 4),
+            refused("the tile is already built on")
+        );
+        assert_eq!(field.held(Resource::Credits), 4_900);
+        assert_eq!(
+            field.owner(6, 4),
+            Some(first),
+            "the tile it stands on is its nation's"
+        );
+        assert_eq!(field.owner(7, 4), None, "and no other");
+        let post = field.world().buildings().get(field.on_tile(6, 4)).unwrap();
+        assert_eq!((post.settlement(), post.level()), (None, 0));
+
+        let rival = field.rival;
+        field.set_up(|world| world.unit_mut(rival).unwrap().set_position(at(5, 1)));
+        assert_eq!(
+            field.order(POST, 5, 2),
+            refused("a rival's unit is too close")
+        );
+    }
+
+    #[test]
+    fn test_an_outpost_is_no_building_of_a_settlement() {
+        let mut field = Field::new();
+        assert_eq!(
+            field.session.submit(GameCommand::ConstructBuilding {
+                template: named(POST),
+                tile: at(3, 4),
+            }),
+            refused("an outpost belongs to no settlement")
+        );
+    }
+
+    #[test]
+    fn test_each_outpost_makes_the_next_one_dearer_until_the_rules_say_no_more() {
+        let mut field = Field::new();
+        for (built, col) in (0u16..5).zip(1..) {
+            let before = field.held(Resource::Credits);
+            field.order(POST, col, 2).expect("room for five");
+            assert_eq!(before - field.held(Resource::Credits), 100 + 50 * built);
+        }
+        assert_eq!(owned_by(field.world(), field.first), 5);
+        assert_eq!(owned_by(field.world(), field.second), 0);
+        assert_eq!(
+            field.order(POST, 6, 2),
+            Err(CommandRejection::OutpostRefused(
+                "five are plenty".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn test_an_extraction_node_opens_the_free_land_next_to_it_to_extractors_alone() {
+        let mut field = Field::on(|_, _| TerrainKind::Flat, &[(8, 4)]);
+        let (first, second) = (field.first, field.second);
+        field.set_up(|world| {
+            let land = world.tile_mut(at(6, 4)).unwrap().artificial_mut();
+            land.set_owner(Some(second));
+        });
+        let construct = |field: &mut Field, template, col, row| {
+            field.session.submit(GameCommand::ConstructBuilding {
+                template: named(template),
+                tile: at(col, row),
+            })
+        };
+
+        field.order(NODE, 7, 4).expect("in supply");
+        assert_eq!(
+            construct(&mut field, MINE, 8, 4),
+            refused("the tile is not the nation's land"),
+            "it opens nothing before it stands"
+        );
+        field.play_turn();
+        assert_eq!(field.owner(8, 4), Some(first));
+        assert_eq!(
+            field.owner(6, 4),
+            Some(second),
+            "what is a rival's stays so"
+        );
+        assert_eq!(
+            construct(&mut field, HUT, 7, 3),
+            Err(CommandRejection::NoDistrict)
+        );
+        construct(&mut field, MINE, 8, 4).expect("its deposit is on the nation's land now");
+        let mine = field.on_tile(8, 4);
+        assert_eq!(
+            field.world().buildings().get(mine).unwrap().settlement(),
+            field.world().settlements().ids().next(),
+            "it belongs to the nearest settlement"
+        );
+
+        field.play_turn();
+        field.play_turn();
+        assert_eq!(
+            field.held(Resource::Metals),
+            5,
+            "built, then a turn of work"
+        );
+    }
+
+    #[test]
+    fn test_land_a_mine_stands_on_is_not_given_up_unless_another_node_covers_it() {
+        let mut field = Field::on(|_, _| TerrainKind::Flat, &[(7, 4)]);
+        let first = field.first;
+        let node = field.build(NODE, 6, 4);
+        field
+            .session
+            .submit(GameCommand::ConstructBuilding {
+                template: named(MINE),
+                tile: at(7, 4),
+            })
+            .expect("land the node opened");
+        let demolish = |field: &mut Field, building| {
+            field
+                .session
+                .submit(GameCommand::DemolishBuilding { building })
+        };
+        assert_eq!(
+            demolish(&mut field, node),
+            Err(CommandRejection::LandBuiltOn)
+        );
+
+        // a second one the mine is next to as well: the first can go
+        let other = field.build(NODE, 8, 4);
+        demolish(&mut field, node).expect("nothing depends on it any longer");
+        assert_eq!(field.owner(7, 4), Some(first), "the other took it over");
+        assert_eq!(field.owner(5, 4), None, "free again");
+        assert_eq!(field.owner(6, 4), None, "and so is the tile it stood on");
+        assert_eq!(
+            demolish(&mut field, other),
+            Err(CommandRejection::LandBuiltOn)
+        );
+
+        let mine = field.on_tile(7, 4);
+        demolish(&mut field, mine).expect("a mine holds nothing");
+        demolish(&mut field, other).expect("nor does anything stand on its land");
+        assert_eq!(field.owner(7, 4), None);
+    }
+
+    #[test]
+    fn test_a_settlement_takes_over_the_land_an_outpost_held() {
+        let mut field = Field::new();
+        let first = field.first;
+        let node = field.build(NODE, 6, 4);
+        field.walk(&[(4, 4), (5, 4)]).expect("a step from it");
+        let founder = field.scout;
+        field
+            .session
+            .submit(GameCommand::FoundSettlement {
+                founder,
+                name: "Next door".to_string(),
+            })
+            .expect("the nation's own land");
+        field
+            .session
+            .submit(GameCommand::DemolishBuilding { building: node })
+            .expect("nothing stands on its land");
+        assert_eq!(field.owner(6, 4), Some(first), "the settlement's ring");
+        assert_eq!(field.owner(7, 4), None, "not in it");
+    }
+
+    #[test]
+    fn test_no_settlement_is_founded_on_top_of_an_outpost() {
+        let mut field = Field::new();
+        field.build(POST, 6, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4)])
+            .expect("a unit may stand on it");
+        let founder = field.scout;
+        assert_eq!(
+            field.session.submit(GameCommand::FoundSettlement {
+                founder,
+                name: "On top".to_string(),
+            }),
+            refused("the tile is already built on")
+        );
+    }
+
+    #[test]
+    fn test_nodes_carry_supply_on_and_losing_the_first_cuts_off_the_rest_a_turn_later() {
+        let mut field = Field::new();
+        assert!(!field.supplied(11, 4));
+        let near = field.build(DEPOT, 8, 4);
+        assert!(field.supplied(12, 4), "4 points past it");
+        assert!(!field.supplied(13, 4));
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4)])
+            .unwrap();
+        let far = field.build(DEPOT, 12, 4);
+        assert!(field.supplied(16, 4), "and on from the next");
+
+        field.switch(near, false);
+        assert!(
+            !field.is_cut_off(far),
+            "this turn is played on what was worked out"
+        );
+        let told = field.play_turn();
+        assert!(!field.supplied(12, 4) && !field.supplied(16, 4));
+        assert!(field.is_cut_off(far));
+        assert!(!field.is_cut_off(near), "it is off, not out of supply");
+        assert!(told.contains(&GameEvent::OutpostCutOff {
+            nation: field.first,
+            building: far
+        }));
+
+        let told = field.play_turn();
+        assert!(
+            !told.iter().any(|event| matches!(
+                event,
+                GameEvent::OutpostCutOff { .. } | GameEvent::BuildingHalted { .. }
+            )),
+            "told once"
+        );
+        field.switch(near, true);
+        let told = field.play_turn();
+        assert!(
+            field.supplied(16, 4) && !field.is_cut_off(far),
+            "all of it at once"
+        );
+        assert!(told.contains(&GameEvent::OutpostResupplied {
+            nation: field.first,
+            building: far
+        }));
+    }
+
+    #[test]
+    fn test_a_node_without_electricity_carries_nothing_on() {
+        let mut field = Field::new();
+        let depot = field.build(DEPOT, 8, 4);
+        field.play_turn();
+        assert!(field.supplied(12, 4));
+        let first = field.first;
+        field.set_up(|world| world.nation_mut(first).unwrap().set_power_supply(0));
+        assert!(
+            field.session.begin_turn().is_err(),
+            "the player is asked first"
+        );
+        // left on by an AI, it halts
+        field
+            .session
+            .set_controller(first, crate::game::ai::stub_ai_for(7, first));
+        field.play_turn();
+        assert!(!field.supplied(12, 4));
+        assert!(!field.is_cut_off(depot), "supply still reaches it");
+
+        field.set_up(|world| world.nation_mut(first).unwrap().set_power_supply(3));
+        field.play_turn();
+        assert!(field.supplied(12, 4), "back with the light");
+    }
+
+    #[test]
+    fn test_what_is_cut_off_costs_nothing_makes_nothing_and_its_works_wait() {
+        let mut field = Field::on(|_, _| TerrainKind::Flat, &[(12, 4)]);
+        let depot = field.build(DEPOT, 8, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4)])
+            .unwrap();
+        let node = field.build(NODE, 11, 4);
+        field
+            .session
+            .submit(GameCommand::ConstructBuilding {
+                template: named(MINE),
+                tile: at(12, 4),
+            })
+            .unwrap();
+        field.play_turn();
+        let mine = field.on_tile(12, 4);
+        field.play_turn();
+        assert_eq!(field.held(Resource::Metals), 5);
+
+        // the turn supply is lost, an outpost further on is still being built
+        field.order(POST, 11, 3).expect("in supply");
+        field.switch(depot, false);
+        field.play_turn();
+        let metals = field.held(Resource::Metals);
+        field.order(POST, 11, 5).expect_err("out of supply");
+        let post = field.on_tile(11, 3);
+        assert_eq!(field.world().buildings().get(post).unwrap().level(), 1);
+        for building in [node, mine, post] {
+            assert!(field.is_cut_off(building), "{building}");
+        }
+
+        let credits = field.held(Resource::Credits);
+        let expected = economy::forecast(field.world(), field.first);
+        assert_eq!(expected.cut_off, [node, mine, post]);
+        assert_eq!(expected.stocks[&Resource::Credits].spent, 0);
+        assert_eq!(expected.grid.demand, 0);
+        field.play_turn();
+        assert_eq!(field.held(Resource::Credits), credits);
+        assert_eq!(field.held(Resource::Metals), metals);
+
+        field.switch(depot, true);
+        field.play_turn();
+        assert_eq!(
+            field.held(Resource::Metals),
+            metals,
+            "back from the next turn on"
+        );
+        field.play_turn();
+        assert_eq!(field.held(Resource::Metals), metals + 5);
+    }
+
+    #[test]
+    fn test_works_out_of_supply_wait_for_it() {
+        let mut field = Field::new();
+        let depot = field.build(DEPOT, 8, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4)])
+            .unwrap();
+        field.switch(depot, false);
+        field.play_turn();
+        let first = field.first;
+        let post = field.set_up(|world| {
+            world.insert_building(Building::order_outpost(named(POST), first, at(11, 4), 2))
+        });
+        let left = |field: &Field| {
+            let building = field.world().buildings().get(post).unwrap();
+            building.works().map(|works| works.turns_left())
+        };
+        field.play_turn();
+        assert_eq!(left(&field), Some(2), "nothing gets there to build it with");
+        field.switch(depot, true);
+        field.play_turn();
+        field.play_turn();
+        assert_eq!(left(&field), Some(1));
+    }
+
+    #[test]
+    fn test_mines_stop_with_the_node_that_opened_their_land_however_it_stopped() {
+        let mut field = Field::on(|_, _| TerrainKind::Flat, &[(7, 4)]);
+        let node = field.build(NODE, 6, 4);
+        field
+            .session
+            .submit(GameCommand::ConstructBuilding {
+                template: named(MINE),
+                tile: at(7, 4),
+            })
+            .unwrap();
+        field.play_turn();
+        let mine = field.on_tile(7, 4);
+        assert!(!field.is_cut_off(mine));
+        field.switch(node, false);
+        assert!(field.is_cut_off(mine), "switched off");
+        assert!(!field.is_cut_off(node), "which is not being cut off");
+        field.switch(node, true);
+        let other = field.build(NODE, 8, 4);
+        field.switch(node, false);
+        assert!(
+            !field.is_cut_off(mine),
+            "the other node still opens its land"
+        );
+        field.switch(other, false);
+        assert!(field.is_cut_off(mine));
+    }
+
+    #[test]
+    fn test_the_turn_does_as_its_forecast_said_when_a_node_goes_dark_on_the_way() {
+        let mut field = Field::on(|_, _| TerrainKind::Flat, &[(7, 4)]);
+        field.build(NODE, 6, 4);
+        field
+            .session
+            .submit(GameCommand::ConstructBuilding {
+                template: named(MINE),
+                tile: at(7, 4),
+            })
+            .unwrap();
+        field.play_turn();
+        let first = field.first;
+        field
+            .session
+            .set_controller(first, crate::game::ai::stub_ai_for(7, first));
+        field.set_up(|world| world.nation_mut(first).unwrap().set_power_supply(0));
+        for turn in 0..3 {
+            let forecast = economy::forecast(field.world(), first);
+            let expected = [Resource::Credits, Resource::Metals].map(|resource| {
+                let change = forecast.stocks[&resource];
+                field.held(resource) + change.gained - change.spent
+            });
+            field.play_turn();
+            assert_eq!(
+                [Resource::Credits, Resource::Metals].map(|resource| field.held(resource)),
+                expected,
+                "turn {turn}"
+            );
+        }
+        assert_eq!(
+            field.held(Resource::Metals),
+            5,
+            "the mine stopped a turn after the node"
+        );
+    }
+
+    #[test]
+    fn test_an_observation_post_sees_far_once_built_and_little_when_it_stops() {
+        let mut field = Field::new();
+        let first = field.first;
+        // nobody else watching
+        field.build(POST, 7, 4);
+        let scout = field.scout;
+        field.set_up(|world| world.remove_unit(scout));
+        let sees = |field: &Field, col, row| {
+            let index = field.world().tile_index(at(col, row)).unwrap();
+            let fog = field.world().fog_of(first).unwrap();
+            fog.visibility(index as usize) == TileVisibility::Visible
+        };
+        field.play_turn();
+        assert!(sees(&field, 12, 4) && !sees(&field, 13, 4));
+        let post = field.on_tile(7, 4);
+        field.switch(post, false);
+        assert!(sees(&field, 8, 4), "always what is next to it");
+        assert!(!sees(&field, 9, 4));
+    }
+
+    #[test]
+    fn test_a_unit_stops_next_to_a_rivals_fort_and_not_next_to_its_own() {
+        let mut field = Field::new();
+        field.build(FORT, 5, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4)])
+            .expect("its own fort");
+        assert_eq!(field.stands(field.scout), (at(7, 4), 2));
+
+        let mut field = Field::new();
+        let fort = field.rival_outpost(FORT, 24, 4);
+        let scout = field.scout;
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(20, 4)));
+        field.play_turn();
+        // out of supply for a turn, not slowed down yet
+        assert!(
+            super::at_work(field.world(), field.world().buildings().get(fort).unwrap()).is_some()
+        );
+
+        let preview = movement::reachable(field.world(), field.first, scout).unwrap();
+        let index = |field: &Field, col, row| field.world().tile_index(at(col, row)).unwrap();
+        let beside = index(&field, 23, 4);
+        assert_eq!(
+            preview.path_to(beside).unwrap().len(),
+            3,
+            "the fort is in sight: the preview goes up to it"
+        );
+        assert_eq!(
+            preview.costs[preview.tiles.binary_search(&beside).unwrap()],
+            6,
+            "for all its points"
+        );
+        assert_eq!(
+            preview.path_to(index(&field, 24, 4)),
+            None,
+            "and no further"
+        );
+
+        field.walk(&[(21, 4), (22, 4), (23, 4)]).unwrap();
+        assert_eq!(field.stands(scout), (at(23, 4), 0));
+        assert_eq!(
+            field.walk(&[(24, 4)]),
+            Err(CommandRejection::IllegalMove {
+                reason: "not enough movement points left"
+            })
+        );
+    }
+
+    #[test]
+    fn test_an_order_past_an_unknown_fort_is_taken_and_ends_next_to_it() {
+        let mut field = Field::new();
+        let scout = field.scout;
+        field.set_up(|world| {
+            // a short-sighted unit, that sees only what is next to it
+            world.unit_mut(scout).unwrap().set_position(at(20, 4));
+        });
+        field.rival_outpost(FORT, 24, 4);
+        field.play_turn();
+        let first = field.first;
+        // forget the ground around it: nobody has ever been there
+        field.set_up(|world| {
+            *world.fog_mut(first).unwrap() = crate::simulation::fog::NationFog::with_len(30 * 9);
+        });
+        let known = super::known_strongholds(field.world(), first);
+        assert!(known.is_empty(), "the preview has nothing to tell it by");
+
+        field.session.drain_events();
+        field
+            .walk(&[(21, 4), (22, 4), (23, 4), (24, 4), (25, 4)])
+            .expect("a refusal would tell of a fort nobody has seen");
+        assert_eq!(field.stands(scout), (at(23, 4), 0));
+        let told = field.session.drain_events();
+        assert!(told.iter().any(|event| matches!(
+            event,
+            GameEvent::Log { message, .. } if message.contains("fort")
+        )));
+    }
+
+    #[test]
+    fn test_a_fort_that_is_off_stops_nobody_and_its_rival_is_not_told() {
+        let mut field = Field::new();
+        let scout = field.scout;
+        let fort = field.rival_outpost(FORT, 24, 4);
+        field.set_up(|world| {
+            world.unit_mut(scout).unwrap().set_position(at(20, 4));
+            world.building_mut(fort).unwrap().switch(false);
+        });
+        field.play_turn();
+        let preview = movement::reachable(field.world(), field.first, scout).unwrap();
+        let past = field.world().tile_index(at(24, 4)).unwrap();
+        assert_eq!(
+            preview.path_to(past),
+            None,
+            "for all it knows, the fort works"
+        );
+        field
+            .walk(&[(21, 4), (22, 4), (23, 4), (24, 4)])
+            .expect("nothing stops it");
+        assert_eq!(field.stands(scout), (at(24, 4), 2));
+    }
+
+    #[test]
+    fn test_a_rivals_fort_stops_supply_next_to_it() {
+        // a corridor one tile wide between the two
+        let mut field = Field::on(
+            |_, row| match row {
+                4 => TerrainKind::Flat,
+                _ => TerrainKind::ShallowWater,
+            },
+            &[],
+        );
+        assert!(field.supplied(8, 4));
+        // supplied from its own side by a depot, for want of a road there
+        let owner = field.second;
+        for col in [22, 18, 14, 10] {
+            field.rival_outpost(DEPOT, col, 4);
+        }
+        field.set_up(|world| world.nation_mut(owner).unwrap().set_power_supply(9));
+        field.rival_outpost(FORT, 7, 4);
+        for _ in 0..2 {
+            field.play_turn();
+        }
+        assert!(field.supplied(5, 4));
+        for col in 6..=8 {
+            assert!(!field.supplied(col, 4), "({col}, 4)");
+        }
+    }
+
+    #[test]
+    fn test_what_a_node_would_supply_is_what_it_does_once_built() {
+        // hills past it, so that not all of it is as far
+        let mut field = Field::on(
+            |col, _| match col {
+                10..=11 => TerrainKind::Hills,
+                _ => TerrainKind::Flat,
+            },
+            &[],
+        );
+        let site = field.world().tile_index(at(8, 4)).unwrap();
+        let known = |field: &Field, index: u32| {
+            let fog = field.world().fog_of(field.first).unwrap();
+            fog.visibility(index as usize) != TileVisibility::Unexplored
+        };
+        let supply = |field: &Field| -> Vec<u32> {
+            let area = field.world().supply_of(field.first).unwrap();
+            (0..30 * 9)
+                .filter(|&index| area.contains(index as usize))
+                .collect()
+        };
+        let before = supply(&field);
+        let brought = logistics::supply_brought(field.world(), field.first, site, 4);
+        assert!(!brought.is_empty());
+        assert!(brought.iter().all(|&index| known(&field, index)));
+
+        let explored: Vec<u32> = (0..30 * 9).filter(|&index| known(&field, index)).collect();
+        field.build(DEPOT, 8, 4);
+        let gained: Vec<u32> = supply(&field)
+            .into_iter()
+            .filter(|index| !before.contains(index) && explored.contains(index))
+            .collect();
+        assert_eq!(brought, gained);
+        // now that it stands, one more there would bring nothing
+        let again = logistics::supply_brought(field.world(), field.first, site, 4);
+        assert!(again.iter().all(|&index| !explored.contains(&index)));
+    }
+
+    #[test]
+    fn test_the_supply_a_node_would_bring_gives_no_unseen_unit_away() {
+        // a corridor one tile wide: whatever stands in it stops supply
+        let mut field = Field::on(
+            |_, row| match row {
+                4 => TerrainKind::Flat,
+                _ => TerrainKind::ShallowWater,
+            },
+            &[],
+        );
+        let (scout, rival) = (field.scout, field.rival);
+        let brought = |field: &Field| {
+            let site = field.world().tile_index(at(8, 4)).unwrap();
+            logistics::supply_brought(field.world(), field.first, site, 4).len()
+        };
+        // it explores the corridor, then leaves
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(8, 4)));
+        field.play_turn();
+        assert_eq!(brought(&field), 4);
+        field.set_up(|world| {
+            world.unit_mut(scout).unwrap().set_position(at(3, 4));
+            world.unit_mut(rival).unwrap().set_position(at(11, 4));
+        });
+        field.play_turn();
+        assert_eq!(brought(&field), 4, "nobody watches it");
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(7, 4)));
+        field.play_turn();
+        assert_eq!(brought(&field), 2, "in sight, it is in the way");
+    }
+
+    #[test]
+    fn test_the_turns_a_unit_goes_without_supply_are_told_to_its_owner_alone() {
+        let mut field = Field::new();
+        let scout = field.scout;
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(15, 4)));
+        field.play_turn();
+        field.play_turn();
+        let turns_shown = |field: &Field, viewer: NationId| {
+            let snapshot = field.session.snapshot(viewer);
+            let index = snapshot
+                .unit_ids
+                .iter()
+                .position(|&id| id == scout.raw())
+                .expect("in sight");
+            snapshot.unit_turns_unsupplied[index]
+        };
+        assert_eq!(turns_shown(&field, field.first), 2);
+        // seen whole by a rival standing next to it, but for that
+        let rival = field.rival;
+        field.set_up(|world| world.unit_mut(rival).unwrap().set_position(at(17, 4)));
+        field.play_turn();
+        assert_eq!(turns_shown(&field, field.first), 3);
+        assert_eq!(turns_shown(&field, field.second), 0);
+    }
+
+    #[test]
+    fn test_a_nations_outposts_and_what_is_cut_off_are_shown_to_it_alone() {
+        let mut field = Field::new();
+        let near = field.build(DEPOT, 8, 4);
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4), (9, 4)])
+            .unwrap();
+        let far = field.build(POST, 12, 4);
+        field.switch(near, false);
+        field.play_turn();
+        let shown = |field: &Field, viewer: NationId| {
+            let meta = field.session.snapshot(viewer).meta;
+            let of = |nation: NationId| {
+                let nation = meta.nations.iter().find(|meta| meta.id == nation.raw());
+                nation.unwrap().outposts.clone()
+            };
+            (of(field.first), of(field.second))
+        };
+        let (own, rivals) = shown(&field, field.first);
+        let own = own.expect("its own outposts");
+        assert_eq!(own.surcharge, Ok([(Resource::Credits, 100)].into()));
+        assert_eq!(own.cut_off, [far.raw()]);
+        let ids: Vec<u32> = own.buildings.iter().map(|building| building.id).collect();
+        assert_eq!(ids, [near.raw(), far.raw()]);
+        assert!(
+            own.buildings
+                .iter()
+                .all(|building| building.changes.is_empty()),
+            "one is off, the other cut off"
+        );
+        assert_eq!(rivals, None);
+        assert_eq!(shown(&field, field.second).0, None);
+    }
+
+    #[test]
+    fn test_a_game_with_outposts_replays_the_same() {
+        let play = || {
+            let mut field = Field::on(|_, _| TerrainKind::Flat, &[(8, 3)]);
+            let depot = field.build(DEPOT, 8, 4);
+            field.build(NODE, 9, 3);
+            field
+                .session
+                .submit(GameCommand::ConstructBuilding {
+                    template: named(MINE),
+                    tile: at(8, 3),
+                })
+                .unwrap();
+            field
+                .session
+                .submit(GameCommand::UpgradeBuilding { building: depot })
+                .unwrap();
+            for _ in 0..4 {
+                field.play_turn();
+            }
+            (
+                format!("{:?}", field.session.snapshot(field.first)),
+                field.session.command_log().to_vec(),
+            )
+        };
+        assert_eq!(play(), play());
+    }
+
+    #[test]
+    fn test_a_rivals_outpost_is_not_taken_down() {
+        let mut field = Field::new();
+        let theirs = field.rival_outpost(POST, 24, 4);
+        assert_eq!(
+            field
+                .session
+                .submit(GameCommand::DemolishBuilding { building: theirs }),
+            Err(CommandRejection::NotYours(EntityRef::Building(theirs)))
+        );
+    }
+}

@@ -6,7 +6,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::{BinaryHeap, HashSet},
+    collections::{BTreeSet, BinaryHeap, HashSet},
 };
 
 use crate::{
@@ -15,6 +15,7 @@ use crate::{
     simulation::{
         fog::TileVisibility,
         ids::{NationId, UnitId},
+        outposts,
     },
 };
 
@@ -65,13 +66,49 @@ impl StepRefusal {
     }
 }
 
-/// The tiles some unit stands on, leaving out `except` - the unit about to move, whose own tile is
-/// no obstacle to itself.
-pub fn occupied_tiles(world: &World, except: Option<UnitId>) -> HashSet<TileIndex> {
+/// What stands in a unit's way, besides the ground.
+#[derive(Clone, Debug, Default)]
+pub struct Obstacles {
+    /// The tiles some other unit stands on: they are not entered.
+    occupied: HashSet<TileIndex>,
+    /// The tiles where a rival's fort stops it: they are entered, and it goes no further this turn.
+    strongholds: BTreeSet<TileIndex>,
+}
+
+impl Obstacles {
+    /// As things stand: what the unit's orders are judged by.
+    pub fn facing(world: &World, unit: UnitId) -> Self {
+        let owner = world.units().get(unit).map(|unit| unit.owner());
+        Self {
+            occupied: occupied_tiles(world, unit),
+            strongholds: owner.map_or_else(BTreeSet::new, |owner| {
+                outposts::strongholds_against(world, owner)
+            }),
+        }
+    }
+
+    /// As its nation knows them: a fort on ground it never explored is not in, and any other is, for
+    /// whether a rival's fort works is not its to know.
+    fn known(world: &World, viewer: NationId, unit: UnitId) -> Self {
+        Self {
+            occupied: occupied_tiles(world, unit),
+            strongholds: outposts::known_strongholds(world, viewer),
+        }
+    }
+
+    /// Whether a unit entering a tile has to stop there for the turn.
+    pub fn stop(&self, tile: TileIndex) -> bool {
+        self.strongholds.contains(&tile)
+    }
+}
+
+/// The tiles some unit stands on, leaving out `except`: the unit about to move, whose own tile is no
+/// obstacle to itself.
+fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
     world
         .units()
         .iter()
-        .filter(|(id, _)| Some(*id) != except)
+        .filter(|(id, _)| *id != except)
         .filter_map(|(_, unit)| world.tile_index(unit.position()))
         .collect()
 }
@@ -80,10 +117,11 @@ pub fn occupied_tiles(world: &World, except: Option<UnitId>) -> HashSet<TileInde
 /// taken. The wrapped coordinates of the tile entered come with the cost.
 ///
 /// A step needs at least one point and costs the ground's entry cost, capped by what is left: a
-/// unit can always finish on the hill it reached rather than stand one point short of it.
+/// unit can always finish on the hill it reached rather than stand one point short of it. Next to a
+/// rival's fort, it costs all of them.
 pub fn step_cost(
     world: &World,
-    occupied: &HashSet<TileIndex>,
+    obstacles: &Obstacles,
     from: CubeCoords,
     to: CubeCoords,
     left: u8,
@@ -108,8 +146,11 @@ pub fn step_cost(
     if cost == IMPASSABLE {
         return Err(StepRefusal::Impassable);
     }
-    if occupied.contains(&index) {
+    if obstacles.occupied.contains(&index) {
         return Err(StepRefusal::Occupied);
+    }
+    if obstacles.stop(index) {
+        return Ok((left, to));
     }
     Ok((cost.min(left), to))
 }
@@ -159,7 +200,7 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
             .fog_of(viewer)
             .is_some_and(|fog| fog.visibility(index as usize) != TileVisibility::Unexplored)
     };
-    let occupied = occupied_tiles(world, Some(unit));
+    let obstacles = Obstacles::known(world, viewer, unit);
 
     // Dijkstra over a budget this small is a handful of relaxations: no need for a decrease-key
     let mut best: Vec<Option<(u8, TileIndex)>> = vec![None; world.tiles_count()];
@@ -174,7 +215,8 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
             continue;
         };
         for neighbor in world.shape().neighbors(coords) {
-            let Ok((cost, entered)) = step_cost(world, &occupied, coords, neighbor, budget - spent)
+            let Ok((cost, entered)) =
+                step_cost(world, &obstacles, coords, neighbor, budget - spent)
             else {
                 continue;
             };

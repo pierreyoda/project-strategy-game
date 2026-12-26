@@ -4,8 +4,9 @@ import { RESOURCES, type Resource } from "../resources";
 import { BuildingState, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
 import { gridOf } from "./grid";
 import { type Inhabited, inhabitedOf } from "./people";
-import { type TileView, buildingName, neighborsOf, tileViewOf } from "./tileDetails";
-import type { WorldState } from "./worldState";
+import { cutOffOf } from "./outposts";
+import { type TileView, buildingName, tileViewOf } from "./tileDetails";
+import { type WorldState, neighborsOf } from "./worldState";
 
 /** One of a settlement's seven tiles. */
 export type RingTile = TileView & {
@@ -21,7 +22,7 @@ export type BalanceRow = {
   /** Where a building stands: a settlement often has several of a kind. */
   at: OffsetCoords | null;
   /** Why a building changes nothing, or no more than its electricity. */
-  note: "being built" | "switched off" | "without electricity" | null;
+  note: "being built" | "switched off" | "cut off" | "without electricity" | null;
   changes: ResourceChanges;
 };
 
@@ -71,6 +72,7 @@ const balanceRowsOf = (
   { people, own, buildings }: Pick<SettlementHoldings, "people" | "own" | "buildings">,
 ): BalanceRow[] => {
   const { short } = gridOf(world.meta, world.meta.viewer);
+  const cutOff = cutOffOf(world.meta);
   const noteOf = (id: number): BalanceRow["note"] => {
     const state = world.buildings.get(id)?.state ?? 0;
     if ((state & BuildingState.UnderConstruction) !== 0) {
@@ -78,6 +80,9 @@ const balanceRowsOf = (
     }
     if ((state & BuildingState.SwitchedOff) !== 0) {
       return "switched off";
+    }
+    if (cutOff.has(id)) {
+      return "cut off";
     }
     return short.includes(id) ? "without electricity" : null;
   };

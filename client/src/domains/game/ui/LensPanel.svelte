@@ -11,12 +11,22 @@
   const LENS_ICONS: Record<LensKind, IconName> = {
     resources: "deposits",
     political: "territory",
+    supply: "supply",
   };
 
   const LENS_HINTS: Record<LensKind, string> = {
     resources: "Every deposit you know of, by resource and richness. Settlements and units are muted.",
     political: "Who holds which tiles, and how far each nation's influence reaches.",
+    supply: "How far your supply reaches, what carries it, and what is cut off.",
   };
+
+  /** What the supply lens draws, as its legend names it: see `WorldOverlayRenderer`. */
+  const SUPPLY_LEGEND = [
+    { name: "In supply", swatch: "bg-success/40" },
+    { name: "Settlement or logistics node", swatch: "border-2 border-success" },
+    { name: "Cut off", swatch: "border-2 border-danger bg-danger/40" },
+    { name: "Unit out of supply", swatch: "border-2 border-warning" },
+  ];
 </script>
 
 <script lang="ts">
@@ -91,6 +101,15 @@
           {#if nation.id === viewer}
             <span class="ml-auto font-display text-2xs tracking-wider text-fg-muted uppercase">You</span>
           {/if}
+        </li>
+      {/each}
+    </ul>
+  {:else if lens.kind === "supply"}
+    <ul class="mt-2 flex max-w-56 flex-col gap-1 border-t border-line pt-2 text-sm" aria-label="What is shown">
+      {#each SUPPLY_LEGEND as { name, swatch } (name)}
+        <li class="flex items-center gap-2 px-1">
+          <span class={["size-3 shrink-0 rounded-xs", swatch]}></span>
+          {name}
         </li>
       {/each}
     </ul>

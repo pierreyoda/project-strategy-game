@@ -22,8 +22,12 @@
   import type { PixiContext } from "../../../shared/pixi";
   import type { ReachableData } from "../session/protocol";
   import { type Lens, NO_LENS, filteredDeposits } from "../state/lens";
+  import type { SupplyMark } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
   import WorldOverlayRenderer from "./WorldOverlayRenderer.svelte";
+
+  /** One list for every lens but the supply one's, for the overlay not to be drawn again for a new empty one. */
+  const NO_MARKS: readonly SupplyMark[] = [];
 
   type GameViewProps = {
     map: HexMapData;
@@ -81,6 +85,10 @@
     previewPath?: readonly number[] | null;
     /** The nation being played, whose colour the reach takes. */
     viewer?: number | null;
+    /** The tiles a logistics node about to be ordered would bring into supply, as the simulation answered. */
+    supplyPreview?: Uint32Array | null;
+    /** What the supply lens marks: what supply comes from, and what goes without. */
+    supplyMarks?: readonly SupplyMark[];
     /**
      * Row-major index of a tile to frame the camera on, whenever it changes. A new game starts with
      * almost nothing explored, so the whole map is not a useful first view.
@@ -88,7 +96,8 @@
     focusTile?: number | null;
     /**
      * How the map is looked at. Any lens greys the ground; the resource lens also dims what stands on
-     * it, stills its smoke and draws the deposits as chips, the political lens draws who holds what.
+     * it, stills its smoke and draws the deposits as chips, the political lens draws who holds what, the
+     * supply lens how far the viewer's supply reaches.
      */
     lens?: Lens;
     /** A piece of the ground to picture for a panel, painted again whenever the world changes. */
@@ -117,6 +126,8 @@
     reach = null,
     previewPath = null,
     viewer = null,
+    supplyPreview = null,
+    supplyMarks = [],
     focusTile = null,
     lens = NO_LENS,
     picture = null,
@@ -125,6 +136,7 @@
 
   const muted = $derived(lens.kind !== "none");
   const resourceLens = $derived(lens.kind === "resources");
+  const overlayShown = $derived(lens.kind === "political" ? "territory" : lens.kind === "supply" ? "supply" : null);
 
   /** A hex is 64 world units tall. */
   const layout = createHexLayout(32);
@@ -342,7 +354,9 @@
         {reach}
         {previewPath}
         {viewer}
-        political={lens.kind === "political"}
+        {supplyPreview}
+        supplyMarks={lens.kind === "supply" ? supplyMarks : NO_MARKS}
+        shown={overlayShown}
       />
     {/if}
     {#if lens.kind === "resources"}

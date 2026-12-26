@@ -1,6 +1,6 @@
 import { TerrainKind } from "../../../map/terrain";
 import { nationColor } from "../../nations";
-import { TileVisibility } from "../../session/protocol";
+import { type OutpostLevelMeta, TileVisibility } from "../../session/protocol";
 import type { SlotFigures, SlotOption, TileBuilding, TileDetails, TileNation } from "../../state/tileDetails";
 
 /** Tiles for the stories, as the UI kit's Tile inspector board draws them. */
@@ -20,11 +20,12 @@ export const HILLS: TileDetails = {
   sphere: YOU,
   settlement: null,
   ground: null,
-  supplyNode: true,
+  supplied: true,
   infrastructure: true,
   hasDeposit: true,
   district: null,
   districtOffer: null,
+  outpostSite: null,
   building: {
     id: 0,
     template: "mine",
@@ -36,6 +37,8 @@ export const HILLS: TileDetails = {
     state: 0,
     turnsLeft: 0,
     turnsTotal: 0,
+    outpost: false,
+    cutOff: false,
   },
   movementCost: 2,
   defense: 0.25,
@@ -55,11 +58,12 @@ export const SPARSE: TileDetails = {
   sphere: YOU,
   settlement: null,
   ground: null,
-  supplyNode: false,
+  supplied: false,
   infrastructure: false,
   hasDeposit: false,
   district: null,
   districtOffer: null,
+  outpostSite: null,
   building: null,
 };
 
@@ -89,13 +93,17 @@ export const building = (
   state: 0,
   turnsLeft: 0,
   turnsTotal: 0,
+  outpost: false,
+  cutOff: false,
   ...overrides,
 });
 
-const option = (
-  type: string,
-  figures: Pick<SlotOption, "cost" | "turns" | "output" | "upkeep" | "housing" | "grid" | "favoured">,
-): SlotOption => ({ template: type, type, sprite: `${type}_1`, ...figures });
+const option = (type: string, figures: Omit<SlotOption, "template" | "type" | "sprite">): SlotOption => ({
+  template: type,
+  type,
+  sprite: `${type}_1`,
+  ...figures,
+});
 
 export const MINE_OPTION = option("mine", {
   cost: { credits: 200, metals: 100 },
@@ -155,6 +163,69 @@ export const DISTRICT_OPTIONS: SlotOption[] = [
     grid: { from: 2, to: 1 },
   }),
 ];
+
+const does = (overrides: Partial<OutpostLevelMeta>): OutpostLevelMeta => ({
+  supply: null,
+  sight: 2,
+  opensLand: false,
+  stopsRivals: false,
+  ...overrides,
+});
+
+/** What empty ground in supply takes, as in the default scenario, for a nation with an outpost already. */
+export const OUTPOST_OPTIONS: SlotOption[] = [
+  option("extraction_node", {
+    cost: { credits: 250, metals: 120 },
+    turns: 3,
+    upkeep: { credits: 2 },
+    grid: { from: 2, to: 1 },
+    outpost: does({ opensLand: true }),
+  }),
+  option("logistics_node", {
+    cost: { credits: 300, metals: 140 },
+    turns: 3,
+    upkeep: { credits: 3 },
+    grid: { from: 2, to: 1 },
+    outpost: does({ supply: 5 }),
+  }),
+  option("observation_post", {
+    cost: { credits: 150, metals: 60 },
+    turns: 2,
+    upkeep: { credits: 1 },
+    outpost: does({ sight: 5 }),
+  }),
+  option("fort", {
+    cost: { credits: 350, metals: 220 },
+    turns: 4,
+    upkeep: { credits: 3 },
+    outpost: does({ stopsRivals: true, sight: 3 }),
+  }),
+];
+
+/** A level 1 logistics node's. */
+export const NODE_FIGURES: SlotFigures = {
+  output: {},
+  upkeep: { credits: 3 },
+  power: -1,
+  outpost: does({ supply: 5 }),
+  switched: { from: 2, to: 3 },
+  upgrade: {
+    cost: { credits: 400, metals: 200 },
+    turns: 4,
+    output: {},
+    upkeep: { credits: 5 },
+    power: -2,
+    outpost: does({ supply: 8 }),
+    grid: { from: 2, to: 1 },
+  },
+};
+
+/** Likewise, cut off: no order changes anything to the electricity. */
+export const CUT_OFF_NODE_FIGURES: SlotFigures = {
+  ...NODE_FIGURES,
+  switched: undefined,
+  upgrade: NODE_FIGURES.upgrade && { ...NODE_FIGURES.upgrade, grid: undefined },
+};
 
 export const DISTRICT_TERMS = { settlement: 0, cost: { credits: 150, metals: 60 }, turns: 2, housing: 500 };
 

@@ -45,6 +45,14 @@ pub const DISTRICT: Hook = Hook {
     signature: "district(settlement)",
 };
 
+/// What a nation's next outpost costs on top of its template's price. Optional: without it, the price
+/// does not rise.
+pub const OUTPOST: Hook = Hook {
+    name: "outpost",
+    params: 1,
+    signature: "outpost(nation)",
+};
+
 /// What a script is for, which decides the hooks it has to declare.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ScriptKind {
@@ -55,7 +63,8 @@ pub enum ScriptKind {
     /// Says what a new game starts with: the templates, through the `scenario` handle its top level
     /// is run with, then who lives in each slot and what they start with, through
     /// `fn nation(slot)` and `fn starting_units(slot)`. Its rules for the rest of the game go in
-    /// optional hooks: what a district costs, through `fn district(settlement)`.
+    /// optional hooks: what a district costs, through `fn district(settlement)`, and how the price of
+    /// outposts rises, through `fn outpost(nation)`.
     Scenario,
 }
 

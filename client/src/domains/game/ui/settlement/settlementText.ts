@@ -11,7 +11,9 @@ export const tileLabel = ({ details, slot, figures }: Pick<TileView, "details" |
     case "settlement":
       return slot.settlement.name;
     case "built":
-      return `${slot.building.name}, level ${slot.building.level}${figures.short ? ", without electricity" : ""}`;
+      return `${slot.building.name}, level ${slot.building.level}${
+        slot.building.cutOff ? ", cut off" : figures.short ? ", without electricity" : ""
+      }`;
     case "construction":
       return `${slot.building.name}, being built, ${turns(slot.turnsLeft)} left`;
     case "laying":
@@ -20,6 +22,8 @@ export const tileLabel = ({ details, slot, figures }: Pick<TileView, "details" |
       return details.district ? "Free district" : `${depositName(details)}, nothing built`;
     case "land":
       return `${details.terrainName}, no district yet`;
+    case "open":
+      return `${details.terrainName}, room for an outpost`;
     case "foreign":
       return `${slot.building ? slot.building.name : details.terrainName}, of ${slot.owner.name}`;
     case "none":

@@ -1,6 +1,6 @@
 //! What buildings cost and make, and the turn that settles it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     game::{
@@ -13,6 +13,7 @@ use crate::{
 use super::{
     buildings::{BuildingProduction, HaltCause},
     ids::{BuildingId, DepositId, NationId, SettlementId},
+    outposts,
     people::rules::{Lot, Need, Outlook, Surplus},
     power::{self, Consumer, Grid, Ledger},
     resources::{
@@ -141,7 +142,8 @@ fn settlements_of(world: &World, nation: NationId) -> Vec<SettlementId> {
 
 /// One turn of a nation's buildings, in `power::settling_order`: each one that works pays its
 /// maintenance, draws its electricity and makes its production, then its works advance a turn. Its
-/// settlements draw theirs on the way.
+/// settlements draw theirs on the way. One that is cut off does none of it, its works included (see
+/// `outposts::cut_off`, read before any of it runs).
 ///
 /// Working first is what makes an upgrading building keep its level until the upgrade is done: the
 /// turn its works complete, it was already settled at the level it had. The order is fixed so that
@@ -150,11 +152,14 @@ fn settlements_of(world: &World, nation: NationId) -> Vec<SettlementId> {
 pub fn run_buildings(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
     let base = world.world().nations().get(nation);
     let mut ledger = Ledger::new(base.map_or(0, |nation| nation.power_supply()));
+    let cut_off = outposts::cut_off(world.world(), nation);
     for consumer in power::settling_order(world.world(), nation) {
         match consumer {
             Consumer::Building(building) => {
-                operate(world, nation, building, &mut ledger, events);
-                advance_works(world, nation, building, events);
+                operate(world, nation, building, &cut_off, &mut ledger, events);
+                if !cut_off.contains(&building) {
+                    advance_works(world, nation, building, events);
+                }
             }
             Consumer::Settlement(settlement) => {
                 light(world, nation, settlement, &mut ledger, events);
@@ -242,6 +247,19 @@ pub struct NationForecast {
     pub shares: Vec<Share>,
     /// What becomes of the people of each of its settlements, in ID order.
     pub people: Vec<Outlook>,
+    /// Its buildings that are cut off, those still being built included, in ID order.
+    pub cut_off: Vec<BuildingId>,
+}
+
+impl NationForecast {
+    /// What a settlement or a building has to do with it: nothing for one without a share.
+    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i32> {
+        self.shares
+            .iter()
+            .find(|share| share.consumer == consumer)
+            .map(|share| share.changes.clone())
+            .unwrap_or_default()
+    }
 }
 
 /// What one building or settlement changes of its nation's next turn.
@@ -249,7 +267,7 @@ pub struct NationForecast {
 pub struct Share {
     pub consumer: Consumer,
     /// What it makes less what it takes, by resource, without those it leaves as they were: nothing
-    /// for a building that is off or halts. A settlement's are its people's: their taxes, and what
+    /// for a building that is off, cut off or halts. A settlement's are its people's: their taxes, and what
     /// they eat and drink when there is enough of it. Its electricity is there too, what it asks for
     /// being counted served or not, as in `Grid::demand`.
     pub changes: BTreeMap<Resource, i32>,
@@ -321,6 +339,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         households.insert(id, (household, missing, housing));
     }
 
+    let cut_off = outposts::cut_off(world, nation);
     let mut shares = Vec::new();
     for consumer in power::settling_order(world, nation) {
         let mut share = Share::of(consumer);
@@ -345,12 +364,12 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                 continue;
             }
         };
-        let Some(shift) = shift_of(world, id) else {
+        let Some(shift) = shift_of(world, id, &cut_off) else {
             continue;
         };
         match shift.judge(&stockpile, &mut ledger) {
             Verdict::Works => {}
-            Verdict::Off | Verdict::Halts(HaltCause::Unpaid) => {
+            Verdict::Off | Verdict::CutOff | Verdict::Halts(HaltCause::Unpaid) => {
                 shares.push(share);
                 continue;
             }
@@ -368,7 +387,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         if let Some((.., housing)) = world
             .buildings()
             .get(id)
-            .and_then(|building| households.get_mut(&building.settlement()))
+            .and_then(|building| households.get_mut(&building.settlement()?))
         {
             *housing = housing.saturating_add(shift.housing);
         }
@@ -442,6 +461,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         grid,
         shares,
         people,
+        cut_off: cut_off.into_iter().collect(),
     }
 }
 
@@ -458,6 +478,8 @@ struct Shift {
     /// The resource it extracts, and the deposit of it on its tile.
     extracted: Option<(Resource, Option<DepositId>)>,
     switched_off: bool,
+    /// Out of supply, or on land that is: see `outposts::cut_off`.
+    cut_off: bool,
     halt: Option<HaltCause>,
 }
 
@@ -466,6 +488,8 @@ enum Verdict {
     Works,
     /// Switched off by its owner.
     Off,
+    /// It wants for nothing until supply is back: like one switched off, it is not halted.
+    CutOff,
     Halts(HaltCause),
 }
 
@@ -479,6 +503,9 @@ impl Shift {
         if self.switched_off {
             return Verdict::Off;
         }
+        if self.cut_off {
+            return Verdict::CutOff;
+        }
         if shortfall(stockpile, &self.maintenance).is_some() {
             return Verdict::Halts(HaltCause::Unpaid);
         }
@@ -490,7 +517,7 @@ impl Shift {
     }
 }
 
-fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
+fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Option<Shift> {
     let building = state.buildings().get(id)?;
     // still being built: nothing to pay, nothing to make
     if !building.is_operating() {
@@ -524,6 +551,7 @@ fn shift_of(state: &World, id: BuildingId) -> Option<Shift> {
         housing: level.housing,
         extracted,
         switched_off: building.switched_off(),
+        cut_off: cut_off.contains(&id),
         halt: building.halt(),
     })
 }
@@ -554,10 +582,11 @@ fn operate(
     world: &mut WorldMut<'_>,
     nation: NationId,
     id: BuildingId,
+    cut_off: &BTreeSet<BuildingId>,
     ledger: &mut Ledger,
     events: &mut EventBuffer,
 ) {
-    let Some(shift) = shift_of(world.world(), id) else {
+    let Some(shift) = shift_of(world.world(), id, cut_off) else {
         return;
     };
     let Some(payer) = world.world().nations().get(nation) else {
@@ -569,7 +598,7 @@ fn operate(
     let verdict = shift.judge(payer.resources(), ledger);
     let halt = match verdict {
         Verdict::Halts(cause) => Some(cause),
-        Verdict::Works | Verdict::Off => None,
+        Verdict::Works | Verdict::Off | Verdict::CutOff => None,
     };
     if halt != shift.halt {
         if let Some(building) = world.building_mut(id) {
@@ -705,5 +734,6 @@ fn advance_works(
             building: id,
             level: building.level(),
         });
+        outposts::open_land(world, id);
     }
 }

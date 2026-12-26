@@ -1,6 +1,6 @@
 <script lang="ts">
   import { type Resource, type ResourceStock, type StoredResource, netIncome } from "../../resources";
-  import type { GridMeta } from "../../session/protocol";
+  import type { GridMeta, ResourceChanges } from "../../session/protocol";
   import GridBreakdown from "../grid/GridBreakdown.svelte";
   import FigureBreakdown from "./FigureBreakdown.svelte";
 
@@ -9,10 +9,13 @@
     stocks: Record<StoredResource, ResourceStock>;
     /** What stands for a stock of electricity, which has none. */
     grid: GridMeta;
+    /** What the nation's outposts change of the turn, on a line of its own. */
+    outposts?: ResourceChanges;
   };
-  const { resource, stocks, grid }: ResourceBreakdownProps = $props();
+  const { resource, stocks, grid, outposts = {} }: ResourceBreakdownProps = $props();
 
   const stock = $derived(resource === "electricity" ? null : stocks[resource]);
+  const ofOutposts = $derived(outposts[resource] ?? 0);
   const net = $derived(stock ? netIncome(stock) : 0);
   /** Turns before the stock runs out at this pace, `0` when it already has. */
   const turnsLeft = $derived(stock && net < 0 ? Math.ceil(stock.quantity / -net) : null);
@@ -23,8 +26,9 @@
 {#if stock}
   <FigureBreakdown
     rows={[
-      { label: "Produced", change: stock.income },
-      { label: "Consumed", change: -stock.depletion },
+      { label: "Produced", change: stock.income - Math.max(ofOutposts, 0) },
+      { label: "Consumed", change: -stock.depletion - Math.min(ofOutposts, 0) },
+      ...(ofOutposts === 0 ? [] : [{ label: "Outposts", change: ofOutposts }]),
     ]}
     total={{ label: "Per turn", change: net }}
     note={turnsLeft === null
@@ -36,5 +40,5 @@
         }}
   />
 {:else}
-  <GridBreakdown {grid} />
+  <GridBreakdown {grid} {outposts} />
 {/if}

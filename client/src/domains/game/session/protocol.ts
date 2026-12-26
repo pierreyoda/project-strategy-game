@@ -48,6 +48,8 @@ export type GameCommand =
   | { type: "foundSettlement"; founder: number; name: string }
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
+  /** On a free land tile in sight and in supply, whoever's but a rival's. */
+  | { type: "buildOutpost"; template: string; tile: OffsetCoordsWire }
   /** The building's next level, one at a time. */
   | { type: "upgradeBuilding"; building: number }
   /** At once and for free, with nothing back: the district under it stays. */
@@ -77,6 +79,8 @@ export type CommandRejection = {
     | "tooFewPeople"
     | "noDistrict"
     | "districtRefused"
+    | "outpostRefused"
+    | "landBuiltOn"
     | "notImplemented";
   message: string;
 };
@@ -101,12 +105,15 @@ export type GameEvent =
    * The building events name the nation they are about: how its buildings fare is its own to know,
    * like `BuildingHalted` and the rest of them in the `core` crate.
    */
-  | { type: "constructionStarted"; nation: number; building: number; settlement: number }
+  /** `settlement` is null for an outpost, which belongs to none. */
+  | { type: "constructionStarted"; nation: number; building: number; settlement: number | null }
   | { type: "upgradeStarted"; nation: number; building: number; level: number }
   /** Its works completed: it works at `level` from the next turn on. */
   | { type: "buildingCompleted"; nation: number; building: number; level: number }
   /** It stopped for want of its maintenance or of electricity; told the turn it stops, once. */
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
+  | { type: "outpostCutOff"; nation: number; building: number }
+  | { type: "outpostResupplied"; nation: number; building: number }
   | { type: "buildingDemolished"; nation: number; building: number }
   /** The works to raise it to `stage` were ordered. */
   | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
@@ -161,7 +168,8 @@ export type TileVisibility = (typeof TileVisibility)[keyof typeof TileVisibility
 export const TileFlags = {
   Settlement: 1 << 0,
   Building: 1 << 1,
-  SupplyNode: 1 << 2,
+  /** In supply of the viewer's own nation. */
+  Supplied: 1 << 2,
   Infrastructure: 1 << 3,
   Deposit: 1 << 4,
   /** A district is laid out on it, or is being: see `DistrictWorks`. */
@@ -206,7 +214,26 @@ export type NationMeta = {
   grid: GridMeta | null;
   /** What each of its settlements' next district asks. Only ever filled for the viewer, likewise. */
   districtOffers: DistrictOffer[];
+  /** Its outposts, and what one more asks. Only ever there for the viewer, likewise. */
+  outposts: OutpostsMeta | null;
 };
+
+/** What a nation has out of its settlements, like `OutpostsWire` in the `wasm_bridge` crate. */
+export type OutpostsMeta = {
+  /**
+   * What the next one costs on top of its template's price, by the scenario's rules, or the reason it cannot
+   * have one more - always one of the two.
+   */
+  surcharge: ResourceAmounts | null;
+  refusal: string | null;
+  /** Those still being built included. */
+  buildings: BuildingShare[];
+  /** Those out of supply, and the buildings on land they opened that stop with them. */
+  cutOff: number[];
+};
+
+/** A building's part in its nation's next turn, like `BuildingShareWire` in the `wasm_bridge` crate. */
+export type BuildingShare = { id: number; changes: ResourceChanges };
 
 /**
  * What a nation's electricity comes to next turn, like `GridWire` in the `wasm_bridge` crate: forecast by
@@ -267,7 +294,7 @@ export type SettlementHoldings = {
   /** What it takes itself, its people and its buildings aside. */
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
-  buildings: { id: number; changes: ResourceChanges }[];
+  buildings: BuildingShare[];
 };
 
 /** A level of a settlement's, like `SettlementLevelWire` in the `wasm_bridge` crate: the scenario's figures. */
@@ -338,6 +365,20 @@ export type BuildingLevelMeta = {
   production: ResourceAmounts;
   /** The people it houses, while it works. */
   housing: number;
+  /** What an outpost does at this level, while it works; null for any other building. */
+  outpost: OutpostLevelMeta | null;
+};
+
+/** What an outpost does, like `OutpostLevelWire` in the `wasm_bridge` crate. */
+export type OutpostLevelMeta = {
+  /** How far it carries supply on, in movement points. */
+  supply: number | null;
+  /** How far it watches around itself. */
+  sight: number;
+  /** Whether it opens the land next to it to extractors. */
+  opensLand: boolean;
+  /** Whether it stops the units and the supply of rivals next to it. */
+  stopsRivals: boolean;
 };
 
 export type BuildingTemplateMeta = {
@@ -375,6 +416,8 @@ export type UnitsBuffers = {
   kinds: Uint8Array;
   /** Movement points left this turn. */
   movementLeft: Uint8Array;
+  /** The turns each has gone without supply, 0 for a rival's. */
+  turnsUnsupplied: Uint8Array;
 };
 
 /** A unit whose template is unknown, like `projection::UNKNOWN_UNIT_KIND` in the `core` crate. */
@@ -530,6 +573,8 @@ export type GameSessionRequest =
   | { type: "project"; id: number; viewer: number; since: number }
   /** Where the viewer's unit can get to this turn. */
   | { type: "reachable"; id: number; viewer: number; unit: number }
+  /** What a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
+  | { type: "supplyBrought"; id: number; viewer: number; tile: number; range: number }
   /** Stop the turn being resolved, between two steps. Never by terminating the worker. */
   | { type: "cancelTurn" };
 
@@ -547,4 +592,6 @@ export type GameSessionResponse =
   | { type: "projection"; id: number; projection: WorldProjection }
   /** `null` for a unit the viewer does not own. */
   | { type: "reachable"; id: number; reach: ReachableData | null }
+  /** Row-major indices, ascending: explored tiles only, for as much as the viewer knows. */
+  | { type: "supplyBrought"; id: number; tiles: Uint32Array }
   | { type: "error"; id: number | null; message: string };

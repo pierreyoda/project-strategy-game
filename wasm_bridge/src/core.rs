@@ -26,6 +26,7 @@ use asterra_core::{
         buildings::BuildingTemplate,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
+        logistics,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         people::rules::PeopleRules,
@@ -39,7 +40,9 @@ use asterra_procgen::{
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
-use asterra_scripting::{NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules};
+use asterra_scripting::{
+    NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules, ScriptedOutpostRules,
+};
 
 use crate::wire::{
     CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, TurnRefusalWire,
@@ -246,6 +249,14 @@ impl GameSession {
             UnitId::from_index(unit as usize),
         )
         .map(|inner| ReachableView { inner })
+    }
+
+    /// The tiles a node on `tile` carrying supply `range` points on would bring into supply for
+    /// `viewer`, as far as it knows. See `simulation::logistics::supply_brought`.
+    #[wasm_bindgen(js_name = supplyBrought)]
+    pub fn supply_brought(&self, viewer: u16, tile: u32, range: u8) -> Vec<u32> {
+        let viewer = NationId::from_index(viewer as usize);
+        logistics::supply_brought(self.inner.world(), viewer, tile, range)
     }
 
     /// Everything the viewer can see, from scratch.
@@ -463,6 +474,12 @@ impl WorldSnapshotView {
     #[wasm_bindgen(getter, js_name = unitMovementLeft)]
     pub fn unit_movement_left(&self) -> Vec<u8> {
         self.inner.unit_movement_left.clone()
+    }
+
+    /// The turns each has gone without supply; zero for a rival's.
+    #[wasm_bindgen(getter, js_name = unitTurnsUnsupplied)]
+    pub fn unit_turns_unsupplied(&self) -> Vec<u8> {
+        self.inner.unit_turns_unsupplied.clone()
     }
 
     #[wasm_bindgen(getter, js_name = settlementIds)]
@@ -718,6 +735,12 @@ impl WorldDeltaView {
         self.inner.unit_movement_left.clone()
     }
 
+    /// The turns each has gone without supply; zero for a rival's.
+    #[wasm_bindgen(getter, js_name = unitTurnsUnsupplied)]
+    pub fn unit_turns_unsupplied(&self) -> Vec<u8> {
+        self.inner.unit_turns_unsupplied.clone()
+    }
+
     /// Units the client must drop: destroyed, or simply no longer in sight.
     #[wasm_bindgen(getter, js_name = unitsRemoved)]
     pub fn units_removed(&self) -> Vec<u32> {
@@ -888,6 +911,8 @@ struct StartingContent {
     building_templates: Vec<BuildingTemplate>,
     /// What a district costs; none, and the game has no districts.
     district_rules: Option<ScriptedDistrictRules>,
+    /// How the price of outposts rises; none, and it does not.
+    outpost_rules: Option<ScriptedOutpostRules>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -907,6 +932,7 @@ impl StartingContent {
             unit_templates: scenario.unit_templates().collect(),
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
+            outpost_rules: scenario.outpost_rules(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             nations: (0..nations as usize)
@@ -927,6 +953,9 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     }
     if let Some(rules) = content.district_rules {
         world.set_district_rules(Box::new(rules));
+    }
+    if let Some(rules) = content.outpost_rules {
+        world.set_outpost_rules(Box::new(rules));
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
@@ -1042,8 +1071,12 @@ fn to_js_error(error: serde_json::Error) -> JsError {
 #[cfg(test)]
 mod tests {
     use asterra_core::{
-        game::session::LoggedCommand, hex_map::vegetation::Vegetation,
-        simulation::fog::TileVisibility,
+        game::session::LoggedCommand,
+        hex_map::vegetation::Vegetation,
+        simulation::{
+            fog::TileVisibility,
+            ids::{EntityIndex, NationId},
+        },
     };
 
     use super::{GameSession, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION};
@@ -1345,6 +1378,118 @@ mod tests {
             }])
         );
         assert_eq!(meta["nations"][1]["districtOffers"], serde_json::json!([]));
+    }
+
+    /// The offsets of a land tile 2 away from a nation's capital, and its row-major index: in sight and
+    /// in supply from the start, and on no settlement's land.
+    fn beyond_the_capital(session: &GameSession, viewer: u16) -> (serde_json::Value, u32) {
+        use asterra_core::{hex_map::coordinates::OffsetCoords, simulation::outposts};
+
+        let nation = NationId::from_index(viewer as usize);
+        let world = session.inner.world();
+        let capital = world.nations().get(nation).unwrap().capital().unwrap();
+        let seat = world.settlements().get(capital).unwrap().position();
+        let site = world
+            .tiles_within(seat, 2)
+            .into_iter()
+            .filter_map(|index| world.tile_coords(index))
+            .find(|&coords| {
+                world.shape().distance(seat, coords) == 2
+                    && outposts::site_refusal(world, nation, coords).is_none()
+            })
+            .expect("some free land by the capital");
+        let offset = OffsetCoords::from(site);
+        (
+            serde_json::json!({ "col": offset.col(), "row": offset.row() }),
+            world.tile_index(site).unwrap(),
+        )
+    }
+
+    #[test]
+    fn test_the_client_builds_an_outpost_and_is_told_what_the_next_one_costs() {
+        let mut session = start_game();
+        let outposts = |session: &GameSession, viewer: u16| -> Vec<serde_json::Value> {
+            let meta: serde_json::Value =
+                serde_json::from_str(&session.snapshot(viewer).meta()).unwrap();
+            let nations = meta["nations"].as_array().unwrap();
+            nations
+                .iter()
+                .map(|nation| nation["outposts"].clone())
+                .collect()
+        };
+        assert_eq!(
+            outposts(&session, 0),
+            [
+                serde_json::json!({
+                    "surcharge": { "credits": 0, "metals": 0 }, "refusal": null,
+                    "buildings": [], "cutOff": [],
+                }),
+                serde_json::Value::Null,
+            ]
+        );
+
+        let (tile, index) = beyond_the_capital(&session, 0);
+        order(
+            &mut session,
+            serde_json::json!({ "type": "buildOutpost", "template": "fort", "tile": tile }),
+        );
+        let snapshot = session.snapshot(0);
+        assert!(snapshot.building_tiles().contains(&index));
+        let own = outposts(&session, 0).swap_remove(0);
+        assert_eq!(
+            own["surcharge"],
+            serde_json::json!({ "credits": 50, "metals": 20 })
+        );
+        assert_eq!(own["buildings"].as_array().unwrap().len(), 1);
+        // and its rival is told nothing of it
+        let shown = outposts(&session, 1);
+        assert!(shown[0].is_null());
+        assert_eq!(shown[1]["buildings"], serde_json::json!([]));
+
+        // the same tile again is a refusal, not an error
+        let again = serde_json::json!({ "type": "buildOutpost", "template": "fort", "tile": tile });
+        let refusal = session.submit(&again.to_string()).ok().flatten();
+        assert!(refusal.is_some_and(|refusal| refusal.contains("illegalPlacement")));
+    }
+
+    #[test]
+    fn test_a_viewer_is_shown_its_own_supply_and_never_a_rivals() {
+        use asterra_core::game::projection::tile_flags;
+
+        let session = start_game();
+        for viewer in [0, 1] {
+            let snapshot = session.snapshot(viewer);
+            let world = session.inner.world();
+            let area = world.supply_of(NationId::from_index(viewer as usize));
+            let area = area.expect("the nation's supply");
+            let mut supplied = 0;
+            for (index, flags) in snapshot.tile_flags().into_iter().enumerate() {
+                let shown = flags & tile_flags::SUPPLIED != 0;
+                let explored = snapshot.visibility()[index] != TileVisibility::Unexplored as u8;
+                assert_eq!(shown, explored && area.contains(index), "tile {index}");
+                supplied += usize::from(shown);
+            }
+            assert!(supplied > 0);
+        }
+    }
+
+    #[test]
+    fn test_the_supply_a_node_would_bring_is_told_of_explored_ground_alone() {
+        let session = start_game();
+        let (_, tile) = beyond_the_capital(&session, 0);
+        let brought = session.supply_brought(0, tile, 5);
+        let snapshot = session.snapshot(0);
+        let world = session.inner.world();
+        for &index in &brought {
+            assert_ne!(
+                snapshot.visibility()[index as usize],
+                TileVisibility::Unexplored as u8
+            );
+            let coords = world.tile_coords(index).unwrap();
+            assert!(!world.supplies(NationId::from_index(0), coords));
+        }
+        // nothing for a tile off the map
+        assert!(session.supply_brought(0, u32::MAX, 5).is_empty());
     }
 
     /// A game where each nation has 2 electricity a turn, its capital draws 1, and a lamp, free and

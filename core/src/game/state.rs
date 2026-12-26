@@ -26,15 +26,17 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate},
         districts::{DISTRICT_DISTANCE, District, DistrictRules, DistrictSite, DistrictTerms},
-        fog::{FogOfWar, NationFog},
+        economy::ConstructionCosts,
+        fog::{FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
-            NationId, PopulationGroupId, SettlementId, SimulationID, SupplyNodeId, UnitId,
+            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
         },
         infrastructure::Infrastructure,
-        logistics::SupplyNode,
+        logistics::SupplyMap,
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
+        outposts::{self, OutpostRules},
         people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
         resources::{ResourceDeposit, ResourceQuantity},
         settlements::{Settlement, SettlementLevels},
@@ -61,7 +63,6 @@ pub struct World {
     hq_units: EntityStore<HqUnitId, HqUnit>,
     buildings: EntityStore<BuildingId, Building>,
     infrastructure: EntityStore<InfrastructureId, Infrastructure>,
-    supply_nodes: EntityStore<SupplyNodeId, SupplyNode>,
     leaders: EntityStore<LeaderId, Leader>,
     population_groups: EntityStore<PopulationGroupId, PopulationGroup>,
     deposits: EntityStore<DepositId, ResourceDeposit>,
@@ -73,11 +74,15 @@ pub struct World {
     /// Behaviour rather than data, unlike the rest of the world: a save will have to set it up
     /// again from its scenario, like the templates.
     district_rules: Option<Box<dyn DistrictRules>>,
+    /// The scenario's rule for how the price of outposts rises; none, and it does not. Behaviour,
+    /// likewise.
+    outpost_rules: Option<Box<dyn OutpostRules>>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
     people_rules: PeopleRules,
     fog: FogOfWar,
+    supply: SupplyMap,
     /// How the world was generated; empty when it was not.
     genesis: WorldGenesis,
 }
@@ -99,16 +104,17 @@ impl World {
             hq_units: EntityStore::new(),
             buildings: EntityStore::new(),
             infrastructure: EntityStore::new(),
-            supply_nodes: EntityStore::new(),
             leaders: EntityStore::new(),
             population_groups: EntityStore::new(),
             deposits: EntityStore::new(),
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
             district_rules: None,
+            outpost_rules: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             fog: FogOfWar::new(shape.tiles_count()),
+            supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
         }
     }
@@ -253,10 +259,6 @@ impl World {
         &self.infrastructure
     }
 
-    pub fn supply_nodes(&self) -> &EntityStore<SupplyNodeId, SupplyNode> {
-        &self.supply_nodes
-    }
-
     pub fn leaders(&self) -> &EntityStore<LeaderId, Leader> {
         &self.leaders
     }
@@ -333,6 +335,15 @@ impl World {
         Ok(terms)
     }
 
+    /// What a nation's next outpost costs on top of its template's price, by the scenario's rules - or
+    /// why it cannot have one more.
+    pub fn outpost_surcharge(&self, nation: NationId) -> Result<ConstructionCosts, String> {
+        match &self.outpost_rules {
+            Some(rules) => rules.surcharge(outposts::owned_by(self, nation)),
+            None => Ok(ConstructionCosts::new()),
+        }
+    }
+
     /// The scenario's table of what each level of a settlement takes and gives.
     pub fn settlement_levels(&self) -> &SettlementLevels {
         &self.settlement_levels
@@ -387,6 +398,19 @@ impl World {
         self.fog.of(nation)
     }
 
+    /// The tiles a nation supplies, as of the last logistics phase.
+    pub fn supply_of(&self, nation: NationId) -> Option<&TileBitSet> {
+        self.supply.of(nation)
+    }
+
+    /// Whether a tile is in supply of a nation, likewise.
+    pub fn supplies(&self, nation: NationId, coords: CubeCoords) -> bool {
+        self.tile_index(coords).is_some_and(|index| {
+            self.supply_of(nation)
+                .is_some_and(|area| area.contains(index as usize))
+        })
+    }
+
     /// Write the terrain of every tile, row-major like the projection's buffers, as `procgen`
     /// classified it. Done when the world is set up, before anything has a version to catch up from,
     /// so this does not go through the mutation gate. Panics on a slice of the wrong length: a map
@@ -438,6 +462,11 @@ impl World {
         self.district_rules = Some(rules);
     }
 
+    /// Set the scenario's rule for how the price of outposts rises. See `register_unit_template`.
+    pub fn set_outpost_rules(&mut self, rules: Box<dyn OutpostRules>) {
+        self.outpost_rules = Some(rules);
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -453,6 +482,7 @@ impl World {
     pub fn register_nation(&mut self, nation: Nation) -> NationId {
         let id = self.nations.insert(nation);
         self.fog.register(id);
+        self.supply.register(id);
         id
     }
 
@@ -564,6 +594,8 @@ impl<'a> WorldMut<'a> {
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
+            // a settlement's land from now on, whatever becomes of the outpost that held it
+            tile.artificial_mut().set_held_by(None);
         }
         if let Some(nation) = self.nation_mut(owner) {
             nation.add_settlement(id);
@@ -600,12 +632,15 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    /// Take a building off the map: its tile is free again.
+    /// Take a building off the map: its tile is free again, and so is the land an outpost held.
     pub fn remove_building(&mut self, id: BuildingId) -> Option<Building> {
         let building = self.world.buildings.remove(id)?;
         self.changes.mark_removed(EntityRef::Building(id));
         if let Some(tile) = self.tile_mut(building.position()) {
             tile.artificial_mut().remove_building(id);
+        }
+        if building.is_outpost() {
+            outposts::release_land(self, id, &building);
         }
         Some(building)
     }
@@ -632,6 +667,12 @@ impl<'a> WorldMut<'a> {
     /// record itself is not part of the world the client reads, the visibility buffer is.
     pub fn fog_mut(&mut self, nation: NationId) -> Option<&mut NationFog> {
         self.world.fog.of_mut(nation)
+    }
+
+    /// The nations' supply, for the logistics phase. Like the fog's, its changes are marked by the
+    /// caller.
+    pub fn supply_mut(&mut self) -> &mut SupplyMap {
+        &mut self.world.supply
     }
 
     /// Advance to the next turn. Every nation is re-sent, since their per-turn figures moved.

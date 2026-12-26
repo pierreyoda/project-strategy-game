@@ -8,6 +8,9 @@
 //   farm, a pump, a habitat. The last district goes to nothing else for as long as it is to have a farm
 //   or a habitat and has none; and with none left, an industry makes room.
 // - what its next level waits for the longest, credits or metals: it builds or raises what makes it.
+// - for either, with no deposit of what it lacks left on its land, it goes beyond: it builds an outpost
+//   that opens the land next to a deposit it knows of. It sends a unit ahead when it has to see the
+//   place first, and when that is out of supply, it builds an outpost that carries supply there.
 // - the rest of the economy. It starts with one of each: an extractor on a deposit of its own land, then
 //   each industry - what else a district takes - what earns it the most credits first. It then raises
 //   what it has - extractors first, then the lowest level - or failing that builds another extractor, or
@@ -25,11 +28,17 @@
 // Unless its people want it, it orders nothing that would have a settlement wait longer for its next level.
 // It switches off an industry that does, and pulls down a mine that has nothing left to dig.
 //
-// It founds no settlement: what land it builds on is the land it has.
+// It founds no settlement: what land it builds on is the land it has, and what its outposts open.
+// It builds no fort and no observation post: nothing threatens it yet.
 
 fn plan(view, orders, rng) {
-    economy(view, orders, rng);
-    scout(view, orders, rng);
+    let templates = #{};
+    for template in view.templates + view.outpost_templates {
+        templates[template.id] = template;
+    }
+    let upkeep = upkeep(view, templates);
+    economy(view, orders, rng, templates, upkeep);
+    scout(view, orders, rng, place_to_see(view, templates, upkeep));
 }
 
 // ---- what it can pay for ---------------------------------------------------------------------
@@ -66,10 +75,10 @@ fn adjusted(upkeep, added, removed) {
     total
 }
 
-// What every building it has pays per turn, at the level it works at.
+// What every building it has pays per turn, at the level it works at, its outposts included.
 fn upkeep(view, templates) {
     let total = #{};
-    for building in view.buildings {
+    for building in view.buildings + view.outposts {
         if building.level == 0 || building.switched_off {
             continue;
         }
@@ -145,11 +154,23 @@ fn unfed(view, current, next) {
     ()
 }
 
+// What it has to keep in hand turns of once a building goes from `current` to `next`: its `upkeep` then,
+// but for what the building makes of it - a mine asks for no metals put aside.
+fn to_keep(upkeep, current, next) {
+    let kept = adjusted(upkeep, next.maintenance, current.maintenance);
+    for resource in kept.keys() {
+        let made = amount(next.production, resource) - amount(current.production, resource);
+        if made > 0 && kept[resource] > 0 {
+            kept[resource] = if made > kept[resource] { 0 } else { kept[resource] - made };
+        }
+    }
+    kept
+}
+
 // Whether it can take a building from `current` to `next`, electricity aside: feed it, pay for it and
 // keep it up.
 fn within_means(view, upkeep, current, next) {
-    unfed(view, current, next) == ()
-        && affordable(view, next.cost, adjusted(upkeep, next.maintenance, current.maintenance))
+    unfed(view, current, next) == () && affordable(view, next.cost, to_keep(upkeep, current, next))
 }
 
 // ---- what is worth it --------------------------------------------------------------------------
@@ -269,7 +290,7 @@ fn land_of(view, templates) {
         }
     }
     let taken = #{};
-    for building in view.buildings {
+    for building in view.buildings + view.outposts {
         taken[key(building.tile)] = true;
     }
     // a settlement's own tile is left to the settlement
@@ -428,6 +449,258 @@ fn replace_industry(view, orders, templates, template, settlement, what) {
     true
 }
 
+// ---- beyond its land -------------------------------------------------------------------------
+
+// The outpost it can build that does something: "opens_land", or "supply" to carry it on. At its first
+// level, for the price it is now; `()` for none.
+fn outpost_that(view, does) {
+    if view.outpost_surcharge == () {
+        return ();
+    }
+    for template in view.outpost_templates {
+        let first = template.levels[0];
+        let done = first.outpost[does];
+        if done != () && done != false {
+            first.cost = adjusted(first.cost, view.outpost_surcharge, #{});
+            return #{ id: template.id, level: first, range: first.outpost.supply };
+        }
+    }
+    ()
+}
+
+// Two buildings as one, the first of use only for the second: what they cost and take together, for
+// what the second makes.
+fn together(first, second) {
+    #{
+        cost: adjusted(first.cost, second.cost, #{}),
+        maintenance: adjusted(first.maintenance, second.maintenance, #{}),
+        production: second.production,
+        housing: second.housing
+    }
+}
+
+// The movement points it takes to get to one of `goals` from the tiles around them, up to `most`: by
+// tile, over ground it knows.
+fn points_to(view, goals, most) {
+    let points = #{};
+    // the tiles found so far, by the points it takes from them
+    let rings = [];
+    for ring in 0..=most {
+        rings.push([]);
+    }
+    rings[0] = goals;
+    for spent in 0..=most {
+        for tile in rings[spent] {
+            let cost = view.entry_cost(tile);
+            if cost == () || points.contains(key(tile)) {
+                continue;
+            }
+            points[key(tile)] = spent;
+            // to come from further, this tile has to be entered
+            if spent + cost <= most {
+                for next in view.neighbors(tile) {
+                    rings[spent + cost].push(next);
+                }
+            }
+        }
+    }
+    points
+}
+
+// Whether an outpost could stand on a tile, supply aside: `sites` are those that can take one now, and
+// a tile out of sight may. The tiles next to a settlement are left to its districts.
+fn could_stand(view, sites, tile) {
+    if view.visibility(tile) == "visible" && view.supplied(tile) && !sites.contains(key(tile)) {
+        return false;
+    }
+    let deposit = view.deposit(tile);
+    if view.entry_cost(tile) == () || view.owner(tile) != () || (deposit != () && deposit.level > 0) {
+        return false;
+    }
+    for settlement in view.settlements {
+        if view.distance(settlement.tile, tile) <= 1 {
+            return false;
+        }
+    }
+    true
+}
+
+// How much an outpost opening the land around `tile` would open: the levels of the deposits there.
+fn riches_around(view, tile) {
+    let riches = 0;
+    for next in view.neighbors(tile) {
+        let deposit = view.deposit(next);
+        if deposit != () && view.owner(next) == () {
+            riches += deposit.level;
+        }
+    }
+    riches
+}
+
+// How far a tile is from its supply, at the least: `()` without any.
+fn distance_to_supply(view, tile) {
+    let least = ();
+    for supplied in view.supply {
+        let distance = view.distance(supplied, tile);
+        if least == () || distance < least {
+            least = distance;
+        }
+    }
+    least
+}
+
+// Where to build an outpost to get to a deposit of `resource` beyond its land: next to the richest within
+// supply, or else where one carrying supply `range` points further brings it to the closest. Returns
+// the `tile`, whether the outpost there is to `carry` supply on, and whether the tile is `in_sight`, as
+// an order needs it to be; or `()` when there is none.
+fn way_to(view, resource, range) {
+    let sites = #{};
+    for tile in view.outpost_sites {
+        sites[key(tile)] = true;
+    }
+    let best = ();
+    let best_worth = 0;
+    // the tiles out of supply next to each of the others
+    let beyond = [];
+    for deposit in view.deposits {
+        if deposit.resource != resource || deposit.level == 0 || view.owner(deposit.tile) != () {
+            continue;
+        }
+        let around = [];
+        for tile in view.neighbors(deposit.tile) {
+            if !could_stand(view, sites, tile) {
+                continue;
+            }
+            if !view.supplied(tile) {
+                around.push(tile);
+                continue;
+            }
+            let worth = 100 * deposit.level + riches_around(view, tile);
+            if best == () || worth > best_worth {
+                best = tile;
+                best_worth = worth;
+            }
+        }
+        if !around.is_empty() {
+            beyond.push(#{ deposit: deposit.tile, around: around });
+        }
+    }
+    if best != () {
+        return #{ tile: best, carry: false, in_sight: sites.contains(key(best)) };
+    }
+    if range == () {
+        return ();
+    }
+    let fewest = 0;
+    for goal in beyond {
+        // too far even over flat ground
+        let distance = distance_to_supply(view, goal.deposit);
+        if distance == () || distance > range + 1 {
+            continue;
+        }
+        let points = points_to(view, goal.around, range);
+        for tile in view.supply {
+            let left = points[key(tile)];
+            if left != () && (best == () || left < fewest) && could_stand(view, sites, tile) {
+                best = tile;
+                fewest = left;
+            }
+        }
+    }
+    if best == () {
+        return ();
+    }
+    #{ tile: best, carry: true, in_sight: sites.contains(key(best)) }
+}
+
+// What it takes to get `extractor` a deposit beyond its land: the outpost to build for it, where - as
+// `way_to` tells - and the `whole` of it, up to the extractor. It has the means for all of that before
+// it starts: with its last metals gone into the outpost, it would never have a mine to earn more.
+// `()` when it cannot be done, and when it would keep a settlement waiting longer for its next level -
+// even for its people: enough of them may live there.
+fn expedition(view, upkeep, extractor) {
+    let opener = outpost_that(view, "opens_land");
+    if opener == () {
+        return ();
+    }
+    let carrier = outpost_that(view, "supply");
+    let way = way_to(view, extractor.deposit, if carrier == () { () } else { carrier.range });
+    if way == () {
+        return ();
+    }
+    let whole = together(opener.level, extractor.levels[0]);
+    let outpost = opener;
+    if way.carry {
+        outpost = carrier;
+        whole = together(carrier.level, whole);
+    }
+    if is_worth_it(view, upkeep, unbuilt(), whole) {
+        #{ outpost: outpost, way: way, whole: whole }
+    } else {
+        ()
+    }
+}
+
+// Get `extractor` a deposit beyond its land: build the outpost that takes. How that stands, as `provide`
+// tells it.
+fn reach_out(view, orders, upkeep, extractor) {
+    let expedition = expedition(view, upkeep, extractor);
+    if expedition == () || !expedition.way.in_sight {
+        return "nothing";
+    }
+    let prospect = prospect(view, upkeep, unbuilt(), expedition.whole);
+    if prospect != "ready" {
+        return prospect;
+    }
+    orders.build_outpost(expedition.outpost.id, expedition.way.tile);
+    "ordered"
+}
+
+// Where it has to have a unit look before it can build an outpost it wants and has the means for: `()`
+// for nowhere.
+fn place_to_see(view, templates, upkeep) {
+    let wanted = [];
+    for settlement in view.settlements {
+        for need in settlement.wants {
+            wanted.push(need);
+        }
+        wanted.push(awaited(view, settlement, upkeep));
+    }
+    for building in view.buildings {
+        // it goes for that one first
+        let template = templates[building.template];
+        if template.deposit != () && building.level < template.levels.len() {
+            wanted.retain(|resource| resource != template.deposit);
+        }
+    }
+    for template in view.templates {
+        if template.deposit == () || !wanted.contains(template.deposit) {
+            continue;
+        }
+        let expedition = expedition(view, upkeep, template);
+        if expedition != () && !expedition.way.in_sight
+            && prospect(view, upkeep, unbuilt(), expedition.whole) == "ready" {
+            return expedition.way.tile;
+        }
+    }
+    ()
+}
+
+// Whether an outpost that opens the land has nothing left next to it to open it for.
+fn is_done_for(view, templates, outpost) {
+    if outpost.level == 0 || !templates[outpost.template].levels[outpost.level - 1].outpost.opens_land {
+        return false;
+    }
+    for tile in view.neighbors(outpost.tile) {
+        let deposit = view.deposit(tile);
+        if view.owner(tile) == view.nation && deposit != ()
+            && (deposit.stock > 0 || deposit.recharge > 0) {
+            return false;
+        }
+    }
+    true
+}
+
 // ---- what it orders --------------------------------------------------------------------------
 
 // What comes of looking for something to order: the order it gave, or how it falls short.
@@ -441,7 +714,7 @@ fn prospect(view, upkeep, current, next) {
     if !powered(view, power_of(next) - power_of(current)) {
         return "short";
     }
-    let wait = wait_for(view, next.cost, adjusted(upkeep, next.maintenance, current.maintenance));
+    let wait = wait_for(view, next.cost, to_keep(upkeep, current, next));
     if wait.turns == 0 {
         "ready"
     } else if wait.turns != () && wait.turns <= patience() {
@@ -453,8 +726,8 @@ fn prospect(view, upkeep, current, next) {
 
 // Get more of `what` - a resource, or housing for `settlement`: raise what gives it, or else build it, on
 // a district if one is left for it. For what its people want, `pressing`, it takes even one reserved,
-// and an industry makes room if there is none. What feeds it comes first, `deep` looking no further
-// than that.
+// and an industry makes room if there is none. With no deposit of it left on its land, it goes beyond.
+// What feeds it comes first, `deep` looking no further than that.
 fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlement, deep) {
     // only housing is of no use to another settlement
     let at = if what == "housing" { settlement } else { () };
@@ -462,7 +735,7 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     let feed = ();
     for building in view.buildings {
         let template = templates[building.template];
-        if building.level == 0 || building.level >= template.levels.len()
+        if building.level == 0 || building.level >= template.levels.len() || building.cut_off
             || (at != () && building.settlement != at) {
             continue;
         }
@@ -493,6 +766,8 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     if outcome != "nothing" {
         return outcome;
     }
+    // an extractor it has no deposit left for
+    let landless = ();
     for template in view.templates {
         let first = template.levels[0];
         let tile = ();
@@ -503,6 +778,9 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
                 }
             }
             if tile == () {
+                if amount(first.production, what) > 0 {
+                    landless = template;
+                }
                 continue;
             }
         }
@@ -536,6 +814,9 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
         if placed {
             return "ordered";
         }
+    }
+    if outcome == "nothing" && landless != () {
+        outcome = reach_out(view, orders, upkeep, landless);
     }
     if outcome == "nothing" && feed != () && feed != what && deep {
         return provide(view, orders, rng, upkeep, templates, land, pressing, feed, settlement, false);
@@ -588,20 +869,26 @@ fn is_due(settlement) {
     next != () && settlement.works == () && settlement.people >= next.people
 }
 
-// Get more of what its settlements' next levels cost: what does not come in at all, or else what it waits
-// the longest for.
+// Of what a settlement's next level costs, what does not come in at all, or else what it waits the
+// longest for: `()` when it waits for nothing.
+fn awaited(view, settlement, upkeep) {
+    let next = settlement.next_level;
+    if next == () {
+        return ();
+    }
+    let wanted = wait_for(view, next.cost, upkeep).resource;
+    for resource in next.cost.keys() {
+        if amount(view.income, resource) <= 0 {
+            wanted = resource;
+        }
+    }
+    wanted
+}
+
+// Get more of what its settlements' next levels wait for.
 fn invest(view, orders, rng, upkeep, templates, land) {
     for settlement in view.settlements {
-        let next = settlement.next_level;
-        if next == () {
-            continue;
-        }
-        let wanted = wait_for(view, next.cost, upkeep).resource;
-        for resource in next.cost.keys() {
-            if amount(view.income, resource) <= 0 {
-                wanted = resource;
-            }
-        }
+        let wanted = awaited(view, settlement, upkeep);
         if wanted != () {
             return provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
         }
@@ -616,7 +903,7 @@ fn raise(view, orders, upkeep, templates) {
     for building in view.buildings {
         let template = templates[building.template];
         if is_plant(template) || is_homely(template) || building.halted || building.switched_off
-            || building.level >= template.levels.len() {
+            || building.cut_off || building.level >= template.levels.len() {
             continue;
         }
         let levels = template.levels;
@@ -781,8 +1068,8 @@ fn rest(view, orders, upkeep, templates) {
     }
 }
 
-// Pull down an extractor that has nothing left to extract: it costs as much as ever, and its tile can
-// take a district. Returns whether there was one.
+// Pull down an extractor that has nothing left to extract - it costs as much as ever, and its tile can
+// take a district - or an outpost that opened the land for one. Returns whether there was either.
 fn clear(view, orders, templates) {
     for building in view.buildings {
         if templates[building.template].deposit == () {
@@ -791,6 +1078,12 @@ fn clear(view, orders, templates) {
         let deposit = view.deposit(building.tile);
         if deposit == () || (deposit.stock == 0 && deposit.recharge == 0) {
             orders.demolish_building(building.id);
+            return true;
+        }
+    }
+    for outpost in view.outposts {
+        if is_done_for(view, templates, outpost) {
+            orders.demolish_building(outpost.id);
             return true;
         }
     }
@@ -816,13 +1109,7 @@ fn power_up(view, orders, rng, upkeep, templates, land, pressing) {
     }
 }
 
-fn economy(view, orders, rng) {
-    let templates = #{};
-    for template in view.templates {
-        templates[template.id] = template;
-    }
-    let upkeep = upkeep(view, templates);
-
+fn economy(view, orders, rng, templates, upkeep) {
     if clear(view, orders, templates) {
         return;
     }
@@ -836,9 +1123,10 @@ fn economy(view, orders, rng) {
             return;
         }
     }
-    // one works at a time: a nation that builds everything at once pays for all of it at once
-    for building in view.buildings {
-        if building.works != () {
+    // one works at a time: a nation that builds everything at once pays for all of it at once. Those cut
+    // off wait for supply, and nothing else waits for them
+    for building in view.buildings + view.outposts {
+        if building.works != () && !building.cut_off {
             return;
         }
     }
@@ -941,9 +1229,55 @@ fn crosses(path, claimed) {
     false
 }
 
-fn scout(view, orders, rng) {
-    let claimed = #{};
+// How far a tile is from `place`: the points it takes, or further than any of them for want of a way
+// among `points`.
+fn way_left(view, points, place, tile) {
+    let left = points[key(tile)];
+    if left == () { never() + view.distance(tile, place) } else { left }
+}
+
+// The closest unit to `place` and the path that gets it closer to it, empty once it cannot: `()` when it
+// has no unit.
+fn send_to_see(view, place) {
+    // the way around what is in between, once it is not too far
+    let points = points_to(view, [place], 16);
+    let sent = ();
+    let closest = 0;
     for unit in view.units {
+        let left = way_left(view, points, place, unit.tile);
+        if sent == () || left < closest {
+            sent = unit;
+            closest = left;
+        }
+    }
+    if sent == () {
+        return ();
+    }
+    let there = ();
+    for spot in view.reachable(sent.id) {
+        let left = way_left(view, points, place, spot.tile);
+        if left < closest {
+            there = spot.tile;
+            closest = left;
+        }
+    }
+    #{ unit: sent.id, path: if there == () { [] } else { view.path_to(sent.id, there) } }
+}
+
+// Send every unit where there is the most to discover, but for one to `place`, unless it is `()`.
+fn scout(view, orders, rng, place) {
+    let claimed = #{};
+    let sent = if place == () { () } else { send_to_see(view, place) };
+    if sent != () && !sent.path.is_empty() {
+        for step in sent.path {
+            claimed[key(step)] = true;
+        }
+        orders.move_unit(sent.unit, sent.path);
+    }
+    for unit in view.units {
+        if sent != () && unit.id == sent.unit {
+            continue;
+        }
         let best = [];
         let best_score = 0;
         for spot in view.reachable(unit.id) {

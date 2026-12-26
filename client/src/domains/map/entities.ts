@@ -137,6 +137,10 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   recycling_plant: "Recycling plant",
   farm: "Farm",
   habitat: "Habitat",
+  extraction_node: "Extraction node",
+  logistics_node: "Logistics node",
+  observation_post: "Observation post",
+  fort: "Fort",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */

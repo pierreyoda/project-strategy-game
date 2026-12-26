@@ -7,11 +7,14 @@
   import { BuildingState, TileVisibility } from "../../session/protocol";
   import type { TileBuilding } from "../../state/tileDetails";
   import {
+    CUT_OFF_NODE_FIGURES,
     DISTRICT_OPTIONS,
     DISTRICT_TERMS,
     FIGURES,
     HILLS,
     MINE_OPTION,
+    OUTPOST_OPTIONS,
+    PLOT,
     RIVAL,
     SPARSE,
     YOU,
@@ -181,6 +184,29 @@
         },
       },
     }),
+  }}
+  template={docked}
+/>
+
+<!-- Land next to the settlement takes a district first, and an outpost as well. -->
+<Story
+  name="No district, or an outpost"
+  args={{
+    tile: {
+      ...viewOf(PLOT, { district: DISTRICT_TERMS, outposts: OUTPOST_OPTIONS }),
+      slot: { state: "land" },
+    },
+  }}
+  template={docked}
+/>
+
+<Story
+  name="Outpost, cut off"
+  args={{
+    tile: viewOf(
+      { ...PLOT, building: building("logistics_node", "Logistics node", 1, { outpost: true, cutOff: true }) },
+      CUT_OFF_NODE_FIGURES,
+    ),
   }}
   template={docked}
 />

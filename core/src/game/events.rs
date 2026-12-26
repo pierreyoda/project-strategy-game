@@ -44,11 +44,12 @@ pub enum GameEvent {
     },
     // The building events name the nation they are about: how its buildings fare - halted for
     // want of upkeep, run dry - is its own to know, and the client tells it to that nation alone.
-    /// A building was ordered: its construction is under way.
+    /// A building was ordered: its construction is under way. `settlement` is `None` for an outpost,
+    /// which belongs to none.
     ConstructionStarted {
         nation: NationId,
         building: BuildingId,
-        settlement: SettlementId,
+        settlement: Option<SettlementId>,
     },
     /// A building's upgrade to `level` was ordered.
     UpgradeStarted {
@@ -68,6 +69,17 @@ pub enum GameEvent {
         nation: NationId,
         building: BuildingId,
         cause: HaltCause,
+    },
+    /// Supply no longer reaches an outpost: it stops working, and its works wait. Told the turn it is
+    /// cut off, once.
+    OutpostCutOff {
+        nation: NationId,
+        building: BuildingId,
+    },
+    /// Supply reaches an outpost again.
+    OutpostResupplied {
+        nation: NationId,
+        building: BuildingId,
     },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {

@@ -12,6 +12,7 @@ pub mod logistics;
 pub mod military;
 pub mod movement;
 pub mod nations;
+pub mod outposts;
 pub mod people;
 pub mod power;
 pub mod properties;

@@ -21,7 +21,7 @@ use crate::{
     simulation::{
         economy,
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        military,
+        logistics, military, outposts,
         people::rules::Outlook,
         resources::ResourceDataStore,
     },
@@ -98,7 +98,10 @@ impl GameSession {
         session
             .controllers
             .insert(local_player, ControllerSlot::Human);
-        // the first turn starts the way every other one ends: everyone can move, and everyone looks
+        // the first turn starts the way every other one ends: everyone is supplied, can move and looks
+        // - the supply of an outpost it starts with being no news
+        let mut world = WorldMut::new(&mut session.world, session.journal.pending_mut());
+        logistics::resupply(&mut world, &mut EventBuffer::new());
         session.refill_movement();
         session.recompute_all_fog();
         session.journal.commit();
@@ -110,6 +113,15 @@ impl GameSession {
 
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    /// Write into the world outside of any order, for a test to set up what no order would.
+    #[cfg(test)]
+    pub(crate) fn write<T>(&mut self, write: impl FnOnce(&mut WorldMut<'_>) -> T) -> T {
+        write(&mut WorldMut::new(
+            &mut self.world,
+            self.journal.pending_mut(),
+        ))
     }
 
     pub fn seed(&self) -> GameSeed {
@@ -233,8 +245,12 @@ impl GameSession {
                         state.finish_phase();
                     }
                 }
-                // TODO: supply propagation along the logistics network
-                TurnPhase::Logistics => state.finish_phase(),
+                TurnPhase::Logistics => {
+                    let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+                    logistics::resupply(&mut world, &mut self.events);
+                    logistics::count_turns_unsupplied(&mut world);
+                    state.finish_phase();
+                }
                 // TODO: combat resolution, attrition
                 TurnPhase::Military => state.finish_phase(),
                 // TODO: migration, unrest
@@ -365,14 +381,13 @@ impl GameSession {
     fn finalize_turn(&mut self) {
         self.refill_movement();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
-        // TODO: only the units in supply, once the logistics phase knows which those are
         military::recover_suppression(&mut world);
         let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
     }
 
-    /// Give every unit its movement points back.
+    /// Give every unit its movement points back: fewer to one out of supply for a while.
     fn refill_movement(&mut self) {
         let refills: Vec<(UnitId, u8)> = self
             .world
@@ -383,6 +398,7 @@ impl GameSession {
                     .world
                     .unit_template(unit.template())
                     .map_or(1, |template| template.movement());
+                let movement = logistics::movement_supplied(movement, unit.turns_unsupplied());
                 (id, movement)
             })
             .collect();
@@ -424,6 +440,16 @@ impl GameSession {
                 self.world
                     .tiles_in_sight(settlement.position(), SETTLEMENT_SIGHT),
             );
+        }
+
+        for (_, building) in self.world.buildings().iter() {
+            if building.owner() == nation && building.is_outpost() {
+                let sight = outposts::sight_of(&self.world, building);
+                watched.extend(
+                    self.world
+                        .tiles_in_sight(building.position(), u32::from(sight)),
+                );
+            }
         }
 
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
@@ -546,6 +572,7 @@ mod tests {
                 maintenance: Default::default(),
                 production: Default::default(),
                 housing: 0,
+                outpost: None,
                 sprite: "mine_1".to_string(),
             }],
         )
@@ -1432,7 +1459,7 @@ mod tests {
                 .get(building)
                 .unwrap()
                 .settlement(),
-            settlement
+            Some(settlement)
         );
 
         let snapshot = session.snapshot(first);
@@ -1479,6 +1506,7 @@ mod tests {
                 .filter(|&(_, n)| n > 0)
                 .collect(),
             housing: 0,
+            outpost: None,
             sprite: String::new(),
         }
     }
@@ -1619,14 +1647,17 @@ mod tests {
             Some((2, 2)),
             "level 1's turns"
         );
-        assert_eq!((ordered.owner(), ordered.settlement()), (first, settlement));
+        assert_eq!(
+            (ordered.owner(), ordered.settlement()),
+            (first, Some(settlement))
+        );
         assert_eq!(credits(&session, first), 60, "level 1's 40, paid at once");
         let started = session.drain_events().into_iter().any(|event| {
             event
                 == GameEvent::ConstructionStarted {
                     nation: first,
                     building,
-                    settlement,
+                    settlement: Some(settlement),
                 }
         });
         assert!(started);
@@ -1731,7 +1762,7 @@ mod tests {
             .get(building)
             .unwrap()
             .settlement();
-        assert_eq!(settlement, foothold);
+        assert_eq!(settlement, Some(foothold));
     }
 
     #[test]
@@ -1778,10 +1809,14 @@ mod tests {
         };
         assert_eq!(
             settlement_of(2, 2),
-            landfall,
+            Some(landfall),
             "one tile from Landfall, three from Foothold"
         );
-        assert_eq!(settlement_of(4, 1), foothold, "and the other way round");
+        assert_eq!(
+            settlement_of(4, 1),
+            Some(foothold),
+            "and the other way round"
+        );
     }
 
     #[test]
@@ -2099,7 +2134,7 @@ mod tests {
             .get(building)
             .unwrap()
             .settlement();
-        assert_eq!(settlement, landfall);
+        assert_eq!(settlement, Some(landfall));
     }
 
     #[test]
@@ -2411,6 +2446,7 @@ mod tests {
             maintenance: [(Resource::Credits, upkeep)].into(),
             production: [(Resource::Food, food)].into(),
             housing: 0,
+            outpost: None,
             sprite: String::new(),
         };
         BuildingTemplate::new(
@@ -2433,6 +2469,7 @@ mod tests {
                 maintenance: Default::default(),
                 production: [(Resource::Water, 5)].into(),
                 housing: 0,
+                outpost: None,
                 sprite: String::new(),
             }],
         )
@@ -2780,6 +2817,7 @@ mod tests {
                     (Resource::Food, u16::from(demand > 0)),
                 ]),
                 housing: 0,
+                outpost: None,
                 sprite: String::new(),
             }],
         )
@@ -3325,6 +3363,7 @@ mod tests {
                     maintenance,
                     production,
                     housing,
+                    outpost: None,
                     sprite: String::new(),
                 }],
             )

@@ -1,5 +1,5 @@
 import { DISTRICT_SPRITE, type EntitySprite, buildingDrawing } from "../../../map/entities";
-import type { ResourceAmounts } from "../../session/protocol";
+import type { OutpostLevelMeta, ResourceAmounts } from "../../session/protocol";
 import type { GridEffect } from "../../state/grid";
 import { type SlotFigures, type SlotOption, buildingName } from "../../state/tileDetails";
 
@@ -17,6 +17,8 @@ export type Choice = {
   /** The people it houses. */
   housing?: number;
   grid?: GridEffect;
+  /** What an outpost does. */
+  outpost?: OutpostLevelMeta;
 };
 
 const ofOption = (option: SlotOption): Choice => ({
@@ -30,10 +32,14 @@ const ofOption = (option: SlotOption): Choice => ({
   upkeep: option.upkeep,
   housing: option.housing,
   grid: option.grid,
+  outpost: option.outpost,
 });
 
-/** Everything the tile can take, what suits it best first: the extractor of its deposit. */
-export const choicesOf = ({ options = [], district }: SlotFigures): Choice[] => [
+/**
+ * Everything the tile can take, what suits it best first: the extractor of its deposit, then what a
+ * settlement makes of it, and outposts last.
+ */
+export const choicesOf = ({ options = [], district, outposts = [] }: SlotFigures): Choice[] => [
   ...options.filter(({ favoured }) => favoured !== undefined).map(ofOption),
   ...options.filter(({ favoured }) => favoured === undefined).map(ofOption),
   ...(district
@@ -48,6 +54,7 @@ export const choicesOf = ({ options = [], district }: SlotFigures): Choice[] => 
         },
       ]
     : []),
+  ...outposts.map(ofOption),
 ];
 
 export const choiceKey = ({ order }: Choice): string => (order === "district" ? "district" : order.template);

@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
 
-  import type { GridMeta } from "../../session/protocol";
+  import type { GridMeta, ResourceChanges } from "../../session/protocol";
   import type { GridBuilding } from "../../state/grid";
   import GridPanel from "./GridPanel.svelte";
 
@@ -21,6 +21,7 @@
     housing,
     on: true,
     short: false,
+    cutOff: false,
   });
 
   const SUPPLY = 4;
@@ -59,7 +60,12 @@
   const played = $derived(settled(playing));
 </script>
 
-{#snippet panel(props: { grid: GridMeta; buildings: readonly GridBuilding[]; unavailable?: string })}
+{#snippet panel(props: {
+  grid: GridMeta;
+  buildings: readonly GridBuilding[];
+  outposts?: ResourceChanges;
+  unavailable?: string;
+})}
   <!-- stands in for the map, which the panel's glass lets show through -->
   <div
     class="flex justify-end bg-[repeating-linear-gradient(60deg,#173a2a_0_24px,#1d4a8a_24px_48px,#7a5a2c_48px_72px)] p-8"
@@ -93,6 +99,20 @@
   {@render panel({
     grid: { supply: 4, demand: 6, settlements: 6, coming: 0, short: [], dark: [1] },
     buildings: [{ ...BUILDINGS[1], on: false }],
+  })}
+</Story>
+
+<!-- Its outposts on their own line, and one of them out of supply: it draws nothing until it is back. -->
+<Story name="With outposts" asChild>
+  {@render panel({
+    grid: { supply: 7, demand: 4, settlements: 1, coming: 0, short: [], dark: [] },
+    buildings: [
+      BUILDINGS[0],
+      BUILDINGS[1],
+      building(6, "extraction_node", 1, -1),
+      { ...building(7, "logistics_node", 2, -2), cutOff: true },
+    ],
+    outposts: { credits: -2, electricity: -1 },
   })}
 </Story>
 

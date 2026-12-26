@@ -32,6 +32,7 @@ import Settings from "@lucide/svelte/icons/settings";
 import Shield from "@lucide/svelte/icons/shield";
 import Swords from "@lucide/svelte/icons/swords";
 import Trash2 from "@lucide/svelte/icons/trash-2";
+import TowerControl from "@lucide/svelte/icons/tower-control";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 import Users from "@lucide/svelte/icons/users";
 import Wheat from "@lucide/svelte/icons/wheat";
@@ -69,6 +70,7 @@ export const icons = {
   demolish: Trash2,
   switch: Power,
   district: Hexagon,
+  outpost: TowerControl,
   balance: Scale,
   // the map's lenses
   deposits: Pickaxe,
