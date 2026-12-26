@@ -1,4 +1,4 @@
-use project_x_core::hex_map::coordinates::CubeCoordsScalar;
+use asterra_core::hex_map::coordinates::CubeCoordsScalar;
 
 use super::coastline::OpenPoles;
 
@@ -471,7 +471,7 @@ impl MapGeneratorSettings {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::{
+    use asterra_core::hex_map::{
         coordinates::{CubeCoordsScalar, OffsetCoords},
         shape::RectangularHexMapShape,
     };

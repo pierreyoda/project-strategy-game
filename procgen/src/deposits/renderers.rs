@@ -2,7 +2,7 @@
 //! `TextRenderer::render_deposits` and, with the `debug-images` feature,
 //! `ImageRenderer::render_deposits`.
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use crate::map::{PlanetSurface, TerrainKind};
 

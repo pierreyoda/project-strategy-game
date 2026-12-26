@@ -185,7 +185,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "settlement",
     summary: conceptText(
-      "Where a [[nation]]'s [[population]] lives. With enough of it, an outpost can be raised to a colony, a town, then a city: more [[housing]] and districts, for more [[electricity]] every turn. In the dark, its works wait and nobody more comes.",
+      "Where a [[nation]]'s [[population]] lives. With enough of it, a foothold can be raised to a colony, a town, then a city: more [[housing]] and districts, for more [[electricity]] every turn. In the dark, its works wait and nobody more comes.",
     ),
   },
   "fission-reactor": {

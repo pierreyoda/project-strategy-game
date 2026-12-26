@@ -3,7 +3,7 @@
 //! One letter per nation: lowercase within its sphere of influence, uppercase where it owns the
 //! land on turn 1, `@` on its capital. `~` is water, `*` ice, `.` land nobody reaches.
 
-use project_x_core::{hex_map::coordinates::OffsetCoords, simulation::ids::EntityIndex};
+use asterra_core::{hex_map::coordinates::OffsetCoords, simulation::ids::EntityIndex};
 
 use crate::{
     map::renderers::text::{TextCell, TextRenderer, render_grid},
@@ -62,8 +62,8 @@ mod tests {
     };
 
     /// Displays the nations of a generated planet. Run with:
-    /// `cargo test -p project_x_procgen view_nations --release -- --ignored --nocapture`
-    /// (with `PROJECT_X_TEXT_COLORS=1` for colors).
+    /// `cargo test -p asterra_procgen view_nations --release -- --ignored --nocapture`
+    /// (with `ASTERRA_TEXT_COLORS=1` for colors).
     #[test]
     #[ignore]
     fn view_nations() {

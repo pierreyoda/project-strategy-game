@@ -6,25 +6,15 @@
   import {
     type CompanyState,
     UNIT_TYPE_NAMES,
+    UNIT_SPRITES,
     type UnitType,
     companyStates,
     describeStrength,
   } from "../../map/entities";
+  import EntityPortrait from "../../map/components/EntityPortrait.svelte";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
 
-  const cssColor = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
-
-  /**
-   * The counter's sign, small: the same WW2 shapes as the sprites, in a 64 x 44 card whose border
-   * runs from 3 to 61 and 3 to 41 - the cross from corner to corner, the wheels and the track inside.
-   */
-  const SIGNS: Record<UnitType, string> = {
-    infantry_division: "M3 3 L61 41 M3 41 L61 3",
-    motorized_division:
-      "M3 3 L61 41 M3 41 L61 3 M23.5 32 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0 M35.5 32 a2.5 2.5 0 1 0 5 0 a2.5 2.5 0 1 0 -5 0",
-    light_tank_division: "M22.5 11.5 h19 a9 9 0 0 1 0 18 h-19 a9 9 0 0 1 0 -18 Z",
-  };
   const isUnitType = (type: string | null): type is UnitType => type !== null && type in UNIT_TYPE_NAMES;
   /**
    * A company's circle, like the counter's on the map, on a dark disc: a lit core in a soft glow, a
@@ -67,16 +57,17 @@
   {/snippet}
 
   <div class="flex items-center gap-3">
-    <svg viewBox="0 0 64 44" class="h-11 w-16 shrink-0 drop-shadow" role="img" aria-label="Counter">
-      <defs>
-        <clipPath id="unit-panel-sign"><path d="M6 3 H61 V37 L57 41 H3 V6 Z" /></clipPath>
-      </defs>
-      <path d="M6 0 H64 V38 L58 44 H0 V6 Z" fill={cssColor(nationColor(viewer))} />
+    <div class="relative h-11 w-16 shrink-0">
       {#if type}
-        <path d={SIGNS[type]} clip-path="url(#unit-panel-sign)" fill="none" stroke="white" stroke-width="2.5" />
+        <EntityPortrait
+          sprite={UNIT_SPRITES[type]}
+          tint={nationColor(viewer)}
+          width={86}
+          height={99}
+          class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[46%]"
+        />
       {/if}
-      <path d="M6 3 H61 V37 L57 41 H3 V6 Z" fill="none" stroke="white" stroke-width="1.5" />
-    </svg>
+    </div>
     <div class="min-w-0">
       <div class="truncate font-display text-base font-semibold tracking-wide uppercase">
         {type ? UNIT_TYPE_NAMES[type] : "Unknown unit"}

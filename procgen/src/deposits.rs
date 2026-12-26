@@ -12,7 +12,7 @@
 //! The last two only add deposits, never on a capital, and mark them, so the survey can count what
 //! the corrections cost the realism. The output is data for the caller to write into the world.
 
-use project_x_core::game::{
+use asterra_core::game::{
     rng::{GameRng, RngPurpose},
     state::TileIndex,
 };

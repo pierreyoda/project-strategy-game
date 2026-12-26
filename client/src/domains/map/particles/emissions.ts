@@ -1,4 +1,5 @@
-import type { MapDeposit } from "../deposits";
+import { depositArt, depositLayout } from "../depositArt";
+import type { DepositLevel, DepositResource, MapDeposit } from "../deposits";
 import { type EntitySprite, type MapEntity, SPRITE_FRAME, entityCoords } from "../entities";
 import { type HexLayout, hexCenter } from "../hexLayout";
 import type { HexMapData } from "../hexMap";
@@ -16,100 +17,74 @@ export type Emission = { effect: ParticleEffect; x: number; y: number; scale: nu
  * building or makes of its levels. A key missing here gives off nothing.
  */
 export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> = {
-  mine_2: [{ effect: "smoke", x: 435, y: 345, scale: 0.42 }],
+  mine_2: [{ effect: "smoke", x: 368, y: 448, scale: 0.42 }],
   mine_3: [
-    { effect: "smoke", x: 385, y: 216, scale: 0.5 },
-    { effect: "smoke", x: 435, y: 256, scale: 0.46 },
+    { effect: "smoke", x: 267, y: 405, scale: 0.5 },
+    { effect: "smoke", x: 365, y: 369, scale: 0.46 },
   ],
-  oil_well_1: [{ effect: "flame", x: 733, y: 523, scale: 0.86 }],
-  oil_well_2: [{ effect: "flame", x: 775, y: 432, scale: 1.06 }],
-  oil_well_3: [{ effect: "flame", x: 829, y: 321, scale: 1.25 }],
-  oil_plant_1: [{ effect: "smoke", x: 579, y: 427, scale: 0.44 }],
-  oil_plant_2: [{ effect: "smoke", x: 589, y: 311, scale: 0.58 }],
+  oil_well_1: [{ effect: "flame", x: 853, y: 514, scale: 0.86 }],
+  oil_well_2: [{ effect: "flame", x: 906, y: 485, scale: 1.06 }],
+  oil_well_3: [{ effect: "flame", x: 992, y: 573, scale: 1.25 }],
+  oil_plant_1: [{ effect: "smoke", x: 771, y: 286, scale: 0.44 }],
+  oil_plant_2: [{ effect: "smoke", x: 832, y: 296, scale: 0.58 }],
   oil_plant_3: [
-    { effect: "smoke", x: 607, y: 217, scale: 0.62 },
-    { effect: "smoke", x: 697, y: 265, scale: 0.62 },
+    { effect: "smoke", x: 774, y: 285, scale: 0.62 },
+    { effect: "smoke", x: 910, y: 318, scale: 0.62 },
   ],
-  fission_reactor_1: [{ effect: "steam", x: 681, y: 640, scale: 0.42 }],
-  fission_reactor_2: [{ effect: "steam", x: 555, y: 401, scale: 0.72 }],
-  fission_reactor_3: [{ effect: "steam", x: 555, y: 301, scale: 1.08 }],
-  workshop_2: [{ effect: "smoke", x: 559, y: 363, scale: 0.5 }],
-  workshop_3: [{ effect: "smoke", x: 559, y: 283, scale: 0.58 }],
-  recycling_plant_2: [{ effect: "smoke", x: 569, y: 328, scale: 0.52 }],
-  recycling_plant_3: [{ effect: "smoke", x: 569, y: 251, scale: 0.7 }],
+  fission_reactor_1: [{ effect: "steam", x: 453, y: 318, scale: 0.42 }],
+  fission_reactor_2: [{ effect: "steam", x: 367, y: 288, scale: 0.72 }],
+  fission_reactor_3: [
+    { effect: "steam", x: 293, y: 285, scale: 0.85 },
+    { effect: "steam", x: 821, y: 285, scale: 0.85 },
+  ],
+  workshop_2: [{ effect: "smoke", x: 825, y: 407, scale: 0.5 }],
+  workshop_3: [{ effect: "smoke", x: 899, y: 338, scale: 0.58 }],
+  recycling_plant_2: [{ effect: "smoke", x: 804, y: 323, scale: 0.52 }],
+  recycling_plant_3: [
+    { effect: "smoke", x: 683, y: 288, scale: 0.55 },
+    { effect: "smoke", x: 838, y: 303, scale: 0.55 },
+  ],
 };
 
-/**
- * What the deposits' art gives off, by its frame: water ripples and catches the light, oil seeps, metal
- * gleams facet by facet and uranium glows. At the places `art/deposits/deposits.mjs` draws them - the foot
- * and the highlight of each drop, the middle of each slick and rock, each facet turned to the light.
- */
-export const DEPOSIT_EMISSIONS: Readonly<
-  Record<`${MapDeposit["resource"]}_${MapDeposit["level"]}`, readonly Emission[]>
-> = {
-  water_1: [
-    { effect: "ripples", x: 555, y: 728, scale: 1 },
-    { effect: "glint", x: 510, y: 591, scale: 0.8 },
-  ],
-  water_2: [
-    { effect: "ripples", x: 441, y: 709, scale: 1 },
-    { effect: "ripples", x: 688, y: 766, scale: 0.72 },
-    { effect: "glint", x: 396, y: 572, scale: 0.8 },
-    { effect: "glint", x: 656, y: 668, scale: 0.6 },
-  ],
-  water_3: [
-    { effect: "ripples", x: 422, y: 690, scale: 1.05 },
-    { effect: "ripples", x: 707, y: 738, scale: 0.8 },
-    { effect: "ripples", x: 555, y: 871, scale: 0.62 },
-    { effect: "glint", x: 375, y: 546, scale: 0.85 },
-    { effect: "glint", x: 671, y: 629, scale: 0.65 },
-    { effect: "glint", x: 527, y: 786, scale: 0.5 },
-  ],
-  oil_1: [{ effect: "seep", x: 555, y: 690, scale: 0.95 }],
-  oil_2: [
-    { effect: "seep", x: 422, y: 667, scale: 1 },
-    { effect: "seep", x: 736, y: 770, scale: 0.72 },
-  ],
-  oil_3: [
-    { effect: "seep", x: 394, y: 648, scale: 1.08 },
-    { effect: "seep", x: 760, y: 743, scale: 0.82 },
-    { effect: "seep", x: 565, y: 895, scale: 0.62 },
-  ],
-  metals_1: [
-    { effect: "sparkles", x: 555, y: 690, scale: 0.95 },
-    { effect: "gleam", x: 535, y: 590, scale: 0.8 },
-    { effect: "gleam", x: 514, y: 668, scale: 1.05 },
-  ],
-  metals_2: [
-    { effect: "sparkles", x: 422, y: 667, scale: 1 },
-    { effect: "sparkles", x: 736, y: 770, scale: 0.72 },
-    { effect: "gleam", x: 401, y: 562, scale: 0.8 },
-    { effect: "gleam", x: 379, y: 644, scale: 1.1 },
-    { effect: "gleam", x: 683, y: 696, scale: 0.65 },
-    { effect: "gleam", x: 704, y: 753, scale: 0.8 },
-  ],
-  metals_3: [
-    { effect: "sparkles", x: 394, y: 648, scale: 1.08 },
-    { effect: "sparkles", x: 760, y: 743, scale: 0.82 },
-    { effect: "sparkles", x: 565, y: 895, scale: 0.62 },
-    { effect: "gleam", x: 371, y: 534, scale: 0.85 },
-    { effect: "gleam", x: 347, y: 623, scale: 1.15 },
-    { effect: "gleam", x: 756, y: 663, scale: 0.7 },
-    { effect: "gleam", x: 265, y: 699, scale: 0.85 },
-    { effect: "gleam", x: 725, y: 724, scale: 0.9 },
-    { effect: "gleam", x: 746, y: 788, scale: 0.65 },
-    { effect: "gleam", x: 538, y: 881, scale: 0.7 },
-  ],
-  uranium_1: [{ effect: "radiance", x: 555, y: 690, scale: 0.95 }],
-  uranium_2: [
-    { effect: "radiance", x: 422, y: 667, scale: 1 },
-    { effect: "radiance", x: 736, y: 770, scale: 0.72 },
-  ],
-  uranium_3: [
-    { effect: "radiance", x: 394, y: 648, scale: 1.08 },
-    { effect: "radiance", x: 760, y: 743, scale: 0.82 },
-    { effect: "radiance", x: 565, y: 895, scale: 0.62 },
-  ],
+/** Anchor effects to each cluster in the same frame the sprite builder uses. */
+function depositEffects(resource: DepositResource, level: DepositLevel): Emission[] {
+  const drops = depositArt[resource] === "B";
+  return depositLayout[level].flatMap(([x, y, width], index): Emission[] => {
+    const at = (effect: ParticleEffect, dx: number, dy: number, size: number): Emission => ({
+      effect,
+      x: Math.round(x + dx * width),
+      y: Math.round(y + dy * width),
+      scale: (size * width) / 400,
+    });
+    switch (resource) {
+      case "water":
+        return [
+          at("ripples", 0, drops ? 0.31 : 0.12, 0.72),
+          at("glint", drops ? -0.14 : -0.05, drops ? -0.17 : 0.04, 0.54),
+        ];
+      case "oil":
+        return [at("seep", 0, drops ? 0.32 : 0.08, 0.88)];
+      case "metals":
+        return [at("sparkles", 0, 0, 0.92), at("gleam", index === 0 ? -0.08 : 0.03, -0.19, 0.92)];
+      case "uranium":
+        return [at("radiance", 0, -0.09, 0.86)];
+    }
+  });
+}
+
+export const DEPOSIT_EMISSIONS: Readonly<Record<`${DepositResource}_${DepositLevel}`, readonly Emission[]>> = {
+  water_1: depositEffects("water", 1),
+  water_2: depositEffects("water", 2),
+  water_3: depositEffects("water", 3),
+  oil_1: depositEffects("oil", 1),
+  oil_2: depositEffects("oil", 2),
+  oil_3: depositEffects("oil", 3),
+  metals_1: depositEffects("metals", 1),
+  metals_2: depositEffects("metals", 2),
+  metals_3: depositEffects("metals", 3),
+  uranium_1: depositEffects("uranium", 1),
+  uranium_2: depositEffects("uranium", 2),
+  uranium_3: depositEffects("uranium", 3),
 };
 
 const emissionsOf = ({ entitySet, base }: EntitySprite): readonly Emission[] =>

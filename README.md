@@ -1,3 +1,5 @@
+# Asterra
+
 A very new and quite ambitious video game project, developed with an open-source philosophy.
 
 Basically a grand strategy 4X game with tactical-level war-gaming gameplay. Much more details on the [website](TODO:link).

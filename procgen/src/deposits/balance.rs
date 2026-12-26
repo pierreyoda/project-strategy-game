@@ -3,7 +3,7 @@
 //! Only additive: thinning out a rich nation's deposits would make the geology depend on politics.
 //! Only water and metals: oil and uranium are meant to be scarce and fought over.
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use super::{
     DepositOrigin, GeneratedDeposit,

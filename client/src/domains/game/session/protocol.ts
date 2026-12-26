@@ -172,7 +172,7 @@ export const TileFlags = {
 
 /** How far a settlement was raised, like `SettlementStage` in the `core` crate. */
 export const SettlementStage = {
-  Outpost: 0,
+  Foothold: 0,
   Colony: 1,
   Town: 2,
   City: 3,

@@ -1,4 +1,4 @@
-use project_x_core::hex_map::{HexMap, shape::RectangularHexMapShape};
+use asterra_core::hex_map::{HexMap, shape::RectangularHexMapShape};
 
 pub use self::{
     coastline::{MIN_STRAIT, OpenPoles},
@@ -74,7 +74,7 @@ impl MapGenerator {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::{HexMap, shape::RectangularHexMapShape};
+    use asterra_core::hex_map::{HexMap, shape::RectangularHexMapShape};
 
     use super::{
         MapGenerator, MapGeneratorEvent, MapGeneratorSettings, renderers::text::TextRenderer,

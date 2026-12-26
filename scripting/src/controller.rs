@@ -4,7 +4,7 @@ use std::{fmt, rc::Rc};
 
 use rhai::{AST, Dynamic, Scope};
 
-use project_x_core::{
+use asterra_core::{
     game::{
         ai::{NationController, NationView},
         commands::GameCommand,

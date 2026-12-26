@@ -1,8 +1,8 @@
 //! The deposits as an image, as a view of the map's `ImageRenderer`, in the colors of the colored
 //! `TextRenderer`.
 
+use asterra_core::game::state::TileIndex;
 use image::RgbaImage;
-use project_x_core::game::state::TileIndex;
 
 use crate::{
     deposits::GeneratedDeposits,

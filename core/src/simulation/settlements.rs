@@ -14,7 +14,7 @@ use super::{buildings::Works, economy::ConstructionCosts, resources::ResourceQua
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum SettlementStage {
-    Outpost = 0,
+    Foothold = 0,
     Colony = 1,
     Town = 2,
     City = 3,
@@ -23,11 +23,11 @@ pub enum SettlementStage {
 
 impl SettlementStage {
     /// Every stage a settlement can be raised to, from the one it is founded at.
-    pub const LEVELS: [Self; 4] = [Self::Outpost, Self::Colony, Self::Town, Self::City];
+    pub const LEVELS: [Self; 4] = [Self::Foothold, Self::Colony, Self::Town, Self::City];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Outpost => "outpost",
+            Self::Foothold => "foothold",
             Self::Colony => "colony",
             Self::Town => "town",
             Self::City => "city",
@@ -69,12 +69,12 @@ impl Default for SettlementLevel {
 /// The scenario's table of what each stage takes and gives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettlementLevels {
-    /// From the outpost up, as far as settlements can be raised.
+    /// From the foothold up, as far as settlements can be raised.
     levels: Vec<SettlementLevel>,
 }
 
 impl Default for SettlementLevels {
-    /// A scenario that says nothing of it: outposts without limits, which nothing raises.
+    /// A scenario that says nothing of it: footholds without limits, which nothing raises.
     fn default() -> Self {
         Self::new(vec![SettlementLevel::default()])
     }
@@ -84,7 +84,7 @@ impl SettlementLevels {
     pub fn new(levels: Vec<SettlementLevel>) -> Self {
         assert!(
             (1..=SettlementStage::LEVELS.len()).contains(&levels.len()),
-            "a level per stage, the outpost's at least"
+            "a level per stage, the foothold's at least"
         );
         assert!(
             levels.iter().all(|level| level.turns >= 1),
@@ -125,7 +125,7 @@ pub struct Settlement {
 }
 
 impl Settlement {
-    /// An outpost, with no one in it yet.
+    /// A foothold, with no one in it yet.
     pub fn found(name: String, owner: NationId, position: CubeCoords) -> Self {
         Self {
             name,
@@ -133,7 +133,7 @@ impl Settlement {
             position,
             leader: None,
             population: Vec::new(),
-            stage: SettlementStage::Outpost,
+            stage: SettlementStage::Foothold,
             works: None,
             dark: false,
             starving: false,
@@ -168,8 +168,8 @@ impl Settlement {
         self.population.push(group);
     }
 
-    /// The level it was raised to, outpost to city: never `Capital`, which is what its nation makes
-    /// of it. It keeps it whatever becomes of its people.
+    /// The level it was raised to, foothold to city: never `Capital`, which is what its nation
+    /// makes of it. It keeps it whatever becomes of its people.
     pub fn stage(&self) -> SettlementStage {
         self.stage
     }
@@ -263,13 +263,13 @@ mod tests {
     }
 
     #[test]
-    fn test_without_a_table_an_outpost_is_all_there_is_and_nothing_limits_it() {
+    fn test_without_a_table_a_foothold_is_all_there_is_and_nothing_limits_it() {
         let table = SettlementLevels::default();
         assert_eq!(
-            table.of(SettlementStage::Outpost),
+            table.of(SettlementStage::Foothold),
             &SettlementLevel::default()
         );
-        assert_eq!(table.after(SettlementStage::Outpost), None);
+        assert_eq!(table.after(SettlementStage::Foothold), None);
     }
 
     #[test]

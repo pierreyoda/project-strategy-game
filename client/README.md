@@ -1,4 +1,6 @@
-# Project X: Desktop game client
+# Asterra: Desktop game client
+
+See the [asset map](ASSETS.md) for art generation, packing and rendering.
 
 ## Technical Overview
 

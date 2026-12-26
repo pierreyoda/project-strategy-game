@@ -1,6 +1,6 @@
 //! The default AI's economy: what it builds and raises, on the land it has, with what it holds.
 
-use project_x_core::{
+use asterra_core::{
     game::{
         ai::ControllerSlot,
         events::GameEvent,
@@ -28,7 +28,7 @@ use project_x_core::{
         strength::Recovery,
     },
 };
-use project_x_scripting::{ScriptEngine, ScriptKind, ScriptLimits, ScriptSource};
+use asterra_scripting::{ScriptEngine, ScriptKind, ScriptLimits, ScriptSource};
 
 const SEED: GameSeed = 20_261_103;
 const DEFAULT_AI: &str = include_str!("../../scripts/ai/default.rhai");
@@ -138,7 +138,7 @@ fn game_offering(
 }
 
 /// `game_offering` with a table of what settlements take and have at each level, and whatever `set_up`
-/// makes of the scripted nation's outpost before the game starts. `power` is what a mine draws, then
+/// makes of the scripted nation's foothold before the game starts. `power` is what a mine draws, then
 /// what the nation has.
 #[allow(clippy::too_many_arguments)]
 fn game_set_up(
@@ -208,7 +208,7 @@ fn game_set_up(
     let mut changes = TurnChanges::new();
     let mut gate = WorldMut::new(&mut world, &mut changes);
     let settled = at(SETTLEMENT.0, SETTLEMENT.1);
-    let outpost = gate.insert_settlement(Settlement::found("Outpost".to_string(), ai, settled));
+    let foothold = gate.insert_settlement(Settlement::found("Foothold".to_string(), ai, settled));
     let ring: Vec<CubeCoords> = gate
         .world()
         .tiles_within(settled, 1)
@@ -219,7 +219,7 @@ fn game_set_up(
         let ground = gate.tile_mut(coords).unwrap().artificial_mut();
         ground.set_owner(Some(ai));
         if laid_out && coords != settled {
-            ground.set_district(Some(District::laid_out(outpost)));
+            ground.set_district(Some(District::laid_out(foothold)));
         }
     }
     let nation = gate.nation_mut(ai).unwrap();
@@ -229,7 +229,7 @@ fn game_set_up(
         nation.resources_mut().replenish(resource, 100);
         nation.resources_mut().set_income(resource, income);
     }
-    set_up(&mut gate, outpost);
+    set_up(&mut gate, foothold);
 
     world.set_settlement_levels(levels);
     world.set_people_rules(PEOPLE);
@@ -589,9 +589,9 @@ fn test_it_sees_its_economy_as_its_nation_knows_it() {
             let mine = view.templates[0];
             print(`mine ${mine.deposit} ${mine.levels[1].cost.credits} ${mine.levels[1].turns}`);
             print(`buildings ${view.buildings.len()}`);
-            let outpost = view.settlements[0];
-            let terms = outpost.district_terms;
-            print(`districts ${outpost.districts.len()} ${outpost.districts[0].works} ${terms.cost.credits} ${terms.turns}`);
+            let foothold = view.settlements[0];
+            let terms = foothold.district_terms;
+            print(`districts ${foothold.districts.len()} ${foothold.districts[0].works} ${terms.cost.credits} ${terms.turns}`);
         }
     "#;
     let Game {
@@ -637,16 +637,16 @@ fn test_without_a_free_district_it_lays_one_out_then_builds_on_it() {
     let Game {
         mut session, ai, ..
     } = game_with(10_000, false, false);
-    let outpost = session.world().settlements().ids().next().unwrap();
+    let foothold = session.world().settlements().ids().next().unwrap();
 
     // turn 1: nowhere to build its plant, so it lays a district out, which takes the turn
     let events = end_turn(&mut session);
     assert!(ordered(ai, &events).is_empty(), "nothing built yet");
     assert!(events.contains(&GameEvent::Log {
         nation: Some(ai),
-        message: "Outpost lays out a district.".to_string(),
+        message: "Foothold lays out a district.".to_string(),
     }));
-    let districts = session.world().districts_of(outpost);
+    let districts = session.world().districts_of(foothold);
     let [(site, district)] = districts.as_slice() else {
         panic!("one district, got {districts:?}");
     };
@@ -734,7 +734,7 @@ fn habitat() -> BuildingTemplate {
     on_a_district("habitat", level)
 }
 
-/// An outpost of at most `districts` districts and `housing` people, and a colony without limits for
+/// A foothold of at most `districts` districts and `housing` people, and a colony without limits for
 /// those of 200 people, at 300 credits and 2 turns.
 fn levels(districts: u8, housing: u32) -> SettlementLevels {
     SettlementLevels::new(vec![
@@ -752,33 +752,33 @@ fn levels(districts: u8, housing: u32) -> SettlementLevels {
     ])
 }
 
-/// 100 people in the outpost.
-fn a_hundred_people(gate: &mut WorldMut<'_>, outpost: SettlementId) {
-    gate.set_population(outpost, 100);
+/// 100 people in the foothold.
+fn a_hundred_people(gate: &mut WorldMut<'_>, foothold: SettlementId) {
+    gate.set_population(foothold, 100);
 }
 
-/// 200 people in the outpost, as many as the colony takes, with food in stock for the whole of a test:
+/// 200 people in the foothold, as many as the colony takes, with food in stock for the whole of a test:
 /// they stay, but have none to grow on.
-fn enough_people(gate: &mut WorldMut<'_>, outpost: SettlementId) {
-    gate.set_population(outpost, 200);
-    let ai = gate.world().settlements().get(outpost).unwrap().owner();
+fn enough_people(gate: &mut WorldMut<'_>, foothold: SettlementId) {
+    gate.set_population(foothold, 200);
+    let ai = gate.world().settlements().get(foothold).unwrap().owner();
     let nation = gate.nation_mut(ai).unwrap();
     nation.resources_mut().replenish(Resource::Food, 1_000);
 }
 
 /// A building of the scripted nation's at level 1, on a district of its ring.
-fn standing(gate: &mut WorldMut<'_>, outpost: SettlementId, id: &str) -> BuildingId {
+fn standing(gate: &mut WorldMut<'_>, foothold: SettlementId, id: &str) -> BuildingId {
     let site = at(7, 6);
-    let ai = gate.world().settlements().get(outpost).unwrap().owner();
+    let ai = gate.world().settlements().get(foothold).unwrap().owner();
     let ground = gate.tile_mut(site).unwrap().artificial_mut();
-    ground.set_district(Some(District::laid_out(outpost)));
+    ground.set_district(Some(District::laid_out(foothold)));
     let template = SimulationID::new_abstract_id(id);
-    let mut building = Building::order(template, ai, outpost, site, 1);
+    let mut building = Building::order(template, ai, foothold, site, 1);
     building.advance_works();
     gate.insert_building(building)
 }
 
-/// What the scripted nation's outpost is, past the start of the game.
+/// What the scripted nation's foothold is, past the start of the game.
 fn stage_of(session: &GameSession) -> SettlementStage {
     let settlements = session.world().settlements();
     settlements.iter().next().unwrap().1.stage()
@@ -803,7 +803,7 @@ fn test_it_builds_what_keeps_its_people_from_growing_before_anything_else() {
         assert_eq!(orders_over(&mut session, ai, 1), [first], "{food} food");
     }
 
-    // housing, once the outpost is full and its districts could never house a colony's worth
+    // housing, once the foothold is full and its districts could never house a colony's worth
     let Game {
         mut session, ai, ..
     } = game_set_up(
@@ -855,9 +855,9 @@ fn test_an_industry_makes_room_for_what_its_people_want() {
         industries_and(farm()),
         Some((Resource::Food, 1)),
         levels(1, 1_000),
-        |gate, outpost| {
-            a_hundred_people(gate, outpost);
-            workshop = Some(standing(gate, outpost, "workshop"));
+        |gate, foothold| {
+            a_hundred_people(gate, foothold);
+            workshop = Some(standing(gate, foothold, "workshop"));
         },
     );
     let events = end_turn(&mut session);
@@ -885,7 +885,7 @@ fn test_it_raises_its_settlement_once_enough_people_live_there() {
             vec![],
             Some((Resource::Food, 9)),
             levels(6, 1_000),
-            |gate, outpost| gate.set_population(outpost, people),
+            |gate, foothold| gate.set_population(foothold, people),
         );
         for _ in 0..turns {
             end_turn(&mut session);
@@ -893,11 +893,11 @@ fn test_it_raises_its_settlement_once_enough_people_live_there() {
         stage_of(&session)
     };
     // 2 turns of works, the first being the one it is ordered in
-    assert_eq!(raised_after(200, 300, 1), SettlementStage::Outpost);
+    assert_eq!(raised_after(200, 300, 1), SettlementStage::Foothold);
     assert_eq!(raised_after(200, 300, 2), SettlementStage::Colony);
-    assert_eq!(raised_after(200, 299, 2), SettlementStage::Outpost);
+    assert_eq!(raised_after(200, 299, 2), SettlementStage::Foothold);
     // 182, then 200 of them, a turn later
-    assert_eq!(raised_after(182, 300, 2), SettlementStage::Outpost);
+    assert_eq!(raised_after(182, 300, 2), SettlementStage::Foothold);
     assert_eq!(raised_after(182, 300, 3), SettlementStage::Colony);
 }
 
@@ -928,7 +928,7 @@ fn test_it_switches_off_an_industry_its_next_level_would_come_sooner_without() {
     let mut table = levels(6, 1_000);
     let mut colony = table.of(SettlementStage::Colony).clone();
     colony.cost = [(Resource::Metals, 150)].into();
-    table = SettlementLevels::new(vec![table.of(SettlementStage::Outpost).clone(), colony]);
+    table = SettlementLevels::new(vec![table.of(SettlementStage::Foothold).clone(), colony]);
 
     let mut works = None;
     let Game { mut session, .. } = game_set_up(
@@ -939,9 +939,9 @@ fn test_it_switches_off_an_industry_its_next_level_would_come_sooner_without() {
         vec![on_a_district("smelter", smelter)],
         Some((Resource::Metals, 2)),
         table,
-        |gate, outpost| {
-            enough_people(gate, outpost);
-            works = Some(standing(gate, outpost, "smelter"));
+        |gate, foothold| {
+            enough_people(gate, foothold);
+            works = Some(standing(gate, foothold, "smelter"));
         },
     );
     let smelter = works.unwrap();
@@ -971,7 +971,7 @@ fn test_it_pulls_down_a_mine_that_has_nothing_left_to_dig() {
         vec![],
         None,
         SettlementLevels::default(),
-        |gate, outpost| mine = Some(standing(gate, outpost, "mine")),
+        |gate, foothold| mine = Some(standing(gate, foothold, "mine")),
     );
     end_turn(&mut session);
     let buildings = session.world().buildings();
@@ -982,13 +982,13 @@ fn test_it_pulls_down_a_mine_that_has_nothing_left_to_dig() {
 fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
     let script = r#"
         fn plan(view, orders, rng) {
-            let outpost = view.settlements[0];
-            print(`${outpost.stage} ${outpost.people} ${outpost.change} ${outpost.housing} ${outpost.wants} ${outpost.works}`);
-            print(`${outpost.level.housing} ${outpost.level.districts} ${outpost.level.electricity}`);
-            let next = outpost.next_level;
+            let foothold = view.settlements[0];
+            print(`${foothold.stage} ${foothold.people} ${foothold.change} ${foothold.housing} ${foothold.wants} ${foothold.works}`);
+            print(`${foothold.level.housing} ${foothold.level.districts} ${foothold.level.electricity}`);
+            let next = foothold.next_level;
             if next != () {
                 print(`${next.stage} ${next.people} ${next.cost.credits} ${next.turns} ${next.electricity}`);
-                orders.upgrade_settlement(outpost.id);
+                orders.upgrade_settlement(foothold.id);
             }
             print(`${view.district_housing} ${view.templates[0].levels[0].housing} ${view.buildings[0].settlement}`);
             orders.demolish_building(view.buildings[0].id);
@@ -1005,9 +1005,9 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
         vec![habitat()],
         Some((Resource::Food, 2)),
         levels(6, 150),
-        |gate, outpost| {
-            gate.set_population(outpost, 199);
-            standing_plant = Some(standing(gate, outpost, "plant"));
+        |gate, foothold| {
+            gate.set_population(foothold, 199);
+            standing_plant = Some(standing(gate, foothold, "plant"));
         },
     );
     let engine = ScriptEngine::load(&[ScriptSource {
@@ -1032,7 +1032,7 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
         said,
         [
             // more of them than it houses: some leave
-            "outpost 199 -9 150 [\"housing\"] ",
+            "foothold 199 -9 150 [\"housing\"] ",
             "150 6 0",
             "colony 200 300 2 0",
             "0 500 0",

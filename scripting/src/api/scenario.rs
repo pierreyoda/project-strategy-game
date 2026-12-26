@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use rhai::{Engine, INT, Map};
 
-use project_x_core::simulation::{
+use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
@@ -228,8 +228,8 @@ fn read_settlement_level(
     // left out, a level houses anyone, takes any number of districts and draws nothing
     let given = ["housing", "districts", "electricity"];
     let reached = ["people", "cost", "turns"];
-    let founded = stage == SettlementStage::Outpost;
-    // a settlement is founded an outpost: there is nothing to reach, so nothing to say of it
+    let founded = stage == SettlementStage::Foothold;
+    // a settlement is founded a foothold: there is nothing to reach, so nothing to say of it
     let known: Vec<&str> = if founded {
         given.to_vec()
     } else {
@@ -302,7 +302,7 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
 pub struct Definitions {
     pub units: Vec<UnitDefinition>,
     pub buildings: Vec<BuildingDefinition>,
-    /// The levels of its settlements; none, and they stay the outposts they are founded as.
+    /// The levels of its settlements; none, and they stay the footholds they are founded as.
     pub settlement_levels: Option<SettlementLevels>,
     /// The figures its people live by; none, and nothing becomes of them.
     pub people_rules: Option<PeopleRules>,

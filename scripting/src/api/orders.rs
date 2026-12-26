@@ -8,7 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use rhai::{Array, Engine, INT, ImmutableString, Map};
 
-use project_x_core::{
+use asterra_core::{
     game::commands::GameCommand,
     simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
 };

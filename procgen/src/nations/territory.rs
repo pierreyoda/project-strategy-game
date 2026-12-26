@@ -2,7 +2,7 @@
 
 use std::{cmp::Reverse, collections::BinaryHeap};
 
-use project_x_core::{game::state::TileIndex, simulation::ids::NationId};
+use asterra_core::{game::state::TileIndex, simulation::ids::NationId};
 
 use super::{capitals::Capital, settings::NationsGeneratorSettings};
 use crate::{forests::Forests, map::PlanetSurface};
@@ -108,7 +108,7 @@ pub fn starting_territory(
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::simulation::ids::{EntityIndex, NationId};
+    use asterra_core::simulation::ids::{EntityIndex, NationId};
 
     use super::{Spheres, starting_territory};
     use crate::{

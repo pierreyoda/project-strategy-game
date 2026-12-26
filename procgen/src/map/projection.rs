@@ -1,6 +1,6 @@
 use std::f64::consts::PI;
 
-use project_x_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
+use asterra_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
 
 /// Projection of the hexes of a `RectangularHexMapShape` onto a cylinder of radius 1,
 /// where the noise functions are sampled.
@@ -56,11 +56,11 @@ impl CylinderProjection {
 
 #[cfg(test)]
 mod tests {
+    use asterra_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
     use noise::{
         NoiseFn,
         utils::{CylinderMapBuilder, NoiseMapBuilder},
     };
-    use project_x_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
 
     use super::CylinderProjection;
 

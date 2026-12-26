@@ -19,7 +19,7 @@ mod view;
 
 use rhai::{Engine, EvalAltResult, INT};
 
-use project_x_core::simulation::ids::EntityIndex;
+use asterra_core::simulation::ids::EntityIndex;
 
 pub use common::Fields;
 pub use orders::Orders;

@@ -6,7 +6,7 @@
 //! a line at any angle does, whatever the stairs the tiles cut it into; a coast that wanders
 //! does not.
 
-use project_x_core::hex_map::{
+use asterra_core::hex_map::{
     coordinates::{CUBE_COORDS_CACHED_DIRECTIONS, OffsetCoords},
     shape::RectangularHexMapShape,
 };
@@ -262,7 +262,7 @@ fn shores(shape: RectangularHexMapShape, land: &[bool]) -> Vec<Shore> {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::shape::RectangularHexMapShape;
+    use asterra_core::hex_map::shape::RectangularHexMapShape;
 
     use super::{Straightness, Stretch, shores};
 

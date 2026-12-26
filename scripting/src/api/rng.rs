@@ -9,7 +9,7 @@ use std::{cell::RefCell, rc::Rc};
 use rand::RngExt;
 use rhai::{Engine, INT};
 
-use project_x_core::game::rng::GameRng;
+use asterra_core::game::rng::GameRng;
 
 use super::ScriptResult;
 

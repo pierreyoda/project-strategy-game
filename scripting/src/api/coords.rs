@@ -5,7 +5,7 @@
 
 use rhai::{Engine, INT, Map};
 
-use project_x_core::hex_map::coordinates::{CubeCoords, CubeCoordsScalar, OffsetCoords};
+use asterra_core::hex_map::coordinates::{CubeCoords, CubeCoordsScalar, OffsetCoords};
 
 use super::ScriptResult;
 
@@ -60,7 +60,7 @@ fn scalar(value: INT) -> ScriptResult<CubeCoordsScalar> {
 mod tests {
     use rhai::Map;
 
-    use project_x_core::hex_map::coordinates::{CubeCoords, OffsetCoords};
+    use asterra_core::hex_map::coordinates::{CubeCoords, OffsetCoords};
 
     use super::{from_map, to_map};
 

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use project_x_core::{
+use asterra_core::{
     game::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
@@ -31,8 +31,8 @@ use project_x_core::{
         resources::Resource,
     },
 };
-use project_x_procgen::nations::GenerationReport;
-use project_x_scripting::{ScriptKind, ScriptSource};
+use asterra_procgen::nations::GenerationReport;
+use asterra_scripting::{ScriptKind, ScriptSource};
 
 /// Offset coordinates, the way the client thinks of the map.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]

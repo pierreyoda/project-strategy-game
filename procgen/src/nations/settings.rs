@@ -1,4 +1,4 @@
-use project_x_core::game::rng::GameSeed;
+use asterra_core::game::rng::GameSeed;
 
 use crate::map::TerrainKind;
 

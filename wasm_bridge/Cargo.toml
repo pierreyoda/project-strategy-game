@@ -1,6 +1,6 @@
 [package]
-name = "project_x_wasm_bridge"
-description = "Project X: WASM bridge crate for use in the client, with full Typescript support."
+name = "asterra_wasm_bridge"
+description = "Asterra: WASM bridge crate for use in the client, with full Typescript support."
 version = "0.0.1"
 authors = ["pierreyoda <pierreyoda@users.noreply.github.com>"]
 edition = "2024"
@@ -11,9 +11,9 @@ crate-type = ["cdylib"]
 
 [dependencies]
 # internal:
-project_x_core = { path = "../core" }
-project_x_procgen = { path = "../procgen" }
-project_x_scripting = { path = "../scripting" }
+asterra_core = { path = "../core" }
+asterra_procgen = { path = "../procgen" }
+asterra_scripting = { path = "../scripting" }
 # external:
 # `rand`'s OS randomness (pulled by `fake` in `procgen`) needs a backend on wasm32-unknown-unknown: the browser's
 # `crypto.getRandomValues`, to only be enabled by the final crate

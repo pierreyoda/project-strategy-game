@@ -4,13 +4,13 @@
 //! Pointy-top hexes are drawn 2 characters wide, odd rows being shoved one character
 //! to the east. Row 0 is the north pole.
 
-use project_x_core::hex_map::{HexMap, coordinates::OffsetCoords, shape::RectangularHexMapShape};
+use asterra_core::hex_map::{HexMap, coordinates::OffsetCoords, shape::RectangularHexMapShape};
 
 use super::{TerrainLegend, ValueRange};
 use crate::map::{ElevationField, MapGeneratorSettings};
 
 /// Environment variable enabling colors in `TextRenderer::from_env`, when set to any value.
-pub const TEXT_RENDERER_COLORS_ENV_VAR: &str = "PROJECT_X_TEXT_COLORS";
+pub const TEXT_RENDERER_COLORS_ENV_VAR: &str = "ASTERRA_TEXT_COLORS";
 
 /// Glyphs of `TextRenderer::render_field`, from the minimum value to the maximum one.
 const RAMP_GLYPHS: [char; 10] = [' ', '.', ':', '-', '=', '+', '*', '#', '%', '@'];
@@ -140,8 +140,8 @@ impl TextCell {
 
 #[cfg(test)]
 mod tests {
+    use asterra_core::hex_map::{HexMap, shape::RectangularHexMapShape, tile::HexMapTile};
     use noise::NoiseFn;
-    use project_x_core::hex_map::{HexMap, shape::RectangularHexMapShape, tile::HexMapTile};
 
     use crate::map::{ElevationField, MapGeneratorSettings, PlanetGraph, SubGroupId};
 
@@ -263,8 +263,8 @@ mod tests {
     }
 
     /// Displays a generated planet and all its subgroups. Run with:
-    /// `cargo test -p project_x_procgen view_planet -- --ignored --nocapture`
-    /// (with `PROJECT_X_TEXT_COLORS=1` for colors).
+    /// `cargo test -p asterra_procgen view_planet -- --ignored --nocapture`
+    /// (with `ASTERRA_TEXT_COLORS=1` for colors).
     #[test]
     #[ignore]
     fn view_planet() {

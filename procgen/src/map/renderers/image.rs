@@ -4,12 +4,12 @@
 //! with the same colors as the colored `TextRenderer`. Row 0 is the north pole, at the top.
 //! Pixels outside of the map are transparent.
 
-use image::{Rgba, RgbaImage};
-use project_x_core::hex_map::{
+use asterra_core::hex_map::{
     HexMap,
     coordinates::{CubeCoords, OffsetCoords},
     shape::RectangularHexMapShape,
 };
+use image::{Rgba, RgbaImage};
 
 use super::{TerrainLegend, ValueRange};
 use crate::map::{ElevationField, MapGeneratorSettings};
@@ -112,9 +112,9 @@ fn round_axial_coords(q: f64, r: f64) -> CubeCoords {
 mod tests {
     use std::path::PathBuf;
 
+    use asterra_core::hex_map::{HexMap, shape::RectangularHexMapShape, tile::HexMapTile};
     use image::Rgba;
     use noise::NoiseFn;
-    use project_x_core::hex_map::{HexMap, shape::RectangularHexMapShape, tile::HexMapTile};
 
     use crate::map::{
         ElevationField, MapGeneratorSettings, PlanetGraph, SubGroupId, renderers::TerrainLegend,
@@ -215,7 +215,7 @@ mod tests {
 
     /// Draws a generated planet and all its subgroups as PNG files in `target/procgen-images`.
     /// Run with:
-    /// `cargo test -p project_x_procgen --features debug-images render_planet_images -- --ignored --nocapture`
+    /// `cargo test -p asterra_procgen --features debug-images render_planet_images -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn render_planet_images() {

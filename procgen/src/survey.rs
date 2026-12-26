@@ -202,7 +202,7 @@ pub(crate) mod tests {
 
     /// Surveys the default world over many seeds, criterion by criterion: 80 × 52, 8 nations.
     /// Run with:
-    /// `cargo test -p project_x_procgen view_survey --release -- --ignored --nocapture`
+    /// `cargo test -p asterra_procgen view_survey --release -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn view_survey() {

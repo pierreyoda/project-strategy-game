@@ -9,7 +9,7 @@ import { TerrainKind } from "./terrain";
  */
 const GROUND_BUNDLE = "terrains";
 
-/** The image of each terrain's ground, by the name it was derived under (see `scripts/ground-from-tiles.ts`). */
+/** The image of each terrain's ground, by the name it was derived under (see `scripts/build-ground.ts`). */
 const GROUND_IMAGES: Record<TerrainKind, string> = {
   [TerrainKind.DeepWater]: "deep_water",
   [TerrainKind.ShallowWater]: "shallow_water",

@@ -1,4 +1,4 @@
-use project_x_core::{game::rng::GameSeed, simulation::resources::Resource};
+use asterra_core::{game::rng::GameSeed, simulation::resources::Resource};
 
 /// What a deposit holds: the resources found in the ground rather than produced.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

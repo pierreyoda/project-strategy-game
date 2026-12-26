@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 
-use noise::NoiseFn;
-use project_x_core::hex_map::{
+use asterra_core::hex_map::{
     HexMap, HexMapStorage,
     coordinates::{CubeCoordsScalar, OffsetCoords},
     shape::RectangularHexMapShape,
     tile::HexMapTile,
 };
+use noise::NoiseFn;
 
 use super::{
     coastline::Coastline, projection::CylinderProjection, settings::MapGeneratorSettings,
@@ -240,8 +240,8 @@ fn to_meters(above: f64, flattening: f64, scale: f64, bias: f64) -> i16 {
 
 #[cfg(test)]
 mod tests {
+    use asterra_core::hex_map::shape::RectangularHexMapShape;
     use noise::{Constant, NoiseFn};
-    use project_x_core::hex_map::shape::RectangularHexMapShape;
 
     use crate::map::{projection::CylinderProjection, settings::MapGeneratorSettings};
 
@@ -333,8 +333,8 @@ mod tests {
         // one value per row from the north pole to the south pole: sea to the north, land to the
         // south, the coast between rows 5 and 6
         let shape = RectangularHexMapShape::new(2, 10);
-        let shallow = |map: &project_x_core::hex_map::HexMap, row: i16| {
-            let coords = project_x_core::hex_map::coordinates::OffsetCoords::new(0, row).into();
+        let shallow = |map: &asterra_core::hex_map::HexMap, row: i16| {
+            let coords = asterra_core::hex_map::coordinates::OffsetCoords::new(0, row).into();
             let elevation = map.tile(&coords).expect("missing tile").elevation();
             (-128..0).contains(&elevation)
         };
@@ -406,14 +406,14 @@ mod tests {
 
     /// Rows from the north pole to the south pole that hold land, and the land tiles.
     fn land_rows(
-        map: &project_x_core::hex_map::HexMap,
+        map: &asterra_core::hex_map::HexMap,
         shape: RectangularHexMapShape,
     ) -> (Vec<bool>, usize) {
         let mut rows = vec![false; shape.rows() as usize];
         let mut land = 0;
         for coords in shape.coords() {
             if map.tile(&coords).expect("missing tile").elevation() >= 0 {
-                let row = project_x_core::hex_map::coordinates::OffsetCoords::from(coords).row();
+                let row = asterra_core::hex_map::coordinates::OffsetCoords::from(coords).row();
                 rows[row as usize] = true;
                 land += 1;
             }

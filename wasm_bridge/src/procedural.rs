@@ -1,11 +1,11 @@
 use js_sys::Function;
 use wasm_bindgen::prelude::{JsError, JsValue, wasm_bindgen};
 
-use project_x_core::{
+use asterra_core::{
     game::projection::NO_NATION,
     hex_map::{HexMap, shape::RectangularHexMapShape},
 };
-use project_x_procgen::{
+use asterra_procgen::{
     deposits::{self, DepositsGeneratorSettings},
     forests::Forests,
     map::{MAX_SEED, MapGenerator, MapGeneratorEvent, MapGeneratorSettings},
@@ -228,8 +228,8 @@ pub fn procgen_generate_planet(
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
-    use project_x_procgen::map::{MapGenerator, MapGeneratorSettings, TerrainClassifier};
+    use asterra_core::hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape};
+    use asterra_procgen::map::{MapGenerator, MapGeneratorSettings, TerrainClassifier};
 
     use super::GeneratedPlanet;
     use crate::wire::NationsReportWire;

@@ -34,7 +34,7 @@ use std::{
     collections::{BinaryHeap, VecDeque},
 };
 
-use project_x_core::{
+use asterra_core::{
     game::rng::{GameRng, RngPurpose},
     hex_map::{coordinates::OffsetCoords, shape::RectangularHexMapShape},
 };
@@ -1010,7 +1010,7 @@ impl Grid {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::shape::RectangularHexMapShape;
+    use asterra_core::hex_map::shape::RectangularHexMapShape;
 
     use super::{Grid, MIN_STRAIT, OpenPoles, latitude};
     use crate::map::shores::{Straightness, Stretch};

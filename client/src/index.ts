@@ -8,8 +8,12 @@ if (started) {
 }
 
 const createWindow = (): void => {
-  // Create the browser window.
+  const icon = app.isPackaged
+    ? path.join(import.meta.dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/daybreak.png`)
+    : path.join(app.getAppPath(), "public/daybreak.png");
+  if (!app.isPackaged) app.dock?.setIcon(icon);
   const mainWindow = new BrowserWindow({
+    icon,
     height: 600,
     width: 800,
     webPreferences: {
