@@ -1,6 +1,6 @@
 # Client asset map
 
-Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its 266 PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
+Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its 329 PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
 
 ```text
 Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
@@ -27,7 +27,7 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 | `tiles/*{m}{tps}` · 100 | [shrink-tiles.ts](scripts/shrink-tiles.ts) resizes external 1110×1280 originals to 512 px tall with Sharp. | AssetPack emits autumn, desert, ice, lava, nature and water bundles. The map uses the separate ground and feature bundles below. |
 | `ground/terrains{m}` · 7 | [build-ground.ts](scripts/build-ground.ts) wraps seeded brush strokes across the edges. | `groundTextures.ts` maps terrain kinds to loose images and enables repeat. `HexMapRenderer.svelte` uses `groundShader.ts` to blend the ground. |
 | `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
-| `roads{m}{tps}` · 63 | [Road generator](art/roads/build.mjs) draws every nonempty six-edge mask. | `terrainTextures.ts` loads the roads sheet. `HexMapRenderer.svelte` centers one frame per connected tile over terrain and below entities. |
+| `roads{m}{tps}` · 63 | [Road generator](art/roads/build.mjs) draws every nonempty six-edge mask. | `terrainTextures.ts` loads the roads sheet. `HexMapRenderer.svelte` centers one frame per connected tile over terrain and below entities. `RoadPlanRenderer.svelte` draws roads being planned or laid with the same frames. |
 | `entities/buildings{m}{tps}` · 80 | [Building generators](art/buildings/README.md) produce 34 pairs, and the [outpost generator](art/outposts/build.mjs) six. | Building level metadata supplies the sprite key. A null key omits the drawing. |
 | `entities/units{m}{tps}` · 6 | [Unit generator](art/units/README.md) produces three pairs. | Unit type selects the counter. The renderer adds company dots. |
 | `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from foothold to capital. |
