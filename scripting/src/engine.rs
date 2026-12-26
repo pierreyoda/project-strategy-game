@@ -9,7 +9,12 @@ use asterra_core::{
     simulation::ids::NationId,
 };
 
-use crate::{api, controller::ScriptedController, scenario::Scenario};
+use crate::{
+    alerts::{AlertScript, AlertScripts},
+    api,
+    controller::ScriptedController,
+    scenario::Scenario,
+};
 
 /// A function a script of some kind has to declare, for the host to call.
 pub struct Hook {
@@ -24,6 +29,12 @@ pub const PLAN: Hook = Hook {
     name: "plan",
     params: 3,
     signature: "plan(view, orders, rng)",
+};
+/// What there is to alert a nation's player to.
+pub const ALERTS: Hook = Hook {
+    name: "alerts",
+    params: 2,
+    signature: "alerts(view, alerts)",
 };
 /// Who lives in a slot the nations generator placed.
 pub const NATION: Hook = Hook {
@@ -66,6 +77,9 @@ pub enum ScriptKind {
     /// optional hooks: what a district costs, through `fn district(settlement)`, and how the price of
     /// outposts rises, through `fn outpost(nation)`.
     Scenario,
+    /// Says what the player is alerted to, through `fn alerts(view, alerts)`. A game takes any number
+    /// of them, each adding its own.
+    Alerts,
 }
 
 impl fmt::Display for ScriptKind {
@@ -73,6 +87,7 @@ impl fmt::Display for ScriptKind {
         match self {
             Self::Ai => f.write_str("AI"),
             Self::Scenario => f.write_str("scenario"),
+            Self::Alerts => f.write_str("alerts"),
         }
     }
 }
@@ -122,7 +137,8 @@ pub enum ScriptError {
         hook: &'static str,
     },
     /// A second script of a kind a game takes one of - for now. Automation, generals and nation
-    /// AIs will each bring their own AI script, and the setup will then say which plays what.
+    /// AIs will each bring their own AI script, and the setup will then say which plays what. Of the
+    /// alerts scripts, a second one of the same name.
     Duplicate {
         script: String,
         kind: ScriptKind,
@@ -146,6 +162,12 @@ impl fmt::Display for ScriptError {
             }
             Self::MissingHook { script, hook } => {
                 write!(f, "script `{script}` does not declare `fn {hook}`")
+            }
+            Self::Duplicate {
+                script,
+                kind: kind @ ScriptKind::Alerts,
+            } => {
+                write!(f, "two {kind} scripts are named `{script}`")
             }
             Self::Duplicate { script, kind } => {
                 write!(
@@ -230,6 +252,7 @@ pub struct ScriptEngine {
     runtime: Rc<Runtime>,
     ai: Option<AiScript>,
     scenario: Option<Scenario>,
+    alerts: AlertScripts,
 }
 
 struct AiScript {
@@ -251,7 +274,7 @@ impl ScriptEngine {
     /// planet is generated for nothing.
     pub fn load_with(sources: &[ScriptSource], limits: ScriptLimits) -> Result<Self, ScriptError> {
         let runtime = Rc::new(Runtime::new(limits));
-        let (mut ai, mut scenario) = (None, None);
+        let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
         for source in sources {
             let script = || source.name.clone();
             let mut ast =
@@ -267,6 +290,8 @@ impl ScriptEngine {
             let taken = match source.kind {
                 ScriptKind::Ai => ai.is_some(),
                 ScriptKind::Scenario => scenario.is_some(),
+                // told apart by their names, which their alerts go by
+                ScriptKind::Alerts => alerts.iter().any(|other| other.name == source.name),
             };
             if taken {
                 return Err(ScriptError::Duplicate {
@@ -287,9 +312,14 @@ impl ScriptEngine {
                     require(&ast, &source.name, &STARTING_UNITS)?;
                     scenario = Some(Scenario::load(Rc::clone(&runtime), script(), ast)?);
                 }
+                ScriptKind::Alerts => {
+                    require(&ast, &source.name, &ALERTS)?;
+                    alerts.push(AlertScript::new(script(), ast));
+                }
             }
         }
         Ok(Self {
+            alerts: AlertScripts::new(Rc::clone(&runtime), alerts),
             runtime,
             ai,
             scenario,
@@ -299,6 +329,11 @@ impl ScriptEngine {
     /// The scenario, if the game was given one.
     pub fn scenario(&self) -> Option<&Scenario> {
         self.scenario.as_ref()
+    }
+
+    /// The alerts scripts, which outlive the engine: they run for as long as the game does.
+    pub fn into_alerts(self) -> AlertScripts {
+        self.alerts
     }
 
     /// A controller playing the whole of `nation` with the AI script, if the game was given one.
