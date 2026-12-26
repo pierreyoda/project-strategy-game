@@ -78,6 +78,17 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "build_outpost",
+            // on one of the nation's `outpost_sites`
+            |orders: &mut Orders, template: ImmutableString, tile: Map| -> ScriptResult<()> {
+                orders.push(GameCommand::BuildOutpost {
+                    template: SimulationID::new_abstract_id(&template),
+                    tile: coords::from_map(&tile)?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
             "upgrade_building",
             |orders: &mut Orders, building: INT| -> ScriptResult<()> {
                 orders.push(GameCommand::UpgradeBuilding {

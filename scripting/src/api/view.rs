@@ -1,6 +1,9 @@
 //! What a nation knows, as its script sees it.
 
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map};
 
@@ -15,9 +18,11 @@ use asterra_core::{
     simulation::{
         buildings::BuildingLevel,
         districts::DistrictTerms,
+        economy::ConstructionCosts,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
-        movement::Reachable,
+        movement::{self, Reachable},
+        outposts::OutpostLevel,
         people::rules::{Need, Outlook},
         power::Grid,
         resources::{Resource, ResourceQuantity},
@@ -47,6 +52,10 @@ struct Knowledge {
     terrain: Vec<Option<TerrainKind>>,
     /// Per tile, row-major; `None` where the nation has never looked.
     vegetation: Vec<Option<Vegetation>>,
+    /// Per tile, row-major: whose land it is, as far as the nation knows.
+    owners: Vec<Option<NationId>>,
+    /// Per tile, row-major: whether the nation's supply reaches it.
+    supplied: Vec<bool>,
     /// Every unit of the nation: a controller plays a whole nation, for now. One playing only part
     /// of a human nation will be shown the units in its charge, and its orders for any other
     /// refused by the host.
@@ -62,10 +71,17 @@ struct Knowledge {
     territory: Vec<CubeCoords>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
-    /// Its own buildings, its works under way included.
+    /// Its own buildings, its works under way included, but for its outposts.
     buildings: Vec<OwnBuilding>,
-    /// The game's building templates: its rules, every nation's to know.
+    /// Its outposts, likewise.
+    outposts: Vec<OwnBuilding>,
+    /// The tiles it can place an outpost on, by the rules its order will be judged by.
+    outpost_sites: Vec<CubeCoords>,
+    /// What its next outpost costs on top of its template's price; `None` when it cannot have one.
+    outpost_surcharge: Option<ConstructionCosts>,
+    /// The game's building templates: its rules, every nation's to know. Those of outposts apart.
     templates: Vec<TemplateData>,
+    outpost_templates: Vec<TemplateData>,
     /// The people a district houses, by the game's rules.
     district_housing: u32,
     /// What it holds, by resource.
@@ -80,6 +96,7 @@ struct Knowledge {
 #[derive(Debug)]
 struct KnownDeposit {
     id: DepositId,
+    tile: CubeCoords,
     resource: Resource,
     level: u8,
     stock: ResourceQuantity,
@@ -90,11 +107,14 @@ struct KnownDeposit {
 struct OwnBuilding {
     id: BuildingId,
     tile: CubeCoords,
-    settlement: SettlementId,
+    /// The one it belongs to; `None` for an outpost.
+    settlement: Option<SettlementId>,
     template: ImmutableString,
     level: u8,
     halted: bool,
     switched_off: bool,
+    /// Out of supply, or on land that is: it does nothing, and its works wait.
+    cut_off: bool,
     /// Turns left, and in all.
     works: Option<(u16, u16)>,
 }
@@ -161,6 +181,13 @@ impl ScriptView {
         let vegetation = shape
             .coords()
             .map(|coords| view.vegetation(coords))
+            .collect();
+        let owners = shape.coords().map(|coords| view.owner(coords)).collect();
+        let supplied = shape.coords().map(|coords| view.supplied(coords)).collect();
+        // supply first: it leaves few tiles to look into
+        let outpost_sites = shape
+            .coords()
+            .filter(|&coords| view.supplied(coords) && view.takes_outpost(coords))
             .collect();
         let units: Vec<OwnUnit> = view
             .own_units()
@@ -233,6 +260,7 @@ impl ScriptView {
             let data = deposit.resources().get(&resource);
             let known = KnownDeposit {
                 id,
+                tile: deposit.position(),
                 resource,
                 level: deposit.level(),
                 stock: data.map_or(0, |data| data.quantity()),
@@ -245,33 +273,34 @@ impl ScriptView {
                 deposits.insert(index, known);
             }
         }
-        let buildings = view
+        let cut_off: BTreeSet<BuildingId> = forecast.cut_off.into_iter().collect();
+        let (outposts, buildings) = view
             .own_buildings()
-            .filter_map(|(id, building)| {
-                Some(OwnBuilding {
-                    id,
-                    tile: building.position(),
-                    settlement: building.settlement()?,
-                    template: template_name(building.template()),
-                    level: building.level(),
-                    halted: building.halted(),
-                    switched_off: building.switched_off(),
-                    works: building
-                        .works()
-                        .map(|works| (works.turns_left(), works.turns_total())),
+            .map(|(id, building)| OwnBuilding {
+                id,
+                tile: building.position(),
+                settlement: building.settlement(),
+                template: template_name(building.template()),
+                level: building.level(),
+                halted: building.halted(),
+                switched_off: building.switched_off(),
+                cut_off: cut_off.contains(&id),
+                works: building
+                    .works()
+                    .map(|works| (works.turns_left(), works.turns_total())),
+            })
+            .partition(|building| building.settlement.is_none());
+        let templates_of = |outposts: bool| {
+            view.building_templates()
+                .filter(|(_, template)| template.is_outpost() == outposts)
+                .map(|(id, template)| TemplateData {
+                    id: template_name(id),
+                    kind: template.r#type().into(),
+                    deposit: template.deposit(),
+                    levels: template.levels().to_vec(),
                 })
-            })
-            .collect();
-        let templates = view
-            .building_templates()
-            .filter(|(_, template)| !template.is_outpost())
-            .map(|(id, template)| TemplateData {
-                id: template_name(id),
-                kind: template.r#type().into(),
-                deposit: template.deposit(),
-                levels: template.levels().to_vec(),
-            })
-            .collect();
+                .collect()
+        };
         let stockpile = view
             .stockpile()
             .map(|held| {
@@ -297,6 +326,8 @@ impl ScriptView {
             visibility,
             terrain,
             vegetation,
+            owners,
+            supplied,
             units,
             settlements,
             foreign_units,
@@ -304,7 +335,11 @@ impl ScriptView {
             territory: view.territory().collect(),
             deposits,
             buildings,
-            templates,
+            outposts,
+            outpost_sites,
+            outpost_surcharge: view.outpost_surcharge().ok(),
+            templates: templates_of(false),
+            outpost_templates: templates_of(true),
             district_housing: view.people_rules().district_housing,
             stockpile,
             income,
@@ -396,6 +431,43 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "owner",
+            // whose land it is: `()` for nobody's, and for a tile it has not explored
+            |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
+                let index = view.0.index(coords::from_map(&at)?);
+                let owner = index.and_then(|index| view.0.owners[index]);
+                Ok(owner.map_or(Dynamic::UNIT, |owner| id(owner).into()))
+            },
+        )
+        .register_fn(
+            "supplied",
+            // whether the nation's supply reaches it
+            |view: &mut ScriptView, at: Map| -> ScriptResult<bool> {
+                let index = view.0.index(coords::from_map(&at)?);
+                Ok(index.is_some_and(|index| view.0.supplied[index]))
+            },
+        )
+        .register_get("supply", |view: &mut ScriptView| -> Array {
+            let supplied = view.0.supplied.iter().enumerate();
+            supplied
+                .filter(|&(_, &supplied)| supplied)
+                .map(|(index, _)| tile(view.0.coords(index as TileIndex)))
+                .collect()
+        })
+        .register_fn(
+            "entry_cost",
+            // the movement points it takes to enter it, for a unit and for supply alike: `()` for water,
+            // and for a tile it has not explored
+            |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
+                let at = coords::from_map(&at)?;
+                let ground = view.0.terrain(at).zip(view.0.vegetation(at));
+                Ok(ground
+                    .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
+                    .filter(|&cost| cost != movement::IMPASSABLE)
+                    .map_or(Dynamic::UNIT, |cost| INT::from(cost).into()))
+            },
+        )
+        .register_fn(
             "neighbors",
             |view: &mut ScriptView, at: Map| -> ScriptResult<Array> {
                 let at = coords::from_map(&at)?;
@@ -466,6 +538,10 @@ pub fn register(engine: &mut Engine) {
                     .map_or(Dynamic::UNIT, KnownDeposit::to_dynamic))
             },
         )
+        .register_get("deposits", |view: &mut ScriptView| -> Array {
+            let deposits = view.0.deposits.values();
+            deposits.map(KnownDeposit::to_dynamic).collect()
+        })
         .register_get("buildings", |view: &mut ScriptView| -> Array {
             view.0
                 .buildings
@@ -479,6 +555,28 @@ pub fn register(engine: &mut Engine) {
                 .iter()
                 .map(TemplateData::to_dynamic)
                 .collect()
+        })
+        // its outposts, which are buildings of no settlement; and what it takes to have one more
+        .register_get("outposts", |view: &mut ScriptView| -> Array {
+            view.0
+                .outposts
+                .iter()
+                .map(OwnBuilding::to_dynamic)
+                .collect()
+        })
+        .register_get("outpost_templates", |view: &mut ScriptView| -> Array {
+            view.0
+                .outpost_templates
+                .iter()
+                .map(TemplateData::to_dynamic)
+                .collect()
+        })
+        .register_get("outpost_sites", |view: &mut ScriptView| -> Array {
+            view.0.outpost_sites.iter().copied().map(tile).collect()
+        })
+        .register_get("outpost_surcharge", |view: &mut ScriptView| -> Dynamic {
+            let surcharge = view.0.outpost_surcharge.as_ref();
+            surcharge.map_or(Dynamic::UNIT, amounts)
         })
         .register_get("district_housing", |view: &mut ScriptView| {
             INT::from(view.0.district_housing)
@@ -517,6 +615,7 @@ impl KnownDeposit {
     fn to_dynamic(&self) -> Dynamic {
         let mut deposit = Map::new();
         deposit.insert("id".into(), id(self.id).into());
+        deposit.insert("tile".into(), tile(self.tile));
         deposit.insert("resource".into(), resource_name(self.resource).into());
         deposit.insert("level".into(), INT::from(self.level).into());
         deposit.insert("stock".into(), INT::from(self.stock).into());
@@ -530,11 +629,16 @@ impl OwnBuilding {
         let mut building = Map::new();
         building.insert("id".into(), id(self.id).into());
         building.insert("tile".into(), tile(self.tile));
-        building.insert("settlement".into(), id(self.settlement).into());
+        let settlement = self.settlement;
+        building.insert(
+            "settlement".into(),
+            settlement.map_or(Dynamic::UNIT, |settlement| id(settlement).into()),
+        );
         building.insert("template".into(), self.template.clone().into());
         building.insert("level".into(), INT::from(self.level).into());
         building.insert("halted".into(), self.halted.into());
         building.insert("switched_off".into(), self.switched_off.into());
+        building.insert("cut_off".into(), self.cut_off.into());
         building.insert("works".into(), works(self.works));
         Dynamic::from_map(building)
     }
@@ -570,12 +674,34 @@ impl TemplateData {
                 figures.insert("maintenance".into(), amounts(&level.maintenance));
                 figures.insert("production".into(), amounts(&level.production));
                 figures.insert("housing".into(), INT::from(level.housing).into());
+                figures.insert(
+                    "outpost".into(),
+                    level
+                        .outpost
+                        .as_ref()
+                        .map_or(Dynamic::UNIT, outpost_figures),
+                );
                 Dynamic::from_map(figures)
             })
             .collect();
         template.insert("levels".into(), Dynamic::from_array(levels));
         Dynamic::from_map(template)
     }
+}
+
+/// What an outpost does at a level, by the names a scenario defines it with: `supply` is `()` for one
+/// that carries none on.
+fn outpost_figures(level: &OutpostLevel) -> Dynamic {
+    let mut figures = Map::new();
+    let supply = level.supply;
+    figures.insert(
+        "supply".into(),
+        supply.map_or(Dynamic::UNIT, |supply| INT::from(supply).into()),
+    );
+    figures.insert("sight".into(), INT::from(level.sight).into());
+    figures.insert("opens_land".into(), level.opens.into());
+    figures.insert("stops_rivals".into(), level.stops_rivals.into());
+    Dynamic::from_map(figures)
 }
 
 /// Quantities by resource, as scripts read them: `#{credits: 200, metals: 100}`.

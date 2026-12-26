@@ -22,6 +22,7 @@ use asterra_core::{
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         nations::Nation,
+        outposts::OutpostLevel,
         people::rules::PeopleRules,
         resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
@@ -128,7 +129,7 @@ fn game_offering(
     let untouched = |_: &mut WorldMut<'_>, _: SettlementId| {};
     game_set_up(
         credits,
-        deposit,
+        deposit.then_some(DEPOSIT),
         laid_out,
         (draw, base),
         more,
@@ -144,7 +145,7 @@ fn game_offering(
 #[allow(clippy::too_many_arguments)]
 fn game_set_up(
     credits: u16,
-    deposit: bool,
+    deposit: Option<(i16, i16)>,
     laid_out: bool,
     (draw, base): (u16, u16),
     more: Vec<BuildingTemplate>,
@@ -195,12 +196,12 @@ fn game_set_up(
     ));
     world.place_unit(Unit::recruit(&scout, player, at(1, 1)));
     let scripted_scout = world.place_unit(Unit::recruit(&scout, ai, at(7, 7)));
-    if deposit {
+    if let Some((col, row)) = deposit {
         let mut stock = ResourceDataStorage::new();
         stock.replenish(Resource::Metals, 500);
         world.place_deposit(ResourceDeposit::new(
             SimulationID::new_abstract_id("deposit_metals"),
-            at(DEPOSIT.0, DEPOSIT.1),
+            at(col, row),
             stock,
             600,
         ));
@@ -793,7 +794,7 @@ fn test_it_builds_what_keeps_its_people_from_growing_before_anything_else() {
             mut session, ai, ..
         } = game_set_up(
             10_000,
-            false,
+            None,
             true,
             (0, 5),
             industries_and(farm()),
@@ -809,7 +810,7 @@ fn test_it_builds_what_keeps_its_people_from_growing_before_anything_else() {
         mut session, ai, ..
     } = game_set_up(
         10_000,
-        false,
+        None,
         true,
         (0, 5),
         industries_and(habitat()),
@@ -827,7 +828,7 @@ fn test_it_keeps_its_last_district_for_a_farm() {
             mut session, ai, ..
         } = game_set_up(
             10_000,
-            false,
+            None,
             false,
             (0, 5),
             offered,
@@ -850,7 +851,7 @@ fn test_an_industry_makes_room_for_what_its_people_want() {
         mut session, ai, ..
     } = game_set_up(
         10_000,
-        false,
+        None,
         false,
         (0, 5),
         industries_and(farm()),
@@ -880,7 +881,7 @@ fn test_it_raises_its_settlement_once_enough_people_live_there() {
     let raised_after = |people: u32, credits: u16, turns: usize| {
         let Game { mut session, .. } = game_set_up(
             credits,
-            false,
+            None,
             true,
             (0, 0),
             vec![],
@@ -909,7 +910,7 @@ fn test_it_saves_up_for_its_settlement_rather_than_build() {
         mut session, ai, ..
     } = game_set_up(
         150,
-        false,
+        None,
         true,
         (0, 5),
         industries(),
@@ -934,7 +935,7 @@ fn test_it_switches_off_an_industry_its_next_level_would_come_sooner_without() {
     let mut works = None;
     let Game { mut session, .. } = game_set_up(
         0,
-        false,
+        None,
         true,
         (0, 5),
         vec![on_a_district("smelter", smelter)],
@@ -966,7 +967,7 @@ fn test_it_pulls_down_a_mine_that_has_nothing_left_to_dig() {
     // on a district, where there never was a deposit: like one that ran out
     let Game { mut session, .. } = game_set_up(
         0,
-        false,
+        None,
         true,
         (0, 0),
         vec![],
@@ -1000,7 +1001,7 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
         mut session, ai, ..
     } = game_set_up(
         500,
-        false,
+        None,
         true,
         (0, 1),
         vec![habitat()],
@@ -1052,4 +1053,159 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
         building: standing_plant.unwrap(),
     };
     assert!(events.contains(&demolished));
+}
+
+/// A camp that opens the land next to it, at 100 credits, and a depot that carries supply 3 points on, at
+/// 50: both built in a turn, for an upkeep of 1.
+fn camp_and_depot() -> Vec<BuildingTemplate> {
+    let outpost = |id: &str, credits: u16, does: OutpostLevel| {
+        BuildingTemplate::new(
+            SimulationID::new_abstract_id(id),
+            id.to_string(),
+            None,
+            vec![BuildingLevel {
+                cost: [(Resource::Credits, credits)].into(),
+                turns: 1,
+                maintenance: [(Resource::Credits, 1)].into(),
+                production: Default::default(),
+                housing: 0,
+                outpost: Some(does),
+                sprite: String::new(),
+            }],
+        )
+    };
+    let watching = OutpostLevel::default();
+    vec![
+        outpost(
+            "camp",
+            100,
+            OutpostLevel {
+                opens: true,
+                ..watching
+            },
+        ),
+        outpost(
+            "depot",
+            50,
+            OutpostLevel {
+                supply: Some(3),
+                ..watching
+            },
+        ),
+    ]
+}
+
+/// The scripted nation with `credits`, supplied up to `supply` points around its foothold, whose next
+/// level takes metals: the only ones there are lie at `deposit`, beyond its land.
+fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
+    let supplied = SettlementLevel {
+        supply: Some(supply),
+        ..SettlementLevel::default()
+    };
+    let colony = SettlementLevel {
+        people: 200,
+        cost: [(Resource::Metals, 500)].into(),
+        turns: 2,
+        ..supplied.clone()
+    };
+    game_set_up(
+        credits,
+        Some(deposit),
+        false,
+        (0, 0),
+        camp_and_depot(),
+        None,
+        SettlementLevels::new(vec![supplied, colony]),
+        |_, _| {},
+    )
+}
+
+/// What the scripted nation builds over `turns`, but for the plants it builds for want of anything else:
+/// by template, with their tiles.
+fn built_over(session: &mut GameSession, ai: NationId, turns: usize) -> Vec<(String, CubeCoords)> {
+    let mut built = Vec::new();
+    for turn in 0..turns {
+        let events = end_turn(session);
+        let refused = events.iter().any(|event| {
+            matches!(event, GameEvent::CommandRejected { nation, .. } if *nation == ai)
+                || matches!(event, GameEvent::ControllerLog { .. })
+        });
+        assert!(!refused, "turn {turn}: {events:?}");
+        for (order, building) in ordered(ai, &events) {
+            let template = template_of(session, building).replace("abstract:", "");
+            if order == "construct" && template != "plant" {
+                built.push((template, tile_of(session, building)));
+            }
+        }
+    }
+    built
+}
+
+fn names(built: &[(String, CubeCoords)]) -> Vec<&str> {
+    built
+        .iter()
+        .map(|(template, _)| template.as_str())
+        .collect()
+}
+
+#[test]
+fn test_it_opens_the_land_around_a_deposit_beyond_its_own() {
+    // out of the settlement's sight: a unit has to go there first
+    let deposit = (4, 6);
+    let Game {
+        mut session, ai, ..
+    } = game_beyond(10_000, 3, deposit);
+    let built = built_over(&mut session, ai, 40);
+    assert_eq!(names(&built), ["camp", "mine"]);
+    let shape = session.world().shape();
+    let deposit = at(deposit.0, deposit.1);
+    assert_eq!(shape.distance(built[0].1, deposit), 1, "the camp beside it");
+    assert_eq!(built[1].1, deposit);
+}
+
+#[test]
+fn test_it_carries_supply_to_a_deposit_out_of_reach() {
+    let deposit = (3, 6);
+    let Game {
+        mut session, ai, ..
+    } = game_beyond(10_000, 2, deposit);
+    let built = built_over(&mut session, ai, 60);
+    assert_eq!(names(&built), ["depot", "camp", "mine"]);
+    assert_eq!(built[2].1, at(deposit.0, deposit.1));
+}
+
+#[test]
+fn test_it_holds_the_price_of_the_mine_before_it_builds_a_camp_for_it() {
+    // 100 each for the camp and the mine, and 10 turns of the upkeep of both to keep in hand
+    for (credits, expected) in [(219, vec![]), (220, vec!["camp", "mine"])] {
+        let Game {
+            mut session, ai, ..
+        } = game_beyond(credits, 3, (4, 6));
+        let built = built_over(&mut session, ai, 40);
+        assert_eq!(names(&built), expected, "with {credits} credits");
+    }
+}
+
+#[test]
+fn test_it_pulls_down_a_camp_with_nothing_left_beside_it() {
+    let mut camp = None;
+    let Game { mut session, .. } = game_set_up(
+        1_000,
+        None,
+        false,
+        (0, 0),
+        camp_and_depot(),
+        None,
+        SettlementLevels::default(),
+        |gate, foothold| {
+            let ai = gate.world().settlements().get(foothold).unwrap().owner();
+            let template = SimulationID::new_abstract_id("camp");
+            let mut building = Building::order_outpost(template, ai, at(5, 6), 1);
+            building.advance_works();
+            camp = Some(gate.insert_building(building));
+        },
+    );
+    end_turn(&mut session);
+    let buildings = session.world().buildings();
+    assert!(buildings.get(camp.unwrap()).is_none());
 }

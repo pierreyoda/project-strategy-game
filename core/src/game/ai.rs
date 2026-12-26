@@ -27,11 +27,12 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate},
         districts::{District, DistrictTerms},
-        economy::{self, NationForecast},
+        economy::{self, ConstructionCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
         movement::{self, Reachable},
+        outposts,
         people::rules::PeopleRules,
         resources::{ResourceDataStorage, ResourceDeposit},
         settlements::{Settlement, SettlementLevels},
@@ -96,6 +97,36 @@ impl<'a> NationView<'a> {
         self.world
             .tile(coords)
             .map(|tile| tile.natural().vegetation())
+    }
+
+    /// Whose land a tile is, or `None` for nobody's and while this nation has never explored it. Known
+    /// once seen, like the projection's.
+    pub fn owner(&self, coords: CubeCoords) -> Option<NationId> {
+        if self.visibility(coords) == TileVisibility::Unexplored {
+            return None;
+        }
+        self.world
+            .tile(coords)
+            .and_then(|tile| tile.artificial().owner())
+    }
+
+    /// Whether this nation's supply reaches a tile it has explored: beyond, it would tell land from
+    /// water. How far a rival's does is not its to know.
+    pub fn supplied(&self, coords: CubeCoords) -> bool {
+        self.visibility(coords) != TileVisibility::Unexplored
+            && self.world.supplies(self.nation, coords)
+    }
+
+    /// Whether this nation can place an outpost on a tile, its price aside: the rule its order will
+    /// be judged by.
+    pub fn takes_outpost(&self, coords: CubeCoords) -> bool {
+        outposts::site_refusal(self.world, self.nation, coords).is_none()
+    }
+
+    /// What this nation's next outpost costs on top of its template's price, or why it cannot have
+    /// one: the terms its order will be judged by.
+    pub fn outpost_surcharge(&self) -> Result<ConstructionCosts, String> {
+        self.world.outpost_surcharge(self.nation)
     }
 
     /// Where one of this nation's units can get to this turn, by the very rules its move order
