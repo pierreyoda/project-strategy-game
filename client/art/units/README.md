@@ -1,14 +1,11 @@
 # Unit counters
 
-Procedural sources of the sprites in `raw-assets/entities/units{m}{tps}/`: WW2 staff-map signs (infantry cross,
-motorized cross on wheels, light tank track oval) on the kit's bevelled card, documented on the "Units" artboard of
-the UI-kit design canvas.
+Run `node art/units/counters.mjs` from `client/` to rebuild the SVGs, the production PNG pairs in
+`raw-assets/entities/units{m}{tps}/` and the [comparison sheet](compare.png).
+The generator uses Sharp and the client's nation palette. Set `active` to A for the nation-colored
+field or B for the dark field with a nation-colored rim.
 
-- `counters.mjs` - the generator; run it from `client/` as `node art/units/counters.mjs art/units/svg`.
-- `svg/` - its output: `*_full.svg` (the counter as it looks tinted, for previews), `*_base.svg` and `*_mark.svg`
-  (the two frames the client loads).
-
-The PNGs are rasterised with `rsvg-convert` (`brew install librsvg`) at the frame's native 1110x1280. The base frame
-is the white card; the mark frame is the card in white with the border and the sign cut out, so that tinting it with
-the nation's colour leaves them white. The companies are the renderer's, drawn as circles across the card's bottom
-edge (`MapEntityRenderer.svelte`).
+The infantry cross, motorized cross with two hollow wheels and light tank track oval are drawn on a
+chamfered plate. The base holds the outline and light ink. The white mark takes the owner's color.
+The map and unit panel share these frames. Company dots in the comparison illustrate the default
+scenario counts. The game draws live strength at y=835 in the 1110×1280 frame.

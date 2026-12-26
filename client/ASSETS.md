@@ -6,7 +6,8 @@ Run commands from `client/`. The boundary between art production and the app bui
 Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
 Seeded brush strokes → ground:build → 7 repeating ground textures
 Terrain art sheets → features:build → 27 transparent overlays
-Building and unit generators → SVG → rsvg-convert → 74 base and mark frames
+Building sheets and empty district SVG → 68 base and mark frames
+Unit generator → SVG → Sharp → 6 base and mark frames
 Deposit sheets → art/deposits/build.mjs → 12 deposits
 Resource lens generator → SVG → rsvg-convert → 24 chips
 Settlement PNGs                                  → 10 base and mark frames
@@ -51,11 +52,11 @@ For settlements, run `node art/settlements/build.mjs` from `client/`. The builde
 ```sh
 node art/buildings/gen.mjs art/buildings/svg
 node art/buildings/kit/gen.mjs art/buildings/svg
-node art/units/counters.mjs art/units/svg
+node art/units/counters.mjs
 node art/deposits/deposits.mjs art/deposits/svg
 ```
 
-These commands write SVGs. Rasterize the changed frames separately with `rsvg-convert` from librsvg. For example, for a building pair run
+The unit generator also rasterizes its PNGs automatically. The other commands write SVGs. Rasterize the changed frames separately with `rsvg-convert` from librsvg. For example, for a building pair run
 
 ```sh
 rsvg-convert art/buildings/svg/farm_1_base.svg -o 'raw-assets/entities/buildings{m}{tps}/farm_1.png'
