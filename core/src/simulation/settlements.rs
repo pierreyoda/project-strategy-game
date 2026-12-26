@@ -50,6 +50,9 @@ pub struct SettlementLevel {
     pub districts: u8,
     /// The electricity it draws per turn.
     pub power_demand: ResourceQuantity,
+    /// How far it supplies the land around it, in movement points. `None` in a scenario played
+    /// without supply: see `SettlementLevels::supply_matters`.
+    pub supply: Option<u8>,
 }
 
 impl Default for SettlementLevel {
@@ -62,6 +65,7 @@ impl Default for SettlementLevel {
             housing: u32::MAX,
             districts: u8::MAX,
             power_demand: 0,
+            supply: None,
         }
     }
 }
@@ -99,6 +103,12 @@ impl SettlementLevels {
         self.levels
             .get(stage as usize)
             .unwrap_or(&self.levels[self.levels.len() - 1])
+    }
+
+    /// Whether settlements supply the land around them, and nowhere else is in supply. Unless one of
+    /// their levels says how far, everywhere is.
+    pub fn supply_matters(&self) -> bool {
+        self.levels.iter().any(|level| level.supply.is_some())
     }
 
     /// The stage a settlement of `stage` is raised to next, and what it takes; none past the last.

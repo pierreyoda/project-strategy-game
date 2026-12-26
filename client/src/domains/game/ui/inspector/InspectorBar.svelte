@@ -135,8 +135,8 @@
             details.defense > 0 ? "text-success" : details.defense < 0 ? "text-danger" : "",
           )}
         {/if}
-        {#if details.supplyNode}
-          {@render fact("Supply", "Node")}
+        {#if details.supplied}
+          {@render fact("Supply", "In reach")}
         {/if}
         {#if details.infrastructure}
           {@render fact("Infrastructure", "Built")}

@@ -156,11 +156,6 @@ define_entity_id!(
     u32
 );
 define_entity_id!(
-    /// A logistics supply node.
-    SupplyNodeId,
-    u32
-);
-define_entity_id!(
     /// A leader, i.e. an individually modelled person.
     LeaderId,
     u32
@@ -186,7 +181,6 @@ pub enum EntityRef {
     HqUnit(HqUnitId),
     Building(BuildingId),
     Infrastructure(InfrastructureId),
-    SupplyNode(SupplyNodeId),
     Leader(LeaderId),
     PopulationGroup(PopulationGroupId),
     Deposit(DepositId),
@@ -201,7 +195,6 @@ impl Display for EntityRef {
             Self::HqUnit(id) => write!(f, "{id}"),
             Self::Building(id) => write!(f, "{id}"),
             Self::Infrastructure(id) => write!(f, "{id}"),
-            Self::SupplyNode(id) => write!(f, "{id}"),
             Self::Leader(id) => write!(f, "{id}"),
             Self::PopulationGroup(id) => write!(f, "{id}"),
             Self::Deposit(id) => write!(f, "{id}"),

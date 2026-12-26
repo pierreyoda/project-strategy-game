@@ -80,7 +80,8 @@ export type TileDetails = {
   settlement: TileSettlement | null;
   /** The settlement of the viewer's it goes with, if any. */
   ground: SettlementGround | null;
-  supplyNode: boolean;
+  /** Whether the viewer's nation supplies it: see `TileFlags.Supplied`. */
+  supplied: boolean;
   infrastructure: boolean;
   hasDeposit: boolean;
   /** The building slot a settlement laid out on the tile, if any: see `slotOf`. A rival's says no turns. */
@@ -279,7 +280,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
         }
       : null,
     ground: settlementGroundOf(world, index),
-    supplyNode: (flags & TileFlags.SupplyNode) !== 0,
+    supplied: (flags & TileFlags.Supplied) !== 0,
     infrastructure: (flags & TileFlags.Infrastructure) !== 0,
     hasDeposit: (flags & TileFlags.Deposit) !== 0,
     district:

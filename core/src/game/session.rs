@@ -21,7 +21,7 @@ use crate::{
     simulation::{
         economy,
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        military,
+        logistics, military,
         people::rules::Outlook,
         resources::ResourceDataStore,
     },
@@ -98,7 +98,8 @@ impl GameSession {
         session
             .controllers
             .insert(local_player, ControllerSlot::Human);
-        // the first turn starts the way every other one ends: everyone can move, and everyone looks
+        // the first turn starts the way every other one ends: everyone is supplied, can move and looks
+        session.resupply_all();
         session.refill_movement();
         session.recompute_all_fog();
         session.journal.commit();
@@ -233,8 +234,12 @@ impl GameSession {
                         state.finish_phase();
                     }
                 }
-                // TODO: supply propagation along the logistics network
-                TurnPhase::Logistics => state.finish_phase(),
+                TurnPhase::Logistics => {
+                    self.resupply_all();
+                    let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+                    logistics::count_turns_unsupplied(&mut world);
+                    state.finish_phase();
+                }
                 // TODO: combat resolution, attrition
                 TurnPhase::Military => state.finish_phase(),
                 // TODO: migration, unrest
@@ -365,14 +370,22 @@ impl GameSession {
     fn finalize_turn(&mut self) {
         self.refill_movement();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
-        // TODO: only the units in supply, once the logistics phase knows which those are
         military::recover_suppression(&mut world);
         let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
     }
 
-    /// Give every unit its movement points back.
+    /// Work out what every nation supplies, by where everything stands now.
+    fn resupply_all(&mut self) {
+        let nations: Vec<NationId> = self.world.nations().ids().collect();
+        let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+        for nation in nations {
+            logistics::resupply(&mut world, nation);
+        }
+    }
+
+    /// Give every unit its movement points back: fewer to one out of supply for a while.
     fn refill_movement(&mut self) {
         let refills: Vec<(UnitId, u8)> = self
             .world
@@ -383,6 +396,7 @@ impl GameSession {
                     .world
                     .unit_template(unit.template())
                     .map_or(1, |template| template.movement());
+                let movement = logistics::movement_supplied(movement, unit.turns_unsupplied());
                 (id, movement)
             })
             .collect();

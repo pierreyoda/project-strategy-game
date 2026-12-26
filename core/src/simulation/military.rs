@@ -105,6 +105,8 @@ pub struct Unit {
     strength: Strength,
     /// Movement points left this turn, refilled by `TurnPhase::Finalize`.
     movement_left: u8,
+    /// Turns in a row it has ended out of its nation's supply: see `logistics`.
+    turns_unsupplied: u8,
 }
 
 impl Unit {
@@ -116,6 +118,7 @@ impl Unit {
             position,
             strength: Strength::full(template.companies()),
             movement_left: 0,
+            turns_unsupplied: 0,
         }
     }
 
@@ -154,6 +157,15 @@ impl Unit {
     pub fn refill_movement(&mut self, points: u8) {
         self.movement_left = points;
     }
+
+    /// Turns in a row it has ended out of supply, as of the last one: 0 for a unit in supply.
+    pub fn turns_unsupplied(&self) -> u8 {
+        self.turns_unsupplied
+    }
+
+    pub fn set_turns_unsupplied(&mut self, turns: u8) {
+        self.turns_unsupplied = turns;
+    }
 }
 
 /// Deal a blow to a unit: a unit destroyed by it is removed from the world, and its owner told.
@@ -179,7 +191,8 @@ pub fn damage_unit(
     Some(outcome)
 }
 
-/// Bring back every unit's suppressed companies, as its template says: at the end of a turn.
+/// Bring back the suppressed companies of every unit in supply, as its template says: at the end of a
+/// turn.
 pub fn recover_suppression(world: &mut WorldMut<'_>) {
     let recoveries = suppressed_units(world.world());
     for (id, recovery) in recoveries {
@@ -189,13 +202,13 @@ pub fn recover_suppression(world: &mut WorldMut<'_>) {
     }
 }
 
-/// The units with suppressed companies, and how each recovers. A unit whose template is unknown
-/// recovers them all.
+/// The units in supply with suppressed companies, and how each recovers. A unit whose template is
+/// unknown recovers them all.
 fn suppressed_units(world: &World) -> Vec<(UnitId, Recovery)> {
     world
         .units()
         .iter()
-        .filter(|(_, unit)| unit.strength().suppressed() > 0)
+        .filter(|(_, unit)| unit.strength().suppressed() > 0 && unit.turns_unsupplied() == 0)
         .map(|(id, unit)| {
             let recovery = world
                 .unit_template(unit.template())

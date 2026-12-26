@@ -169,16 +169,19 @@ scenario.define_building_template(#{
 // takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
 // whatever becomes of its people. At each, it houses `housing` people itself, takes `districts` at
 // most, and draws `electricity` every turn: it is served before any building but the plants, and
-// cannot be switched off - one left in the dark does no works.
+// cannot be switched off - one left in the dark does no works. It supplies the land around it as far
+// as `supply` movement points go: hills and forests shorten it, water and a rival's unit stop it. A
+// unit out of supply does not bring its suppressed companies back, and from its second turn there has
+// half its movement.
 // TODO: placeholder figures, to tune with the economy.
 scenario.define_settlement_levels(#{
-    foothold: #{ housing: 1500, districts: 2, electricity: 1 },
+    foothold: #{ housing: 1500, districts: 2, electricity: 1, supply: 5 },
     colony: #{ people: 1000, cost: #{ credits: 300, metals: 150 }, turns: 4,
-               housing: 3000, districts: 4, electricity: 2 },
+               housing: 3000, districts: 4, electricity: 2, supply: 5 },
     town: #{ people: 5000, cost: #{ credits: 800, metals: 400 }, turns: 6,
-             housing: 8000, districts: 5, electricity: 4 },
+             housing: 8000, districts: 5, electricity: 4, supply: 5 },
     city: #{ people: 20000, cost: #{ credits: 2000, metals: 1000 }, turns: 10,
-             housing: 20000, districts: 6, electricity: 8 }
+             housing: 20000, districts: 6, electricity: 8, supply: 5 }
 });
 
 // What people live by. A turn, a unit of food feeds `per_food` of them and one of water `per_water`,

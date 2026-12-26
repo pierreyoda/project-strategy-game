@@ -141,16 +141,21 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                 price(Resource::Metals),
                 level.turns,
             ),
-            (level.housing, level.districts, level.power_demand),
+            (
+                level.housing,
+                level.districts,
+                level.power_demand,
+                level.supply,
+            ),
         )
     });
     assert_eq!(
         figures,
         [
-            ((0, 0, 0, 1), (1_500, 2, 1)),
-            ((1_000, 300, 150, 4), (3_000, 4, 2)),
-            ((5_000, 800, 400, 6), (8_000, 5, 4)),
-            ((20_000, 2_000, 1_000, 10), (20_000, 6, 8)),
+            ((0, 0, 0, 1), (1_500, 2, 1, Some(5))),
+            ((1_000, 300, 150, 4), (3_000, 4, 2, Some(5))),
+            ((5_000, 800, 400, 6), (8_000, 5, 4, Some(5))),
+            ((20_000, 2_000, 1_000, 10), (20_000, 6, 8, Some(5))),
         ]
     );
     let rules = scenario.people_rules();
@@ -684,7 +689,8 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_settlement_levels(#{ foothold: #{ people: 100 } })",
-            "settlement level `foothold` has no `people`; it takes housing, districts, electricity",
+            "settlement level `foothold` has no `people`; it takes housing, districts, \
+             electricity, supply",
         ),
         (
             "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ turns: 3 } })",
@@ -699,6 +705,13 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
                 foothold: #{}, colony: #{ people: 10, turns: 1, cost: #{ electricity: 5 } }
             })",
             "settlement level `colony`'s `cost` holds electricity, which is never stored",
+        ),
+        (
+            "scenario.define_settlement_levels(#{
+                foothold: #{ supply: 5 }, colony: #{ people: 1, turns: 1, supply: 5 },
+                town: #{ people: 2, turns: 1 }, city: #{ people: 3, turns: 1, supply: 5 }
+            })",
+            "settlement level `town` has no `supply`, and others do; give one to every level, or to none",
         ),
         (
             "let levels = #{

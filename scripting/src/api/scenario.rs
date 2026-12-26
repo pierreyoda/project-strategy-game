@@ -216,7 +216,18 @@ fn read_settlement_levels(definition: &Map) -> ScriptResult<SettlementLevels> {
     let levels = stages
         .iter()
         .map(|&stage| read_settlement_level(stage, &fields.map(stage.name())?))
-        .collect::<ScriptResult<_>>()?;
+        .collect::<ScriptResult<Vec<_>>>()?;
+    // a level without a range among others with one would cut its nation off: a slip, not a rule
+    let ranged = levels.iter().any(|level| level.supply.is_some());
+    if let Some(at) = levels.iter().position(|level| level.supply.is_none())
+        && ranged
+    {
+        return Err(format!(
+            "settlement level `{}` has no `supply`, and others do; give one to every level, or to none",
+            stages[at].name()
+        )
+        .into());
+    }
     Ok(SettlementLevels::new(levels))
 }
 
@@ -225,8 +236,9 @@ fn read_settlement_level(
     definition: &Map,
 ) -> ScriptResult<SettlementLevel> {
     let what = format!("settlement level `{}`", stage.name());
-    // left out, a level houses anyone, takes any number of districts and draws nothing
-    let given = ["housing", "districts", "electricity"];
+    // left out, a level houses anyone, takes any number of districts and draws nothing; and without a
+    // `supply` at any, the game is played without
+    let given = ["housing", "districts", "electricity", "supply"];
     let reached = ["people", "cost", "turns"];
     let founded = stage == SettlementStage::Foothold;
     // a settlement is founded a foothold: there is nothing to reach, so nothing to say of it
@@ -245,6 +257,7 @@ fn read_settlement_level(
         power_demand: fields
             .optional_number("electricity")?
             .unwrap_or(open.power_demand),
+        supply: fields.optional_number("supply")?,
         ..open
     };
     if !founded {

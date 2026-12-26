@@ -6,13 +6,12 @@
 
 use crate::simulation::{
     districts::District,
-    ids::{BuildingId, InfrastructureId, NationId, SettlementId, SupplyNodeId},
+    ids::{BuildingId, InfrastructureId, NationId, SettlementId},
 };
 
 #[derive(Debug, Default)]
 pub struct HexMapArtificialTileData {
     owner: Option<NationId>,
-    supply_node: Option<SupplyNodeId>,
     infrastructure: Vec<InfrastructureId>,
     settlement: Option<SettlementId>,
     /// Unlike what else stands on a tile, kept here rather than referenced: a district is a state
@@ -32,14 +31,6 @@ impl HexMapArtificialTileData {
 
     pub fn set_owner(&mut self, owner: Option<NationId>) {
         self.owner = owner;
-    }
-
-    pub fn supply_node(&self) -> Option<SupplyNodeId> {
-        self.supply_node
-    }
-
-    pub fn set_supply_node(&mut self, supply_node: Option<SupplyNodeId>) {
-        self.supply_node = supply_node;
     }
 
     pub fn infrastructure(&self) -> &[InfrastructureId] {

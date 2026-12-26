@@ -83,7 +83,8 @@ pub mod building_states {
 pub mod tile_flags {
     pub const SETTLEMENT: u8 = 1 << 0;
     pub const BUILDING: u8 = 1 << 1;
-    pub const SUPPLY_NODE: u8 = 1 << 2;
+    /// In supply of the viewer's own nation: a rival's supply is not for it to know.
+    pub const SUPPLIED: u8 = 1 << 2;
     pub const INFRASTRUCTURE: u8 = 1 << 3;
     pub const DEPOSIT: u8 = 1 << 4;
     /// A district is laid out on it, or is being: see `DISTRICT_WORKS`.
@@ -414,7 +415,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             .artificial()
             .owner()
             .map_or(NO_NATION, |owner| owner.raw());
-        snapshot.tile_flags[index] = flags_of(world, coords);
+        snapshot.tile_flags[index] = flags_of(world, viewer, coords);
     }
 
     let unit_kinds = unit_kinds(world);
@@ -545,7 +546,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
             .map_or(NO_NATION, |owner| owner.raw());
         delta.elevations.push(elevation);
         delta.tile_owner.push(owner);
-        delta.tile_flags.push(flags_of(world, coords));
+        delta.tile_flags.push(flags_of(world, viewer, coords));
     }
 
     // Entities the turn touched, plus every entity standing on a tile whose visibility moved: a
@@ -782,7 +783,11 @@ fn visibility_of(world: &World, viewer: NationId, index: usize) -> TileVisibilit
         .map_or(TileVisibility::Unexplored, |fog| fog.visibility(index))
 }
 
-fn flags_of(world: &World, coords: crate::hex_map::coordinates::CubeCoords) -> u8 {
+fn flags_of(
+    world: &World,
+    viewer: NationId,
+    coords: crate::hex_map::coordinates::CubeCoords,
+) -> u8 {
     let Some(tile) = world.tile(coords) else {
         return 0;
     };
@@ -794,8 +799,8 @@ fn flags_of(world: &World, coords: crate::hex_map::coordinates::CubeCoords) -> u
     if !artificial.buildings().is_empty() {
         flags |= tile_flags::BUILDING;
     }
-    if artificial.supply_node().is_some() {
-        flags |= tile_flags::SUPPLY_NODE;
+    if world.supplies(viewer, coords) {
+        flags |= tile_flags::SUPPLIED;
     }
     if !artificial.infrastructure().is_empty() {
         flags |= tile_flags::INFRASTRUCTURE;

@@ -26,13 +26,13 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate},
         districts::{DISTRICT_DISTANCE, District, DistrictRules, DistrictSite, DistrictTerms},
-        fog::{FogOfWar, NationFog},
+        fog::{FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
-            NationId, PopulationGroupId, SettlementId, SimulationID, SupplyNodeId, UnitId,
+            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
         },
         infrastructure::Infrastructure,
-        logistics::SupplyNode,
+        logistics::SupplyMap,
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
         people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
@@ -61,7 +61,6 @@ pub struct World {
     hq_units: EntityStore<HqUnitId, HqUnit>,
     buildings: EntityStore<BuildingId, Building>,
     infrastructure: EntityStore<InfrastructureId, Infrastructure>,
-    supply_nodes: EntityStore<SupplyNodeId, SupplyNode>,
     leaders: EntityStore<LeaderId, Leader>,
     population_groups: EntityStore<PopulationGroupId, PopulationGroup>,
     deposits: EntityStore<DepositId, ResourceDeposit>,
@@ -78,6 +77,7 @@ pub struct World {
     /// The scenario's figures for what people pay, eat and house themselves in.
     people_rules: PeopleRules,
     fog: FogOfWar,
+    supply: SupplyMap,
     /// How the world was generated; empty when it was not.
     genesis: WorldGenesis,
 }
@@ -99,7 +99,6 @@ impl World {
             hq_units: EntityStore::new(),
             buildings: EntityStore::new(),
             infrastructure: EntityStore::new(),
-            supply_nodes: EntityStore::new(),
             leaders: EntityStore::new(),
             population_groups: EntityStore::new(),
             deposits: EntityStore::new(),
@@ -109,6 +108,7 @@ impl World {
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             fog: FogOfWar::new(shape.tiles_count()),
+            supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
         }
     }
@@ -253,10 +253,6 @@ impl World {
         &self.infrastructure
     }
 
-    pub fn supply_nodes(&self) -> &EntityStore<SupplyNodeId, SupplyNode> {
-        &self.supply_nodes
-    }
-
     pub fn leaders(&self) -> &EntityStore<LeaderId, Leader> {
         &self.leaders
     }
@@ -387,6 +383,19 @@ impl World {
         self.fog.of(nation)
     }
 
+    /// The tiles a nation supplies, as of the last logistics phase.
+    pub fn supply_of(&self, nation: NationId) -> Option<&TileBitSet> {
+        self.supply.of(nation)
+    }
+
+    /// Whether a tile is in supply of a nation, likewise.
+    pub fn supplies(&self, nation: NationId, coords: CubeCoords) -> bool {
+        self.tile_index(coords).is_some_and(|index| {
+            self.supply_of(nation)
+                .is_some_and(|area| area.contains(index as usize))
+        })
+    }
+
     /// Write the terrain of every tile, row-major like the projection's buffers, as `procgen`
     /// classified it. Done when the world is set up, before anything has a version to catch up from,
     /// so this does not go through the mutation gate. Panics on a slice of the wrong length: a map
@@ -453,6 +462,7 @@ impl World {
     pub fn register_nation(&mut self, nation: Nation) -> NationId {
         let id = self.nations.insert(nation);
         self.fog.register(id);
+        self.supply.register(id);
         id
     }
 
@@ -632,6 +642,12 @@ impl<'a> WorldMut<'a> {
     /// record itself is not part of the world the client reads, the visibility buffer is.
     pub fn fog_mut(&mut self, nation: NationId) -> Option<&mut NationFog> {
         self.world.fog.of_mut(nation)
+    }
+
+    /// The nations' supply, for the logistics phase. Like the fog's, its changes are marked by the
+    /// caller.
+    pub fn supply_mut(&mut self) -> &mut SupplyMap {
+        &mut self.world.supply
     }
 
     /// Advance to the next turn. Every nation is re-sent, since their per-turn figures moved.

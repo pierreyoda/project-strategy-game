@@ -161,7 +161,8 @@ export type TileVisibility = (typeof TileVisibility)[keyof typeof TileVisibility
 export const TileFlags = {
   Settlement: 1 << 0,
   Building: 1 << 1,
-  SupplyNode: 1 << 2,
+  /** In supply of the viewer's own nation. */
+  Supplied: 1 << 2,
   Infrastructure: 1 << 3,
   Deposit: 1 << 4,
   /** A district is laid out on it, or is being: see `DistrictWorks`. */
