@@ -45,6 +45,13 @@ export const canPutAway = ({ level }: Pick<AlertMeta, "level">): boolean => leve
 export type PutAway = ReadonlyMap<string, { level: AlertLevel; places: ReadonlySet<string> }>;
 export const NOTHING_PUT_AWAY: PutAway = new Map();
 
+/** The same, as JSON can hold it. */
+export type PutAwayEntry = { alert: string; level: AlertLevel; places: readonly string[] };
+export const putAwayEntries = (putAway: PutAway): PutAwayEntry[] =>
+  [...putAway].map(([alert, { level, places }]) => ({ alert, level, places: [...places] }));
+export const putAwayFrom = (entries: readonly PutAwayEntry[]): PutAway =>
+  new Map(entries.map(({ alert, level, places }) => [alert, { level, places: new Set(places) }]));
+
 const placeKey = (place: AlertPlace): string =>
   place.type === "panel" ? place.panel : `${place.settlement} ${place.page}`;
 

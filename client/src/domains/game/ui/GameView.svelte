@@ -23,6 +23,7 @@
   import type { RoadSketch } from "../../map/roadSketch";
   import type { PixiContext } from "../../../shared/pixi";
   import type { ReachableData } from "../session/protocol";
+  import type { CameraPlace } from "../state/activeGame.svelte";
   import { type Lens, NO_LENS, filteredDeposits } from "../state/lens";
   import type { SupplyMark } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
@@ -104,6 +105,10 @@
      * almost nothing explored, so the whole map is not a useful first view.
      */
     focusTile?: number | null;
+    /** Where the camera starts, rather than on `focusTile`: where it was left. Only read as the view opens. */
+    cameraPlace?: CameraPlace | null;
+    /** Called wherever the camera goes. */
+    onCamera?: (place: CameraPlace) => void;
     /**
      * How the map is looked at. Any lens greys the ground; the resource lens also dims what stands on
      * it, stills its smoke and draws the deposits as chips, the political lens draws who holds what, the
@@ -141,6 +146,8 @@
     supplyPreview = null,
     supplyMarks = [],
     focusTile = null,
+    cameraPlace = null,
+    onCamera,
     lens = NO_LENS,
     picture = null,
     onPicture,
@@ -212,7 +219,7 @@
 
   /**
    * Bring the camera back over the first copy of the map, see `wrapBounds`: a view starting further
-   * west or east would show the void beyond the map's two copies.
+   * west or east would show the void beyond the map's two copies. Called wherever the camera goes.
    */
   const keepWrapped = (viewport: Viewport) => {
     const { period, minLeft } = wrapBounds(layout, map);
@@ -221,6 +228,8 @@
     } else if (viewport.left >= minLeft + period) {
       viewport.left -= period;
     }
+    const { x, y } = viewport.center;
+    onCamera?.({ x, y, zoom: viewport.scale.x });
   };
 
   // the camera starts zoomed out at the center of the map, and wraps around it east-west
@@ -257,6 +266,16 @@
     // moved by hand rather than by the player, so the wrapping around east-west is not triggered:
     // a tile near the map's western edge would otherwise open on the void west of it
     keepWrapped(camera);
+  });
+
+  /** Read before the effects above move the camera, and tell of it. */
+  const opensAt = untrack(() => cameraPlace);
+  // declared after them, for the same reason as the one before: a view opened again on the same game
+  $effect(() => {
+    if (camera && opensAt) {
+      camera.setZoom(opensAt.zoom).moveCenter(opensAt.x, opensAt.y);
+      keepWrapped(camera);
+    }
   });
 
   /** How long the camera takes to get somewhere, in milliseconds: enough to see where the map went. */

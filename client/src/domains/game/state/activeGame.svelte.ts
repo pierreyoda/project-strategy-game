@@ -8,7 +8,7 @@ import { SvelteSet } from "svelte/reactivity";
 import { MAX_SEED } from "../../map/procgen/planetGenerator";
 import type { ResourceStock, StoredResource } from "../resources";
 import { DEFAULT_SCRIPTS } from "../scripts";
-import { type GameSessionHandle, createGameSession } from "../session/gameSession";
+import { holdSession } from "../session/hotReload";
 import type {
   CommandRejection,
   GameCommand,
@@ -24,7 +24,17 @@ import type {
   TurnRefusal,
   WorldProjection,
 } from "../session/protocol";
-import { type AlertView, NOTHING_PUT_AWAY, type PutAway, alertsOf, stillPutAway, withPutAway } from "./alerts";
+import {
+  type AlertView,
+  NOTHING_PUT_AWAY,
+  type PutAway,
+  type PutAwayEntry,
+  alertsOf,
+  putAwayEntries,
+  putAwayFrom,
+  stillPutAway,
+  withPutAway,
+} from "./alerts";
 import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
   type Lens,
@@ -204,6 +214,9 @@ export type ActiveGame = {
   previewSupply: (tile: number, range: number | null) => Promise<void>;
   /** A tile worth framing the camera on, such as the viewer's unit when a new game starts. */
   readonly focusTile: number | null;
+  /** Where the camera was last left in this game, `null` before it was anywhere. */
+  readonly camera: CameraPlace | null;
+  placeCamera: (place: CameraPlace) => void;
   readonly phase: TurnPhase | null;
   readonly percent: number;
   readonly resolving: boolean;
@@ -211,6 +224,8 @@ export type ActiveGame = {
   readonly error: string | null;
   readonly log: readonly GameLogEntry[];
 
+  /** Start playing: a new game, or the one a hot reload interrupted. */
+  open: () => Promise<void>;
   /** Start a new game on a random seed. */
   startNewGame: () => Promise<void>;
   start: (settings: NewGameSettings) => Promise<void>;
@@ -295,10 +310,46 @@ export type ActiveGame = {
   dispose: () => void;
 };
 
+/** Where the camera is over the map: the middle of the view, in the map's own units, and how close it is. */
+export type CameraPlace = { x: number; y: number; zoom: number };
+
+/** How the player was looking at the game, for a hot reload to leave it as it was. */
+type KeptView = {
+  viewer: number;
+  camera: CameraPlace | null;
+  log: readonly GameLogEntry[];
+  selectedUnit: number | null;
+  inspectedTile: number | null;
+  openId: number | null;
+  handTile: number | null;
+  settlementPage: SettlementPage;
+  putAway: readonly PutAwayEntry[];
+  alertsLog: readonly string[];
+  gridOpen: boolean;
+  lens: Lens;
+  skipped: readonly number[];
+  justExhausted: readonly number[];
+};
+
 const randomSeed = () => Math.floor(Math.random() * (MAX_SEED + 1));
 
 export const createActiveGame = (): ActiveGame => {
-  const session: GameSessionHandle = createGameSession();
+  const { session, kept, caughtUp, release } = holdSession((): KeptView => ({
+    viewer,
+    camera,
+    log: $state.snapshot(log),
+    selectedUnit,
+    inspectedTile,
+    openId,
+    handTile,
+    settlementPage,
+    putAway: putAwayEntries(putAway),
+    alertsLog,
+    gridOpen,
+    lens,
+    skipped: [...skipped],
+    justExhausted: [...justExhausted],
+  }));
 
   let world = $state.raw<WorldState | null>(null);
   /**
@@ -313,28 +364,30 @@ export const createActiveGame = (): ActiveGame => {
   let entities = $state.raw<readonly MapEntity[]>([]);
   let constructions = $state.raw<readonly MapConstruction[]>([]);
   let deposits = $state.raw<readonly MapDeposit[]>([]);
-  let viewer = $state(0);
+  let viewer = $state(kept?.viewer ?? 0);
 
   let phase = $state<TurnPhase | null>(null);
   let percent = $state(0);
   let resolving = $state(false);
   let starting = $state(false);
   let error = $state<string | null>(null);
-  let log = $state<GameLogEntry[]>([]);
-  let selectedUnit = $state<number | null>(null);
-  let inspectedTile = $state<number | null>(null);
-  let openId = $state<number | null>(null);
-  let handTile = $state<number | null>(null);
-  let settlementPage = $state<SettlementPage>("districts");
-  let putAway = $state.raw<PutAway>(NOTHING_PUT_AWAY);
+  let log = $state<GameLogEntry[]>([...(kept?.log ?? [])]);
+  let selectedUnit = $state<number | null>(kept?.selectedUnit ?? null);
+  let inspectedTile = $state<number | null>(kept?.inspectedTile ?? null);
+  let openId = $state<number | null>(kept?.openId ?? null);
+  let handTile = $state<number | null>(kept?.handTile ?? null);
+  let settlementPage = $state<SettlementPage>(kept?.settlementPage ?? "districts");
+  let putAway = $state.raw<PutAway>(kept ? putAwayFrom(kept.putAway) : NOTHING_PUT_AWAY);
   /** What the alerts scripts said last: they run on every projection, and say the same thing for a while. */
-  let alertsLog: readonly string[] = [];
-  let gridOpen = $state(false);
+  let alertsLog: readonly string[] = kept?.alertsLog ?? [];
+  let gridOpen = $state(kept?.gridOpen ?? false);
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
   let hoveredIndex = $state<number | null>(null);
   let supplyPreview = $state.raw<{ tile: number; tiles: Uint32Array } | null>(null);
-  let lens = $state.raw<Lens>(NO_LENS);
+  let lens = $state.raw<Lens>(kept?.lens ?? NO_LENS);
+  /** Only read when a map is shown: nothing follows it. */
+  let camera: CameraPlace | null = kept?.camera ?? null;
 
   // a delta patches the world in place: the projection's fresh `meta` is what says these may have changed
   const inspected = $derived(inspectedTile !== null && world && meta ? tileViewOf(world, inspectedTile, viewer) : null);
@@ -354,12 +407,12 @@ export const createActiveGame = (): ActiveGame => {
   const inHand = $derived(settlement?.ring.find(({ details }) => details.index === handTile) ?? null);
 
   /** Units set aside by the player this turn. Cleared when the turn ends, like their points refill. */
-  const skipped = new SvelteSet<number>();
+  const skipped = new SvelteSet<number>(kept?.skipped);
   /**
    * The viewer's deposits that ran dry in the turn last resolved, as its events told: the map shows
    * them going for that one turn. Forgotten when the next turn is ended.
    */
-  const justExhausted = new SvelteSet<number>();
+  const justExhausted = new SvelteSet<number>(kept?.justExhausted);
   /** The latest reachability request: an older answer arriving late must not overwrite a newer one. */
   let reachRequest = 0;
   /** The latest supply preview asked for, or given up: likewise. */
@@ -534,6 +587,7 @@ export const createActiveGame = (): ActiveGame => {
     skipped.clear();
     justExhausted.clear();
     focusTile = null;
+    camera = null;
     inspectedTile = null;
     openId = null;
     handTile = null;
@@ -548,6 +602,26 @@ export const createActiveGame = (): ActiveGame => {
       apply(await session.snapshot(ready.localPlayer));
     } catch (startError) {
       fail(startError);
+    } finally {
+      starting = false;
+    }
+  };
+
+  const startNewGame = () => start({ seed: randomSeed(), ...DEFAULT_MAP, scripts: DEFAULT_SCRIPTS });
+
+  const open = async () => {
+    if (!kept) {
+      await startNewGame();
+      return;
+    }
+    starting = true;
+    try {
+      await caughtUp;
+      apply(await session.snapshot(viewer));
+      await refreshReach();
+    } catch (lost) {
+      console.warn("The game in progress could not be kept through the reload:", lost);
+      await startNewGame();
     } finally {
       starting = false;
     }
@@ -692,8 +766,14 @@ export const createActiveGame = (): ActiveGame => {
       return log;
     },
 
+    get camera() {
+      return camera;
+    },
+    placeCamera: (place: CameraPlace) => (camera = place),
+
+    open,
     start,
-    startNewGame: () => start({ seed: randomSeed(), ...DEFAULT_MAP, scripts: DEFAULT_SCRIPTS }),
+    startNewGame,
 
     endTurn: async () => {
       if (!meta || resolving) {
@@ -929,7 +1009,7 @@ export const createActiveGame = (): ActiveGame => {
 
     dispose: () => {
       unsubscribe();
-      session.dispose();
+      release();
     },
   };
 };

@@ -260,7 +260,7 @@
       .slice(-LOG_SHOWN),
   );
 
-  onMount(() => void game.startNewGame());
+  onMount(() => void game.open());
   onDestroy(() => game.dispose());
 </script>
 
@@ -290,6 +290,8 @@
         roadSketch={game.roadSketch}
         deposits={game.deposits}
         focusTile={game.focusTile}
+        cameraPlace={game.camera}
+        onCamera={(place) => game.placeCamera(place)}
         selectedTile={game.selected?.tile ?? null}
         reach={game.reach}
         previewPath={game.previewPath}
