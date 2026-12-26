@@ -1100,6 +1100,7 @@ mod tests {
         simulation::{
             fog::TileVisibility,
             ids::{EntityIndex, NationId},
+            movement,
         },
     };
 
@@ -1910,7 +1911,7 @@ mod tests {
         assert_eq!(sorted, [0, 1, 2]);
         for (kind, points) in kinds.iter().zip(left) {
             assert_eq!(
-                u64::from(points),
+                u64::from(points / movement::POINT),
                 templates[*kind as usize]["movement"].as_u64().unwrap()
             );
         }

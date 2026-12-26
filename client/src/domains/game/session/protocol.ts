@@ -474,11 +474,17 @@ export type UnitsBuffers = {
   lost: Uint8Array;
   /** Indices into `ProjectionMeta.unitTemplates`, `UNKNOWN_UNIT_KIND` for a template nobody registered. */
   kinds: Uint8Array;
-  /** Movement points left this turn. */
+  /** Movement left this turn, counted in `HALF_POINTS`. */
   movementLeft: Uint8Array;
   /** The turns each has gone without supply, 0 for a rival's. */
   turnsUnsupplied: Uint8Array;
 };
+
+/**
+ * How many of what the simulation counts movement in make a point, like `movement::POINT` in the `core`
+ * crate: a step along a road costs half of one.
+ */
+export const HALF_POINTS = 2;
 
 /** A unit whose template is unknown, like `projection::UNKNOWN_UNIT_KIND` in the `core` crate. */
 export const UNKNOWN_UNIT_KIND = 0xff;
@@ -613,6 +619,7 @@ export type WorldDeltaData = {
  */
 export type ReachableData = {
   tiles: Uint32Array;
+  /** What each takes to reach, counted in `HALF_POINTS`. */
   costs: Uint8Array;
   parents: Uint32Array;
 };

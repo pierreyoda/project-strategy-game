@@ -6,6 +6,7 @@ import { RESOURCES, type Resource } from "../resources";
 import {
   type BuildingsBuffers,
   type DepositsBuffers,
+  HALF_POINTS,
   NO_NATION,
   NO_TURNS_LEFT,
   TileFlags,
@@ -28,7 +29,7 @@ export type UnitView = {
   strength: EntityStrength;
   /** Its template's type (`infantry_division`...), `null` for one the simulation could not name. */
   type: string | null;
-  /** Movement points per turn, and those left this turn. The simulation's figures, never ours. */
+  /** Movement points per turn, and those left this turn - with a half, on or off a road. The simulation's figures. */
   movement: number;
   movementLeft: number;
   sight: number;
@@ -231,7 +232,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       },
       type: template?.type ?? null,
       movement: template?.movement ?? 0,
-      movementLeft: buffers.movementLeft[index],
+      movementLeft: buffers.movementLeft[index] / HALF_POINTS,
       sight: template?.sight ?? 0,
       turnsUnsupplied: buffers.turnsUnsupplied[index],
     });

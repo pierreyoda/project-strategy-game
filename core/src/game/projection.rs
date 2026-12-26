@@ -269,7 +269,7 @@ pub struct WorldSnapshot {
     pub unit_lost: Vec<u8>,
     /// Indices into the meta's `unit_templates`, or `UNKNOWN_UNIT_KIND`.
     pub unit_kinds: Vec<u8>,
-    /// Movement points left this turn.
+    /// Movement left this turn, in half points: see `movement::POINT`.
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
@@ -352,7 +352,7 @@ pub struct WorldDelta {
     pub unit_lost: Vec<u8>,
     /// Indices into the meta's `unit_templates`, or `UNKNOWN_UNIT_KIND`.
     pub unit_kinds: Vec<u8>,
-    /// Movement points left this turn.
+    /// Movement left this turn, in half points: see `movement::POINT`.
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,

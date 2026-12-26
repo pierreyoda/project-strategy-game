@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
 };
 
-use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map};
+use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
 use asterra_core::{
     game::{ai::NationView, state::TileIndex},
@@ -170,6 +170,7 @@ struct OwnUnit {
     id: UnitId,
     tile: CubeCoords,
     template: ImmutableString,
+    /// In half points, like every cost here: see `movement::POINT`.
     movement_left: u8,
     strength: Strength,
 }
@@ -517,7 +518,10 @@ pub fn register(engine: &mut Engine) {
                 Ok(ground
                     .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
                     .filter(|&cost| cost != movement::IMPASSABLE)
-                    .map_or(Dynamic::UNIT, |cost| INT::from(cost).into()))
+                    // the ground's own costs are whole points, all of them
+                    .map_or(Dynamic::UNIT, |cost| {
+                        INT::from(cost / movement::POINT).into()
+                    }))
             },
         )
         .register_fn(
@@ -549,7 +553,7 @@ pub fn register(engine: &mut Engine) {
                     .map(|(&index, &cost)| {
                         let mut spot = Map::new();
                         spot.insert("tile".into(), tile(view.0.coords(index)));
-                        spot.insert("cost".into(), INT::from(cost).into());
+                        spot.insert("cost".into(), points(cost).into());
                         Dynamic::from_map(spot)
                     })
                     .collect())
@@ -785,7 +789,7 @@ impl OwnUnit {
         unit.insert("id".into(), id(self.id).into());
         unit.insert("tile".into(), tile(self.tile));
         unit.insert("template".into(), self.template.clone().into());
-        unit.insert("movement_left".into(), INT::from(self.movement_left).into());
+        unit.insert("movement_left".into(), points(self.movement_left).into());
         unit.insert("strength".into(), strength(self.strength));
         Dynamic::from_map(unit)
     }
@@ -896,6 +900,11 @@ fn strength(strength: Strength) -> Dynamic {
 
 fn id(id: impl EntityIndex) -> INT {
     id.index() as INT
+}
+
+/// Movement points, as a script counts them: with a half, on or off a road.
+fn points(half_points: u8) -> FLOAT {
+    FLOAT::from(half_points) / FLOAT::from(movement::POINT)
 }
 
 fn ids(of: &[impl EntityIndex]) -> Dynamic {

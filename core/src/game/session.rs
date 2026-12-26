@@ -21,7 +21,7 @@ use crate::{
     simulation::{
         economy,
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        logistics, military, outposts,
+        logistics, military, movement, outposts,
         people::rules::Outlook,
         resources::ResourceDataStore,
     },
@@ -398,8 +398,8 @@ impl GameSession {
                     .world
                     .unit_template(unit.template())
                     .map_or(1, |template| template.movement());
-                let movement = logistics::movement_supplied(movement, unit.turns_unsupplied());
-                (id, movement)
+                let points = logistics::movement_supplied(movement, unit.turns_unsupplied());
+                (id, points.saturating_mul(movement::POINT))
             })
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
@@ -644,6 +644,11 @@ mod tests {
         session.world().units().get(unit).unwrap().movement_left()
     }
 
+    /// Whole movement points, in the halves a unit's are counted in.
+    fn points(count: u8) -> u8 {
+        count * movement::POINT
+    }
+
     fn position(session: &GameSession, unit: UnitId) -> CubeCoords {
         session.world().units().get(unit).unwrap().position()
     }
@@ -656,7 +661,7 @@ mod tests {
             _ => TerrainKind::Flat,
         };
         let (mut session, _, _, own, _, _) = session_on(ground, &[]);
-        assert_eq!(movement_left(&session, own), 2);
+        assert_eq!(movement_left(&session, own), points(2));
 
         assert_eq!(
             session.submit(GameCommand::MoveUnit {
@@ -725,7 +730,7 @@ mod tests {
         );
         // and the whole order is refused: the unit has not budged
         assert_eq!(position(&session, own), at(1, 1));
-        assert_eq!(movement_left(&session, own), 2);
+        assert_eq!(movement_left(&session, own), points(2));
     }
 
     #[test]
@@ -748,7 +753,7 @@ mod tests {
         );
         assert_eq!(
             reach.costs[reach.tiles.binary_search(&index(2, 1)).unwrap()],
-            2
+            points(2)
         );
         assert!(!reach.tiles.contains(&index(0, 1)), "water");
         assert!(!reach.tiles.contains(&index(1, 2)), "a friend's tile");
@@ -923,7 +928,7 @@ mod tests {
         assert_eq!(session.world().units().get(own).unwrap().movement_left(), 0);
 
         resolve_turn(&mut session);
-        assert_eq!(session.world().units().get(own).unwrap().movement_left(), 2);
+        assert_eq!(movement_left(&session, own), points(2));
     }
 
     /// A controller that asks for something it is not allowed to do.
@@ -1408,7 +1413,7 @@ mod tests {
         assert_eq!(snapshot.unit_kinds, vec![0]);
         assert_eq!(
             snapshot.unit_movement_left,
-            vec![2],
+            vec![points(2)],
             "a fresh turn's points"
         );
 
@@ -1424,7 +1429,7 @@ mod tests {
             panic!("a step must not cost a full snapshot");
         };
         assert_eq!(delta.unit_ids, vec![own.raw()]);
-        assert_eq!(delta.unit_movement_left, vec![1]);
+        assert_eq!(delta.unit_movement_left, vec![points(1)]);
     }
 
     #[test]

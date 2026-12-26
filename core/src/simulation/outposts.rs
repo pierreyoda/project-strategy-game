@@ -357,7 +357,7 @@ mod tests {
             ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
             logistics,
             military::{Unit, UnitTemplate},
-            movement,
+            movement::{self, POINT},
             nations::Nation,
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
             settlements::{Settlement, SettlementLevel, SettlementLevels},
@@ -1149,7 +1149,7 @@ mod tests {
         field
             .walk(&[(4, 4), (5, 4), (6, 4), (7, 4)])
             .expect("its own fort");
-        assert_eq!(field.stands(field.scout), (at(7, 4), 2));
+        assert_eq!(field.stands(field.scout), (at(7, 4), 2 * POINT));
 
         let mut field = Field::new();
         let fort = field.rival_outpost(FORT, 24, 4);
@@ -1171,7 +1171,7 @@ mod tests {
         );
         assert_eq!(
             preview.costs[preview.tiles.binary_search(&beside).unwrap()],
-            6,
+            6 * POINT,
             "for all its points"
         );
         assert_eq!(
@@ -1240,7 +1240,7 @@ mod tests {
         field
             .walk(&[(21, 4), (22, 4), (23, 4), (24, 4)])
             .expect("nothing stops it");
-        assert_eq!(field.stands(scout), (at(24, 4), 2));
+        assert_eq!(field.stands(scout), (at(24, 4), 2 * POINT));
     }
 
     #[test]

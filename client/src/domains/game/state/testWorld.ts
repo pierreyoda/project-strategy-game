@@ -6,6 +6,7 @@ import {
   type BuildingLevelMeta,
   type DistrictOffer,
   type GridMeta,
+  HALF_POINTS,
   type OutpostLevelMeta,
   type OutpostsMeta,
   type ProjectionMeta,
@@ -243,7 +244,7 @@ export const snapshotOf = (
       suppressed: new Uint8Array(posted.length),
       lost: new Uint8Array(posted.length),
       kinds: new Uint8Array(posted.length),
-      movementLeft: new Uint8Array(posted.length).fill(2),
+      movementLeft: new Uint8Array(posted.length).fill(2 * HALF_POINTS),
       turnsUnsupplied: new Uint8Array(posted.map(({ index }) => tiles[index].turnsUnsupplied ?? 0)),
     },
     settlements: {
