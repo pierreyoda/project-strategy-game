@@ -4,9 +4,13 @@ use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
+    effects::{Effects, Modifier, Project, Stat},
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
     outposts::{OutpostLevel, OutpostRules},
-    people::rules::PeopleRules,
+    people::{
+        rules::PeopleRules,
+        traits::{Trait, TraitKind},
+    },
     resources::{Resource, ResourceDataStore},
     roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
@@ -1025,5 +1029,123 @@ fn test_a_game_takes_one_scenario_beside_its_ai_script() {
             script: SCRIPT_NAME.to_string(),
             kind: ScriptKind::Scenario,
         })
+    );
+}
+
+/// `define_mayors` with a name to go by, and its traits drawn as `traits` says.
+fn mayors(traits: &str) -> String {
+    format!(
+        r#"scenario.define_mayors(#{{ traits: {traits}, first_names: ["Ada"], last_names: ["Reyes"] }});"#
+    )
+}
+
+#[test]
+fn test_a_scenario_defines_the_traits_its_mayors_have() {
+    let source = format!(
+        r#"
+        scenario.define_trait(#{{
+            id: "banker", name: "Banker", kind: "ability",
+            effects: #{{ taxes: percent(10), cost: #{{ levels: -5 }} }}
+        }});
+        scenario.define_trait(#{{
+            id: "corrupt", name: "Corrupt", kind: "personality", excludes: ["banker"], weight: 6,
+            effects: #{{}}
+        }});
+        {}
+        {HOOKS}
+        "#,
+        mayors(r#"[["ability"], ["personality", "custom"]]"#)
+    );
+    let engine = load(&source).expect("it loads");
+    let scenario = engine.scenario().unwrap();
+    let traits: Vec<&Trait> = scenario.traits().collect();
+    let moves = [
+        (Stat::Taxes, Modifier::percent(10)),
+        (Stat::Cost(Project::Level), Modifier::units(-5)),
+    ];
+    assert_eq!(traits[0].name, "Banker");
+    assert_eq!(traits[0].kind, TraitKind::Ability);
+    assert_eq!(traits[0].effects, moves.into_iter().collect());
+    assert_eq!((traits[0].weight, traits[1].weight), (10, 6));
+    assert_eq!(traits[1].effects, Effects::default());
+    assert!(!traits[0].goes_with(traits[1]), "said on either side");
+
+    let rules = scenario.mayor_rules().unwrap();
+    let kinds = [
+        vec![TraitKind::Ability],
+        vec![TraitKind::Personality, TraitKind::Custom],
+    ];
+    assert_eq!(rules.traits, kinds);
+    assert_eq!(
+        (&rules.first_names[0], &rules.last_names[0]),
+        (&"Ada".into(), &"Reyes".into())
+    );
+
+    let without = load(HOOKS).expect("a scenario may do without");
+    assert_eq!(without.scenario().unwrap().mayor_rules(), None);
+}
+
+#[test]
+fn test_traits_and_mayors_written_wrong_are_refused_with_why() {
+    let banker = r#"id: "banker", name: "Banker", effects: #{}"#;
+    let ability = format!(r#"scenario.define_trait(#{{ {banker}, kind: "ability" }});"#);
+    for (source, message) in [
+        (
+            format!(r#"scenario.define_trait(#{{ {banker}, kind: "skill" }});"#),
+            "trait `banker` is of kind `skill`, which is none; it takes physical, personality, ability, \
+             lifestyle, custom",
+        ),
+        (
+            format!(
+                r#"scenario.define_trait(#{{ {banker}, kind: "ability", excludes: ["thief"] }});"#
+            ),
+            "trait `banker` excludes `thief`, which is no trait the scenario defines",
+        ),
+        (
+            format!("{ability}{ability}"),
+            "trait `banker` is defined twice",
+        ),
+        (
+            format!("{ability}{}", mayors(r#"[["ability"], ["custom"]]"#)),
+            "a mayor's trait is drawn among [custom], which no trait the scenario defines is",
+        ),
+        (
+            format!("{0}{0}", mayors("[]")),
+            "the mayors are defined twice",
+        ),
+        (
+            r#"scenario.define_mayors(#{ traits: [], first_names: [], last_names: ["Reyes"] });"#
+                .into(),
+            "a mayor's `first_names` is empty; it takes at least 1",
+        ),
+    ] {
+        let said = failure(load(&format!("{source}{HOOKS}")));
+        assert!(said.contains(message), "`{said}` rather than `{message}`");
+    }
+}
+
+#[test]
+fn test_every_trait_of_the_default_scenario_does_something() {
+    let engine = load(DEFAULT_SCENARIO).unwrap();
+    let scenario = engine.scenario().unwrap();
+    let traits: Vec<&Trait> = scenario.traits().collect();
+    assert_eq!(traits.len(), 21);
+    for had in &traits {
+        assert!(had.effects.iter().count() > 0, "{}", had.name);
+    }
+    let rules = scenario.mayor_rules().unwrap();
+    // a flaw is a personality that comes up less often
+    let drawn = |kinds: &[TraitKind], flaws: bool| -> u32 {
+        let among = traits.iter().filter(|had| kinds.contains(&had.kind));
+        among
+            .filter(|had| !flaws || had.weight < 10)
+            .map(|had| u32::from(had.weight))
+            .sum()
+    };
+    assert_eq!(drawn(&rules.traits[0], true), 0);
+    let flawed = 100 * drawn(&rules.traits[1], true) / drawn(&rules.traits[1], false);
+    assert!(
+        (22..=28).contains(&flawed),
+        "one in four, and not {flawed}%"
     );
 }

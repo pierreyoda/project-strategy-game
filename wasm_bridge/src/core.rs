@@ -17,6 +17,7 @@ use asterra_core::{
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
         projection::{Projection, WorldDelta, WorldSnapshot},
+        rng::GameSeed,
         session::GameSession as CoreSession,
         state::{World, WorldMut},
         turn::{StepBudget, TurnProgress},
@@ -29,7 +30,7 @@ use asterra_core::{
         logistics,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
-        people::rules::PeopleRules,
+        people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
@@ -160,7 +161,7 @@ impl GameSession {
         world.paint_terrain(surface.terrain());
         world.paint_vegetation(&vegetation);
         lay_deposits(&mut world, &deposits, &deposit_settings);
-        set_up_world(&mut world, &nations, content);
+        set_up_world(&mut world, &nations, content, settings.seed.into());
 
         let local_player = NationId::from_index(0);
         let mut inner = CoreSession::new(world, settings.seed as u64, local_player);
@@ -995,6 +996,9 @@ struct StartingContent {
     people_rules: PeopleRules,
     /// What laying roads asks; none, and none can be laid.
     road_rules: Option<RoadRules>,
+    traits: Vec<Trait>,
+    /// What mayors are made out of; none, and settlements run themselves.
+    mayor_rules: Option<MayorRules>,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -1014,6 +1018,8 @@ impl StartingContent {
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
+            traits: scenario.traits().cloned().collect(),
+            mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -1022,8 +1028,14 @@ impl StartingContent {
 }
 
 /// Write the starting content into the world, where the nations generator placed each nation: its
-/// capital, its turn-1 territory, and its starting units around the capital.
-fn set_up_world(world: &mut World, generated: &GeneratedNations, content: StartingContent) {
+/// capital, its turn-1 territory, and its starting units around the capital. Who runs a settlement is
+/// drawn from `seed`, the playthrough's.
+fn set_up_world(
+    world: &mut World,
+    generated: &GeneratedNations,
+    content: StartingContent,
+    seed: GameSeed,
+) {
     for template in content.unit_templates {
         world.register_unit_template(template);
     }
@@ -1040,6 +1052,12 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     world.set_people_rules(content.people_rules);
     if let Some(rules) = content.road_rules {
         world.set_road_rules(rules);
+    }
+    for defined in content.traits {
+        world.register_trait(defined);
+    }
+    if let Some(rules) = content.mayor_rules {
+        world.set_mayor_rules(rules, seed);
     }
 
     // where each nation was meant to grow, kept for the political map and the AI
@@ -1943,16 +1961,21 @@ mod tests {
 
     #[test]
     fn test_a_viewer_is_told_of_its_own_people_and_never_of_a_rivals() {
-        use asterra_core::game::projection::SettlementMeta;
+        use asterra_core::{game::projection::SettlementMeta, simulation::resources::Resource};
 
         let session = start_game();
         let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
         let landfall = &meta["settlements"][0]["holdings"];
         assert_eq!(landfall["people"]["count"], 800);
         assert_eq!(landfall["people"]["starving"], false);
-        assert_eq!(landfall["people"]["housing"]["level"], 1_500);
+        // whoever runs it
+        let world = session.inner.world();
+        let (id, _) = world.settlements().iter().next().unwrap();
+        let level = world.settlement_level(id).unwrap();
+        let taxes = world.people_rules().taxes(800, &world.effects_on(id));
+        assert_eq!(landfall["people"]["housing"]["level"], level.housing);
         assert_eq!(landfall["people"]["meals"]["food"], 1);
-        assert_eq!(landfall["people"]["changes"]["credits"], 2);
+        assert_eq!(landfall["people"]["changes"]["credits"], taxes);
         assert_eq!(landfall["level"]["stage"], 0);
         assert_eq!(
             landfall["level"]["districts"],
@@ -1963,7 +1986,11 @@ mod tests {
         assert_eq!(landfall["moreDistrictsAt"], serde_json::Value::Null);
         assert_eq!(landfall["nextLevel"]["stage"], 1);
         assert_eq!(landfall["nextLevel"]["people"], 1_000);
-        assert_eq!(landfall["nextLevel"]["cost"]["credits"], 300);
+        let (_, next) = world.next_settlement_level(id).unwrap();
+        assert_eq!(
+            landfall["nextLevel"]["cost"]["credits"],
+            next.cost[&Resource::Credits]
+        );
 
         // every nation is told of one settlement's people, its own
         for viewer in 0..2 {
@@ -1980,6 +2007,61 @@ mod tests {
             serde_json::to_value(rival).unwrap(),
             serde_json::json!({ "id": 1, "name": "Meridian", "holdings": null })
         );
+    }
+
+    #[test]
+    fn test_a_viewer_is_told_who_runs_its_settlement_and_what_they_change() {
+        let source = r#"
+            scenario.define_building_template(#{
+                id: "forge",
+                levels: [#{ cost: #{ credits: 45 }, turns: 1, production: #{ metals: 5 } }]
+            });
+            scenario.define_trait(#{
+                id: "smith", name: "Smith", kind: "ability",
+                effects: #{ production: #{ metals: percent(10) }, cost: #{ buildings: -5 }, growth: 1 }
+            });
+            scenario.define_mayors(#{
+                traits: [["ability"]], first_names: ["Ada"], last_names: ["Reyes"]
+            });
+            fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
+            fn starting_units(slot) { [] }
+        "#;
+        let settings = settings(serde_json::json!({
+            "scripts": [{ "name": "forge", "kind": "scenario", "source": source }],
+        }));
+        let session = GameSession::new_game(&settings).expect("the settings are valid");
+        for viewer in 0..2 {
+            let text = session.snapshot(viewer).meta();
+            // its own mayor, and never a rival's
+            assert_eq!(text.matches("Ada Reyes").count(), 1);
+            let meta: serde_json::Value = serde_json::from_str(&text).unwrap();
+            let settlements = meta["settlements"].as_array().unwrap().iter();
+            let mut own = settlements.map(|known| &known["holdings"]);
+            let own = own.find(|holdings| !holdings.is_null()).expect("its own");
+            assert_eq!(
+                own["mayor"],
+                serde_json::json!({
+                    "name": "Ada Reyes",
+                    "traits": [{
+                        "id": "smith", "name": "Smith", "kind": "ability",
+                        "effects": [
+                            { "figure": "production", "of": "metals", "percent": 10, "units": 0 },
+                            { "figure": "cost", "of": "buildings", "percent": 0, "units": -5 },
+                            { "figure": "growth", "of": null, "percent": 0, "units": 1 },
+                        ],
+                    }],
+                })
+            );
+            assert_eq!(
+                own["buildingFigures"],
+                serde_json::json!({ "forge": [{
+                    "cost": { "credits": 40 }, "turns": 1, "maintenance": {},
+                    "production": { "metals": 5.5 }, "housing": 0,
+                }] })
+            );
+            let defined = &meta["buildingTemplates"][0]["levels"][0];
+            assert_eq!(defined["production"]["metals"], 5, "as the scenario has it");
+        }
     }
 
     #[test]

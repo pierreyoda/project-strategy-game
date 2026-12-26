@@ -1,5 +1,5 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, what their people live by, and what laying roads asks.
+//! settlements, what their people live by and who runs them, and what laying roads asks.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -7,21 +7,25 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use rhai::{Engine, INT, Map};
+use rhai::{Array, Engine, INT, Map};
 
 use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
     ids::SimulationID,
     military::UnitTemplate,
     outposts::OutpostLevel,
-    people::rules::PeopleRules,
+    people::{
+        mayors::MayorRules,
+        rules::PeopleRules,
+        traits::{Trait, TraitKind},
+    },
     resources::Resource,
     roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
 
-use crate::api::common::{Fields, resource_name};
+use crate::api::{common::Fields, effects::read_effects};
 
 use super::ScriptResult;
 
@@ -125,7 +129,7 @@ impl BuildingDefinition {
         {
             return Err(format!(
                 "building template `{id}` extracts {}, which no deposit holds",
-                resource_name(resource)
+                resource.name()
             )
             .into());
         }
@@ -263,7 +267,7 @@ fn read_level(
     {
         return Err(format!(
             "{what} produces no {}, which `{id}` extracts",
-            resource_name(resource)
+            resource.name()
         )
         .into());
     }
@@ -427,6 +431,65 @@ fn read_road_rules(definition: &Map) -> ScriptResult<RoadRules> {
     })
 }
 
+/// How often a trait comes up unless it says, against the others it is drawn among.
+const TRAIT_WEIGHT: u16 = 10;
+
+fn read_trait(definition: &Map) -> ScriptResult<Trait> {
+    let keys = ["id", "name", "kind", "effects", "excludes", "weight"];
+    let fields = Fields::new("a trait", definition, &keys)?;
+    let id = fields.text("id")?;
+    let what = format!("trait `{id}`");
+    let excluded = fields.optional_texts("excludes")?;
+    Ok(Trait {
+        name: fields.text("name")?,
+        kind: read_trait_kind(&what, &fields.text("kind")?)?,
+        effects: read_effects(&what, &fields.map("effects")?)?,
+        excludes: excluded
+            .iter()
+            .map(|id| SimulationID::new_abstract_id(id))
+            .collect(),
+        weight: fields.optional_number("weight")?.unwrap_or(TRAIT_WEIGHT),
+        id: SimulationID::new_abstract_id(&id),
+    })
+}
+
+fn read_trait_kind(what: &str, name: &str) -> ScriptResult<TraitKind> {
+    TraitKind::ALL
+        .into_iter()
+        .find(|kind| kind.name() == name)
+        .ok_or_else(|| {
+            let known = TraitKind::ALL.map(TraitKind::name).join(", ");
+            format!("{what} is of kind `{name}`, which is none; it takes {known}").into()
+        })
+}
+
+/// What mayors are made out of: `traits`, the kinds each of theirs is drawn among, and their names.
+fn read_mayor_rules(definition: &Map) -> ScriptResult<MayorRules> {
+    let what = "a mayor";
+    let fields = Fields::new(what, definition, &["traits", "first_names", "last_names"])?;
+    let names = |key: &str| -> ScriptResult<Vec<String>> {
+        let names = fields.texts(key)?;
+        if names.is_empty() {
+            return Err(format!("{what}'s `{key}` is empty; it takes at least 1").into());
+        }
+        Ok(names)
+    };
+    let traits: Vec<Array> = fields.list("traits", "lists of trait kinds", "list")?;
+    Ok(MayorRules {
+        traits: traits
+            .into_iter()
+            .map(|kinds| {
+                let kinds = kinds.into_iter();
+                kinds
+                    .map(|kind| read_trait_kind("a mayor's trait", &kind.to_string()))
+                    .collect()
+            })
+            .collect::<ScriptResult<_>>()?,
+        first_names: names("first_names")?,
+        last_names: names("last_names")?,
+    })
+}
+
 /// Everything a scenario defined, in the order it did.
 #[derive(Debug, Default)]
 pub struct Definitions {
@@ -439,6 +502,9 @@ pub struct Definitions {
     pub people_rules: Option<PeopleRules>,
     /// What laying roads asks; none, and none can be laid.
     pub road_rules: Option<RoadRules>,
+    pub traits: Vec<Trait>,
+    /// What its mayors are made out of; none, and settlements run themselves.
+    pub mayor_rules: Option<MayorRules>,
 }
 
 impl Definitions {
@@ -447,6 +513,33 @@ impl Definitions {
             return Err(format!("building template `{}` is defined twice", building.id).into());
         }
         self.buildings.push(building);
+        Ok(())
+    }
+
+    /// Whether what it defined holds together, once all of it is: a trait may exclude one defined
+    /// further down.
+    pub fn check(&self) -> ScriptResult<()> {
+        for had in &self.traits {
+            let known = |id: &SimulationID| self.traits.iter().any(|other| other.id == *id);
+            if let Some(unknown) = had.excludes.iter().find(|&id| !known(id)) {
+                return Err(format!(
+                    "trait `{}` excludes `{}`, which is no trait the scenario defines",
+                    had.id.name(),
+                    unknown.name()
+                )
+                .into());
+            }
+        }
+        for kinds in self.mayor_rules.iter().flat_map(|rules| &rules.traits) {
+            if !self.traits.iter().any(|had| kinds.contains(&had.kind)) {
+                let kinds: Vec<&str> = kinds.iter().map(|kind| kind.name()).collect();
+                return Err(format!(
+                    "a mayor's trait is drawn among [{}], which no trait the scenario defines is",
+                    kinds.join(", ")
+                )
+                .into());
+            }
+        }
         Ok(())
     }
 }
@@ -524,6 +617,34 @@ pub fn register(engine: &mut Engine) {
                     return Err("the roads are defined twice".into());
                 }
                 definitions.road_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_trait",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let defined = read_trait(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions
+                    .traits
+                    .iter()
+                    .any(|known| known.id == defined.id)
+                {
+                    return Err(format!("trait `{}` is defined twice", defined.id.name()).into());
+                }
+                definitions.traits.push(defined);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_mayors",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_mayor_rules(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.mayor_rules.is_some() {
+                    return Err("the mayors are defined twice".into());
+                }
+                definitions.mayor_rules = Some(rules);
                 Ok(())
             },
         );

@@ -13,6 +13,7 @@
 mod alerts;
 mod common;
 mod coords;
+mod effects;
 mod orders;
 mod rng;
 mod scenario;
@@ -33,6 +34,7 @@ pub use view::ScriptView;
 pub fn register(engine: &mut Engine) {
     alerts::register(engine);
     coords::register(engine);
+    effects::register(engine);
     orders::register(engine);
     rng::register(engine);
     scenario::register(engine);

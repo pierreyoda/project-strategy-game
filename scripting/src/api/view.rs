@@ -16,9 +16,10 @@ use asterra_core::{
         vegetation::Vegetation,
     },
     simulation::{
-        buildings::BuildingLevel,
+        buildings::{BuildingFigures, BuildingTemplate},
         districts::DistrictTerms,
         economy::ConstructionCosts,
+        effects::{Effects, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         movement::{self, Reachable},
@@ -35,7 +36,7 @@ use asterra_core::{
     },
 };
 
-use super::{ScriptResult, common::resource_name, coords, entity_id};
+use super::{ScriptResult, coords, entity_id};
 
 /// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
@@ -71,8 +72,6 @@ struct Knowledge {
     /// The game's building templates: its rules, every nation's to know. Those of outposts apart.
     templates: Vec<TemplateData>,
     outpost_templates: Vec<TemplateData>,
-    /// The people a district houses, by the game's rules.
-    district_housing: u32,
     /// What it holds, by resource.
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
@@ -182,7 +181,26 @@ struct TemplateData {
     id: ImmutableString,
     kind: ImmutableString,
     deposit: Option<Resource>,
-    levels: Vec<BuildingLevel>,
+    levels: Vec<LevelData>,
+}
+
+/// What a level of a template comes to, and what an outpost does at it, which nothing moves.
+type LevelData = (BuildingFigures, Option<OutpostLevel>);
+
+impl TemplateData {
+    /// A template as a settlement under `effects` has it.
+    fn new(id: &SimulationID, template: &BuildingTemplate, effects: &Effects) -> Self {
+        Self {
+            id: template_name(id),
+            kind: template.r#type().into(),
+            deposit: template.deposit(),
+            levels: template
+                .levels()
+                .iter()
+                .map(|level| (level.under(effects), level.outpost))
+                .collect(),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -218,6 +236,19 @@ struct OwnSettlement {
     district_sites: Vec<CubeCoords>,
     /// What its next district costs and takes; `None` when it cannot have one.
     district_terms: Option<DistrictTerms>,
+    /// The people each of its districts houses.
+    district_housing: u32,
+    /// Who runs it, if anyone does.
+    mayor: Option<OwnMayor>,
+    /// The templates it can build from, as it has them.
+    templates: Vec<TemplateData>,
+}
+
+#[derive(Debug)]
+struct OwnMayor {
+    name: ImmutableString,
+    /// By their IDs.
+    traits: Vec<ImmutableString>,
 }
 
 #[derive(Debug)]
@@ -265,13 +296,12 @@ impl ScriptView {
             .into_iter()
             .map(|outlook| (outlook.settlement, outlook))
             .collect();
-        let levels = view.settlement_levels();
         // its districts' terms are worked out by the scenario's script here, before the AI's runs:
         // the engine runs one script at a time
         let settlements = view
             .own_settlements()
             .map(|(id, settlement)| {
-                let level = levels.of(settlement.stage());
+                let level = view.settlement_level(id).unwrap_or_default();
                 let outlook = outlooks.remove(&id);
                 let people = outlook.as_ref().map_or(0, |outlook| outlook.people);
                 OwnSettlement {
@@ -279,10 +309,13 @@ impl ScriptView {
                     tile: settlement.position(),
                     name: settlement.name().into(),
                     stage: settlement.stage(),
-                    level: level.clone(),
-                    next_level: levels
-                        .after(settlement.stage())
-                        .map(|(stage, level)| (stage, level.clone())),
+                    next_level: view.next_settlement_level(id),
+                    mayor: view.mayor_of(id).map(|mayor| OwnMayor {
+                        name: mayor.id_card().name().to_string().into(),
+                        traits: mayor.traits().iter().map(template_name).collect(),
+                    }),
+                    templates: templates_under(view, &view.effects_on(id), false),
+                    district_housing: view.district_housing(id),
                     works: settlement
                         .works()
                         .map(|works| (works.turns_left(), works.turns_total())),
@@ -301,6 +334,7 @@ impl ScriptView {
                     more_districts_at: level.people_for_more_districts(people),
                     district_sites: view.district_sites(id),
                     district_terms: view.district_terms(id).and_then(Result::ok),
+                    level,
                 }
             })
             .collect();
@@ -354,17 +388,7 @@ impl ScriptView {
                     .map(|works| (works.turns_left(), works.turns_total())),
             })
             .partition(|building| building.settlement.is_none());
-        let templates_of = |outposts: bool| {
-            view.building_templates()
-                .filter(|(_, template)| template.is_outpost() == outposts)
-                .map(|(id, template)| TemplateData {
-                    id: template_name(id),
-                    kind: template.r#type().into(),
-                    deposit: template.deposit(),
-                    levels: template.levels().to_vec(),
-                })
-                .collect()
-        };
+        let templates_of = |outposts: bool| templates_under(view, &Effects::default(), outposts);
         let stockpile = view
             .stockpile()
             .map(|held| {
@@ -405,12 +429,19 @@ impl ScriptView {
             outpost_surcharge: view.outpost_surcharge().ok(),
             templates: templates_of(false),
             outpost_templates: templates_of(true),
-            district_housing: view.people_rules().district_housing,
             stockpile,
             income,
             power: forecast.grid,
         }))
     }
+}
+
+/// The templates of outposts, or of any other building, under `effects`.
+fn templates_under(view: &NationView<'_>, effects: &Effects, outposts: bool) -> Vec<TemplateData> {
+    view.building_templates()
+        .filter(|(_, template)| template.is_outpost() == outposts)
+        .map(|(id, template)| TemplateData::new(id, template, effects))
+        .collect()
 }
 
 /// Row-major index of a tile, like `World::tile_index`: wrapped east-west, `None` past a pole.
@@ -709,6 +740,23 @@ pub fn register(engine: &mut Engine) {
                 .map(TemplateData::to_dynamic)
                 .collect()
         })
+        // as a building's settlement has them, for what it costs and does there; the outposts' for `()`,
+        // which an outpost's is
+        .register_fn(
+            "templates_of",
+            |view: &mut ScriptView, settlement: INT| -> ScriptResult<Array> {
+                let id: SettlementId = entity_id(settlement, "settlement")?;
+                let own = view.0.settlements.iter().find(|own| own.id == id);
+                own.map(|own| own.templates.iter().map(TemplateData::to_dynamic).collect())
+                    .ok_or_else(|| {
+                        format!("settlement {settlement} is none of the nation's").into()
+                    })
+            },
+        )
+        .register_fn("templates_of", |view: &mut ScriptView, _: ()| -> Array {
+            let outposts = view.0.outpost_templates.iter();
+            outposts.map(TemplateData::to_dynamic).collect()
+        })
         // its outposts, which are buildings of no settlement; and what it takes to have one more
         .register_get("outposts", |view: &mut ScriptView| -> Array {
             view.0
@@ -735,25 +783,18 @@ pub fn register(engine: &mut Engine) {
             let surcharge = view.0.outpost_surcharge.as_ref();
             surcharge.map_or(Dynamic::UNIT, amounts)
         })
-        .register_get("district_housing", |view: &mut ScriptView| {
-            INT::from(view.0.district_housing)
-        })
         .register_get("stockpile", |view: &mut ScriptView| -> Map {
             view.0
                 .stockpile
                 .iter()
-                .map(|(&resource, &quantity)| {
-                    (resource_name(resource).into(), INT::from(quantity).into())
-                })
+                .map(|(&resource, &quantity)| (resource.name().into(), INT::from(quantity).into()))
                 .collect()
         })
         .register_get("income", |view: &mut ScriptView| -> Map {
             view.0
                 .income
                 .iter()
-                .map(|(&resource, &change)| {
-                    (resource_name(resource).into(), INT::from(change).into())
-                })
+                .map(|(&resource, &change)| (resource.name().into(), INT::from(change).into()))
                 .collect()
         })
         // its electricity next turn: `coming` is what its works under way add to the balance once done,
@@ -776,7 +817,7 @@ impl KnownDeposit {
         let mut deposit = Map::new();
         deposit.insert("id".into(), id(self.id).into());
         deposit.insert("tile".into(), tile(self.tile));
-        deposit.insert("resource".into(), resource_name(self.resource).into());
+        deposit.insert("resource".into(), self.resource.name().into());
         deposit.insert("level".into(), INT::from(self.level).into());
         deposit.insert("stock".into(), INT::from(self.stock).into());
         deposit.insert("recharge".into(), INT::from(self.recharge).into());
@@ -835,24 +876,21 @@ impl TemplateData {
         template.insert(
             "deposit".into(),
             self.deposit
-                .map_or(Dynamic::UNIT, |resource| resource_name(resource).into()),
+                .map_or(Dynamic::UNIT, |resource| resource.name().into()),
         );
         let levels: Array = self
             .levels
             .iter()
-            .map(|level| {
+            .map(|(level, outpost)| {
                 let mut figures = Map::new();
                 figures.insert("cost".into(), amounts(&level.cost));
                 figures.insert("turns".into(), INT::from(level.turns).into());
-                figures.insert("maintenance".into(), amounts(&level.maintenance));
-                figures.insert("production".into(), amounts(&level.production));
+                figures.insert("maintenance".into(), per_turn(&level.maintenance));
+                figures.insert("production".into(), per_turn(&level.production));
                 figures.insert("housing".into(), INT::from(level.housing).into());
                 figures.insert(
                     "outpost".into(),
-                    level
-                        .outpost
-                        .as_ref()
-                        .map_or(Dynamic::UNIT, outpost_figures),
+                    outpost.as_ref().map_or(Dynamic::UNIT, outpost_figures),
                 );
                 Dynamic::from_map(figures)
             })
@@ -882,7 +920,20 @@ fn amounts(figures: &BTreeMap<Resource, ResourceQuantity>) -> Dynamic {
     Dynamic::from_map(
         figures
             .iter()
-            .map(|(&resource, &amount)| (resource_name(resource).into(), INT::from(amount).into()))
+            .map(|(&resource, &amount)| (resource.name().into(), INT::from(amount).into()))
+            .collect(),
+    )
+}
+
+/// `amounts` of what comes or goes every turn, one with another: to the nearest whole, for a script to
+/// count in whole units.
+fn per_turn(flow: &Flow) -> Dynamic {
+    Dynamic::from_map(
+        flow.iter()
+            .map(|(resource, figure)| {
+                let amount = INT::from(figure.rounded());
+                (resource.name().into(), amount.into())
+            })
             .collect(),
     )
 }
@@ -963,6 +1014,18 @@ impl OwnSettlement {
             Dynamic::from_map(figures)
         });
         settlement.insert("district_terms".into(), terms);
+        settlement.insert(
+            "district_housing".into(),
+            INT::from(self.district_housing).into(),
+        );
+        let mayor = self.mayor.as_ref().map_or(Dynamic::UNIT, |mayor| {
+            let mut entry = Map::new();
+            entry.insert("name".into(), mayor.name.clone().into());
+            let traits = mayor.traits.iter().cloned().map(Dynamic::from);
+            entry.insert("traits".into(), Dynamic::from_array(traits.collect()));
+            Dynamic::from_map(entry)
+        });
+        settlement.insert("mayor".into(), mayor);
         Dynamic::from_map(settlement)
     }
 }

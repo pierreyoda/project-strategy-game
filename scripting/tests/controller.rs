@@ -22,10 +22,15 @@ use asterra_core::{
         buildings::{BuildingLevel, BuildingTemplate},
         districts::District,
         economy::ConstructionCosts,
+        effects::{Modifier, Project, Stat},
         ids::{NationId, SimulationID, UnitId},
         military::{self, Unit, UnitTemplate},
         nations::Nation,
         outposts::{OutpostLevel, OutpostRules},
+        people::{
+            mayors::MayorRules,
+            traits::{Trait, TraitKind},
+        },
         resources::{Resource, ResourceDataStore},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels},
@@ -642,4 +647,85 @@ fn test_a_script_lays_a_road_and_reads_what_it_takes_to_go_along_it() {
             "3 #{\"turns_left\": 2, \"turns_total\": 3}"
         ]
     );
+}
+
+#[test]
+fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
+    let script = r#"
+        fn forge(templates) { templates.find(|template| template.id == "forge").levels[0] }
+
+        fn plan(view, orders, rng) {
+            let town = view.settlements[0];
+            print(`${town.mayor.name} ${town.mayor.traits}`);
+            let defined = forge(view.templates);
+            let own = forge(view.templates_of(town.id));
+            print(`${defined.cost.credits} ${defined.turns} ${defined.production.metals}`);
+            print(`${own.cost.credits} ${own.turns} ${own.production.metals}`);
+            print(`${view.templates_of(()).len()} ${town.level.housing} ${town.district_housing}`);
+            view.templates_of(99);
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+            housing: 1_000,
+            ..SettlementLevel::default()
+        }]));
+        world.register_building_template(BuildingTemplate::new(
+            SimulationID::new_abstract_id("forge"),
+            "forge".to_string(),
+            None,
+            vec![BuildingLevel {
+                cost: [(Resource::Credits, 40)].into(),
+                turns: 3,
+                maintenance: Default::default(),
+                production: [(Resource::Metals, 5)].into(),
+                housing: 0,
+                outpost: None,
+                sprite: String::new(),
+            }],
+        ));
+        world.register_trait(Trait {
+            id: SimulationID::new_abstract_id("smith"),
+            name: "Smith".to_string(),
+            kind: TraitKind::Ability,
+            effects: [
+                (Stat::Cost(Project::Building), Modifier::percent(-25)),
+                (Stat::Turns(Project::Building), Modifier::units(-1)),
+                (Stat::Production(Resource::Metals), Modifier::percent(50)),
+                (Stat::Housing, Modifier::percent(10)),
+            ]
+            .into_iter()
+            .collect(),
+            excludes: Vec::new(),
+            weight: 1,
+        });
+        let rules = MayorRules {
+            traits: vec![vec![TraitKind::Ability]],
+            first_names: vec!["Ada".to_string()],
+            last_names: vec!["Reyes".to_string()],
+        };
+        world.set_mayor_rules(rules, SEED);
+        let mut changes = TurnChanges::new();
+        WorldMut::new(world, &mut changes).insert_settlement(Settlement::found(
+            "Forgetown".to_string(),
+            ai,
+            at(9, 6),
+        ));
+    });
+    let events = end_turn(&mut session);
+    let said = logged_by(ai, &events);
+    assert_eq!(
+        said[..4],
+        [
+            r#"Ada Reyes ["smith"]"#,
+            "40 3 5",
+            // 7 and a half, to the nearest whole
+            "30 2 8",
+            "0 1100 0",
+        ]
+    );
+    assert!(said[4].contains("settlement 99 is none of the nation's"));
 }

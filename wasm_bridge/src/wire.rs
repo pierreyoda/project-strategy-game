@@ -17,17 +17,18 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, NationMeta, OutpostsMeta,
-            PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings, SettlementLevelMeta,
-            SettlementMeta, SnapshotMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, MayorMeta, NationMeta,
+            OutpostsMeta, PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
+            SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
     },
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
-        buildings::HaltCause,
+        buildings::{BuildingFigures, HaltCause},
+        effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
-        people::rules::Need,
+        people::{rules::Need, traits::Trait},
         power::Grid,
         resources::Resource,
         roads::planning::{RoadPlan, RoadRefusal},
@@ -481,7 +482,7 @@ impl From<&GameEvent> for EventWire {
             },
             GameEvent::ResourceShortage { nation, resource } => Self::ResourceShortage {
                 nation: nation.raw(),
-                resource: resource_name(*resource),
+                resource: resource.name(),
             },
             GameEvent::CommandRejected { nation, reason } => Self::CommandRejected {
                 nation: nation.raw(),
@@ -674,7 +675,7 @@ pub struct OutpostLevelWire {
 fn named<T: Copy>(figures: &BTreeMap<Resource, T>) -> BTreeMap<&'static str, T> {
     figures
         .iter()
-        .map(|(&resource, &amount)| (resource_name(resource), amount))
+        .map(|(&resource, &amount)| (resource.name(), amount))
         .collect()
 }
 
@@ -683,7 +684,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
         Self {
             id: value.id.clone(),
             r#type: value.r#type.clone(),
-            deposit: value.deposit.map(resource_name),
+            deposit: value.deposit.map(Resource::name),
             levels: value
                 .levels
                 .iter()
@@ -841,6 +842,55 @@ pub struct SettlementHoldingsWire {
     pub own: BTreeMap<&'static str, i32>,
     /// Its buildings, those still being built included.
     pub buildings: Vec<BuildingShareWire>,
+    /// Who runs it: `null` in a scenario without any mayors.
+    pub mayor: Option<MayorWire>,
+    /// What each level of each building template comes to in it, by the template's `id`: what
+    /// `MetaWire::building_templates` says before anything moves it.
+    pub building_figures: BTreeMap<String, Vec<BuildingFiguresWire>>,
+}
+
+/// Who runs a settlement, like `projection::MayorMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MayorWire {
+    pub name: String,
+    pub traits: Vec<TraitWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraitWire {
+    pub id: String,
+    pub name: String,
+    /// What it is about: `ability`, `personality`...
+    pub kind: &'static str,
+    pub effects: Vec<EffectWire>,
+}
+
+/// How something moves a figure of a settlement, like an entry of `effects::Effects` in the `core` crate:
+/// by a share of itself, then by so many units.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EffectWire {
+    /// Named as scenarios name it: `production`, `growth`...
+    pub figure: &'static str,
+    /// Which one, of a figure there are several of: a resource, or what works are for.
+    pub of: Option<&'static str>,
+    pub percent: i32,
+    pub units: i32,
+}
+
+/// What a level of a building comes to in a settlement, like `buildings::BuildingFigures` in the `core`
+/// crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildingFiguresWire {
+    pub cost: BTreeMap<&'static str, u16>,
+    pub turns: u16,
+    /// Per turn, to the hundredth: 5.5 are 5, then 6.
+    pub maintenance: BTreeMap<&'static str, f64>,
+    pub production: BTreeMap<&'static str, f64>,
+    pub housing: u32,
 }
 
 /// A level of a settlement's, like `settlements::SettlementLevel` in the `core` crate.
@@ -1091,6 +1141,61 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
                 .iter()
                 .map(BuildingShareWire::from)
                 .collect(),
+            mayor: value.mayor.as_ref().map(MayorWire::from),
+            building_figures: value
+                .building_figures
+                .iter()
+                .map(|(template, levels)| {
+                    let levels = levels.iter().map(BuildingFiguresWire::from);
+                    (template.clone(), levels.collect())
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<&MayorMeta> for MayorWire {
+    fn from(value: &MayorMeta) -> Self {
+        Self {
+            name: value.name.clone(),
+            traits: value.traits.iter().map(TraitWire::from).collect(),
+        }
+    }
+}
+
+impl From<&Trait> for TraitWire {
+    fn from(value: &Trait) -> Self {
+        Self {
+            id: value.id.name().to_string(),
+            name: value.name.clone(),
+            kind: value.kind.name(),
+            effects: value
+                .effects
+                .iter()
+                .map(|(stat, modifier)| EffectWire {
+                    figure: stat.figure(),
+                    of: stat.of(),
+                    percent: modifier.percent,
+                    units: modifier.units,
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<&BuildingFigures> for BuildingFiguresWire {
+    fn from(value: &BuildingFigures) -> Self {
+        let per_turn = |flow: &Flow| {
+            flow.iter()
+                .map(|(&resource, figure)| (resource.name(), figure.hundredths() as f64 / 100.0))
+                .collect()
+        };
+        Self {
+            cost: named(&value.cost),
+            turns: value.turns,
+            maintenance: per_turn(&value.maintenance),
+            production: per_turn(&value.production),
+            housing: value.housing,
         }
     }
 }
@@ -1167,7 +1272,7 @@ impl From<&DistrictOfferMeta> for DistrictOfferWire {
 impl From<&ResourceMeta> for ResourceWire {
     fn from(value: &ResourceMeta) -> Self {
         Self {
-            resource: resource_name(value.resource),
+            resource: value.resource.name(),
             quantity: value.quantity,
             income: value.income,
             depletion: value.depletion,
@@ -1181,17 +1286,5 @@ pub fn need_name(need: Need) -> &'static str {
         Need::Food => "food",
         Need::Water => "water",
         Need::Housing => "housing",
-    }
-}
-
-pub fn resource_name(resource: Resource) -> &'static str {
-    match resource {
-        Resource::Credits => "credits",
-        Resource::Water => "water",
-        Resource::Food => "food",
-        Resource::Electricity => "electricity",
-        Resource::Metals => "metals",
-        Resource::Oil => "oil",
-        Resource::Uranium => "uranium",
     }
 }

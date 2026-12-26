@@ -1,36 +1,15 @@
 use std::collections::BTreeMap;
 
 use asterra_core::simulation::resources::{Resource, ResourceQuantity};
-use rhai::{Array, Dynamic, INT, Map};
+use rhai::{Array, Dynamic, INT, ImmutableString, Map};
 
 use crate::api::ScriptResult;
 
-/// A resource by the name scripts know it by: the one the wire and the client use too
-/// (`resource_name` in the `wasm_bridge` crate).
+/// A resource by the name scripts know it by: see `Resource::name`.
 fn resource_named(name: &str) -> Option<Resource> {
-    Some(match name {
-        "credits" => Resource::Credits,
-        "water" => Resource::Water,
-        "food" => Resource::Food,
-        "electricity" => Resource::Electricity,
-        "metals" => Resource::Metals,
-        "oil" => Resource::Oil,
-        "uranium" => Resource::Uranium,
-        _ => return None,
-    })
-}
-
-/// The name scripts know a resource by, for the errors that mention one.
-pub fn resource_name(resource: Resource) -> &'static str {
-    match resource {
-        Resource::Credits => "credits",
-        Resource::Water => "water",
-        Resource::Food => "food",
-        Resource::Electricity => "electricity",
-        Resource::Metals => "metals",
-        Resource::Oil => "oil",
-        Resource::Uranium => "uranium",
-    }
+    Resource::ALL
+        .into_iter()
+        .find(|resource| resource.name() == name)
 }
 
 /// A definition map, read strictly: a key it does not know is a typo, not something to ignore.
@@ -84,24 +63,45 @@ impl<'a> Fields<'a> {
 
     /// A list of definition maps, `[#{...}, #{...}]`: required, and maps only.
     pub fn maps(&self, key: &str) -> ScriptResult<Vec<Map>> {
+        self.list(key, "maps", "map")
+    }
+
+    /// A list of strings, `["...", "..."]`: required, and strings only.
+    pub fn texts(&self, key: &str) -> ScriptResult<Vec<String>> {
+        let texts: Vec<ImmutableString> = self.list(key, "strings", "string")?;
+        Ok(texts.into_iter().map(String::from).collect())
+    }
+
+    /// `texts`, or none when the key is left out.
+    pub fn optional_texts(&self, key: &str) -> ScriptResult<Vec<String>> {
+        match self.map.contains_key(key) {
+            true => self.texts(key),
+            false => Ok(Vec::new()),
+        }
+    }
+
+    /// A list of values that are all a `T`, called `one` of `several`.
+    pub fn list<T: Clone + 'static>(
+        &self,
+        key: &str,
+        several: &str,
+        one: &str,
+    ) -> ScriptResult<Vec<T>> {
         let value = self
             .map
             .get(key)
             .ok_or_else(|| format!("{} needs `{key}`", self.what))?;
         let list = value.read_lock::<Array>().ok_or_else(|| {
             format!(
-                "{}'s `{key}` must be a list of maps, got {value}",
+                "{}'s `{key}` must be a list of {several}, got {value}",
                 self.what
             )
         })?;
         list.iter()
             .map(|entry| {
-                entry
-                    .read_lock::<Map>()
-                    .map(|map| map.clone())
-                    .ok_or_else(|| {
-                        format!("{}'s `{key}` holds {entry}, which is no map", self.what).into()
-                    })
+                entry.clone().try_cast::<T>().ok_or_else(|| {
+                    format!("{}'s `{key}` holds {entry}, which is no {one}", self.what).into()
+                })
             })
             .collect()
     }
@@ -160,7 +160,7 @@ impl<'a> Fields<'a> {
             Some(&resource) => Err(format!(
                 "{}'s `{key}` holds {}, which is never stored: what a turn does not use is lost",
                 self.what,
-                resource_name(resource)
+                resource.name()
             )
             .into()),
         }
@@ -484,19 +484,8 @@ mod tests {
 
     #[test]
     fn test_resource_names_go_both_ways() {
-        for resource in [
-            Resource::Credits,
-            Resource::Water,
-            Resource::Food,
-            Resource::Electricity,
-            Resource::Metals,
-            Resource::Oil,
-            Resource::Uranium,
-        ] {
-            assert_eq!(
-                super::resource_named(super::resource_name(resource)),
-                Some(resource)
-            );
+        for resource in Resource::ALL {
+            assert_eq!(super::resource_named(resource.name()), Some(resource));
         }
     }
 
@@ -578,6 +567,27 @@ mod tests {
         assert_eq!(
             refusal(fields.maps("levels")),
             "a building template's `levels` holds 3, which is no map"
+        );
+    }
+
+    #[test]
+    fn test_texts_reads_a_list_of_strings() {
+        let list: Array = vec!["Ada".into(), "Bo".into()];
+        let definition = map([("levels", Dynamic::from_array(list))]);
+        let fields = Fields::new(LEVELLED, &definition, LEVELLED_KEYS).unwrap();
+        assert_eq!(fields.texts("levels").unwrap(), ["Ada", "Bo"]);
+        assert!(fields.optional_texts("deposit").unwrap().is_empty());
+        assert_eq!(
+            refusal(fields.texts("deposit")),
+            "a building template needs `deposit`"
+        );
+
+        let list: Array = vec!["Ada".into(), 3_i64.into()];
+        let definition = map([("levels", Dynamic::from_array(list))]);
+        let fields = Fields::new(LEVELLED, &definition, LEVELLED_KEYS).unwrap();
+        assert_eq!(
+            refusal(fields.texts("levels")),
+            "a building template's `levels` holds 3, which is no string"
         );
     }
 

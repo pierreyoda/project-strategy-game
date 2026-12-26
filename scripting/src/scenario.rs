@@ -16,7 +16,7 @@ use asterra_core::simulation::{
     military::UnitTemplate,
     nations::Nation,
     outposts::OutpostRules,
-    people::rules::PeopleRules,
+    people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
     resources::{Resource, ResourceDataStore},
     roads::planning::RoadRules,
     settlements::SettlementLevels,
@@ -63,9 +63,12 @@ impl Scenario {
         let result = runtime.engine.run_ast_with_scope(&mut scope, &ast);
         // printed before a game exists, with no turn log to put it in
         runtime.take_printed();
-        result.map_err(|error| runtime.describe(&script, &error))?;
+        let definitions = handle.take();
+        result
+            .and_then(|()| definitions.check())
+            .map_err(|error| runtime.describe(&script, &error))?;
         Ok(Self {
-            definitions: handle.take(),
+            definitions,
             runtime,
             script,
             ast: Rc::new(ast),
@@ -100,6 +103,16 @@ impl Scenario {
     /// What laying roads asks: none can be laid, unless it says.
     pub fn road_rules(&self) -> Option<RoadRules> {
         self.definitions.road_rules.clone()
+    }
+
+    /// The traits its leaders may have.
+    pub fn traits(&self) -> impl Iterator<Item = &Trait> {
+        self.definitions.traits.iter()
+    }
+
+    /// What its mayors are made out of: settlements run themselves, unless it says.
+    pub fn mayor_rules(&self) -> Option<MayorRules> {
+        self.definitions.mayor_rules.clone()
     }
 
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,
