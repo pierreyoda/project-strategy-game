@@ -19,7 +19,8 @@ import {
 import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
 import { type OutpostSite, cutOffOf, isSupplied, outpostSiteOf, outpostTemplateOf, outpostsOf } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
-import { type WorldState, neighborsOf } from "./worldState";
+import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
+import type { WorldState } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
 export type TileNation = { nation: number; name: string; color: number };
@@ -53,10 +54,10 @@ export type TileBuilding = {
 export type TileSettlement = { id: number; name: string; stage: SettlementStage };
 
 /**
- * The settlement of the viewer's a tile goes with, being one of its seven: the one it stands on, the one
- * its district or its building belongs to, or the one it lies next to.
+ * The settlement of the viewer's a tile goes with, being one of those it shows: the one it stands on, the one
+ * its district or its building belongs to, or the one it lies next to - or beyond that, `near`.
  */
-export type SettlementGround = { settlement: number; name: string; as: "seat" | "district" | "land" };
+export type SettlementGround = { settlement: number; name: string; as: "seat" | "district" | "land" | "near" };
 
 /** Works under way on a tile. */
 export type TileWorks = { turnsLeft: number; turnsTotal: number };
@@ -93,8 +94,10 @@ export type TileDetails = {
   hasDeposit: boolean;
   /** The building slot a settlement laid out on the tile, if any: see `slotOf`. A rival's says no turns. */
   district: { works: TileWorks | null } | null;
-  /** The district a settlement of the viewer's next to the tile could lay out on it, if any. */
+  /** The district a settlement of the viewer's could lay out on it, if any. */
   districtOffer: DistrictOffer | null;
+  /** The settlement of the viewer's that will only once the tiles next to it are taken, by name. */
+  districtLater: string | null;
   /** Whether an outpost of the viewer's can stand on it, once empty; `null` when the scenario has none. */
   outpostSite: OutpostSite | null;
   building: TileBuilding | null;
@@ -120,10 +123,10 @@ export type TileDeposit = {
 /** The tile's building slot, as the panels draw it. */
 export type SlotView =
   | { state: "free" }
-  /** No slot yet, but a settlement next to the tile can lay a district out on it. */
+  /** No slot yet, but a settlement can lay a district out on it. */
   | { state: "land" }
-  /** Nothing a settlement can use, but an outpost can stand there. `note` says why no district can. */
-  | { state: "open"; note: string | null }
+  /** Too far from any settlement for a district, but an outpost can stand there. */
+  | { state: "open" }
   /** The district is being laid out: it takes a building once it is done. */
   | { state: "laying"; turnsLeft: number; turnsTotal: number }
   | { state: "construction"; building: TileBuilding; turnsLeft: number; turnsTotal: number }
@@ -213,7 +216,7 @@ export const buildingName = (type: string | null): string =>
 
 /**
  * The settlement of the viewer's a tile goes with. Two whose rings overlap share tiles: a district or a
- * building goes to the one the simulation says it belongs to, and free land to the first of them.
+ * building goes to the one the simulation says it belongs to, and free land to the closest.
  */
 export const settlementGroundOf = (world: WorldState, index: number): SettlementGround | null => {
   const own = world.meta.settlements.flatMap(({ id, name, holdings }) => {
@@ -224,14 +227,20 @@ export const settlementGroundOf = (world: WorldState, index: number): Settlement
   if (seat) {
     return { settlement: seat.id, name: seat.name, as: "seat" };
   }
-  const around = neighborsOf(world, index);
-  const near = own.filter(({ tile }) => around.includes(tile));
+  const away = new Map(ringTilesOf(world, index, DISTRICT_REACH).map(({ tile, ring }) => [tile, ring]));
+  const near = own
+    .filter(({ id, tile }) => (away.get(tile) ?? Infinity) <= ringsOf(world, id))
+    .sort((first, second) => (away.get(first.tile) ?? 0) - (away.get(second.tile) ?? 0));
   const district = near.find(({ holdings }) => holdings.districts.some(({ tile }) => tile === index));
   const owner =
     district ??
     near.find(({ holdings }) => holdings.buildings.some(({ id }) => world.buildings.get(id)?.tile === index)) ??
     near[0];
-  return owner ? { settlement: owner.id, name: owner.name, as: district ? "district" : "land" } : null;
+  if (!owner) {
+    return null;
+  }
+  const as = district ? "district" : away.get(owner.tile) === 1 ? "land" : "near";
+  return { settlement: owner.id, name: owner.name, as };
 };
 
 /** How long the district on a tile still takes to lay out, for one of the viewer's own. */
@@ -243,17 +252,22 @@ const districtWorksOf = (world: WorldState, index: number): TileWorks | null => 
 };
 
 /**
- * The next district of a settlement next to the tile, one that can have it first. Only the viewer's
- * settlements have offers, so none is ever a rival's.
+ * The next district of a settlement that could lay it out on the tile, one that can have it first. Only the
+ * viewer's settlements have offers, so none is ever a rival's.
  */
 const districtOfferOf = (world: WorldState, index: number): DistrictOffer | null => {
-  const offers = world.meta.nations.find(({ id }) => id === world.meta.viewer)?.districtOffers ?? [];
-  const around = neighborsOf(world, index);
-  const near = offers.filter(({ settlement }) => {
-    const seat = world.settlements.get(settlement);
-    return seat !== undefined && around.includes(seat.tile);
-  });
+  const near = districtOffersOf(world).filter(({ sites }) => sites.includes(index));
   return near.find(({ terms }) => terms !== null) ?? near[0] ?? null;
+};
+
+/** The name of a settlement two tiles away that has room next to it yet: its districts go there first. */
+const districtLaterOf = (world: WorldState, index: number): string | null => {
+  const around = ringTilesOf(world, index, DISTRICT_REACH);
+  const waiting = districtOffersOf(world).find(({ settlement, rings }) => {
+    const seat = world.settlements.get(settlement)?.tile;
+    return around.some(({ tile, ring }) => tile === seat && ring > rings);
+  });
+  return world.meta.settlements.find(({ id }) => id === waiting?.settlement)?.name ?? null;
 };
 
 /** Gather what the projection says of the tile at `index`. */
@@ -294,6 +308,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
         ? { works: (flags & TileFlags.DistrictWorks) !== 0 ? districtWorksOf(world, index) : null }
         : null,
     districtOffer: districtOfferOf(world, index),
+    districtLater: districtLaterOf(world, index),
     outpostSite: outpostSiteOf(world, index),
     deposit:
       deposit && deposit.resource
@@ -324,13 +339,21 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
   };
 };
 
+/** Why no settlement can lay a district out on empty land, `null` for land too far from any. */
+const noDistrictOn = ({ districtOffer, districtLater }: TileDetails): string | null => {
+  if (districtOffer?.refusal) {
+    return `No district can be laid out here: ${districtOffer.refusal}.`;
+  }
+  return districtLater && `The tiles next to ${districtLater} come first for its districts.`;
+};
+
 /**
  * The state of a tile's building slot, for the panels to draw.
  *
  * Presentation only: the simulation judges every order. What is here mirrors its rules - a nation
  * builds on its own land, never on water, one building to a tile; an extractor on its deposit, and
- * anything else on a district laid out, but for an outpost, which stands on empty ground - so that the
- * panel only offers what an order would be accepted for.
+ * anything else on a district laid out, on nobody's land as well, which it claims; but for an outpost, which
+ * stands on empty ground further away - so that the panel only offers what an order would be accepted for.
  */
 export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.terrain === null) {
@@ -352,31 +375,34 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
     return { state: "none", reason: "Nothing can be built on water." };
   }
   const site = details.outpostSite;
-  if (!details.owner) {
-    if (site?.refusal === null) {
-      return { state: "open", note: null };
-    }
-    return {
-      state: "none",
-      reason: site ? `No outpost can stand here: ${site.refusal}.` : "Only the nation's own land can be built on.",
-    };
-  }
   if (details.district?.works) {
     return { state: "laying", ...details.district.works };
   }
-  if (details.district || (details.deposit?.level ?? 0) > 0) {
+  if (details.owner && (details.district || (details.deposit?.level ?? 0) > 0)) {
     return { state: "free" };
   }
   if (details.districtOffer?.terms) {
     return { state: "land" };
   }
-  const noDistrict = details.districtOffer?.refusal
-    ? `No district can be laid out here: ${details.districtOffer.refusal}.`
-    : "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.";
   if (site?.refusal === null) {
-    return { state: "open", note: details.districtOffer?.refusal ? noDistrict : null };
+    return { state: "open" };
   }
-  return { state: "none", reason: site ? `${noDistrict} Nor an outpost: ${site.refusal}.` : noDistrict };
+  const noDistrict = noDistrictOn(details);
+  if (noDistrict !== null) {
+    return {
+      state: "none",
+      reason: site ? `${noDistrict} Nor can an outpost stand here: ${site.refusal}.` : noDistrict,
+    };
+  }
+  if (site) {
+    return { state: "none", reason: `No outpost can stand here: ${site.refusal}.` };
+  }
+  return {
+    state: "none",
+    reason: details.owner
+      ? "This far from a settlement, only an extractor on its deposit can be built."
+      : "Only the nation's own land can be built on.",
+  };
 };
 
 /** Figures without the electricity, which is no stock to pay from nor to add to. */
@@ -438,15 +464,15 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     terms && details.districtOffer && !details.district
       ? { settlement: details.districtOffer.settlement, ...terms, housing: details.districtOffer.housing }
       : undefined;
-  if (slot.state === "land" || slot.state === "open") {
-    const outposts = outpostOptionsOf(world, details, grid);
-    return { ...(district && { district }), ...(outposts.length > 0 && { outposts }) };
+  if (slot.state === "land") {
+    return { district };
+  }
+  if (slot.state === "open") {
+    return { outposts: outpostOptionsOf(world, details, grid) };
   }
   if (slot.state === "settlement") {
     const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;
-    const nextDistrict = world.meta.nations
-      .find(({ id }) => id === world.meta.viewer)
-      ?.districtOffers.find(({ settlement }) => settlement === slot.settlement.id);
+    const nextDistrict = districtOffersOf(world).find(({ settlement }) => settlement === slot.settlement.id);
     const inhabited = inhabitedOf(world.meta, slot.settlement.id);
     return holdings && inhabited
       ? {

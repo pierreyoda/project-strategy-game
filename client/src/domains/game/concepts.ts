@@ -174,7 +174,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Building",
     icon: "outpost",
     summary: conceptText(
-      "Stands on its own, part of no [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Each one a [[nation]] has makes the next dearer.",
+      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Each one a [[nation]] has makes the next dearer.",
     ),
   },
   upkeep: {
@@ -198,7 +198,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "settlement",
     summary: conceptText(
-      "Where a [[nation]]'s [[population]] lives. With enough of it, a foothold can be raised to a colony, a town, then a city: more [[housing]] and districts, for more [[electricity]] every turn. In the dark, its works wait and nobody more comes.",
+      "Where a [[nation]]'s [[population]] lives. With enough of it, a foothold can be raised to a colony, a town, then a city: more [[housing]], for more [[electricity]] every turn. Its level and its people let it have more districts, on the tiles next to it, then on those around them.",
     ),
   },
   "fission-reactor": {

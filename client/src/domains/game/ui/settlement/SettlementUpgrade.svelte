@@ -5,6 +5,7 @@
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import WorksBar from "../building/WorksBar.svelte";
+  import { capText } from "./settlementText";
 
   type SettlementUpgradeProps = {
     settlement: Inhabited;
@@ -21,9 +22,13 @@
   const lines = $derived(
     raise
       ? [
-          { name: "Houses", now: level.housing, next: raise.next.housing },
-          { name: "Districts, at most", now: level.districts, next: raise.next.districts },
-          { name: "Draws electricity", now: level.electricity, next: raise.next.electricity },
+          { name: "Houses", now: formatQuantity(level.housing), next: formatQuantity(raise.next.housing) },
+          { name: "Districts, by its people", now: capText(level.districts), next: capText(raise.next.districts) },
+          {
+            name: "Draws electricity",
+            now: formatQuantity(level.electricity),
+            next: formatQuantity(raise.next.electricity),
+          },
         ]
       : [],
   );
@@ -44,8 +49,8 @@
         {#each lines as { name, now, next } (name)}
           <tr>
             <th scope="row">{name}</th>
-            <td>{formatQuantity(now)}</td>
-            <td class="text-fg">{formatQuantity(next)}</td>
+            <td>{now}</td>
+            <td class="text-fg">{next}</td>
           </tr>
         {/each}
       </tbody>

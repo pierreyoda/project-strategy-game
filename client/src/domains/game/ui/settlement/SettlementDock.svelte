@@ -4,6 +4,7 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
   import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
+  import { formatQuantity } from "../../resources";
   import type { SettlementPage } from "../../session/protocol";
   import type { SettlementView } from "../../state/settlement";
   import type { TileView } from "../../state/tileDetails";
@@ -126,8 +127,15 @@
 
     <div class="flex min-w-0 grow flex-col gap-3 overflow-y-auto px-4 py-3.5">
       {#if section === "districts"}
-        <SettlementRing ring={settlement.ring} {picture} inHand={inHandIndex} {tint} {onPick} />
-        <div class="flex justify-between gap-3 border-b border-line pb-3">
+        <SettlementRing
+          ring={settlement.ring}
+          rings={settlement.rings}
+          {picture}
+          inHand={inHandIndex}
+          {tint}
+          {onPick}
+        />
+        <div class="flex flex-wrap justify-between gap-x-3 gap-y-1.5 border-b border-line pb-3">
           <div class="flex flex-col gap-px">
             {@render fact("Districts")}
             <b class="figures">{districtsText(settlement.districts)}</b>
@@ -146,6 +154,11 @@
                 />{/if}
             </span>
           </div>
+          {#if settlement.districts.moreAt !== null}
+            <p class="m-0 w-full text-[13px] leading-[18px] text-fg-muted tabular-nums">
+              One more district from {formatQuantity(settlement.districts.moreAt)} people.
+            </p>
+          {/if}
         </div>
         <TileInHand
           tile={inHand}

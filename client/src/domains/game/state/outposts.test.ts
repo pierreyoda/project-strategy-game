@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { TerrainKind } from "../../map/terrain";
-import { BuildingState, type DistrictOffer, type OutpostsMeta, TileVisibility } from "../session/protocol";
+import { BuildingState, type OutpostsMeta, TileVisibility } from "../session/protocol";
 import { outpostChangesOf, supplyMarksOf, unitSupplyOf } from "./outposts";
 import { settlementViewOf } from "./settlement";
-import { MINE, NODE, NO_OUTPOSTS, POST, RIVAL, type TestTile, VIEWER, holdingsOf, worldOf } from "./testWorld";
+import { MINE, NODE, NO_OUTPOSTS, POST, RIVAL, type TestTile, VIEWER, holdingsOf, offerOf, worldOf } from "./testWorld";
 import { tileViewOf } from "./tileDetails";
 
 const { UnderConstruction, SwitchedOff } = BuildingState;
@@ -23,8 +23,8 @@ const reasonOn = (...args: Parameters<typeof viewOf>) => {
 
 describe("empty ground", () => {
   it("takes an outpost in sight and in supply, whether it is nobody's or the nation's own", () => {
-    expect(slotOn(OPEN)).toStrictEqual({ state: "open", note: null });
-    expect(slotOn({ ...OPEN, owner: VIEWER })).toStrictEqual({ state: "open", note: null });
+    expect(slotOn(OPEN)).toStrictEqual({ state: "open" });
+    expect(slotOn({ ...OPEN, owner: VIEWER })).toStrictEqual({ state: "open" });
     expect(slotOn({ ...OPEN, owner: RIVAL }).state).toBe("foreign");
   });
 
@@ -62,19 +62,31 @@ describe("empty ground", () => {
     expect(reasonOn(OPEN, NO_OUTPOSTS, [{}, { owner: RIVAL, unit: true }, {}]), "two tiles away").toBe("open");
   });
 
-  it("is left to a district first next to a settlement, and says why there can be no more", () => {
-    const near = (offer: Partial<DistrictOffer>) => {
-      const districtOffers = [{ settlement: 0, terms: null, refusal: null, housing: 0, ...offer }];
-      const row: TestTile[] = [{ owner: VIEWER, settlement: true }, { ...OPEN, owner: VIEWER }, {}, {}];
-      return tileViewOf(worldOf(4, { outposts: NO_OUTPOSTS, districtOffers }, row), 1, VIEWER);
+  it("is left to the districts of a settlement less than three tiles away, a rival's as well", () => {
+    /** The slot `distance` tiles east of a settlement, on a map too wide for the way round to be shorter. */
+    const east = (distance: number, owner = VIEWER, offers = [offerOf(0, [1])]) => {
+      const row: TestTile[] = Array.from({ length: 8 }, () => OPEN);
+      row[0] = { owner, settlement: true };
+      const settlements = [{ id: 0, name: "Landfall", holdings: owner === VIEWER ? holdingsOf() : null }];
+      const viewer = { outposts: NO_OUTPOSTS, settlements, districtOffers: owner === VIEWER ? offers : [] };
+      return tileViewOf(worldOf(row.length, viewer, row), distance, VIEWER);
     };
-    const laid = near({ terms: { cost: { credits: 100 }, turns: 2 } });
-    expect(laid.slot).toStrictEqual({ state: "land" });
-    expect(laid.figures.outposts, "an outpost fits all the same").toHaveLength(2);
-    expect(near({ refusal: "it has six already" }).slot).toStrictEqual({
-      state: "open",
-      note: "No district can be laid out here: it has six already.",
+    const tooClose = "a settlement is less than three tiles away";
+    expect(east(1).slot, "a district, and that alone").toStrictEqual({ state: "land" });
+    expect(east(1).figures.outposts).toBeUndefined();
+    expect(east(2).slot).toStrictEqual({
+      state: "none",
+      reason: `The tiles next to Landfall come first for its districts. Nor can an outpost stand here: ${tooClose}.`,
     });
+    const refused = offerOf(0, [1], { terms: null, refusal: "it has six already" });
+    expect(east(1, VIEWER, [refused]).slot).toStrictEqual({
+      state: "none",
+      reason: `No district can be laid out here: it has six already. Nor can an outpost stand here: ${tooClose}.`,
+    });
+    expect(east(3).slot).toStrictEqual({ state: "open" });
+
+    expect(east(2, RIVAL).slot).toStrictEqual({ state: "none", reason: `No outpost can stand here: ${tooClose}.` });
+    expect(east(3, RIVAL).slot).toStrictEqual({ state: "open" });
   });
 
   it("is not told of outposts by a scenario without any", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { PeopleMeta } from "../../session/protocol";
-import { districtsText, growthText } from "./settlementText";
+import { capText, districtsText, growthText } from "./settlementText";
 
 describe("what becomes of a settlement's people, in words", () => {
   const growth = (people: Partial<PeopleMeta>) =>
@@ -33,7 +33,12 @@ describe("what becomes of a settlement's people, in words", () => {
 });
 
 describe("a settlement's districts, in words", () => {
-  it("are counted against what its level lets it have, when that is what stops it", () => {
+  it("are at most so many at a level, or so many more with its people", () => {
+    expect(capText({ from: 4, to: 6, per: 1500 })).toBe("4 to 6");
+    expect(capText({ from: 4, to: 4, per: 1 })).toBe("4");
+  });
+
+  it("are counted against how many it can have, unless its land runs out first", () => {
     const districts = { total: 3, free: 1, underWay: 1, most: null };
     expect(districtsText(districts)).toBe("3 · 1 free · 1 under way");
     expect(districtsText({ ...districts, most: 4 })).toBe("3 of 4 · 1 free · 1 under way");

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type DistrictOffer, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
-import { MINE, PLANT, RIVAL, type TestTile, VIEWER, holdingsOf, worldOf } from "./testWorld";
+import { MINE, PLANT, RIVAL, type TestTile, VIEWER, holdingsOf, offerOf, worldOf } from "./testWorld";
 import { settlementGroundOf, slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
 
 /** The slot of a world's only tile, and its figures, with `grid` for the viewer's electricity. */
@@ -33,7 +33,7 @@ describe("a tile's building slot", () => {
   it("takes a district laid out, or a deposit for an extractor", () => {
     expect(slotOfOnly({ owner: VIEWER }).slot).toStrictEqual({
       state: "none",
-      reason: "A district is laid out next to a settlement: this far, only an extractor on its deposit can be built.",
+      reason: "This far from a settlement, only an extractor on its deposit can be built.",
     });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 2] }).slot).toStrictEqual({ state: "free" });
     expect(slotOfOnly({ owner: VIEWER, deposit: ["metals", 0] }).slot.state, "run dry").toBe("none");
@@ -53,40 +53,62 @@ describe("a tile's building slot", () => {
 
 describe("land without a district", () => {
   const TERMS = { cost: { credits: 100 }, turns: 2 };
-  const OFFER: DistrictOffer = { settlement: 0, terms: TERMS, refusal: null, housing: 500 };
+  const NEXT_TO_IT = offerOf(0, [1]);
+  const AROUND_THOSE = offerOf(0, [2], { rings: 2 });
 
   /** The slot of `tile`, `distance` tiles east of a settlement of the viewer's with `offers`. */
   const slotNear = (offers: DistrictOffer[], distance: number, tile: TestTile) => {
     const between: TestTile[] = Array.from({ length: distance - 1 }, () => ({ owner: VIEWER }));
-    // room enough east of the tile for the map not to bring it next to the settlement by wrapping round
+    // room enough east of the tile for the map not to bring it close to the settlement by wrapping round
     const row = [{ owner: VIEWER, settlement: true }, ...between, tile, {}, {}, {}];
-    const state = worldOf(row.length, { districtOffers: offers }, row);
+    const settlements = [{ id: 0, name: "Landfall", holdings: holdingsOf() }];
+    const state = worldOf(row.length, { districtOffers: offers, settlements }, row);
     const details = tileDetailsOf(state, distance);
     const slot = slotOf(details, VIEWER);
     return { slot, figures: slotFiguresOf(state, details, slot) };
   };
 
   it("takes one next to a settlement of the viewer's, at the settlement's terms", () => {
-    const { slot, figures } = slotNear([OFFER], 1, { owner: VIEWER });
+    const { slot, figures } = slotNear([NEXT_TO_IT], 1, { owner: VIEWER });
     expect(slot).toStrictEqual({ state: "land" });
     expect(figures).toStrictEqual({ district: { settlement: 0, ...TERMS, housing: 500 } });
 
-    expect(slotNear([OFFER], 2, { owner: VIEWER }).slot.state, "too far").toBe("none");
     expect(slotNear([], 1, { owner: VIEWER }).slot.state, "nothing offered").toBe("none");
-    expect(slotNear([OFFER], 1, { owner: VIEWER, terrain: TerrainKind.DeepWater }).slot.state, "water").toBe("none");
-    expect(slotNear([OFFER], 1, { owner: RIVAL }).slot.state).toBe("foreign");
+    expect(slotNear([NEXT_TO_IT], 1, { owner: VIEWER, terrain: TerrainKind.DeepWater }).slot.state).toBe("none");
+    expect(slotNear([NEXT_TO_IT], 1, { owner: RIVAL }).slot.state).toBe("foreign");
+  });
+
+  it("takes one two tiles away once those next to the settlement are taken, on nobody's land as well", () => {
+    expect(slotNear([NEXT_TO_IT], 2, {}).slot).toStrictEqual({
+      state: "none",
+      reason: "The tiles next to Landfall come first for its districts.",
+    });
+    for (const owner of [VIEWER, undefined]) {
+      const { slot, figures } = slotNear([AROUND_THOSE], 2, { owner });
+      expect(slot).toStrictEqual({ state: "land" });
+      expect(figures).toStrictEqual({ district: { settlement: 0, ...TERMS, housing: 500 } });
+    }
+    // it claims a deposit nobody has, and leaves the choice on one of the nation's own
+    expect(slotNear([AROUND_THOSE], 2, { deposit: ["metals", 2] }).slot).toStrictEqual({ state: "land" });
+    expect(slotNear([AROUND_THOSE], 2, { owner: VIEWER, deposit: ["metals", 2] }).slot).toStrictEqual({
+      state: "free",
+    });
+    expect(slotNear([AROUND_THOSE], 3, {}).slot, "never further").toStrictEqual({
+      state: "none",
+      reason: "Only the nation's own land can be built on.",
+    });
   });
 
   it("offers one beside the extractors on a deposit's tile, and none where one stands", () => {
-    const onDeposit = slotNear([OFFER], 1, { owner: VIEWER, deposit: ["oil", 3] });
+    const onDeposit = slotNear([NEXT_TO_IT], 1, { owner: VIEWER, deposit: ["oil", 3] });
     expect(onDeposit.slot).toStrictEqual({ state: "free" });
     expect(onDeposit.figures).toStrictEqual({ options: [], district: { settlement: 0, ...TERMS, housing: 500 } });
 
-    expect(slotNear([OFFER], 1, { owner: VIEWER, district: "laid out" }).figures.district).toBeUndefined();
+    expect(slotNear([NEXT_TO_IT], 1, { owner: VIEWER, district: "laid out" }).figures.district).toBeUndefined();
   });
 
   it("says why the settlement cannot have another", () => {
-    const refused = { settlement: 0, terms: null, refusal: "it has six already", housing: 500 };
+    const refused = offerOf(0, [1], { terms: null, refusal: "it has six already" });
     expect(slotNear([refused], 1, { owner: VIEWER }).slot).toStrictEqual({
       state: "none",
       reason: "No district can be laid out here: it has six already.",
@@ -241,6 +263,19 @@ describe("the settlement a tile goes with", () => {
     expect(settlementGroundOf(world, 3), "too far").toBeNull();
   });
 
+  it("is one two tiles away too, once its districts go that far", () => {
+    const tiles = [seat, land, land, land, land, land, land];
+    const ground = (rings: number, index: number) =>
+      settlementGroundOf(
+        worldOf(7, { settlements: [settled(0, "Landfall")], districtOffers: [offerOf(0, [], { rings })] }, tiles),
+        index,
+      );
+    expect(ground(1, 2)).toBeNull();
+    expect(ground(2, 2)).toStrictEqual({ settlement: 0, name: "Landfall", as: "near" });
+    expect(ground(2, 1)?.as).toBe("land");
+    expect(ground(2, 3)).toBeNull();
+  });
+
   it("is, of two next to it, the one the simulation gives what stands there to", () => {
     const row = (between: TestTile, second: SettlementMeta) =>
       worldOf(6, { settlements: [settled(0, "Landfall"), second] }, [seat, between, seat, land, land, land]);
@@ -264,12 +299,7 @@ describe("the settlement a tile goes with", () => {
   it("tells how long a district of its own still takes, and what the settlement itself comes to", () => {
     const landfall = settled(0, "Landfall");
     landfall.holdings!.districts = [{ tile: 1, turnsLeft: 2, turnsTotal: 3 }];
-    const offer: DistrictOffer = {
-      settlement: 0,
-      terms: { cost: { credits: 150 }, turns: 2 },
-      refusal: null,
-      housing: 500,
-    };
+    const offer = offerOf(0, [2, 3]);
     const world = worldOf(
       4,
       { settlements: [landfall], districtOffers: [offer], grid: { ...NO_GRID, demand: 1, settlements: 1, dark: [0] } },

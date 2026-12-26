@@ -13,7 +13,6 @@
     FIGURES,
     HILLS,
     MINE_OPTION,
-    OUTPOST_OPTIONS,
     PLOT,
     RIVAL,
     SPARSE,
@@ -178,6 +177,8 @@
         dark: true,
         nextDistrict: {
           settlement: 0,
+          sites: [],
+          rings: 1,
           terms: null,
           refusal: "its level, colony, takes 4 districts at most",
           housing: 500,
@@ -188,15 +189,10 @@
   template={docked}
 />
 
-<!-- Land next to the settlement takes a district first, and an outpost as well. -->
+<!-- Further out, a district claims the land it goes on. -->
 <Story
-  name="No district, or an outpost"
-  args={{
-    tile: {
-      ...viewOf(PLOT, { district: DISTRICT_TERMS, outposts: OUTPOST_OPTIONS }),
-      slot: { state: "land" },
-    },
-  }}
+  name="No district, on nobody's land"
+  args={{ tile: viewOf({ ...LAND, owner: null, ground: null }, { district: DISTRICT_TERMS }) }}
   template={docked}
 />
 
