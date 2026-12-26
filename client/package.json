@@ -18,8 +18,8 @@
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "ground:build": "node scripts/ground-from-tiles.ts",
-    "features:build": "node scripts/feather-tiles.ts",
+    "ground:build": "node scripts/build-ground.ts",
+    "features:build": "node scripts/build-features.ts",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build"
   },

@@ -27,14 +27,7 @@
   import type { GroundPicture, MapGround } from "../mapGround";
   import { TERRAIN_COLORS, isExplored } from "../terrain";
   import { type TerrainTextures, loadTerrainTextures } from "../terrainTextures";
-  import {
-    TERRAIN_TILES,
-    pickForestVariant,
-    pickTileFlip,
-    pickTileIsDecorated,
-    pickTileTint,
-    pickTileVariant,
-  } from "../tileset";
+  import { TERRAIN_TILES, pickForestVariant, pickTileIsDecorated, pickTileTint, pickTileVariant } from "../tileset";
   import { isForest } from "../vegetation";
 
   /** How far the pointer may slip between its press and its release for that to be a click, in CSS pixels. */
@@ -42,11 +35,6 @@
 
   /** Heights of a hex on screen, in pixels, over which the textured tiles fade in over the flat colors. */
   const TEXTURES_FADE_IN = { from: 16, to: 32 };
-  /**
-   * Scale of the textured tiles, slightly enlarged to overlap their neighbors: the antialiased edges of the tiles
-   * would otherwise let the flat colors show between them.
-   */
-  const TEXTURED_TILE_SCALE = 1.02;
   /** Flat color of a wooded tile, darker than the plains, for the far zoomed out views. */
   const FOREST_COLOR = 0x4a7a3c;
   /** The map draws under everything the game puts over it, see `GameView`. */
@@ -132,12 +120,8 @@
       sprite.texture = wooded
         ? pickForestVariant(textures[terrain], coords)
         : pickTileVariant(textures[terrain], coords, look);
-      // after the texture, which resets the sprite to the texture's own size...
-      sprite.setSize(layout.width * TEXTURED_TILE_SCALE, 2 * layout.size * TEXTURED_TILE_SCALE);
-      // ...and leaves the scale positive, which the flips are the sign of
-      const flip = wooded ? { x: false, y: false } : pickTileFlip(terrain, coords);
-      sprite.scale.x = Math.abs(sprite.scale.x) * (flip.x ? -1 : 1);
-      sprite.scale.y = Math.abs(sprite.scale.y) * (flip.y ? -1 : 1);
+      // Directional lighting and upright trees require the same orientation on every hex.
+      sprite.setSize(layout.width, 2 * layout.size);
       sprite.tint = pickTileTint(coords, look);
     }
   };

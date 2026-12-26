@@ -1,12 +1,9 @@
 import type { OffsetCoords } from "./hexMap";
 import type { MapLook } from "./mapLook";
 import { TerrainKind } from "./terrain";
+import { highlands, meadow, coast } from "./terrainArt";
 
-/**
- * The bundle of PixiJS's `Assets` holding every tile still drawn, feathered and packed in one sprite sheet
- * by AssetPack from `raw-assets/features{m}{tps}/`, which `scripts/feather-tiles.ts` fills from the tile
- * sets of `raw-assets/tiles/`. The frames keep the names they had there.
- */
+/** Transparent overlays packed from raw-assets/features{m}{tps}/. */
 export const FEATURES_BUNDLE = "features";
 
 /**
@@ -18,16 +15,7 @@ export const FEATURES_BUNDLE = "features";
 export type TerrainTiles = {
   base: string[];
   decorated: string[];
-  /**
-   * Lit from no particular side, so a mirrored copy tells no lie: flips come for free as variants.
-   * Rocks and ridges are lit from the upper left, and a flipped one next to its neighbors shows two suns.
-   */
-  mirrorable: boolean;
-  /**
-   * Whether the base tiles paint something standing on the ground - rocks, peaks, ridges - rather than
-   * the ground alone. The ground is blended by the ground layer now, so a tile that is only ground
-   * has nothing left to draw; one with a feature on it still does, until the features are decals.
-   */
+  /** Always draw a base overlay on bare tiles of this terrain. */
   feature: boolean;
   /**
    * Drawn instead of the others on a wooded tile of this terrain: trees, standing on the ground like
@@ -68,12 +56,6 @@ export const pickTileVariant = <T>(
 export const pickForestVariant = <T>(tiles: { forest: readonly T[] }, coords: OffsetCoords): T =>
   tiles.forest[Math.floor(tileRandom(coords, 9) * tiles.forest.length)];
 
-/** Whether to mirror the tile drawn on the given tile along each axis, only ever for a `mirrorable` terrain. */
-export const pickTileFlip = (terrain: TerrainKind, coords: OffsetCoords): { x: boolean; y: boolean } =>
-  TERRAIN_TILES[terrain].mirrorable
-    ? { x: tileRandom(coords, 3) < 0.5, y: tileRandom(coords, 4) < 0.5 }
-    : { x: false, y: false };
-
 /** The tint of the given tile, a few percent under white, see `MapLook`. */
 export const pickTileTint = (
   coords: OffsetCoords,
@@ -84,82 +66,24 @@ export const pickTileTint = (
   return (channel(6) << 16) | (channel(7) << 8) | channel(8);
 };
 
-/*
- * Unused tiles:
- * - vegetation other than forests, until the map generator places some: nature 07 and 12 (shrubs);
- * - features, until the map generator places some: water 01 (island), 04 (rocky islet), 06 (rock formation),
- *   07 (sea cave); ice 06 (ice block), 09 (glacier plateau), 10 (ice hole), 14 (ice cave), 17 (frozen ponds);
- *   nature 09 (crystals), 15 (cave), 17 (crater);
- * - climates, until the map generator has some: the autumn, desert and lava tile sets.
- */
+const frames = (names: string[]) => names.map((name) => name + ".png");
+
 export const TERRAIN_TILES: Record<TerrainKind, TerrainTiles> = {
-  [TerrainKind.DeepWater]: {
-    feature: false,
-    mirrorable: true,
-    forest: [],
-    // ground only, see `feature`: the ground layer paints it
-    base: [],
-    decorated: [],
-  },
-  [TerrainKind.ShallowWater]: {
-    feature: false,
-    mirrorable: true,
-    forest: [],
-    base: [],
-    // scattered rocks
-    decorated: ["water_tile_02.png"],
-  },
+  [TerrainKind.DeepWater]: { feature: false, base: [], decorated: [], forest: [] },
+  [TerrainKind.ShallowWater]: { feature: false, base: [], decorated: frames(coast.slice(0, 3)), forest: [] },
   [TerrainKind.Flat]: {
     feature: false,
-    mirrorable: true,
-    // a stand of trees
-    forest: ["nature_tile_02.png"],
     base: [],
-    // stone slabs, scattered boulders, sand, a large flat rock
-    decorated: [
-      "nature_tile_03.png",
-      "nature_tile_08.png",
-      "nature_tile_10.png",
-      "nature_tile_11.png",
-      "nature_tile_22.png",
-    ],
+    decorated: frames(meadow.slice(0, 5)),
+    forest: frames(highlands.slice(0, 3)),
   },
   [TerrainKind.Hills]: {
     feature: true,
-    mirrorable: false,
-    // forested peaks
-    forest: ["nature_tile_18.png", "nature_tile_19.png"],
-    // rocky outcrops, boulders, a grassy mound
-    base: ["nature_tile_06.png", "nature_tile_13.png", "nature_tile_16.png", "nature_tile_21.png"],
+    base: frames([...highlands.slice(3, 6), meadow[5]]),
     decorated: [],
+    forest: frames(meadow.slice(6)),
   },
-  [TerrainKind.Mountains]: {
-    feature: true,
-    mirrorable: false,
-    forest: [],
-    base: ["nature_tile_04.png", "nature_tile_05.png", "nature_tile_14.png"],
-    decorated: [],
-  },
-  [TerrainKind.Ice]: {
-    feature: false,
-    mirrorable: true,
-    forest: [],
-    base: [],
-    decorated: [],
-  },
-  [TerrainKind.RoughIce]: {
-    feature: true,
-    mirrorable: false,
-    forest: [],
-    // ridges, mounds, cliffs
-    base: [
-      "ice_tile_05.png",
-      "ice_tile_07.png",
-      "ice_tile_08.png",
-      "ice_tile_11.png",
-      "ice_tile_13.png",
-      "ice_tile_16.png",
-    ],
-    decorated: [],
-  },
+  [TerrainKind.Mountains]: { feature: true, base: frames(highlands.slice(6)), decorated: [], forest: [] },
+  [TerrainKind.Ice]: { feature: false, base: [], decorated: [], forest: [] },
+  [TerrainKind.RoughIce]: { feature: true, base: frames(coast.slice(3)), decorated: [], forest: [] },
 };

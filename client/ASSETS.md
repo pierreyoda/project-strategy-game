@@ -1,10 +1,11 @@
 # Client asset map
 
-Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its 249 PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
+Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its 254 PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
 
 ```text
-Original tile PNGs → shrink-tiles.ts → 100 tile masters ┬→ ground:build   →  7 repeating textures
-                                                      └→ features:build → 22 overlays
+Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
+Seeded brush strokes → ground:build → 7 repeating ground textures
+Terrain art sheets → features:build → 27 transparent overlays
 Building and unit generators → SVG → rsvg-convert → 74 base and mark frames
 Deposit generator            → SVG → rsvg-convert → 36 deposits and chips
 Settlement PNGs                                  → 10 base and mark frames
@@ -19,9 +20,9 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 
 | Raw directory and PNG count | How to regenerate | Runtime use |
 | --- | --- | --- |
-| `tiles/*{m}{tps}` · 100 | [shrink-tiles.ts](scripts/shrink-tiles.ts) resizes external 1110×1280 originals to 512 px tall with Sharp. | AssetPack emits autumn, desert, ice, lava, nature and water bundles. The current map loaders use the derivatives below. No direct loader for these six was found. |
-| `ground/terrains{m}` · 7 | [ground-from-tiles.ts](scripts/ground-from-tiles.ts) crops plain tile centers and blends shifted copies to hide seams. | `groundTextures.ts` maps terrain kinds to loose images and enables repeat. `HexMapRenderer.svelte` uses `groundShader.ts` to blend the ground. |
-| `features{m}{tps}` · 22 | [feather-tiles.ts](scripts/feather-tiles.ts) fades the outer 12% of the hex apothem into the ground. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
+| `tiles/*{m}{tps}` · 100 | [shrink-tiles.ts](scripts/shrink-tiles.ts) resizes external 1110×1280 originals to 512 px tall with Sharp. | AssetPack emits autumn, desert, ice, lava, nature and water bundles. The map uses the separate ground and feature bundles below. |
+| `ground/terrains{m}` · 7 | [build-ground.ts](scripts/build-ground.ts) wraps seeded brush strokes across the edges. | `groundTextures.ts` maps terrain kinds to loose images and enables repeat. `HexMapRenderer.svelte` uses `groundShader.ts` to blend the ground. |
+| `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
 | `entities/buildings{m}{tps}` · 68 | [Building generators](art/buildings/README.md) produce 34 pairs. | Building level metadata supplies the sprite key. A null key omits the drawing. |
 | `entities/units{m}{tps}` · 6 | [Unit generator](art/units/README.md) produces three pairs. | Unit type selects the counter. The renderer adds company dots. |
 | `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from outpost to capital. |
@@ -29,16 +30,15 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 
 ### Updating terrain
 
-```sh
-# Only when importing new originals, organized by tile set
-node scripts/shrink-tiles.ts /path/to/originals
+The [terrain catalog](art/terrain/catalog.png) shows the seven ground textures and every overlay. The shader blends neighboring grounds. The renderer picks an upright overlay by tile coordinates, preserving the same variation on redraw. A forest replaces the usual hill or grassland detail. Open ocean and smooth ice use only the ground texture.
 
-# Starting from the checked-in masters
+```sh
 pnpm ground:build
 pnpm features:build
+node art/terrain/preview.mjs
 ```
 
-Keep `FEATURE_FRAMES` in the feather script synchronized with [TERRAIN_TILES](src/domains/map/tileset.ts) by hand. The feather script recreates its output directory. To review seams, run `node scripts/ground-from-tiles.ts /tmp/ground-preview` for 2×2 contact sheets.
+The [three source sheets](art/terrain/) each hold nine images in reading order. Keep [terrainArt.ts](src/domains/map/terrainArt.ts) and the scales in the feature builder aligned with those cells. [tileset.ts](src/domains/map/tileset.ts) assigns the resulting names to terrain types. The feature builder prunes obsolete PNGs from its generated bundle. The purchased masters in `raw-assets/tiles/` remain independent.
 
 ### Updating sprites
 
