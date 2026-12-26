@@ -8,7 +8,7 @@
 //         id: "population_full",         // tells it from the others, and from one time to the next
 //         level: "warning",              // "critical", something goes wrong now; "warning", it soon
 //                                        // will; "notice", something could be done
-//         icon: "population",            // one of the client's `icons`
+//         icon: "population",            // one of the client's `icons`, in `icons.ts`
 //         title: "Population full",
 //         figure: "2 settlements",       // optional, like all that follows: the gist of it in figures
 //         text: "Nobody more can ...",
@@ -78,11 +78,11 @@ fn going_without(view) {
     let buildings = view.buildings + view.outposts;
     for id in view.power.short {
         let building = buildings.find(|building| building.id == id);
-        rows.push(#{ building: id, change: power_at(view, building, building.level) });
+        rows.push(#{ building: id, note: "goes without", change: power_at(view, building, building.level) });
     }
     for id in view.power.dark {
         let settlement = view.settlements.find(|settlement| settlement.id == id);
-        rows.push(#{ settlement: id, change: -settlement.level.electricity });
+        rows.push(#{ settlement: id, note: "in the dark", change: -settlement.level.electricity });
     }
     rows
 }

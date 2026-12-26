@@ -7,7 +7,7 @@ import {
   type OpenPlaces,
   type PutAway,
   alertsOf,
-  nextPlaceOf,
+  placesAhead,
   stillPutAway,
   withPutAway,
 } from "./alerts";
@@ -144,18 +144,24 @@ describe("where a click on an alert goes", () => {
 
   it("is the first place, then each of the others, then the first again", () => {
     const places = [landfall, northgate];
-    expect(nextPlaceOf(places, closed)).toBe(landfall);
-    expect(nextPlaceOf(places, { ...closed, settlement: LANDFALL, page: "people" })).toBe(northgate);
-    expect(nextPlaceOf(places, { ...closed, settlement: NORTHGATE, page: "people" })).toBe(landfall);
+    expect(placesAhead(places, closed)).toStrictEqual([landfall, northgate]);
+    expect(placesAhead(places, { ...closed, settlement: LANDFALL, page: "people" })).toStrictEqual([
+      northgate,
+      landfall,
+    ]);
+    expect(placesAhead(places, { ...closed, settlement: NORTHGATE, page: "people" })).toStrictEqual([
+      landfall,
+      northgate,
+    ]);
   });
 
   it("is the first place when a settlement is open on another of its sides", () => {
-    expect(nextPlaceOf([landfall, northgate], { ...closed, settlement: LANDFALL })).toBe(landfall);
+    expect(placesAhead([landfall, northgate], { ...closed, settlement: LANDFALL })[0]).toBe(landfall);
   });
 
   it("is always the same with a single place, and nowhere without any", () => {
-    expect(nextPlaceOf([grid], closed)).toBe(grid);
-    expect(nextPlaceOf([grid], { ...closed, panels: ["electricity"] })).toBe(grid);
-    expect(nextPlaceOf([], closed)).toBeNull();
+    expect(placesAhead([grid], closed)).toStrictEqual([grid]);
+    expect(placesAhead([grid], { ...closed, panels: ["electricity"] })).toStrictEqual([grid]);
+    expect(placesAhead([], closed)).toStrictEqual([]);
   });
 });

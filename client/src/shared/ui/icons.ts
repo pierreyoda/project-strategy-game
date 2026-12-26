@@ -38,6 +38,7 @@ import Users from "@lucide/svelte/icons/users";
 import Wheat from "@lucide/svelte/icons/wheat";
 import X from "@lucide/svelte/icons/x";
 import Zap from "@lucide/svelte/icons/zap";
+import ZapOff from "@lucide/svelte/icons/zap-off";
 
 /**
  * The game's icons, by meaning rather than by drawing: art can be swapped without touching their usages.
@@ -72,6 +73,7 @@ export const icons = {
   district: Hexagon,
   outpost: TowerControl,
   balance: Scale,
+  unpowered: ZapOff,
   // the map's lenses
   deposits: Pickaxe,
   territory: Flag,

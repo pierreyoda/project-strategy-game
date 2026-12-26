@@ -276,7 +276,7 @@ fn test_no_more_electricity_tells_what_goes_without() {
     assert_eq!(alert.figure.as_deref(), Some("4 short"));
     let without = |pump: BuildingId, draw| AlertRow {
         subject: AlertSubject::Building(pump),
-        note: None,
+        note: Some("goes without".to_string()),
         figure: Some(AlertFigure::Change(draw)),
     };
     assert_eq!(alert.rows, [without(pumps[1], -3), without(pumps[2], -1)]);
@@ -298,7 +298,7 @@ fn test_a_settlement_in_the_dark_does_not_keep_the_turn_from_ending() {
         alert.rows,
         [AlertRow {
             subject: AlertSubject::Settlement(town.unwrap()),
-            note: None,
+            note: Some("in the dark".to_string()),
             figure: Some(AlertFigure::Change(-i64::from(DRAWN))),
         }]
     );

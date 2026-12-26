@@ -24,6 +24,7 @@
   import { type Lens, NO_LENS, filteredDeposits } from "../state/lens";
   import type { SupplyMark } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
+  import { type Framing, cameraMove } from "./framing";
   import WorldOverlayRenderer from "./WorldOverlayRenderer.svelte";
 
   /** One list for every lens but the supply one's, for the overlay not to be drawn again for a new empty one. */
@@ -68,9 +69,10 @@
     /**
      * Bring the camera to a tile and those around it, at the zoom the player left it at. A new object brings
      * it again. `insetLeft` is how much of the view a panel covers on the left, in CSS pixels. With
-     * `unlessShown`, the camera only moves when that panel hides them, and no further than it takes.
+     * `unlessShown`, the camera stays when they are in sight, and goes no further than it takes when that panel
+     * hides them.
      */
-    framing?: { tile: number; insetLeft: number; unlessShown?: boolean } | null;
+    framing?: (Framing & { tile: number }) | null;
     /** Row-major index of the tile whose unit is selected, outlined over the map. */
     selectedTile?: number | null;
     /** Row-major index of the tile the inspector describes, outlined as the selection is. */
@@ -249,8 +251,6 @@
 
   /** How long the camera takes to get somewhere, in milliseconds: enough to see where the map went. */
   const SLIDE_DURATION = 260;
-  /** Room left between a panel and what it hid, in CSS pixels. */
-  const SLIDE_MARGIN = 24;
 
   /** Move the camera by this much of the world, over a moment. Returns what stops it. */
   const slide = ({ app }: PixiContext, viewport: Viewport, by: { x: number; y: number }): (() => void) => {
@@ -283,25 +283,21 @@
     const viewport = camera;
     // only when sent there: not again with each new map
     const currentMap = untrack(() => map);
-    const { period } = wrapBounds(layout, currentMap);
     const { columns } = currentMap;
-    const { x, y } = hexCenter(layout, { col: frame.tile % columns, row: Math.floor(frame.tile / columns) });
-    const scale = viewport.scale.x;
-    // the middle of what the panel leaves of the view
-    const middle = { x: viewport.left + (viewport.screenWidth + frame.insetLeft) / (2 * scale), y: viewport.center.y };
-    // the nearest of the tile's copies, the map repeating east-west
-    const east = x - middle.x;
-    const by = { x: east - period * Math.round(east / period), y: y - middle.y };
-    if (frame.unlessShown) {
-      // how far the western edge of the tiles is into the panel, on the screen
-      const west = (middle.x + by.x - 1.5 * layout.width - viewport.left) * scale;
-      const hidden = frame.insetLeft + SLIDE_MARGIN - west;
-      if (hidden <= SLIDE_MARGIN) {
-        return;
-      }
-      // brought out from under it, and no further than the middle
-      by.x = Math.max(-hidden / scale, by.x);
-      by.y = 0;
+    const by = cameraMove(
+      hexCenter(layout, { col: frame.tile % columns, row: Math.floor(frame.tile / columns) }),
+      {
+        left: viewport.left,
+        top: viewport.top,
+        width: viewport.screenWidth,
+        height: viewport.screenHeight,
+        scale: viewport.scale.x,
+      },
+      frame,
+      { period: wrapBounds(layout, currentMap).period, around: 1.5 * layout.width },
+    );
+    if (!by) {
+      return;
     }
     return slide(pixi, viewport, by);
   });

@@ -122,12 +122,17 @@ export const alertsOf = (world: WorldState, putAway: PutAway): AlertView[] =>
 /** What is open of what alerts lead to. */
 export type OpenPlaces = { panels: readonly AlertPanel[]; settlement: number | null; page: SettlementPage };
 
-/** Where a click on an alert goes: the place after the one that is open, back to the first after the last. */
-export const nextPlaceOf = (places: readonly AlertPlaceView[], open: OpenPlaces): AlertPlaceView | null => {
-  const at = places.findLastIndex((place) =>
-    place.type === "panel"
-      ? open.panels.includes(place.panel)
-      : place.settlement === open.settlement && place.page === open.page,
-  );
-  return places.length === 0 ? null : places[(at + 1) % places.length];
+/**
+ * Where clicks on an alert go from here: first the place after the one that is open, and the others in turn. The
+ * first of them all when none is open.
+ */
+export const placesAhead = (places: readonly AlertPlaceView[], open: OpenPlaces): AlertPlaceView[] => {
+  const next =
+    1 +
+    places.findLastIndex((place) =>
+      place.type === "panel"
+        ? open.panels.includes(place.panel)
+        : place.settlement === open.settlement && place.page === open.page,
+    );
+  return [...places.slice(next), ...places.slice(0, next)];
 };
