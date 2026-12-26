@@ -179,6 +179,8 @@ export type ActiveGame = {
   readonly deposits: readonly MapDeposit[];
   /** The nation being played, whose eyes everything is seen through. */
   readonly viewer: number;
+  /** Stable across turns and hot reloads, used for cosmetic choices. */
+  readonly seed: number;
   readonly turn: number;
   /** The viewer's own stockpiles, every resource present even when it holds none. */
   readonly stocks: Record<StoredResource, ResourceStock>;
@@ -326,6 +328,7 @@ export type CameraPlace = { x: number; y: number; zoom: number };
 /** How the player was looking at the game, for a hot reload to leave it as it was. */
 type KeptView = {
   viewer: number;
+  seed: number;
   camera: CameraPlace | null;
   log: readonly GameLogEntry[];
   selectedUnit: number | null;
@@ -346,6 +349,7 @@ const randomSeed = () => Math.floor(Math.random() * (MAX_SEED + 1));
 export const createActiveGame = (): ActiveGame => {
   const { session, kept, caughtUp, release } = holdSession((): KeptView => ({
     viewer,
+    seed,
     camera,
     log: $state.snapshot(log),
     selectedUnit,
@@ -374,6 +378,7 @@ export const createActiveGame = (): ActiveGame => {
   let entities = $state.raw<readonly MapEntity[]>([]);
   let constructions = $state.raw<readonly MapConstruction[]>([]);
   let deposits = $state.raw<readonly MapDeposit[]>([]);
+  let seed = $state(kept?.seed ?? 0);
   let viewer = $state(kept?.viewer ?? 0);
 
   let phase = $state<TurnPhase | null>(null);
@@ -609,6 +614,7 @@ export const createActiveGame = (): ActiveGame => {
     lens = NO_LENS;
     try {
       const ready = await session.start(settings);
+      seed = settings.seed;
       viewer = ready.localPlayer;
       apply(await session.snapshot(ready.localPlayer));
     } catch (startError) {
@@ -668,6 +674,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     get deposits() {
       return deposits;
+    },
+    get seed() {
+      return seed;
     },
     get viewer() {
       return viewer;

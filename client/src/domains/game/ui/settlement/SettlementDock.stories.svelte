@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
   import type { ComponentProps } from "svelte";
-  import { fn, userEvent, within } from "storybook/test";
+  import { expect, fn, userEvent, within } from "storybook/test";
 
   import { YOU } from "../tile/tileSamples";
   import SettlementDock from "./SettlementDock.svelte";
@@ -91,5 +91,14 @@
   template={docked}
   play={async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "Mayor" }));
+  }}
+/>
+
+<Story
+  name="Without a mayor"
+  args={{ settlement: { ...LANDFALL, mayor: null }, inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await expect(within(canvasElement).queryByRole("button", { name: "Mayor" })).toBeNull();
   }}
 />
