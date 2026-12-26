@@ -15,7 +15,7 @@ use std::convert::Infallible;
 
 use rand::{SeedableRng, TryRng, rngs::ChaCha8Rng};
 
-use crate::simulation::ids::{EntityIndex, NationId};
+use crate::simulation::ids::{EntityIndex, NationId, SettlementId};
 
 /// Seed of a whole playthrough.
 pub type GameSeed = u64;
@@ -35,16 +35,19 @@ pub enum RngPurpose {
     Population,
     /// One stream per nation, so that one AI's draws never shift another's.
     Ai(NationId),
+    /// One stream per settlement, so that who runs one never depends on who runs another.
+    Mayor(SettlementId),
 }
 
 impl RngPurpose {
     /// The ChaCha stream this purpose draws from: the purpose's number in the upper 32 bits, and
-    /// the nation's index - for a per-nation purpose - in the lower 32.
+    /// the index of the nation or the settlement it is for - when there is one per each - in the
+    /// lower 32.
     ///
     /// The numbers **must never change**: renumbering a purpose changes every number it draws, and
     /// with it every replay recorded before.
     fn stream(self) -> u64 {
-        let (purpose, nation): (u32, u32) = match self {
+        let (purpose, whose): (u32, u32) = match self {
             Self::WorldGeneration => (0, 0),
             Self::Economy => (1, 0),
             Self::Logistics => (2, 0),
@@ -53,8 +56,9 @@ impl RngPurpose {
             Self::Ai(nation) => (5, nation.index() as u32),
             Self::DepositGeneration => (6, 0),
             Self::PlanetGeneration => (7, 0),
+            Self::Mayor(settlement) => (8, settlement.index() as u32),
         };
-        (u64::from(purpose) << 32) | u64::from(nation)
+        (u64::from(purpose) << 32) | u64::from(whose)
     }
 }
 
@@ -101,7 +105,7 @@ impl TryRng for GameRng {
 mod tests {
     use rand::{Rng, RngExt};
 
-    use crate::simulation::ids::{EntityIndex, NationId};
+    use crate::simulation::ids::{EntityIndex, NationId, SettlementId};
 
     use super::{GameRng, RngPurpose};
 
@@ -141,6 +145,9 @@ mod tests {
             draws(7, RngPurpose::PlanetGeneration),
             draws(7, RngPurpose::WorldGeneration)
         );
+        let mayor = |index| RngPurpose::Mayor(SettlementId::from_index(index));
+        assert_ne!(draws(7, mayor(0)), draws(7, mayor(1)));
+        assert_ne!(draws(7, mayor(0)), draws(7, ai(0)));
     }
 
     /// The exact numbers a seed gives, frozen.

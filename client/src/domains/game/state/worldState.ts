@@ -137,6 +137,22 @@ export const neighborsOf = (world: Pick<WorldState, "columns" | "rows">, index: 
   });
 };
 
+/** How many tiles away one is from another, the shortest way round, like `distance` of the `core` crate's map. */
+export const tilesBetween = ({ columns }: Pick<WorldState, "columns">, from: number, to: number): number => {
+  const axial = (index: number) => {
+    const row = Math.floor(index / columns);
+    // odd rows are half a tile further east
+    return { q: (index % columns) - (row - (row & 1)) / 2, r: row };
+  };
+  const [start, end] = [axial(from), axial(to)];
+  const r = start.r - end.r;
+  const away = [-columns, 0, columns].map((lap) => {
+    const q = start.q - end.q + lap;
+    return (Math.abs(q) + Math.abs(r) + Math.abs(q + r)) / 2;
+  });
+  return Math.min(...away);
+};
+
 /** The view the existing map renderer takes, so it can draw a session's world unchanged. */
 export const toHexMapData = (state: WorldState): HexMapData => ({
   columns: state.columns,

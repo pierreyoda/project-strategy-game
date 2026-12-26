@@ -350,7 +350,13 @@ fn found_settlement(
     });
     events.push(GameEvent::Log {
         nation: Some(issuer),
-        message: format!("{name} was founded."),
+        message: match world.world().mayor_of(settlement) {
+            Some(mayor) => format!(
+                "{name} was founded, with {} as mayor.",
+                mayor.id_card().name()
+            ),
+            None => format!("{name} was founded."),
+        },
     });
     Ok(())
 }
@@ -433,9 +439,12 @@ fn construct_building(
                 nearest_settlement(state, issuer, position).ok_or(CommandRejection::NoSettlement)?
             }
         };
-        let level = definition.first_level();
+        // as that settlement has it, whose building it will be
+        let level = state
+            .building_figures(definition, 1, Some(settlement))
+            .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
         affordable(state, issuer, &level.cost)?;
-        (position, settlement, level.cost.clone(), level.turns)
+        (position, settlement, level.cost, level.turns)
     };
 
     pay(world, issuer, &cost);
@@ -539,11 +548,11 @@ fn upgrade_building(
             .level()
             .checked_add(1)
             .ok_or(CommandRejection::AtMaxLevel)?;
-        let next = definition
-            .level(level)
+        let next = state
+            .building_figures(definition, level, target.settlement())
             .ok_or(CommandRejection::AtMaxLevel)?;
         affordable(state, issuer, &next.cost)?;
-        (level, next.cost.clone(), next.turns)
+        (level, next.cost, next.turns)
     };
 
     pay(world, issuer, &cost);
@@ -696,8 +705,7 @@ fn upgrade_settlement(
             return Err(CommandRejection::WorksUnderWay);
         }
         let (stage, next) = state
-            .settlement_levels()
-            .after(seat.stage())
+            .next_settlement_level(settlement)
             .ok_or(CommandRejection::AtMaxLevel)?;
         let people = state.population_of(seat);
         if people < next.people {
@@ -706,7 +714,7 @@ fn upgrade_settlement(
             });
         }
         affordable(state, issuer, &next.cost)?;
-        (stage, next.cost.clone(), next.turns)
+        (stage, next.cost, next.turns)
     };
 
     pay(world, issuer, &cost);

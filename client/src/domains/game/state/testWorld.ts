@@ -178,6 +178,8 @@ export const holdingsOf = (overrides: Partial<SettlementHoldings> = {}): Settlem
   moreDistrictsAt: 500,
   own: { electricity: -1 },
   buildings: [],
+  mayor: null,
+  buildingFigures: {},
   ...overrides,
 });
 

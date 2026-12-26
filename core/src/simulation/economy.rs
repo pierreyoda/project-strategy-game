@@ -12,13 +12,14 @@ use crate::{
 
 use super::{
     buildings::{BuildingProduction, HaltCause},
+    effects::{Effects, Figure, Flow},
     ids::{BuildingId, DepositId, NationId, SettlementId},
     outposts,
     people::rules::{Lot, Need, Outlook, Surplus},
     power::{self, Consumer, Grid, Ledger},
     resources::{
         Resource, ResourceData, ResourceDataStorage, ResourceDataStore, ResourceDeposit,
-        ResourceQuantity,
+        ResourceQuantity, quantity,
     },
     roads,
 };
@@ -92,6 +93,8 @@ pub fn move_people(world: &mut WorldMut<'_>, outlooks: &[Outlook]) {
 /// What the people of a settlement pay and take of a turn.
 struct Household {
     people: u32,
+    /// What moves their settlement's figures.
+    effects: Effects,
     taxes: ResourceQuantity,
     meals: BTreeMap<Resource, ResourceQuantity>,
 }
@@ -125,10 +128,12 @@ fn household_of(world: &World, id: SettlementId) -> Household {
         .get(id)
         .map_or(0, |settlement| world.population_of(settlement));
     let rules = world.people_rules();
+    let effects = world.effects_on(id);
     Household {
         people,
-        taxes: rules.taxes(people),
-        meals: rules.meals(people),
+        taxes: rules.taxes(people, &effects),
+        meals: rules.meals(people, &effects),
+        effects,
     }
 }
 
@@ -338,11 +343,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                 entry.spent = entry.spent.saturating_add(amount);
             }
         }
-        let housing = world
-            .settlements()
-            .get(id)
-            .map_or(0, |settlement| world.housing_of(id, settlement));
-        households.insert(id, (household, missing, housing));
+        households.insert(id, (household, missing, world.housing_of(id)));
     }
 
     let cut_off = outposts::cut_off(world, nation);
@@ -449,7 +450,8 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                 missing,
                 dark: grid.dark.contains(&settlement),
             };
-            let (change, wants) = world.people_rules().change(&lot, &mut surplus);
+            let rules = world.people_rules();
+            let (change, wants) = rules.change(&lot, &household.effects, &mut surplus);
             Outlook {
                 settlement,
                 people: lot.people,
@@ -483,6 +485,8 @@ struct Shift {
     housing: u32,
     /// The resource it extracts, and the deposit of it on its tile.
     extracted: Option<(Resource, Option<DepositId>)>,
+    /// What it would draw from that deposit a turn, one with another.
+    pace: Option<Figure>,
     switched_off: bool,
     /// Out of supply, or on land that is: see `outposts::cut_off`.
     cut_off: bool,
@@ -530,7 +534,7 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         return None;
     }
     let template = state.building_template(building.template())?;
-    let level = template.level(building.level())?;
+    let level = state.building_figures(template, building.level(), building.settlement())?;
     let extracted = template.deposit().map(|resource| {
         let deposit = state.tile(building.position()).and_then(|tile| {
             tile.natural().deposits().iter().copied().find(|&deposit| {
@@ -542,11 +546,10 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         });
         (resource, deposit)
     });
-    let stored = |figures: &BTreeMap<Resource, ResourceQuantity>| {
-        figures
-            .iter()
+    let stored = |flow: &Flow| {
+        flow.iter()
             .filter(|(resource, _)| resource.is_stored())
-            .map(|(&resource, &amount)| (resource, amount))
+            .map(|(&resource, figure)| (resource, quantity(figure.on_turn(state.turn()))))
             .collect()
     };
     Some(Shift {
@@ -555,6 +558,9 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         power_supply: level.power_supply(),
         power_demand: level.power_demand(),
         housing: level.housing,
+        pace: template
+            .deposit()
+            .and_then(|resource| level.production.get(&resource).copied()),
         extracted,
         switched_off: building.switched_off(),
         cut_off: cut_off.contains(&id),
@@ -564,10 +570,7 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
 
 /// The electricity a settlement asks for, by its level.
 fn demand_of(world: &World, id: SettlementId) -> ResourceQuantity {
-    world
-        .settlements()
-        .get(id)
-        .map_or(0, |settlement| world.power_demand_of(settlement))
+    world.power_demand_of(id)
 }
 
 /// What a paid building makes: its production, the resource it extracts being what `draw` gets out
@@ -625,7 +628,7 @@ fn operate(
     }
 
     let made = output(&shift, |deposit, wanted| {
-        draw(world, nation, deposit, wanted, events)
+        draw(world, nation, deposit, wanted, shift.pace, events)
     });
     if let Some(payer) = world.nation_mut(nation) {
         let stockpile = payer.resources_mut();
@@ -676,6 +679,7 @@ fn draw(
     nation: NationId,
     id: DepositId,
     wanted: ResourceQuantity,
+    pace: Option<Figure>,
     events: &mut EventBuffer,
 ) -> ResourceQuantity {
     let Some((resource, stock, drawn)) = world.world().deposits().get(id).and_then(|deposit| {
@@ -690,9 +694,10 @@ fn draw(
     }
 
     if let Some(deposit) = world.deposit_mut(id) {
-        let held = deposit.resources_mut();
-        held.consume(resource, drawn);
-        held.set_depletion(resource, wanted);
+        deposit.resources_mut().consume(resource, drawn);
+        if let Some(pace) = pace {
+            deposit.set_pace(pace);
+        }
     }
     if drawn == stock {
         events.push(GameEvent::DepositExhausted {

@@ -3,7 +3,12 @@ use crate::{
     simulation::ids::{LeaderId, NationId, PopulationGroupId},
 };
 
-use super::{buildings::Works, economy::ConstructionCosts, resources::ResourceQuantity};
+use super::{
+    buildings::Works,
+    economy::ConstructionCosts,
+    effects::{Effects, Project, Stat},
+    resources::{ResourceQuantity, quantity},
+};
 
 /// How far a settlement has been raised, which is what the client draws it as.
 ///
@@ -100,6 +105,21 @@ impl Default for SettlementLevel {
 }
 
 impl SettlementLevel {
+    /// The level as a settlement under `effects` has it, or would.
+    pub fn under(&self, effects: &Effects) -> Self {
+        Self {
+            people: self.people,
+            cost: effects.cost(Project::Level, &self.cost),
+            turns: effects.turns(Project::Level, self.turns),
+            housing: effects.moved(Stat::Housing, self.housing),
+            districts: self.districts,
+            power_demand: quantity(effects.moved(Stat::Electricity, self.power_demand)),
+            supply: self
+                .supply
+                .map(|supply| u8::try_from(effects.moved(Stat::Supply, supply)).unwrap_or(u8::MAX)),
+        }
+    }
+
     /// The most districts a settlement of `people` can have at it. One that has more already, its people
     /// having left, keeps them.
     pub fn districts_with(&self, people: u32) -> u8 {

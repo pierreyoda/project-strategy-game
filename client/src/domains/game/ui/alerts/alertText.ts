@@ -17,7 +17,12 @@ export const figureText = (figure: AlertFigure): string => {
 };
 
 const PANEL_NAMES: Record<AlertPanel, string> = { electricity: "the electricity panel" };
-const PAGE_NAMES: Record<SettlementPage, string> = { districts: "districts", balance: "balance", people: "people" };
+const PAGE_NAMES: Record<SettlementPage, string> = {
+  districts: "districts",
+  balance: "balance",
+  people: "people",
+  mayor: "mayor",
+};
 
 const placeName = (place: AlertPlaceView): string =>
   place.type === "panel" ? PANEL_NAMES[place.panel] : `${place.name}'s ${PAGE_NAMES[place.page]}`;

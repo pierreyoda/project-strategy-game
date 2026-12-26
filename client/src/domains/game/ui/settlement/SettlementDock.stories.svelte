@@ -5,7 +5,7 @@
 
   import { YOU } from "../tile/tileSamples";
   import SettlementDock from "./SettlementDock.svelte";
-  import { LANDFALL, RING, TOWN } from "./settlementSamples";
+  import { LANDFALL, RING, TASKMASTER, TOWN } from "./settlementSamples";
 
   const { Story } = defineMeta({
     title: "Game/Settlement dock",
@@ -71,5 +71,25 @@
   template={docked}
   play={async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "People" }));
+  }}
+/>
+
+<!-- Who runs it, and what their traits change of it. -->
+<Story
+  name="Mayor"
+  args={{ inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Mayor" }));
+  }}
+/>
+
+<!-- One that costs the settlement something, and changes nearly all it makes. -->
+<Story
+  name="A mayor with a flaw"
+  args={{ settlement: { ...LANDFALL, mayor: TASKMASTER }, inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Mayor" }));
   }}
 />

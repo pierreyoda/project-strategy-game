@@ -37,12 +37,21 @@
 
 fn plan(view, orders, rng) {
     let templates = #{};
-    for template in view.templates + view.outpost_templates {
+    for template in offered(view) + view.outpost_templates {
         templates[template.id] = template;
     }
     let upkeep = upkeep(view, templates);
     economy(view, orders, rng, templates, upkeep);
     scout(view, orders, rng, place_to_see(view, templates, upkeep));
+}
+
+// The buildings it can have, for what they cost and do in its settlement, whose mayor may change that. It
+// has only the one, as it founds no other.
+fn offered(view) {
+    if view.settlements.is_empty() {
+        return view.templates;
+    }
+    view.templates_of(view.settlements[0].id)
 }
 
 // ---- what it can pay for ---------------------------------------------------------------------
@@ -311,7 +320,7 @@ fn is_industry(template) {
 // - `cramped`, whether some settlement's districts could never house enough people for its next level.
 fn land_of(view, templates) {
     let extracted = #{};
-    for template in view.templates {
+    for template in offered(view) {
         if template.deposit != () {
             extracted[template.deposit] = true;
         }
@@ -402,7 +411,7 @@ fn land_of(view, templates) {
         if more > ground {
             more = ground;
         }
-        cramped = cramped || next == () || settlement.housing + more * view.district_housing < next.people;
+        cramped = cramped || next == () || settlement.housing + more * settlement.district_housing < next.people;
     }
 
     let has_farm = false;
@@ -413,7 +422,7 @@ fn land_of(view, templates) {
         has_habitat = has_habitat || first.housing > 0;
     }
     let reserved = 0;
-    for template in view.templates {
+    for template in offered(view) {
         let first = template.levels[0];
         if (!has_farm && amount(first.production, "food") > 0)
             || (!has_habitat && cramped && first.housing > 0) {
@@ -823,7 +832,7 @@ fn place_to_see(view, templates, upkeep) {
             wanted.retain(|resource| resource != template.deposit);
         }
     }
-    for template in view.templates {
+    for template in offered(view) {
         if template.deposit == () || !wanted.contains(template.deposit) {
             continue;
         }
@@ -918,14 +927,14 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     }
     // an extractor it has no deposit left for, and what getting it one beyond its land would ask
     let landless = ();
-    for template in view.templates {
+    for template in offered(view) {
         if template.deposit != () && amount(template.levels[0].production, what) > 0
             && !land.sites.some(|site| site.deposit.resource == template.deposit) {
             landless = template;
         }
     }
     let beyond = if landless == () || pressing { () } else { beyond(view, upkeep, land, landless) };
-    for template in view.templates {
+    for template in offered(view) {
         let first = template.levels[0];
         let tile = ();
         if template.deposit != () {
@@ -1011,7 +1020,7 @@ fn settle(view, orders, rng, upkeep, templates, land) {
                 return "short";
             }
             // a district houses people of its own, for less than a habitat
-            if need == "housing" && !land.cramped && view.district_housing > 0
+            if need == "housing" && !land.cramped && settlement.district_housing > 0
                 && lay_out(view, orders, rng, upkeep, land, settlement.id) {
                 return "ordered";
             }
@@ -1106,7 +1115,7 @@ fn raise(view, orders, upkeep, templates) {
 fn extract(view, orders, upkeep, sites, built, only_new) {
     let outcome = "nothing";
     for site in sites {
-        for template in view.templates {
+        for template in offered(view) {
             if template.deposit != site.deposit.resource || is_homely(template)
                 || (only_new && built.contains(template.id)) {
                 continue;
@@ -1133,7 +1142,7 @@ fn industry_to_build(view, upkeep, land, built, only_new) {
     let best_count = 0;
     let best_earned = 0;
     let short = false;
-    for template in view.templates {
+    for template in offered(view) {
         if !is_industry(template) {
             continue;
         }
@@ -1200,7 +1209,7 @@ fn can_raise_plant(view, templates) {
 fn plant_to_build(view, upkeep, pressing) {
     let best = ();
     let most = 0;
-    for template in view.templates {
+    for template in offered(view) {
         if template.deposit != () || !is_plant(template) {
             continue;
         }
@@ -1380,7 +1389,7 @@ fn economy(view, orders, rng, templates, upkeep) {
     // what to build on a district
     let wanted = ();
     let industrious = false;
-    for template in view.templates {
+    for template in offered(view) {
         industrious = industrious || is_industry(template);
     }
     // one of each first, then more of what it has

@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 
 use crate::simulation::{
+    effects::{Effects, Figure, Modifier, Stat},
     ids::SettlementId,
-    resources::{Resource, ResourceQuantity},
+    resources::{Resource, ResourceQuantity, quantity},
 };
 
 /// The scenario's figures for people. Those it leaves at zero ask for nothing and change nothing:
@@ -79,31 +80,39 @@ pub struct Surplus {
 }
 
 impl PeopleRules {
-    /// What so many people pay in a turn.
-    pub fn taxes(&self, people: u32) -> ResourceQuantity {
-        quantity(people.checked_div(self.per_credit).unwrap_or(0))
+    /// What so many people pay in a turn, under `effects`: whole units, once there are enough of them.
+    pub fn taxes(&self, people: u32, effects: &Effects) -> ResourceQuantity {
+        let paying = effects.on(Stat::Taxes).apply(people).hundredths();
+        let taxes = paying.checked_div(100 * u64::from(self.per_credit));
+        quantity(taxes.map_or(0, |taxes| taxes as u32))
     }
 
-    /// What so many people eat and drink in a turn: whole units, for each to have its share.
-    pub fn meals(&self, people: u32) -> BTreeMap<Resource, ResourceQuantity> {
+    /// What so many people eat and drink in a turn, under `effects`: whole units, for each to have its
+    /// share.
+    pub fn meals(&self, people: u32, effects: &Effects) -> BTreeMap<Resource, ResourceQuantity> {
         [
             (Resource::Food, self.per_food),
             (Resource::Water, self.per_water),
         ]
         .into_iter()
         .filter(|&(_, per_unit)| per_unit > 0)
-        .map(|(resource, per_unit)| (resource, quantity(people.div_ceil(per_unit))))
+        .map(|(resource, per_unit)| {
+            let eating = effects.on(Stat::Meals(resource)).apply(people).hundredths();
+            let meals = eating.div_ceil(100 * u64::from(per_unit));
+            (resource, quantity(meals as u32))
+        })
         .filter(|&(_, amount)| amount > 0)
         .collect()
     }
 
-    /// How many people come or leave, and what they want for. Those who come eat out of `surplus`
-    /// from now on: what is left of it is there for the nation's next settlement.
-    pub fn change(&self, lot: &Lot, surplus: &mut Surplus) -> (i32, Vec<Need>) {
+    /// How many people come or leave under `effects`, and what they want for. Those who come eat out of
+    /// `surplus` from now on: what is left of it is there for the nation's next settlement.
+    pub fn change(&self, lot: &Lot, effects: &Effects, surplus: &mut Surplus) -> (i32, Vec<Need>) {
         let crowded = lot.people > lot.housing;
         if !lot.missing.is_empty() || crowded {
             let mut wants = lot.missing.clone();
-            let mut leave = self.share(lot.people, self.leaving).min(lot.people);
+            let leaving = effects.on(Stat::Leaving).apply(self.leaving.into());
+            let mut leave = self.share(lot.people, leaving).min(lot.people);
             if crowded {
                 wants.push(Need::Housing);
                 if lot.missing.is_empty() {
@@ -114,16 +123,25 @@ impl PeopleRules {
             return (-signed(leave), wants);
         }
 
-        let wanted = self.share(lot.people, self.growth);
+        let growth = effects.on(Stat::Growth).apply(self.growth.into());
+        let wanted = self.share(lot.people, growth);
+        let meals = self.meals(lot.people, effects);
+        let fed = |resource, per_unit, surplus| {
+            let eaten = meals.get(&resource).copied().unwrap_or(0);
+            self.fed_by(
+                lot.people,
+                eaten,
+                per_unit,
+                surplus,
+                effects.on(Stat::Meals(resource)),
+            )
+        };
         let mut room = [
             (Need::Electricity, if lot.dark { 0 } else { u32::MAX }),
-            (
-                Need::Food,
-                self.fed_by(lot.people, self.per_food, surplus.food),
-            ),
+            (Need::Food, fed(Resource::Food, self.per_food, surplus.food)),
             (
                 Need::Water,
-                self.fed_by(lot.people, self.per_water, surplus.water),
+                fed(Resource::Water, self.per_water, surplus.water),
             ),
             (Need::Housing, lot.housing - lot.people),
         ];
@@ -135,12 +153,12 @@ impl PeopleRules {
             .map(|(need, _)| need)
             .collect();
 
-        let (before, after) = (self.meals(lot.people), self.meals(lot.people + come));
+        let after = self.meals(lot.people + come, effects);
         let more = |resource| {
             let of = |meals: &BTreeMap<_, ResourceQuantity>| {
                 meals.get(&resource).copied().map_or(0, i64::from)
             };
-            of(&after) - of(&before)
+            of(&after) - of(&meals)
         };
         surplus.food -= more(Resource::Food);
         surplus.water -= more(Resource::Water);
@@ -148,30 +166,35 @@ impl PeopleRules {
     }
 
     /// `percent` of so many people, or the fewest that move.
-    fn share(&self, people: u32, percent: u8) -> u32 {
-        if percent == 0 {
+    fn share(&self, people: u32, percent: Figure) -> u32 {
+        if percent.hundredths() == 0 {
             return 0;
         }
-        let share = u64::from(people) * u64::from(percent) / 100;
+        let share = u64::from(people) * percent.hundredths() / 10_000;
         u32::try_from(share).unwrap_or(u32::MAX).max(self.fewest)
     }
 
-    /// How many more than `people` the surplus feeds, a unit of it feeding `per_unit`.
-    fn fed_by(&self, people: u32, per_unit: u32, surplus: i64) -> u32 {
+    /// How many more than `people` the surplus feeds on top of the `eaten` units they have already, a unit
+    /// feeding `per_unit` with the appetite of most.
+    fn fed_by(
+        &self,
+        people: u32,
+        eaten: ResourceQuantity,
+        per_unit: u32,
+        surplus: i64,
+        appetite: Modifier,
+    ) -> u32 {
         if per_unit == 0 {
             return u32::MAX;
         }
         if surplus < 0 {
             return 0;
         }
-        let units = i64::from(people.div_ceil(per_unit)) + surplus;
-        let fed = units.saturating_mul(i64::from(per_unit)) - i64::from(people);
-        u32::try_from(fed).unwrap_or(u32::MAX)
+        let units = i64::from(eaten).saturating_add(surplus);
+        let shares = units.saturating_mul(per_unit.into());
+        let fed = appetite.undo(u32::try_from(shares).unwrap_or(u32::MAX));
+        fed.saturating_sub(people)
     }
-}
-
-fn quantity(units: u32) -> ResourceQuantity {
-    ResourceQuantity::try_from(units).unwrap_or(ResourceQuantity::MAX)
 }
 
 fn signed(people: u32) -> i32 {
@@ -180,7 +203,10 @@ fn signed(people: u32) -> i32 {
 
 #[cfg(test)]
 mod tests {
-    use crate::simulation::resources::Resource;
+    use crate::simulation::{
+        effects::{Effects, Modifier, Stat},
+        resources::Resource,
+    };
 
     use super::{Lot, Need, PeopleRules, Surplus};
 
@@ -209,13 +235,13 @@ mod tests {
     }
 
     fn change(lot: &Lot, mut surplus: Surplus) -> (i32, Vec<Need>) {
-        RULES.change(lot, &mut surplus)
+        RULES.change(lot, &Effects::default(), &mut surplus)
     }
 
     #[test]
     fn test_people_pay_and_eat_by_their_number() {
         let meals = |people| {
-            let meals = RULES.meals(people);
+            let meals = RULES.meals(people, &Effects::default());
             let of = |resource| meals.get(&resource).copied().unwrap_or(0);
             (of(Resource::Food), of(Resource::Water))
         };
@@ -224,7 +250,7 @@ mod tests {
         assert_eq!(meals(1000), (1, 1));
         assert_eq!(meals(24_600), (25, 13));
         assert_eq!(
-            [399, 400, 24_600].map(|people| RULES.taxes(people)),
+            [399, 400, 24_600].map(|people| RULES.taxes(people, &Effects::default())),
             [0, 1, 61]
         );
     }
@@ -319,7 +345,7 @@ mod tests {
         let mut surplus = Surplus { food: 1, water: 1 };
         let mut grown = Vec::new();
         for _ in 0..2 {
-            grown.push(RULES.change(&settled(10_000, 90_000), &mut surplus));
+            grown.push(RULES.change(&settled(10_000, 90_000), &Effects::default(), &mut surplus));
         }
         assert_eq!(grown[0], (400, vec![]));
         assert_eq!(grown[1], (0, vec![Need::Food, Need::Water]));
@@ -330,10 +356,54 @@ mod tests {
     fn test_without_figures_nothing_becomes_of_people() {
         let rules = PeopleRules::default();
         for lot in [settled(500, 900), settled(500, 100)] {
-            let (change, _) = rules.change(&lot, &mut Surplus::default());
+            let (change, _) = rules.change(&lot, &Effects::default(), &mut Surplus::default());
             assert_eq!(change, 0);
         }
-        assert_eq!(rules.taxes(500), 0);
-        assert!(rules.meals(500).is_empty());
+        assert_eq!(rules.taxes(500, &Effects::default()), 0);
+        assert!(rules.meals(500, &Effects::default()).is_empty());
+    }
+
+    fn under<const N: usize>(moves: [(Stat, Modifier); N]) -> Effects {
+        moves.into_iter().collect()
+    }
+
+    #[test]
+    fn test_effects_move_what_people_pay_and_eat() {
+        let generous = under([(Stat::Taxes, Modifier::percent(10))]);
+        assert_eq!(RULES.taxes(4_000, &generous), 11);
+        assert_eq!(RULES.taxes(10_000, &generous), 27, "27 and a half");
+
+        let frugal = under([(Stat::Meals(Resource::Food), Modifier::percent(-10))]);
+        let meals = RULES.meals(10_000, &frugal);
+        assert_eq!((meals[&Resource::Food], meals[&Resource::Water]), (9, 5));
+        // the food for 4,000 feeds more of them, and as far as that they grow
+        let none = &mut Surplus { food: 0, water: 9 };
+        assert_eq!(
+            RULES.change(&settled(4_400, 9_000), &frugal, none),
+            (44, vec![Need::Food]),
+            "to the 4,444 that 4 units feed"
+        );
+    }
+
+    #[test]
+    fn test_effects_move_how_fast_people_come_and_leave() {
+        let plenty = || PLENTY;
+        let change = |lot: &Lot, effects: Effects| RULES.change(lot, &effects, &mut plenty()).0;
+        let lot = settled(5_000, 9_000);
+        assert_eq!(
+            change(&lot, under([(Stat::Growth, Modifier::units(1))])),
+            250
+        );
+        assert_eq!(
+            change(&lot, under([(Stat::Growth, Modifier::units(-4))])),
+            0
+        );
+
+        let unfed = Lot {
+            missing: vec![Need::Food],
+            ..lot
+        };
+        let calm = under([(Stat::Leaving, Modifier::percent(-50))]);
+        assert_eq!(change(&unfed, calm), -125, "2.5% rather than 5");
     }
 }

@@ -1060,7 +1060,7 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
                 print(`${next.stage} ${next.people} ${next.cost.credits} ${next.turns} ${next.electricity}`);
                 orders.upgrade_settlement(foothold.id);
             }
-            print(`${view.district_housing} ${view.templates[0].levels[0].housing} ${view.buildings[0].settlement}`);
+            print(`${foothold.district_housing} ${view.templates[0].levels[0].housing} ${view.buildings[0].settlement}`);
             orders.demolish_building(view.buildings[0].id);
         }
     "#;

@@ -119,7 +119,7 @@ fn power_at(view, building, level) {
     if level == 0 {
         return 0;
     }
-    let templates = view.templates + view.outpost_templates;
+    let templates = view.templates_of(building.settlement);
     let figures = templates.find(|template| template.id == building.template).levels[level - 1];
     amount(figures.production, "electricity") - amount(figures.maintenance, "electricity")
 }

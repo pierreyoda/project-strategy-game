@@ -1,6 +1,6 @@
 import { SettlementStage } from "../../../map/entities";
 import { TerrainKind } from "../../../map/terrain";
-import { BuildingState } from "../../session/protocol";
+import { BuildingState, type MayorMeta } from "../../session/protocol";
 import { ringTilesOf } from "../../state/rings";
 import type { RingTile, SettlementView } from "../../state/settlement";
 import { GROWING } from "./peopleSamples";
@@ -43,6 +43,60 @@ export const DISTRICT: TileDetails = {
 };
 /** The nation's own land next to the settlement, with room for a district. */
 export const LAND: TileDetails = { ...PLOT, districtOffer: NEXT_DISTRICT };
+
+/** Good at something, and easy-going: two of the default scenario's traits. */
+export const MAYOR: MayorMeta = {
+  name: "Amara Okafor",
+  traits: [
+    {
+      id: "industrialist",
+      name: "Industrialist",
+      kind: "ability",
+      effects: [{ figure: "production", of: "metals", percent: 20, units: 0 }],
+    },
+    {
+      id: "bon_vivant",
+      name: "Bon vivant",
+      kind: "lifestyle",
+      effects: [
+        { figure: "meals", of: "water", percent: 10, units: 0 },
+        { figure: "meals", of: "food", percent: 10, units: 0 },
+        { figure: "growth", of: null, percent: 0, units: 2 },
+      ],
+    },
+  ],
+};
+/** One with a flaw, and a trait that moves nearly everything. */
+export const TASKMASTER: MayorMeta = {
+  name: "Dimitri Vasquez",
+  traits: [
+    {
+      id: "taskmaster",
+      name: "Taskmaster",
+      kind: "personality",
+      effects: [
+        ...(["credits", "water", "food", "metals", "oil", "uranium"] as const).map((of) => ({
+          figure: "production" as const,
+          of,
+          percent: 15,
+          units: 0,
+        })),
+        { figure: "growth", of: null, percent: 0, units: -1 },
+      ],
+    },
+    {
+      id: "procrastinator",
+      name: "Procrastinator",
+      kind: "personality",
+      effects: (["buildings", "districts", "levels"] as const).map((of) => ({
+        figure: "turns" as const,
+        of,
+        percent: 0,
+        units: 1,
+      })),
+    },
+  ],
+};
 
 /** Where the tiles of both rings are from the settlement's. */
 const PLACES = ringTilesOf({ columns: 40, rows: 20 }, 416, 2);
@@ -127,6 +181,7 @@ export const LANDFALL: SettlementView = {
     ],
     total: { credits: 4, water: -2, food: -4, electricity: -1, metals: 8 },
   },
+  mayor: MAYOR,
 };
 
 const built = (id: number, type: string, name: string, level: number): TileDetails => ({

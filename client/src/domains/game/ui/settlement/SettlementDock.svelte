@@ -13,6 +13,7 @@
   import type { ConceptChain } from "../concepts/chain.svelte";
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
+  import SettlementMayor from "./SettlementMayor.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
   import { districtsText } from "./settlementText";
@@ -26,6 +27,7 @@
     { id: "districts", name: "Districts", icon: "district" },
     { id: "balance", name: "Balance", icon: "balance" },
     { id: "people", name: "People", icon: "population" },
+    { id: "mayor", name: "Mayor", icon: "mayor" },
   ] as const satisfies readonly { id: SettlementPage; name: string; icon: IconName }[];
 </script>
 
@@ -81,6 +83,8 @@
   }: SettlementDockProps = $props();
 
   const inHandIndex = $derived(inHand.details.index);
+  // a scenario may have no mayors: then there is no side of theirs to show
+  const sections = $derived(SECTIONS.filter(({ id }) => id !== "mayor" || settlement.mayor !== null));
 
   const electricity = $derived(settlement.balance.total.electricity ?? 0);
   const stored = $derived({ ...settlement.balance.total, electricity: 0 });
@@ -117,7 +121,7 @@
 
   <div class="flex min-h-0 grow">
     <nav aria-label="Sections">
-      {#each SECTIONS as { id, name, icon } (id)}
+      {#each sections as { id, name, icon } (id)}
         <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
           <Icon name={icon} size="lg" />
           {name}
@@ -176,6 +180,8 @@
         />
       {:else if section === "balance"}
         <SettlementBalance balance={settlement.balance} />
+      {:else if section === "mayor" && settlement.mayor}
+        <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
       {:else}
         <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
       {/if}

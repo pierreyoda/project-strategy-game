@@ -2,9 +2,14 @@ use std::collections::BTreeMap;
 
 use crate::hex_map::coordinates::CubeCoords;
 
-use super::ids::SimulationID;
+use super::{effects::Figure, ids::SimulationID};
 
 pub type ResourceQuantity = u16;
+
+/// So many units, or the most a quantity holds.
+pub fn quantity(units: u32) -> ResourceQuantity {
+    ResourceQuantity::try_from(units).unwrap_or(ResourceQuantity::MAX)
+}
 
 /// `Ord` as well as `Hash`: resources are iterated during turn resolution, and a resolution whose
 /// outcome depends on iteration order is not reproducible from a seed.
@@ -21,6 +26,29 @@ pub enum Resource {
 }
 
 impl Resource {
+    pub const ALL: [Self; 7] = [
+        Self::Credits,
+        Self::Water,
+        Self::Food,
+        Self::Electricity,
+        Self::Metals,
+        Self::Oil,
+        Self::Uranium,
+    ];
+
+    /// The name scripts, the wire and the client all know it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Credits => "credits",
+            Self::Water => "water",
+            Self::Food => "food",
+            Self::Electricity => "electricity",
+            Self::Metals => "metals",
+            Self::Oil => "oil",
+            Self::Uranium => "uranium",
+        }
+    }
+
     /// Whether what is not used is kept for the next turn. Electricity is not: it is a balance,
     /// struck every turn (see `power`).
     pub fn is_stored(self) -> bool {
@@ -158,6 +186,8 @@ pub struct ResourceDeposit {
     /// The richest a deposit of its kind comes: the yardstick its level is read against, so that
     /// a rich deposit starts rich and becomes a trace as it is worked.
     scale: ResourceQuantity,
+    /// What is drawn from it a turn, one with another; `None` while nothing has.
+    pace: Option<Figure>,
 }
 
 impl ResourceDeposit {
@@ -178,6 +208,7 @@ impl ResourceDeposit {
             position,
             resources,
             scale,
+            pace: None,
         }
     }
 
@@ -212,9 +243,15 @@ impl ResourceDeposit {
 
     /// How many turns its stock lasts at the rate it is drawn from, `None` while nothing draws on it.
     pub fn turns_left(&self) -> Option<u16> {
-        let data = self.resources.values().next()?;
-        let depletion = data.depletion().filter(|&rate| rate > 0)?;
-        Some(data.quantity() / depletion)
+        let stock = self.resources.values().next()?.quantity();
+        let turns = (100 * u64::from(stock)).checked_div(self.pace?.hundredths())?;
+        Some(u16::try_from(turns).unwrap_or(u16::MAX))
+    }
+
+    /// Say what is drawn from it a turn. To the hundredth, and not what a turn happens to round it to,
+    /// for how long it lasts not to jump from one turn to the next.
+    pub fn set_pace(&mut self, pace: Figure) {
+        self.pace = Some(pace);
     }
 
     pub fn definition(&self) -> &SimulationID {
@@ -285,7 +322,10 @@ mod tests {
     #[test]
     fn test_a_deposit_counts_its_turns_left_only_while_it_is_drawn_on() {
         use super::ResourceDeposit;
-        use crate::{hex_map::coordinates::OffsetCoords, simulation::ids::SimulationID};
+        use crate::{
+            hex_map::coordinates::OffsetCoords,
+            simulation::{effects::Modifier, ids::SimulationID},
+        };
 
         let mut held = ResourceDataStorage::new();
         held.replenish(Resource::Oil, 340);
@@ -296,8 +336,11 @@ mod tests {
             600,
         );
         assert_eq!(deposit.turns_left(), None);
-        deposit.resources_mut().set_depletion(Resource::Oil, 3);
+        deposit.set_pace(Modifier::default().apply(3));
         assert_eq!(deposit.turns_left(), Some(113));
+        // 3.6 a turn, whether the last one drew 3 or 4
+        deposit.set_pace(Modifier::percent(20).apply(3));
+        assert_eq!(deposit.turns_left(), Some(94));
     }
 
     fn build_mock_data_storage() -> ResourceDataStorage {

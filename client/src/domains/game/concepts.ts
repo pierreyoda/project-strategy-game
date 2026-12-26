@@ -71,6 +71,7 @@ export type GameConceptId =
   | Resource
   | "population"
   | "housing"
+  | "mayor"
   | "morale"
   | "stability"
   | "shortage"
@@ -110,6 +111,15 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     summary: conceptText(
       "Room for the [[population]] of a [[settlement]]: its own, more at each level, that of its districts, and that of habitats while they run. Full, nobody more comes; short, people leave.",
+    ),
+  },
+  mayor: {
+    id: "mayor",
+    title: "Mayor",
+    kind: "People",
+    icon: "mayor",
+    summary: conceptText(
+      "Who runs a [[settlement]], from the day it is founded. Their traits change what it makes, what it pays and how its [[population]] fares.",
     ),
   },
   morale: {

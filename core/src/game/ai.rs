@@ -28,19 +28,20 @@ use crate::{
         buildings::{Building, BuildingTemplate},
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
+        effects::Effects,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::Unit,
         movement::{self, Reachable},
         outposts,
-        people::rules::PeopleRules,
+        people::leaders::Leader,
         resources::{ResourceDataStorage, ResourceDeposit},
         roads::{
             Exits,
             planning::{self, RoadSurvey},
             works::RoadWorks,
         },
-        settlements::{Settlement, SettlementLevels},
+        settlements::{Settlement, SettlementLevel, SettlementStage},
     },
 };
 
@@ -214,6 +215,44 @@ impl<'a> NationView<'a> {
             .then(|| self.world.district_terms(settlement))
     }
 
+    /// The level one of this nation's settlements was raised to, and the stage it is raised to next with
+    /// what that takes: as it has them. `None` for a rival's, and past the last.
+    pub fn settlement_level(&self, settlement: SettlementId) -> Option<SettlementLevel> {
+        self.owns(settlement)
+            .then(|| self.world.settlement_level(settlement))?
+    }
+
+    pub fn next_settlement_level(
+        &self,
+        settlement: SettlementId,
+    ) -> Option<(SettlementStage, SettlementLevel)> {
+        self.owns(settlement)
+            .then(|| self.world.next_settlement_level(settlement))?
+    }
+
+    /// The people each district of one of this nation's settlements houses: none for a rival's.
+    pub fn district_housing(&self, settlement: SettlementId) -> u32 {
+        if !self.owns(settlement) {
+            return 0;
+        }
+        self.world.district_housing(settlement)
+    }
+
+    /// Who runs one of this nation's settlements, if anyone does. A rival's is not its to know.
+    pub fn mayor_of(&self, settlement: SettlementId) -> Option<&Leader> {
+        self.owns(settlement)
+            .then(|| self.world.mayor_of(settlement))?
+    }
+
+    /// Everything that moves the figures of one of this nation's settlements: nothing it knows of, for a
+    /// rival's.
+    pub fn effects_on(&self, settlement: SettlementId) -> Effects {
+        if !self.owns(settlement) {
+            return Effects::default();
+        }
+        self.world.effects_on(settlement)
+    }
+
     fn owns(&self, settlement: SettlementId) -> bool {
         self.world
             .settlements()
@@ -266,16 +305,6 @@ impl<'a> NationView<'a> {
     /// The game's building templates: its rules, which every nation knows.
     pub fn building_templates(&self) -> impl Iterator<Item = (&SimulationID, &BuildingTemplate)> {
         self.world.building_templates()
-    }
-
-    /// What each level of a settlement takes and gives: the game's rules too.
-    pub fn settlement_levels(&self) -> &SettlementLevels {
-        self.world.settlement_levels()
-    }
-
-    /// What people pay, eat and are housed in: rules as well.
-    pub fn people_rules(&self) -> &PeopleRules {
-        self.world.people_rules()
     }
 
     /// Foreign units standing on a tile this nation is watching right now.

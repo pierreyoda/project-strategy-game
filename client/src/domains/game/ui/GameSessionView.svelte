@@ -164,6 +164,12 @@
   let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
   let dockWidth = $state(0);
 
+  const startNewGame = () => {
+    // a place in the last game: the map of the new one would open there rather than on its capital
+    framing = null;
+    void game.startNewGame();
+  };
+
   const settlement = $derived(game.settlement);
   // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
   const seat = $derived(settlement?.tile ?? null);
@@ -507,9 +513,7 @@
             </Button>
             <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>Interrupt</Button>
           </div>
-          <Button size="sm" disabled={game.starting || game.slowTurn} onclick={() => void game.startNewGame()}>
-            New game
-          </Button>
+          <Button size="sm" disabled={game.starting || game.slowTurn} onclick={startNewGame}>New game</Button>
         </div>
       </div>
     </div>
