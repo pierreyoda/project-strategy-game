@@ -82,7 +82,7 @@ export type CommandRejection = {
     | "noDistrict"
     | "districtRefused"
     | "outpostRefused"
-    | "landBuiltOn"
+    | "dependedOn"
     | "notImplemented";
   message: string;
 };

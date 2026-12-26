@@ -730,14 +730,15 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    /// Take a building off the map: its tile is free again, and so is the land an outpost held.
+    /// Take a building off the map: its tile is free again, and so is the land it held away from any
+    /// settlement.
     pub fn remove_building(&mut self, id: BuildingId) -> Option<Building> {
         let building = self.world.buildings.remove(id)?;
         self.changes.mark_removed(EntityRef::Building(id));
         if let Some(tile) = self.tile_mut(building.position()) {
             tile.artificial_mut().remove_building(id);
         }
-        if building.is_outpost() {
+        if building.settlement().is_none() {
             outposts::release_land(self, id, &building);
         }
         Some(building)

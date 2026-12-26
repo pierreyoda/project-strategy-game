@@ -254,7 +254,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::NoDistrict => "noDistrict",
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::OutpostRefused(_) => "outpostRefused",
-            CommandRejection::LandBuiltOn => "landBuiltOn",
+            CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
         Self {

@@ -436,10 +436,16 @@ impl ScriptView {
     }
 }
 
-/// The templates of outposts, or of any other building, under `effects`.
+/// The templates of outposts, or of the buildings of settlements, under `effects`.
 fn templates_under(view: &NationView<'_>, effects: &Effects, outposts: bool) -> Vec<TemplateData> {
     view.building_templates()
-        .filter(|(_, template)| template.is_outpost() == outposts)
+        .filter(|(_, template)| {
+            if outposts {
+                template.is_outpost()
+            } else {
+                template.is_settled()
+            }
+        })
         .map(|(id, template)| TemplateData::new(id, template, effects))
         .collect()
 }

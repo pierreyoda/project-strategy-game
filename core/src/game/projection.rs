@@ -917,7 +917,7 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
         buildings: world
             .buildings()
             .iter()
-            .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+            .filter(|(_, building)| building.owner() == nation && building.settlement().is_none())
             .map(|(id, _)| BuildingShare {
                 id: id.raw(),
                 changes: forecast.changes_of(Consumer::Building(id)),
@@ -1008,7 +1008,7 @@ fn holdings_of(
         }),
         building_figures: world
             .building_templates()
-            .filter(|(_, template)| !template.is_outpost())
+            .filter(|(_, template)| template.is_settled())
             .map(|(template, defined)| {
                 let levels = defined.levels().iter();
                 let figures = levels.map(|level| level.under(&effects)).collect();

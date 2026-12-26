@@ -739,7 +739,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             r#"scenario.define_building_template(#{ id: "farm", production: #{ food: 2 } })"#,
-            "a building template has no `production`; it takes id, type, deposit, levels",
+            "a building template has no `production`; it takes id, type, deposit, beside, levels",
         ),
         (
             r#"scenario.define_building_template(#{ id: "farm" })"#,
@@ -850,6 +850,24 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             r#"scenario.define_building_template(#{ id: "fort", levels: [#{ turns: 1 }] });
                scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1 }] })"#,
             "building template `fort` is defined twice",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "silo", beside: "node", deposit: "oil",
+                levels: [#{ turns: 1, production: #{ oil: 1 } }]
+            })"#,
+            "building template `silo` stands on a `deposit` or `beside` an outpost, not both",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "silo", beside: "node", levels: [#{ turns: 1, housing: 10 }]
+            })"#,
+            "level 1 of `silo` has no `housing`; it takes cost, turns, maintenance, production, sprite",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "silo", beside: "farm", levels: [#{ turns: 1 }] });
+               scenario.define_building_template(#{ id: "farm", levels: [#{ turns: 1 }] })"#,
+            "building template `silo` stands beside `farm`, which is no outpost the scenario defines",
         ),
         (
             "scenario.define_settlement_levels(#{

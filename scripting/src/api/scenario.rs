@@ -102,24 +102,34 @@ pub struct BuildingDefinition {
     id: String,
     kind: String,
     deposit: Option<Resource>,
+    /// The outpost it goes with, by its ID.
+    beside: Option<String>,
     levels: Vec<BuildingLevel>,
 }
 
 impl BuildingDefinition {
     pub fn template(&self) -> BuildingTemplate {
-        BuildingTemplate::new(
+        let template = BuildingTemplate::new(
             SimulationID::new_abstract_id(&self.id),
             self.kind.clone(),
             self.deposit,
             self.levels.clone(),
-        )
+        );
+        match &self.beside {
+            Some(outpost) => template.beside(SimulationID::new_abstract_id(outpost)),
+            None => template,
+        }
+    }
+
+    fn is_outpost(&self) -> bool {
+        self.levels.iter().any(|level| level.outpost.is_some())
     }
 
     fn read(definition: &Map) -> ScriptResult<Self> {
         let fields = Fields::new(
             "a building template",
             definition,
-            &["id", "type", "deposit", "levels"],
+            &["id", "type", "deposit", "beside", "levels"],
         )?;
         let id = fields.text("id")?;
         let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
@@ -133,13 +143,21 @@ impl BuildingDefinition {
             )
             .into());
         }
+        let beside = fields.optional_text("beside")?;
+        if beside.is_some() && deposit.is_some() {
+            return Err(format!(
+                "building template `{id}` stands on a `deposit` or `beside` an outpost, not both"
+            )
+            .into());
+        }
         let levels = read_levels("building", &id, &fields, |number, level| {
-            read_level(&id, &kind, deposit, number, level)
+            read_level(&id, &kind, deposit, beside.is_none(), number, level)
         })?;
         Ok(Self {
             id,
             kind,
             deposit,
+            beside,
             levels,
         })
     }
@@ -156,6 +174,7 @@ impl BuildingDefinition {
             id,
             kind,
             deposit: None,
+            beside: None,
             levels,
         })
     }
@@ -238,27 +257,22 @@ fn read_outpost_level(
     })
 }
 
-/// Level `number` of the template `id`, of type `kind`, extracting `deposit` if any.
+/// Level `number` of the template `id`, of type `kind`, extracting `deposit` if any. Only one that is
+/// `settled`, in a settlement, houses people.
 fn read_level(
     id: &str,
     kind: &str,
     deposit: Option<Resource>,
+    settled: bool,
     number: usize,
     definition: &Map,
 ) -> ScriptResult<BuildingLevel> {
     let what = format!("level {number} of `{id}`");
-    let fields = Fields::new(
-        &what,
-        definition,
-        &[
-            "cost",
-            "turns",
-            "maintenance",
-            "production",
-            "housing",
-            "sprite",
-        ],
-    )?;
+    let mut known = vec!["cost", "turns", "maintenance", "production", "sprite"];
+    if settled {
+        known.push("housing");
+    }
+    let fields = Fields::new(&what, definition, &known)?;
     let turns = read_turns(&what, &fields)?;
     let production = fields.quantities("production")?;
     // an extractor that extracts nothing is a typo, not a design
@@ -276,7 +290,11 @@ fn read_level(
         turns,
         maintenance: fields.quantities("maintenance")?,
         production,
-        housing: fields.optional_number("housing")?.unwrap_or(0),
+        housing: if settled {
+            fields.optional_number("housing")?.unwrap_or(0)
+        } else {
+            0
+        },
         outpost: None,
         sprite: read_sprite(kind, number, &fields)?,
     };
@@ -517,8 +535,22 @@ impl Definitions {
     }
 
     /// Whether what it defined holds together, once all of it is: a trait may exclude one defined
-    /// further down.
+    /// further down, and a building go with an outpost that is.
     pub fn check(&self) -> ScriptResult<()> {
+        for building in &self.buildings {
+            let Some(beside) = &building.beside else {
+                continue;
+            };
+            let known = |other: &&BuildingDefinition| other.id == *beside && other.is_outpost();
+            if !self.buildings.iter().any(|other| known(&other)) {
+                return Err(format!(
+                    "building template `{}` stands beside `{beside}`, which is no outpost the \
+                     scenario defines",
+                    building.id
+                )
+                .into());
+            }
+        }
         for had in &self.traits {
             let known = |id: &SimulationID| self.traits.iter().any(|other| other.id == *id);
             if let Some(unknown) = had.excludes.iter().find(|&id| !known(id)) {
