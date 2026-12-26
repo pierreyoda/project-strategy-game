@@ -329,7 +329,7 @@
           viewer={game.viewer}
           tint={nationColor(game.viewer)}
           chain={concepts}
-          unavailable={game.resolving ? WHILE_RESOLVING : null}
+          unavailable={game.slowTurn ? WHILE_RESOLVING : null}
           onPick={(tile) => game.showTile(tile)}
           onBuild={(template) => void game.orderBuild(index, template)}
           onDistrict={() => void game.orderDistrict(index)}
@@ -364,7 +364,7 @@
                 grid={game.grid}
                 buildings={game.gridBuildings}
                 outposts={game.outpostChanges}
-                unavailable={game.resolving ? WHILE_RESOLVING : null}
+                unavailable={game.slowTurn ? WHILE_RESOLVING : null}
                 onSwitch={(buildings, on) => void game.orderSwitch(buildings, on)}
                 onShow={(tile) => {
                   game.showTile(tile);
@@ -427,6 +427,10 @@
           <div class="hint">
             {#if game.error}
               <span class="text-danger">{game.error}</span>
+            {:else if game.slowTurn}
+              <span class="text-fg-muted tabular-nums">
+                {game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"} · {game.percent}%
+              </span>
             {:else if game.roadTool?.on}
               <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
             {:else if game.selected}
@@ -463,7 +467,7 @@
               viewer={game.viewer}
               tint={nationColor(game.viewer)}
               chain={concepts}
-              unavailable={game.resolving ? WHILE_RESOLVING : null}
+              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onBuild={(template) => void game.orderBuild(details.index, template)}
               onDistrict={() => void game.orderDistrict(details.index)}
               onUpgrade={() => void game.orderUpgrade(details.index)}
@@ -481,7 +485,7 @@
             <RoadBar
               draft={game.roadDraft}
               chain={concepts}
-              unavailable={game.resolving ? WHILE_RESOLVING : null}
+              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onLay={() => void game.orderRoad()}
               onDrop={() => (game.roadTool?.start === null ? game.toggleRoadTool() : game.dropRoad())}
             />
@@ -489,17 +493,21 @@
         {/if}
 
         <div class="controls">
-          {#if game.resolving}
-            <span class="text-fg-muted">
-              {game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"} · {game.percent}%
-            </span>
-            <Button size="sm" onclick={() => game.cancelTurn()}>Interrupt</Button>
-          {:else}
-            <Button variant="primary" size="sm" icon="turn" disabled={!game.world} onclick={() => void game.endTurn()}>
+          <!-- one in the place of the other, for the corner to keep its width: the inspector stands against it -->
+          <div class="turn">
+            <Button
+              variant="primary"
+              size="sm"
+              icon="turn"
+              class={{ invisible: game.slowTurn }}
+              disabled={!game.world}
+              onclick={() => void game.endTurn()}
+            >
               End turn
             </Button>
-          {/if}
-          <Button size="sm" disabled={game.starting || game.resolving} onclick={() => void game.startNewGame()}>
+            <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>Interrupt</Button>
+          </div>
+          <Button size="sm" disabled={game.starting || game.slowTurn} onclick={() => void game.startNewGame()}>
             New game
           </Button>
         </div>
@@ -607,6 +615,9 @@
   .controls {
     @apply flex items-center justify-end gap-3;
     grid-area: controls;
+  }
+  .turn {
+    @apply grid *:[grid-area:1/1];
   }
   @container (width < 68rem) {
     .edge.inspecting {

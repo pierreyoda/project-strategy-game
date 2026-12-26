@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GameSessionHandle } from "../session/gameSession";
 import {
@@ -10,7 +10,7 @@ import {
   type SettlementMeta,
   type WorldSnapshotData,
 } from "../session/protocol";
-import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
+import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
 import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
@@ -18,6 +18,8 @@ let snapshot: WorldSnapshotData;
 /** The orders it was given. */
 const submitted: GameCommand[] = [];
 let supplyBrought: (tile: number, range: number) => Promise<Uint32Array>;
+/** What the turn being ended waits for. */
+let turnResolved: Promise<void> = Promise.resolve();
 /** Why it refuses them, `null` while it does not. */
 let rejection: CommandRejection | null = null;
 
@@ -28,7 +30,7 @@ vi.mock("../session/gameSession", () => ({
       submitted.push(command);
       return Promise.resolve(rejection);
     },
-    endTurn: () => Promise.resolve({ type: "complete", turn: 2, version: 2 }),
+    endTurn: () => turnResolved.then(() => ({ type: "complete", turn: 2, version: 2 })),
     cancelTurn: () => {},
     snapshot: () => Promise.resolve({ kind: "full", snapshot }),
     project: () => Promise.resolve({ kind: "full", snapshot }),
@@ -421,5 +423,53 @@ describe("the road tool", () => {
     await game.startNewGame();
     game.toggleRoadTool();
     expect([game.roadTool, game.roadSketch, game.roadDraft]).toStrictEqual([null, null, null]);
+  });
+});
+
+describe("a turn being resolved", () => {
+  let game: ActiveGame;
+  let resolve: () => void;
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+    turnResolved = new Promise((done) => (resolve = done));
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    turnResolved = Promise.resolve();
+    vi.useRealTimers();
+  });
+
+  it("only says so once it takes long", async () => {
+    const turn = game.endTurn();
+    await vi.advanceTimersByTimeAsync(SLOW_TURN - 1);
+    expect(game.slowTurn).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(game.slowTurn).toBe(true);
+    resolve();
+    await turn;
+    expect(game.slowTurn).toBe(false);
+  });
+
+  it("never does when it is quick", async () => {
+    const turn = game.endTurn();
+    await vi.advanceTimersByTimeAsync(50);
+    resolve();
+    await turn;
+    await vi.advanceTimersByTimeAsync(2 * SLOW_TURN);
+    expect(game.slowTurn).toBe(false);
+  });
+
+  it("takes no order from its very start, nor a new game", async () => {
+    const turn = game.endTurn();
+    await game.orderRaise(CAPITAL);
+    await game.startNewGame();
+    expect(submitted).toStrictEqual([]);
+    expect(game.world).not.toBeNull();
+    resolve();
+    await turn;
   });
 });

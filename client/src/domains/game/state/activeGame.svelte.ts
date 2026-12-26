@@ -66,6 +66,12 @@ import { type UnitView, type WorldState, applyProjection, toHexMapData } from ".
 /** How many entries of the turn log are kept. */
 const LOG_LENGTH = 40;
 
+/**
+ * How long a turn resolves before the player is told that it does, in milliseconds. Most take a few frames, over
+ * which anything shown would be a flash.
+ */
+export const SLOW_TURN = 400;
+
 /** The map a new game starts on. TODO: until there is a new-game screen to choose it. */
 const DEFAULT_MAP = { columns: 60, rows: 40, nations: 3 };
 
@@ -219,7 +225,11 @@ export type ActiveGame = {
   placeCamera: (place: CameraPlace) => void;
   readonly phase: TurnPhase | null;
   readonly percent: number;
-  readonly resolving: boolean;
+  /**
+   * Whether the turn being resolved takes long enough to say so. The orders given while it resolves are ignored
+   * from its very start.
+   */
+  readonly slowTurn: boolean;
   readonly starting: boolean;
   readonly error: string | null;
   readonly log: readonly GameLogEntry[];
@@ -369,6 +379,7 @@ export const createActiveGame = (): ActiveGame => {
   let phase = $state<TurnPhase | null>(null);
   let percent = $state(0);
   let resolving = $state(false);
+  let slowTurn = $state(false);
   let starting = $state(false);
   let error = $state<string | null>(null);
   let log = $state<GameLogEntry[]>([...(kept?.log ?? [])]);
@@ -753,8 +764,8 @@ export const createActiveGame = (): ActiveGame => {
     get percent() {
       return percent;
     },
-    get resolving() {
-      return resolving;
+    get slowTurn() {
+      return slowTurn;
     },
     get starting() {
       return starting;
@@ -773,13 +784,18 @@ export const createActiveGame = (): ActiveGame => {
 
     open,
     start,
-    startNewGame,
+    startNewGame: async () => {
+      if (!resolving) {
+        await startNewGame();
+      }
+    },
 
     endTurn: async () => {
       if (!meta || resolving) {
         return;
       }
       resolving = true;
+      const slow = setTimeout(() => (slowTurn = true), SLOW_TURN);
       error = null;
       // what ran dry last turn has had its turn on the map
       const exhausted = [...justExhausted];
@@ -805,7 +821,9 @@ export const createActiveGame = (): ActiveGame => {
       } catch (turnError) {
         fail(turnError);
       } finally {
+        clearTimeout(slow);
         resolving = false;
+        slowTurn = false;
         phase = null;
         percent = 0;
       }
