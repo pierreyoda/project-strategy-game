@@ -363,10 +363,6 @@ fn test_every_sprite_the_default_scenario_names_has_its_art() {
     let engine = load(DEFAULT_SCENARIO).expect("the default scenario loads");
     let art = building_art();
     for template in engine.scenario().unwrap().building_templates() {
-        // TODO: the outposts' art is still being drawn: check them like the rest once it is in
-        if template.is_outpost() {
-            continue;
-        }
         for (index, level) in template.levels().iter().enumerate() {
             assert!(
                 art.contains(&level.sprite),

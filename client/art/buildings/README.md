@@ -10,6 +10,13 @@ Run `node art/buildings/industry/build.mjs` from `client/` to build 33 base and 
 
 The third field in each row of `industry`, `energy` and `civic` selects A or B. When changing a selection, copy the printed particle coordinates into `src/domains/map/particles/emissions.ts`. These eleven buildings use the PNG sheets in `industry/`. Keep their older SVGs for reference only.
 
+## Outposts
+
+Run `node art/outposts/build.mjs` from `client/` to build the six base and nation-mask pairs of the fort, the
+extraction node, the observation post and the three levels of the logistics node, with their
+[comparison sheet](../outposts/compare.png). `PICKS` in [build.mjs](../outposts/build.mjs) selects design A or B of
+each, both drawn in [outposts.mjs](../outposts/outposts.mjs).
+
 ## Other buildings and original SVGs
 
 Procedural sources of the sprites in `raw-assets/entities/buildings{m}{tps}/`, drawn in the same grammar as the
