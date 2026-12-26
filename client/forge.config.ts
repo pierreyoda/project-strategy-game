@@ -6,9 +6,14 @@ import { MakerRpm } from "@electron-forge/maker-rpm";
 import { VitePlugin } from "@electron-forge/plugin-vite";
 
 const config: ForgeConfig = {
-  packagerConfig: {},
+  packagerConfig: { icon: "art/asterra/daybreak" },
   rebuildConfig: {},
-  makers: [new MakerSquirrel({}), new MakerZIP({}, ["darwin"]), new MakerRpm({}), new MakerDeb({})],
+  makers: [
+    new MakerSquirrel({ setupIcon: "art/asterra/daybreak.ico" }),
+    new MakerZIP({}, ["darwin"]),
+    new MakerRpm({ options: { icon: "public/daybreak.png" } }),
+    new MakerDeb({ options: { icon: "public/daybreak.png" } }),
+  ],
   plugins: [
     new VitePlugin({
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
