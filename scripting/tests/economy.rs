@@ -1390,7 +1390,7 @@ fn test_with_nothing_else_to_build_it_links_its_camp_and_its_mine_around_the_mou
 }
 
 #[test]
-fn test_it_lays_no_road_that_would_keep_its_settlement_waiting() {
+fn test_it_lays_no_road_that_would_keep_its_settlement_waiting_long() {
     // enough people live there: the colony waits for its price alone, which a road takes from
     let wait = |gate: &mut WorldMut<'_>, foothold: SettlementId| {
         enough_people(gate, foothold);
@@ -1403,15 +1403,19 @@ fn test_it_lays_no_road_that_would_keep_its_settlement_waiting() {
         mine.advance_works();
         gate.insert_building(mine);
     };
-    for (dear, laid) in [(true, 0), (false, 1)] {
+    // a tile of road, on the 4 credits a turn it makes: its price is 13 turns' worth of them, or 3
+    for (to_raise, price, laid) in [(true, 50, 0), (true, 10, 1), (false, 50, 1)] {
         let mut levels = levels(1, 1_000);
-        if !dear {
+        if !to_raise {
             levels = SettlementLevels::new(vec![levels.of(SettlementStage::Foothold).clone()]);
         }
         let Game {
             mut session, ai, ..
         } = game_with_roads(
-            Some(cheap_roads()),
+            Some(RoadRules {
+                cost: [(Resource::Credits, price)].into(),
+                ..cheap_roads()
+            }),
             80,
             Some(DEPOSIT),
             false,
@@ -1421,13 +1425,13 @@ fn test_it_lays_no_road_that_would_keep_its_settlement_waiting() {
             levels,
             wait,
         );
-        let begun = (0..6)
+        let begun = (0..20)
             .flat_map(|_| end_turn(&mut session))
             .filter(|event| {
                 matches!(event, GameEvent::Log { nation, message }
                     if *nation == Some(ai) && message == "A road is begun.")
             })
             .count();
-        assert_eq!(begun, laid, "a colony to raise: {dear}");
+        assert_eq!(begun, laid, "to raise: {to_raise}, for {price} credits");
     }
 }
