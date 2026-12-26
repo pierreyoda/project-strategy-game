@@ -12,6 +12,7 @@ import {
   type ProjectionMeta,
   type PeopleMeta,
   type ResourceAmounts,
+  type RoadsMeta,
   type SettlementHoldings,
   type SettlementLevelMeta,
   type SettlementMeta,
@@ -202,6 +203,7 @@ export type TestViewer = {
   settlements?: SettlementMeta[];
   /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
   outposts?: OutpostsMeta;
+  roads?: RoadsMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
 };
@@ -213,7 +215,7 @@ export type TestViewer = {
  */
 export const snapshotOf = (
   columns: number,
-  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, alerts = [], alertsLog = [] }: TestViewer,
+  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, roads, alerts = [], alertsLog = [] }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
   const posted = tiles.flatMap((tile, index) => (tile.unit ? [{ index, owner: tile.owner ?? NOBODY }] : []));
@@ -223,7 +225,17 @@ export const snapshotOf = (
   return {
     meta: {
       ...meta,
-      nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers, grid, outposts: outposts ?? NO_OUTPOSTS }],
+      nations: [
+        {
+          id: VIEWER,
+          name: "Viewer",
+          resources: [],
+          districtOffers,
+          grid,
+          outposts: outposts ?? NO_OUTPOSTS,
+          roads: roads ?? null,
+        },
+      ],
       settlements,
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
       alerts,

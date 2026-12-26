@@ -22,7 +22,11 @@ use crate::{
         movement::{self, Obstacles, StepRefusal},
         outposts,
         resources::{Resource, ResourceQuantity},
-        roads,
+        roads::{
+            self,
+            planning::{GroundRefusal, RoadSurvey},
+            works::RoadWorks,
+        },
         settlements::Settlement,
     },
 };
@@ -59,6 +63,11 @@ pub enum GameCommand {
         settlement: SettlementId,
         tile: CubeCoords,
     },
+    /// Lay a road all along a path of adjacent tiles, the one it starts from included: a settlement, a
+    /// building or an outpost of the issuer's, or a road there is already. Over ground it explored that is
+    /// neither a mountain, water nor a rival's land, and paid at once for the tiles without a road; its
+    /// works then go from one tile to the next, each being of use as soon as it is laid.
+    LayRoad { path: Vec<CubeCoords> },
     /// Pull down a building of the issuer's, standing or still going up: at once and for free, with
     /// nothing of what it cost coming back. The district under it stays, to build on again. An outpost
     /// lets go of the land it held, and cannot go while a building stands on land it alone opens.
@@ -182,6 +191,7 @@ pub fn apply(
         GameCommand::LayOutDistrict { settlement, tile } => {
             lay_out_district(*settlement, *tile, issuer, world, events)
         }
+        GameCommand::LayRoad { path } => lay_road(path, issuer, world, events),
         GameCommand::DemolishBuilding { building } => {
             demolish_building(*building, issuer, world, events)
         }
@@ -623,6 +633,42 @@ fn lay_out_district(
     events.push(GameEvent::Log {
         nation: Some(issuer),
         message: format!("{name} lays out a district."),
+    });
+    Ok(())
+}
+
+fn lay_road(
+    path: &[CubeCoords],
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let refused = |reason: &'static str| CommandRejection::IllegalPlacement { reason };
+    let state = world.world();
+    let survey =
+        RoadSurvey::of(state, issuer).ok_or_else(|| refused("the scenario has no roads"))?;
+    let tiles = path
+        .iter()
+        .map(|&step| state.tile_index(step))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| refused(GroundRefusal::OffMap.reason()))?;
+    // the very plan its player was shown the figures of
+    let plan = survey
+        .plan(&tiles)
+        .map_err(|refusal| refused(refusal.reason()))?;
+    affordable(state, issuer, &plan.cost)?;
+    let path = path
+        .iter()
+        .filter_map(|&step| state.shape().wrap(step))
+        .collect();
+
+    pay(world, issuer, &plan.cost);
+    if let Some(nation) = world.nation_mut(issuer) {
+        nation.add_road_works(RoadWorks::order(path, plan.turns));
+    }
+    events.push(GameEvent::Log {
+        nation: Some(issuer),
+        message: "A road is begun.".to_string(),
     });
     Ok(())
 }

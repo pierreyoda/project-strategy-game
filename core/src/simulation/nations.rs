@@ -1,6 +1,9 @@
 use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
-use super::ids::{LeaderId, SettlementId, SimulationID};
+use super::{
+    ids::{LeaderId, SettlementId, SimulationID},
+    roads::works::RoadWorks,
+};
 
 #[derive(Debug)]
 pub struct Nation {
@@ -14,6 +17,8 @@ pub struct Nation {
     resources: ResourceDataStorage,
     /// The electricity it has every turn without a plant. Not a stock: see `power`.
     power_supply: ResourceQuantity,
+    /// The roads it is laying, in the order they were asked for.
+    road_works: Vec<RoadWorks>,
 }
 
 impl Nation {
@@ -27,6 +32,7 @@ impl Nation {
             settlements: Vec::new(),
             resources: ResourceDataStorage::new(),
             power_supply: 0,
+            road_works: Vec::new(),
         }
     }
 
@@ -72,5 +78,17 @@ impl Nation {
 
     pub fn set_power_supply(&mut self, supply: ResourceQuantity) {
         self.power_supply = supply;
+    }
+
+    pub fn road_works(&self) -> &[RoadWorks] {
+        &self.road_works
+    }
+
+    pub fn add_road_works(&mut self, works: RoadWorks) {
+        self.road_works.push(works);
+    }
+
+    pub fn set_road_works(&mut self, works: Vec<RoadWorks>) {
+        self.road_works = works;
     }
 }

@@ -24,6 +24,8 @@ vi.mock("../session/gameSession", () => ({
     project: () => Promise.resolve({ kind: "full", snapshot }),
     reachable: () => Promise.resolve(null),
     supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
+    roadGround: () => Promise.resolve(new Uint8Array()),
+    roadRoute: () => Promise.resolve(null),
     subscribe: () => () => {},
     dispose: () => {},
   }),

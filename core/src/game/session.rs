@@ -24,7 +24,7 @@ use crate::{
         logistics, military, movement, outposts,
         people::rules::Outlook,
         resources::ResourceDataStore,
-        roads,
+        roads::{self, works::run_road_works},
     },
 };
 
@@ -375,6 +375,7 @@ impl GameSession {
             economy::run_people(&mut world, nation, &mut self.events);
             economy::run_buildings(&mut world, nation, &mut self.events);
             economy::run_settlement_works(&mut world, nation, &mut self.events);
+            run_road_works(&mut world, nation, &mut self.events);
         }
         state.advance_cursor(end - start.min(end));
         end >= nations.len()

@@ -7,6 +7,13 @@
 //!
 //! Streets are the roads a settlement has within itself: from each of its districts to its seat, for
 //! free. They are worked out from the districts, and kept apart from the roads that were laid.
+//!
+//! See `planning` for where a road may go, and `works` for how it gets laid.
+
+#[cfg(test)]
+mod laying_tests;
+pub mod planning;
+pub mod works;
 
 use std::collections::BTreeMap;
 

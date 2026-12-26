@@ -427,6 +427,16 @@ const handle = async (request: GameSessionRequest) => {
       respond({ type: "supplyBrought", id: request.id, tiles }, [tiles.buffer]);
       return;
     }
+    case "roadGround": {
+      const ground = requireSession().roadGround(request.viewer);
+      respond({ type: "roadGround", id: request.id, ground }, [ground.buffer]);
+      return;
+    }
+    case "roadRoute": {
+      const route = requireSession().roadRoute(request.viewer, request.stops);
+      respond({ type: "roadRoute", id: request.id, route: route === undefined ? null : JSON.parse(route) });
+      return;
+    }
     case "snapshot": {
       const view = requireSession().snapshot(request.viewer);
       let projection: WorldProjection;

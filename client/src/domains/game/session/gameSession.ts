@@ -6,6 +6,7 @@ import type {
   GameSessionResponse,
   NewGameSettings,
   ReachableData,
+  RoadRoute,
   TurnPhase,
   TurnRefusal,
   WorldProjection,
@@ -44,6 +45,10 @@ export type GameSessionHandle = {
   reachable: (viewer: number, unit: number) => Promise<ReachableData | null>;
   /** The tiles a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
   supplyBrought: (viewer: number, tile: number, range: number) => Promise<Uint32Array>;
+  /** What each tile of the map is to a road of the viewer's, as `RoadGround` values: empty without roads to lay. */
+  roadGround: (viewer: number) => Promise<Uint8Array>;
+  /** The best road for the viewer through some tiles, the first being where it starts. */
+  roadRoute: (viewer: number, stops: readonly number[]) => Promise<RoadRoute | null>;
   /** Listen to progress, events and errors. Returns the unsubscriber. */
   subscribe: (listener: GameSessionListener) => () => void;
   /** Release the worker. The session is gone: this is not how a turn is cancelled. */
@@ -170,6 +175,14 @@ export const createGameSession = (): GameSessionHandle => {
     supplyBrought: async (viewer, tile, range) => {
       const response = await request((id) => ({ type: "supplyBrought", id, viewer, tile, range }));
       return response.type === "supplyBrought" ? response.tiles : unexpected(response);
+    },
+    roadGround: async (viewer) => {
+      const response = await request((id) => ({ type: "roadGround", id, viewer }));
+      return response.type === "roadGround" ? response.ground : unexpected(response);
+    },
+    roadRoute: async (viewer, stops) => {
+      const response = await request((id) => ({ type: "roadRoute", id, viewer, stops: Uint32Array.from(stops) }));
+      return response.type === "roadRoute" ? response.route : unexpected(response);
     },
     subscribe: (listener) => {
       listeners.add(listener);

@@ -1,5 +1,5 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, and what their people live by.
+//! settlements, what their people live by, and what laying roads asks.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -16,6 +16,7 @@ use asterra_core::simulation::{
     outposts::OutpostLevel,
     people::rules::PeopleRules,
     resources::Resource,
+    roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
@@ -408,6 +409,24 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
     })
 }
 
+/// What laying roads asks: `cost`, a tile's on open plains; `rough`, how many times that elsewhere, and
+/// `tiles_per_turn`, both 1 unless it says.
+fn read_road_rules(definition: &Map) -> ScriptResult<RoadRules> {
+    let what = "a road";
+    let fields = Fields::new(what, definition, &["cost", "rough", "tiles_per_turn"])?;
+    let count = |key: &str| -> ScriptResult<u8> {
+        match fields.optional_number(key)? {
+            Some(0) => Err(format!("{what}'s `{key}` is 0; it takes at least 1").into()),
+            count => Ok(count.unwrap_or(1)),
+        }
+    };
+    Ok(RoadRules {
+        cost: fields.stocks("cost")?,
+        rough: count("rough")?.into(),
+        tiles_per_turn: count("tiles_per_turn")?,
+    })
+}
+
 /// Everything a scenario defined, in the order it did.
 #[derive(Debug, Default)]
 pub struct Definitions {
@@ -418,6 +437,8 @@ pub struct Definitions {
     pub settlement_levels: Option<SettlementLevels>,
     /// The figures its people live by; none, and nothing becomes of them.
     pub people_rules: Option<PeopleRules>,
+    /// What laying roads asks; none, and none can be laid.
+    pub road_rules: Option<RoadRules>,
 }
 
 impl Definitions {
@@ -491,6 +512,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the population is defined twice".into());
                 }
                 definitions.people_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_roads",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_road_rules(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.road_rules.is_some() {
+                    return Err("the roads are defined twice".into());
+                }
+                definitions.road_rules = Some(rules);
                 Ok(())
             },
         );

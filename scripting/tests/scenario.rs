@@ -8,6 +8,7 @@ use asterra_core::simulation::{
     outposts::{OutpostLevel, OutpostRules},
     people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
+    roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
     strength::Recovery,
 };
@@ -181,6 +182,14 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             district_housing: 500,
             founders: 100,
         }
+    );
+    assert_eq!(
+        scenario.road_rules(),
+        Some(RoadRules {
+            cost: [(Resource::Credits, 20), (Resource::Metals, 10)].into(),
+            rough: 2,
+            tiles_per_turn: 1,
+        })
     );
     // raising a settlement always lets one more district in, whatever people have come before, and its
     // people let in all that its level takes before there are enough of them for the next one
@@ -502,6 +511,7 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
         PeopleRules::default(),
         "nothing becomes of its people"
     );
+    assert_eq!(scenario.road_rules(), None, "no roads can be laid");
     let setup = scenario.nation(0).unwrap();
     assert_eq!(setup.nation.power_supply(), 0);
     assert_eq!(setup.capital, "Lone capital");
@@ -918,6 +928,22 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             "scenario.define_population(#{}); scenario.define_population(#{})",
             "the population is defined twice",
+        ),
+        (
+            "scenario.define_roads(#{ price: 20 })",
+            "a road has no `price`; it takes cost, rough, tiles_per_turn",
+        ),
+        (
+            "scenario.define_roads(#{ tiles_per_turn: 0 })",
+            "a road's `tiles_per_turn` is 0; it takes at least 1",
+        ),
+        (
+            "scenario.define_roads(#{ cost: #{ electricity: 1 } })",
+            "a road's `cost` holds electricity, which is never stored",
+        ),
+        (
+            "scenario.define_roads(#{}); scenario.define_roads(#{})",
+            "the roads are defined twice",
         ),
         (
             r#"scenario.define_building_template(#{ id: "hut", levels: [#{ turns: 1, housing: -5 }] })"#,

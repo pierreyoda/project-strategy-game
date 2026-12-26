@@ -31,6 +31,7 @@ use asterra_core::{
         movement::{self, Reachable},
         people::rules::PeopleRules,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+        roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
     },
 };
@@ -46,7 +47,8 @@ use asterra_scripting::{
 };
 
 use crate::wire::{
-    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, TurnRefusalWire,
+    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire,
+    TurnRefusalWire,
 };
 
 /// Terrain of a tile the viewer has never explored.
@@ -264,6 +266,28 @@ impl GameSession {
         logistics::supply_brought(self.inner.world(), viewer, tile, range)
     }
 
+    /// What each tile of the map is to a road of `viewer`'s, as far as it knows: see
+    /// `road_ground_code`. Empty in a scenario without roads to lay.
+    #[wasm_bindgen(js_name = roadGround)]
+    pub fn road_ground(&self, viewer: u16) -> Vec<u8> {
+        self.road_survey(viewer).map_or_else(Vec::new, |survey| {
+            let ground = survey.ground().iter();
+            ground.map(|&ground| road_ground_code(ground)).collect()
+        })
+    }
+
+    /// The best road for `viewer` through some tiles, the first being where it starts, as the JSON of a
+    /// `RoadRouteWire`; `undefined` in a scenario without roads to lay. See `RoadSurvey::route`.
+    #[wasm_bindgen(js_name = roadRoute)]
+    pub fn road_route(&self, viewer: u16, stops: Vec<u32>) -> Result<Option<String>, JsError> {
+        self.road_survey(viewer)
+            .map(|survey| {
+                let route = RoadRouteWire::from(survey.route(&stops));
+                serde_json::to_string(&route).map_err(to_js_error)
+            })
+            .transpose()
+    }
+
     /// Everything the viewer can see, from scratch.
     pub fn snapshot(&self, viewer: u16) -> WorldSnapshotView {
         let viewer = NationId::from_index(viewer as usize);
@@ -300,7 +324,23 @@ impl GameSession {
     }
 }
 
+/// A tile's code among those of `GameSession::road_ground`, which the client's `RoadGround` names.
+fn road_ground_code(ground: RoadGround) -> u8 {
+    match ground {
+        RoadGround::Open => 0,
+        RoadGround::Start => 1,
+        RoadGround::Refused(GroundRefusal::Mountains) => 2,
+        RoadGround::Refused(GroundRefusal::Water) => 3,
+        RoadGround::Refused(GroundRefusal::RivalLand) => 4,
+        RoadGround::Refused(GroundRefusal::Unexplored | GroundRefusal::OffMap) => 5,
+    }
+}
+
 impl GameSession {
+    fn road_survey(&self, viewer: u16) -> Option<RoadSurvey> {
+        RoadSurvey::of(self.inner.world(), NationId::from_index(viewer as usize))
+    }
+
     /// What there is to alert `viewer` to, as things stand. It goes with every projection: nothing the
     /// alerts are about changes without one.
     fn alerts_of(&self, viewer: NationId) -> AlertsReport {
@@ -648,7 +688,7 @@ impl ReachableView {
         self.inner.tiles.clone()
     }
 
-    /// Points spent to reach each tile.
+    /// Half points spent to reach each tile.
     #[wasm_bindgen(getter)]
     pub fn costs(&self) -> Vec<u8> {
         self.inner.costs.clone()
@@ -953,6 +993,8 @@ struct StartingContent {
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
     people_rules: PeopleRules,
+    /// What laying roads asks; none, and none can be laid.
+    road_rules: Option<RoadRules>,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
 }
@@ -971,6 +1013,7 @@ impl StartingContent {
             outpost_rules: scenario.outpost_rules(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
+            road_rules: scenario.road_rules(),
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
@@ -995,6 +1038,9 @@ fn set_up_world(world: &mut World, generated: &GeneratedNations, content: Starti
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
+    if let Some(rules) = content.road_rules {
+        world.set_road_rules(rules);
+    }
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
@@ -1595,6 +1641,90 @@ mod tests {
         let again = serde_json::json!({ "type": "buildOutpost", "template": "fort", "tile": tile });
         let refusal = session.submit(&again.to_string()).ok().flatten();
         assert!(refusal.is_some_and(|refusal| refusal.contains("illegalPlacement")));
+    }
+
+    #[test]
+    fn test_the_client_asks_the_way_of_a_road_and_lays_what_it_was_shown() {
+        use asterra_core::hex_map::coordinates::OffsetCoords;
+
+        let mut session = start_game();
+        let roads = |session: &GameSession, viewer: u16, of: usize| -> serde_json::Value {
+            meta_of(&session.snapshot(viewer).meta())["nations"][of]["roads"].clone()
+        };
+        assert_eq!(
+            roads(&session, 0, 0),
+            serde_json::json!({
+                "cost": { "credits": 20, "metals": 10 }, "rough": 2, "tilesPerTurn": 1, "works": [],
+            })
+        );
+
+        let route = |session: &GameSession, stops: Vec<u32>| -> serde_json::Value {
+            let answer = session.road_route(0, stops).ok().flatten();
+            serde_json::from_str(&answer.expect("the scenario has roads")).unwrap()
+        };
+        let ground = session.road_ground(0);
+        let snapshot = session.snapshot(0);
+        let seat = snapshot
+            .settlement_owners()
+            .iter()
+            .position(|&owner| owner == 0)
+            .map(|index| snapshot.settlement_tiles()[index])
+            .unwrap();
+        assert_eq!(ground.len(), snapshot.terrain().len());
+        assert_eq!(ground[seat as usize], 1, "a road starts from its capital");
+        for (index, &terrain) in snapshot.terrain().iter().enumerate() {
+            let hidden = terrain == UNKNOWN_TERRAIN;
+            assert_eq!(hidden, ground[index] == 5, "tile {index}");
+            if hidden {
+                let refused = route(&session, vec![seat, index as u32]);
+                assert_eq!(refused["kind"], "refused");
+                assert_eq!(refused["tile"], index);
+                assert_eq!(refused["reason"], "a road cannot go over unexplored ground");
+            }
+        }
+
+        let plan = (0..ground.len() as u32)
+            .filter(|&tile| ground[tile as usize] == 0)
+            .map(|tile| route(&session, vec![seat, tile]))
+            .find(|route| route["kind"] == "plan" && route["tiles"] == 2)
+            .expect("open ground two tiles away");
+        assert_eq!(plan["turns"], 2);
+        assert_eq!(plan["walkAfter"], 2, "in halves");
+        let steps = plan["path"].as_array().unwrap();
+        assert_eq!(steps[0], seat);
+        let path: Vec<serde_json::Value> = steps
+            .iter()
+            .map(|step| {
+                let tile = step.as_u64().unwrap() as u32;
+                let offset = OffsetCoords::from(session.inner.world().tile_coords(tile).unwrap());
+                serde_json::json!({ "col": offset.col(), "row": offset.row() })
+            })
+            .collect();
+        order(
+            &mut session,
+            serde_json::json!({ "type": "layRoad", "path": path }),
+        );
+        assert_eq!(
+            roads(&session, 0, 0)["works"],
+            serde_json::json!([{
+                "path": plan["path"], "front": steps[1], "turnsLeft": 2, "turnsTotal": 2,
+            }])
+        );
+        assert!(roads(&session, 1, 0).is_null() && roads(&session, 0, 1).is_null());
+
+        resolve_turn(&mut session);
+        let laid = session.snapshot(0).tile_roads();
+        assert_ne!(laid[steps[1].as_u64().unwrap() as usize], 0);
+        assert_eq!(laid[steps[2].as_u64().unwrap() as usize], 0);
+    }
+
+    #[test]
+    fn test_a_scenario_without_roads_has_none_to_ask_about() {
+        let session = start_dim_game();
+        assert!(session.road_ground(0).is_empty());
+        assert_eq!(session.road_route(0, vec![0, 1]).ok(), Some(None));
+        let meta = meta_of(&session.snapshot(0).meta());
+        assert!(meta["nations"][0]["roads"].is_null());
     }
 
     #[test]

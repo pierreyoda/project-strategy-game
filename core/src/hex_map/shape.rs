@@ -39,6 +39,19 @@ impl RectangularHexMapShape {
         })
     }
 
+    /// Row-major index of a tile, in the order of `coords`; `None` beyond the poles.
+    pub fn index_of(&self, coords: CubeCoords) -> Option<u32> {
+        let offset = OffsetCoords::from(self.wrap(coords)?);
+        Some(offset.row() as u32 * self.columns as u32 + offset.col() as u32)
+    }
+
+    /// Coordinates of a tile from its row-major index.
+    pub fn coords_at(&self, index: u32) -> Option<CubeCoords> {
+        let columns = self.columns as u32;
+        ((index as usize) < self.tiles_count())
+            .then(|| OffsetCoords::new((index % columns) as i16, (index / columns) as i16).into())
+    }
+
     /// Bring the given coordinates back within the map by wrapping them around east-west.
     ///
     /// Returns `None` beyond the poles, since the map does not wrap around north-south.

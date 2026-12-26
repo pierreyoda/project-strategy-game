@@ -56,6 +56,8 @@ export type GameCommand =
   | { type: "demolishBuilding"; building: number }
   /** On a free land tile of the nation's own, next to the settlement. */
   | { type: "layOutDistrict"; settlement: number; tile: OffsetCoordsWire }
+  /** All along a path of adjacent tiles, the one it starts from included: `RoadPlan.path`, as coordinates. */
+  | { type: "layRoad"; path: readonly OffsetCoordsWire[] }
   /** The settlement's next level, once it has the people for it. */
   | { type: "upgradeSettlement"; settlement: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
@@ -216,6 +218,66 @@ export type NationMeta = {
   districtOffers: DistrictOffer[];
   /** Its outposts, and what one more asks. Only ever there for the viewer, likewise. */
   outposts: OutpostsMeta | null;
+  /**
+   * What laying roads asks, and those it is laying: `null` in a scenario without any to lay. Only ever there
+   * for the viewer, likewise.
+   */
+  roads: RoadsMeta | null;
+};
+
+/** The roads a nation can lay, by the scenario's rules, like `RoadsWire` in the `wasm_bridge` crate. */
+export type RoadsMeta = {
+  /** What a tile costs on open plains. */
+  cost: ResourceAmounts;
+  /** How many times that it costs on hills, on ice or in a forest. */
+  rough: number;
+  tilesPerTurn: number;
+  /** In the order they were asked for. */
+  works: RoadWorksMeta[];
+};
+
+/** A road being laid, by row-major tile index, like `RoadWorksWire` in the `wasm_bridge` crate. */
+export type RoadWorksMeta = {
+  /** What is left to lay, from the tile the road has reached. */
+  path: number[];
+  /** The tile being worked on. */
+  front: number;
+  turnsLeft: number;
+  turnsTotal: number;
+};
+
+/** What a tile is to a road, like `road_ground_code` in the `wasm_bridge` crate. */
+export const RoadGround = {
+  Open: 0,
+  /** A road can start from it: a settlement, a building or an outpost of the viewer's, or a road. */
+  Start: 1,
+  Mountains: 2,
+  Water: 3,
+  RivalLand: 4,
+  Unexplored: 5,
+} as const;
+export type RoadGround = (typeof RoadGround)[keyof typeof RoadGround];
+
+/** The best road through the tiles asked for, or why there is none, like `RoadRouteWire` in the `wasm_bridge` crate. */
+export type RoadRoute =
+  | ({ kind: "plan" } & RoadPlan)
+  | {
+      kind: "refused";
+      reason: string;
+      /** The tile it is about, if it is about one. */
+      tile: number | null;
+    };
+
+export type RoadPlan = {
+  /** From where it starts to where it ends, by row-major tile index. */
+  path: number[];
+  /** How many tiles of it have no road yet, which are those paid for. */
+  tiles: number;
+  cost: ResourceAmounts;
+  turns: number;
+  /** What going all along it takes, before and after, counted in `HALF_POINTS`. */
+  walkBefore: number;
+  walkAfter: number;
 };
 
 /** What a nation has out of its settlements, like `OutpostsWire` in the `wasm_bridge` crate. */
@@ -646,6 +708,10 @@ export type GameSessionRequest =
   | { type: "reachable"; id: number; viewer: number; unit: number }
   /** What a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
   | { type: "supplyBrought"; id: number; viewer: number; tile: number; range: number }
+  /** What each tile of the map is to a road of the viewer's. */
+  | { type: "roadGround"; id: number; viewer: number }
+  /** The best road through some tiles, the first being where it starts. */
+  | { type: "roadRoute"; id: number; viewer: number; stops: Uint32Array }
   /** Stop the turn being resolved, between two steps. Never by terminating the worker. */
   | { type: "cancelTurn" };
 
@@ -665,4 +731,8 @@ export type GameSessionResponse =
   | { type: "reachable"; id: number; reach: ReachableData | null }
   /** Row-major indices, ascending: explored tiles only, for as much as the viewer knows. */
   | { type: "supplyBrought"; id: number; tiles: Uint32Array }
+  /** `RoadGround` values, for as much as the viewer knows: empty in a scenario without roads to lay. */
+  | { type: "roadGround"; id: number; ground: Uint8Array }
+  /** `null` in a scenario without roads to lay. */
+  | { type: "roadRoute"; id: number; route: RoadRoute | null }
   | { type: "error"; id: number | null; message: string };
