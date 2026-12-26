@@ -624,6 +624,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
                     SettlementPage::Districts => "districts",
                     SettlementPage::Balance => "balance",
                     SettlementPage::People => "people",
+                    SettlementPage::Mayor => "mayor",
                 },
             },
         }

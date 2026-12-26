@@ -1,11 +1,6 @@
 import type { OffsetCoords } from "../../map/hexMap";
-import {
-  type BuildingLevelMeta,
-  BuildingState,
-  type BuildingTemplateMeta,
-  type GridMeta,
-  type ProjectionMeta,
-} from "../session/protocol";
+import { type BuildingLevelMeta, BuildingState, type GridMeta, type ProjectionMeta } from "../session/protocol";
+import { levelsIn, ownerOf } from "./figures";
 import { cutOffOf } from "./outposts";
 import type { BuildingView, WorldState } from "./worldState";
 
@@ -19,9 +14,9 @@ export const gridOf = (meta: ProjectionMeta | null, viewer: number): GridMeta =>
 /** What is left once everything is served, or what is missing when negative. */
 export const balanceOf = ({ supply, demand }: GridMeta): number => supply - demand;
 
-/** The electricity a building makes each turn at a level, or draws when negative. */
+/** The electricity a building makes each turn at a level, or draws when negative: whole units, as core has them. */
 export const powerOf = (level: BuildingLevelMeta | undefined): number =>
-  (level?.production.electricity ?? 0) - (level?.maintenance.electricity ?? 0);
+  Math.round(level?.production.electricity ?? 0) - Math.round(level?.maintenance.electricity ?? 0);
 
 /**
  * What an order does to the balance, all else being equal: sums over what core says, for the player to
@@ -64,20 +59,23 @@ export type GridBuilding = {
   cutOff: boolean;
 };
 
-const levelOf = (templates: readonly BuildingTemplateMeta[], { template, level }: BuildingView) =>
-  templates.find(({ id }) => id === template)?.levels[level - 1];
+/** The level a building works at, as the settlement it belongs to has it. */
+const levelOf = (world: WorldState, { id, template, level }: BuildingView): BuildingLevelMeta | undefined => {
+  const definition = world.meta.buildingTemplates.find((known) => known.id === template);
+  return definition && levelsIn(ownerOf(world, id), definition)[level - 1];
+};
 
 /**
  * The viewer's buildings on the grid, in the order core settles them: the plants, then what draws on them,
  * the first built first. One still being built is not on it yet.
  */
 export const gridBuildingsOf = (world: WorldState): GridBuilding[] => {
-  const { viewer, buildingTemplates } = world.meta;
+  const { viewer } = world.meta;
   const { short } = gridOf(world.meta, viewer);
   const cutOff = cutOffOf(world.meta);
   const buildings = [...world.buildings.values()]
     .filter(({ owner }) => owner === viewer)
-    .map((building) => ({ building, level: levelOf(buildingTemplates, building) }))
+    .map((building) => ({ building, level: levelOf(world, building) }))
     .map(({ building, level }) => ({
       id: building.id,
       tile: building.tile,

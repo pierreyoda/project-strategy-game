@@ -16,6 +16,7 @@ import {
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
+import { hostOf, levelsIn, ownerOf } from "./figures";
 import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
 import { type OutpostSite, cutOffOf, isSupplied, outpostSiteOf, outpostTemplateOf, outpostsOf } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
@@ -420,7 +421,10 @@ const costsTogether = (first: ResourceAmounts, second: ResourceAmounts): Resourc
 };
 
 /** What a template asks and gives at its first level, as the panels offer it. */
-const optionOf = ({ id, type, levels: [first] }: BuildingTemplateMeta, grid: GridMeta): SlotOption => ({
+const optionOf = (
+  { id, type, levels: [first] }: Pick<BuildingTemplateMeta, "id" | "type" | "levels">,
+  grid: GridMeta,
+): SlotOption => ({
   template: id,
   type,
   sprite: first?.sprite ?? null,
@@ -449,7 +453,8 @@ const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid:
 const endsTurnOf = (world: WorldState, turnsLeft: number): number => world.meta.turn + turnsLeft - 1;
 
 /**
- * What a slot's actions cost and give, read from the templates the meta carries.
+ * What a slot's actions cost and give, read from the templates the meta carries, as the settlement a building
+ * belongs to - or would - has them.
  *
  * A free slot offers every template the tile can take: an extractor only on a deposit of what it
  * extracts, with something left. Land without a district offers one, a deposit's tile included - for
@@ -491,6 +496,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   }
   if (slot.state === "free") {
     const deposit = details.deposit;
+    const host = hostOf(world, details.index);
     // anything but an extractor needs the district
     const takes = (resource: Resource | null) =>
       resource === null ? details.district !== null : deposit?.resource === resource && (deposit.level ?? 0) > 0;
@@ -499,7 +505,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       options: templates
         .filter(({ deposit, levels: [first] }) => takes(deposit) && !first?.outpost)
         .map((template) => ({
-          ...optionOf(template, grid),
+          ...optionOf({ ...template, levels: levelsIn(host, template) }, grid),
           favoured: template.deposit === null ? undefined : "Deposit",
         })),
     };
@@ -514,8 +520,9 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     return {};
   }
   // level n is `levels[n - 1]`: the one it works at, and the next one, which works target
-  const current = template.levels[building.level - 1];
-  const next = template.levels[building.level];
+  const levels = levelsIn(ownerOf(world, building.id), template);
+  const current = levels[building.level - 1];
+  const next = levels[building.level];
   const underWay = building.turnsTotal > 0;
   const on = (building.state & BuildingState.SwitchedOff) === 0;
   // an upkeep unpaid already takes it off the grid, and so does being cut off: switching it off would change nothing

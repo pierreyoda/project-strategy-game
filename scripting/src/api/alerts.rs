@@ -23,6 +23,7 @@ const PAGES: &[(&str, SettlementPage)] = &[
     ("districts", SettlementPage::Districts),
     ("balance", SettlementPage::Balance),
     ("people", SettlementPage::People),
+    ("mayor", SettlementPage::Mayor),
 ];
 
 /// The alerts raised during one call.

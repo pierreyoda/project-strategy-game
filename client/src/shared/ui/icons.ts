@@ -17,6 +17,7 @@ import Heart from "@lucide/svelte/icons/heart";
 import Hexagon from "@lucide/svelte/icons/hexagon";
 import Hourglass from "@lucide/svelte/icons/hourglass";
 import Info from "@lucide/svelte/icons/info";
+import Landmark from "@lucide/svelte/icons/landmark";
 import LocateFixed from "@lucide/svelte/icons/locate-fixed";
 import Lock from "@lucide/svelte/icons/lock";
 import MapIcon from "@lucide/svelte/icons/map";
@@ -58,6 +59,7 @@ export const icons = {
   // game
   population: Users,
   settlement: Building,
+  mayor: Landmark,
   research: FlaskConical,
   attack: Swords,
   defense: Shield,

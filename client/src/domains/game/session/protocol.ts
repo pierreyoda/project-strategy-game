@@ -365,7 +365,59 @@ export type SettlementHoldings = {
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
   buildings: BuildingShare[];
+  /** Who runs it: `null` in a scenario without any mayors. */
+  mayor: MayorMeta | null;
+  /**
+   * What each level of each building template comes to in it, by the template's `id`, level n at `[n - 1]`: what
+   * `ProjectionMeta.buildingTemplates` says before anything moves it. Read through `state/figures.ts`.
+   */
+  buildingFigures: Record<string, BuildingFigures[]>;
 };
+
+/** Who runs a settlement, like `MayorWire` in the `wasm_bridge` crate. */
+export type MayorMeta = { name: string; traits: TraitMeta[] };
+
+/** What a leader is good at or like, as the scenario defines it. */
+export type TraitMeta = {
+  id: string;
+  name: string;
+  /** What it is about. */
+  kind: TraitKind;
+  effects: EffectMeta[];
+};
+
+/** Like `people::traits::TraitKind` in the `core` crate. */
+export type TraitKind = "physical" | "personality" | "lifestyle" | "ability" | "custom";
+
+/**
+ * How something moves a figure of a settlement, like `EffectWire` in the `wasm_bridge` crate: by a share of
+ * itself, then by so many units. A trait's for now; whatever else moves figures will say it the same way.
+ */
+export type EffectMeta = {
+  figure: EffectFigure;
+  /** Which one, of a figure there are several of: a resource, or what works are for. */
+  of: Resource | WorksOf | null;
+  percent: number;
+  units: number;
+};
+
+/** What works are for, like `effects::Project` in the `core` crate. */
+export type WorksOf = "buildings" | "districts" | "levels";
+
+/** The figures of a settlement something can move, like `effects::Stat` in the `core` crate. */
+export type EffectFigure =
+  | "production"
+  | "maintenance"
+  | "cost"
+  | "turns"
+  | "taxes"
+  | "meals"
+  | "growth"
+  | "leaving"
+  | "housing"
+  | "electricity"
+  | "supply"
+  | "sight";
 
 /**
  * The most districts a level takes, like `DistrictCapWire` in the `wasm_bridge` crate: `from`, and one more for
@@ -469,7 +521,7 @@ export type AlertPlace =
 export type AlertPanel = "electricity";
 
 /** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
-export type SettlementPage = "districts" | "balance" | "people";
+export type SettlementPage = "districts" | "balance" | "people" | "mayor";
 
 /** Quantities of resources, by name: a cost, an upkeep, an output. */
 export type ResourceAmounts = Partial<Record<Resource, number>>;
@@ -490,6 +542,12 @@ export type BuildingLevelMeta = {
   /** What an outpost does at this level, while it works; null for any other building. */
   outpost: OutpostLevelMeta | null;
 };
+
+/**
+ * The figures of a building's level that a settlement may have otherwise than the scenario defines them. What is
+ * made and taken each turn may be a fraction then: 5.5 are 5, then 6.
+ */
+export type BuildingFigures = Pick<BuildingLevelMeta, "cost" | "turns" | "maintenance" | "production" | "housing">;
 
 /** What an outpost does, like `OutpostLevelWire` in the `wasm_bridge` crate. */
 export type OutpostLevelMeta = {
