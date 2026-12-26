@@ -1159,8 +1159,10 @@ mod tests {
             fog::TileVisibility,
             ids::{EntityIndex, NationId},
             movement,
+            resources::Resource,
         },
     };
+    use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
 
     use super::{GameSession, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION};
 
@@ -1244,6 +1246,40 @@ mod tests {
             session.inner.command_log().to_vec(),
             format!("{:?}", world.units()),
         )
+    }
+
+    /// The amounts are the planet generator's and the rates the scenario's: only here do they meet.
+    #[test]
+    fn test_even_the_poorest_deposit_lasts_150_turns_under_the_best_extractor() {
+        let session = start_game();
+        let settings = DepositsGeneratorSettings::default();
+        let mut dug_up = Vec::new();
+        for (_, template) in session.inner.world().building_templates() {
+            let Some(resource) = template.deposit().filter(|&held| held != Resource::Water) else {
+                continue;
+            };
+            let kind = DepositKind::ALL
+                .into_iter()
+                .find(|kind| kind.resource() == resource)
+                .expect("a deposit of what it extracts");
+            let best = template
+                .levels()
+                .iter()
+                .map(|level| level.production[&resource])
+                .max()
+                .expect("a level");
+            let poorest = settings.kind(kind).richness_min;
+            assert!(
+                poorest >= 150 * best,
+                "{resource:?}: {poorest}, {best} a turn"
+            );
+            dug_up.push(kind);
+        }
+        dug_up.sort();
+        assert_eq!(
+            dug_up,
+            [DepositKind::Metals, DepositKind::Oil, DepositKind::Uranium]
+        );
     }
 
     /// `seed + scripts + command log` must replay a game exactly: the scripts draw their numbers

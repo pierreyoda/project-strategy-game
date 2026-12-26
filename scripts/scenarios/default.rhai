@@ -28,6 +28,8 @@ scenario.define_unit_template(#{
 // TODO: placeholder draws, to tune with the economy.
 
 // It extracts metals: it stands on a metals deposit, and its metals come out of it.
+// At its last level, as an oil well or a uranium mine at theirs, it digs for 150 turns on the poorest
+// deposit there is and 600 on the richest.
 scenario.define_building_template(#{
     id: "mine",
     deposit: "metals",

@@ -230,7 +230,7 @@ mod tests {
             ledger.lay(GeneratedDeposit {
                 kind: DepositKind::Metals,
                 tile,
-                richness: 800,
+                richness: settings.kind(DepositKind::Metals).richness_max,
                 origin: DepositOrigin::Natural,
             });
         }

@@ -117,7 +117,7 @@
   name="Free, on a deposit"
   args={{
     tile: viewOf(
-      { ...HILLS, building: null, deposit: { resource: "metals", left: 600, level: 3, turnsLeft: null } },
+      { ...HILLS, building: null, deposit: { resource: "metals", left: 5400, level: 3, turnsLeft: null } },
       { options: [MINE_OPTION], district: DISTRICT_TERMS },
     ),
   }}

@@ -105,6 +105,10 @@ pub struct DepositsGeneratorSettings {
 /// Tuned against the `WorldSurvey`, jointly with the map's and the nations' defaults, every
 /// mandatory criterion held on every seed: on 80 seeds the tuning never saw, at 80 × 52 with 8
 /// nations, the settlement meets about 90% of its criteria and the world about 81%.
+///
+/// What is dug up rather than springs back lasts 150 turns under the default scenario's best
+/// extractor where it is poorest, and 600 where it is richest. Only the gap between the two matters
+/// to that tuning: a deposit is weighed against the richest of its kind.
 impl Default for DepositsGeneratorSettings {
     fn default() -> Self {
         Self {
@@ -125,8 +129,8 @@ impl Default for DepositsGeneratorSettings {
                     cluster_max: 3,
                     cluster_reach: 1,
                     seed_spacing: 5,
-                    richness_min: 200,
-                    richness_max: 800,
+                    richness_min: 1_800,
+                    richness_max: 7_200,
                 },
                 oil: KindSettings {
                     density: 1.5,
@@ -134,8 +138,8 @@ impl Default for DepositsGeneratorSettings {
                     cluster_max: 6,
                     cluster_reach: 1,
                     seed_spacing: 12,
-                    richness_min: 150,
-                    richness_max: 600,
+                    richness_min: 1_500,
+                    richness_max: 6_000,
                 },
                 uranium: KindSettings {
                     density: 0.75,
@@ -143,8 +147,8 @@ impl Default for DepositsGeneratorSettings {
                     cluster_max: 4,
                     cluster_reach: 1,
                     seed_spacing: 12,
-                    richness_min: 50,
-                    richness_max: 200,
+                    richness_min: 450,
+                    richness_max: 1_800,
                 },
             },
             selectivity: 3,
