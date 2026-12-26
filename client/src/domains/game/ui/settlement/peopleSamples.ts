@@ -4,8 +4,8 @@ import type { Inhabited } from "../../state/people";
 /** People and levels for the stories, by the default scenario's figures. */
 
 export const LEVELS = {
-  outpost: {
-    stage: SettlementStage.Outpost,
+  foothold: {
+    stage: SettlementStage.Foothold,
     people: 0,
     cost: {},
     turns: 1,

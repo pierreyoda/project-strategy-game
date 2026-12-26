@@ -9,7 +9,7 @@
 
 use std::{collections::VecDeque, fmt};
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use super::{
     DepositOrigin, GeneratedDeposits,
@@ -531,7 +531,7 @@ fn clark_evans(surface: &PlanetSurface, deposits: &GeneratedDeposits, land: usiz
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::game::{
+    use asterra_core::game::{
         rng::{GameRng, RngPurpose},
         state::TileIndex,
     };

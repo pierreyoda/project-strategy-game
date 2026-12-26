@@ -131,7 +131,7 @@ define_entity_id!(
     u16
 );
 define_entity_id!(
-    /// A settlement, from a remote outpost to a State capital.
+    /// A settlement, from a remote foothold to a State capital.
     SettlementId,
     u32
 );

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use project_x_core::simulation::resources::{Resource, ResourceQuantity};
+use asterra_core::simulation::resources::{Resource, ResourceQuantity};
 use rhai::{Array, Dynamic, INT, Map};
 
 use crate::api::ScriptResult;
@@ -197,7 +197,7 @@ mod tests {
 
     use rhai::{Array, Dynamic, EvalAltResult, Map};
 
-    use project_x_core::simulation::resources::{Resource, ResourceQuantity};
+    use asterra_core::simulation::resources::{Resource, ResourceQuantity};
 
     use super::Fields;
     use crate::api::ScriptResult;

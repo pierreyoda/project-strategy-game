@@ -27,7 +27,7 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 | `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
 | `entities/buildings{m}{tps}` · 68 | [Building generators](art/buildings/README.md) produce 34 pairs. | Building level metadata supplies the sprite key. A null key omits the drawing. |
 | `entities/units{m}{tps}` · 6 | [Unit generator](art/units/README.md) produces three pairs. | Unit type selects the counter. The renderer adds company dots. |
-| `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from outpost to capital. |
+| `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from foothold to capital. |
 | `deposits{m}{tps}` · 36 | [Deposit generator](art/deposits/README.md) produces four resources × three richness levels × three views. | `deposits.ts` selects `<resource>_<level>.png` for DepositRenderer and DepositPortrait. DepositLensRenderer uses `chip_<resource>_<level>[_depleting].png`. |
 
 ### Updating terrain

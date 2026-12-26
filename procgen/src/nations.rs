@@ -6,7 +6,7 @@
 //! territory owned on turn 1. The output is data for the caller - the WASM bridge, a test - to
 //! write into the world through its own gate, the way the map generator hands over a `HexMap`.
 
-use project_x_core::{
+use asterra_core::{
     game::state::TileIndex, hex_map::coordinates::CubeCoords, simulation::ids::NationId,
 };
 
@@ -176,7 +176,7 @@ impl NationsGenerator {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::{
+    use asterra_core::{
         game::state::TileIndex,
         simulation::ids::{EntityIndex, NationId},
     };

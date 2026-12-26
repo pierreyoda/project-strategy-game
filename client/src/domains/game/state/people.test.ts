@@ -4,7 +4,7 @@ import type { SettlementHoldings, SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
 import { constructionsOf } from "./mapEntities";
 import { inhabitedOf, nationPeopleOf } from "./people";
-import { COLONY, OUTPOST, RIVAL, type TestTile, VIEWER, holdingsOf, peopleOf, worldOf } from "./testWorld";
+import { COLONY, FOOTHOLD, RIVAL, type TestTile, VIEWER, holdingsOf, peopleOf, worldOf } from "./testWorld";
 
 const seat: TestTile = { owner: VIEWER, settlement: true };
 
@@ -27,7 +27,7 @@ describe("raising a settlement", () => {
       next: COLONY,
       missing: 200,
       works: null,
-      // 3 to spare, a colony draws 2 more than an outpost, and 1 more goes to what is being built
+      // 3 to spare, a colony draws 2 more than a foothold, and 1 more goes to what is being built
       grid: { from: 3, to: 0 },
     });
     expect(raiseOf({ people: peopleOf({ count: 1200 }) })?.missing).toBe(0);
@@ -57,7 +57,7 @@ describe("the people of a nation", () => {
     const people = nationPeopleOf(
       world(
         {
-          level: OUTPOST,
+          level: FOOTHOLD,
           people: peopleOf({
             count: 800,
             change: 32,

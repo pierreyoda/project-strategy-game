@@ -1,7 +1,7 @@
 //! The deposits geology alone puts down: clusters seeded where the ground suits each kind best,
 //! grown over the best ground around their seed.
 
-use project_x_core::game::{rng::GameRng, state::TileIndex};
+use asterra_core::game::{rng::GameRng, state::TileIndex};
 use rand::RngExt;
 
 use super::{
@@ -193,7 +193,7 @@ pub fn assured_richness(kind_settings: &KindSettings, suitability: f64) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::game::rng::{GameRng, RngPurpose};
+    use asterra_core::game::rng::{GameRng, RngPurpose};
 
     use super::{Ledger, assured_richness, place_naturally};
     use crate::{

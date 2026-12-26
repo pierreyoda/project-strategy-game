@@ -1710,17 +1710,17 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: scout,
-                name: "Outpost".to_string(),
+                name: "Foothold".to_string(),
             })
             .expect("a legal founding");
-        let outpost = session
+        let foothold = session
             .world()
             .settlements()
             .ids()
             .find(|&id| id != landfall)
             .unwrap();
         // between the two, as near one as the other: the nearest would be Landfall, the lower ID
-        laid_out(&mut session, outpost, 2, 1);
+        laid_out(&mut session, foothold, 2, 1);
 
         construct(&mut session, PLANT, 2, 1).unwrap();
 
@@ -1731,7 +1731,7 @@ mod tests {
             .get(building)
             .unwrap()
             .settlement();
-        assert_eq!(settlement, outpost);
+        assert_eq!(settlement, foothold);
     }
 
     #[test]
@@ -1746,10 +1746,10 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: scout,
-                name: "Outpost".to_string(),
+                name: "Foothold".to_string(),
             })
             .expect("a legal founding");
-        let outpost = session
+        let foothold = session
             .world()
             .settlements()
             .ids()
@@ -1779,9 +1779,9 @@ mod tests {
         assert_eq!(
             settlement_of(2, 2),
             landfall,
-            "one tile from Landfall, three from Outpost"
+            "one tile from Landfall, three from Foothold"
         );
-        assert_eq!(settlement_of(4, 1), outpost, "and the other way round");
+        assert_eq!(settlement_of(4, 1), foothold, "and the other way round");
     }
 
     #[test]
@@ -2155,7 +2155,7 @@ mod tests {
             session.world().district_site(landfall),
             Some(DistrictSite {
                 settlement: landfall,
-                stage: SettlementStage::Outpost,
+                stage: SettlementStage::Foothold,
                 capital: true,
                 districts: 2,
                 population: 0,
@@ -2219,8 +2219,8 @@ mod tests {
             .stage()
     }
 
-    /// `districts_session`, its settlements taking 2 districts as outposts and 3 as colonies, which
-    /// takes 500 people, 40 credits and 2 turns, and draws 2 electricity rather than 1.
+    /// `districts_session`, its settlements taking 2 districts as footholds and 3 as colonies,
+    /// which takes 500 people, 40 credits and 2 turns, and draws 2 electricity rather than 1.
     fn colony_session(credits: u16, base: u16) -> (GameSession, NationId, SettlementId) {
         let (mut session, first, landfall) = districts_session(credits);
         session
@@ -2250,7 +2250,7 @@ mod tests {
         assert_eq!(
             lay_out(&mut session, landfall, 2, 0),
             Err(CommandRejection::DistrictRefused(
-                "its level, outpost, takes 2 districts at most".to_string()
+                "its level, foothold, takes 2 districts at most".to_string()
             ))
         );
         populate(&mut session, landfall, 499);
@@ -2278,7 +2278,7 @@ mod tests {
         assert_eq!(grid(&session, first).coming, -1, "a colony draws one more");
 
         resolve_turn(&mut session);
-        assert_eq!(stage_of(&session, landfall), SettlementStage::Outpost);
+        assert_eq!(stage_of(&session, landfall), SettlementStage::Foothold);
         // it takes the people to start, not to go on
         populate(&mut session, landfall, 0);
         session.drain_events();
@@ -2318,14 +2318,14 @@ mod tests {
                 (holdings.turns_left, holdings.turns_total),
             )
         };
-        let (outpost, colony) = (SettlementStage::Outpost, SettlementStage::Colony);
+        let (foothold, colony) = (SettlementStage::Foothold, SettlementStage::Colony);
         let next = Some((colony, 500, 3));
-        assert_eq!(shown(&session), ((outpost, 2), next, (0, 0)));
+        assert_eq!(shown(&session), ((foothold, 2), next, (0, 0)));
 
         upgrade_settlement(&mut session, landfall).unwrap();
-        assert_eq!(shown(&session), ((outpost, 2), next, (2, 2)));
+        assert_eq!(shown(&session), ((foothold, 2), next, (2, 2)));
         resolve_turn(&mut session);
-        assert_eq!(shown(&session), ((outpost, 2), next, (1, 2)));
+        assert_eq!(shown(&session), ((foothold, 2), next, (1, 2)));
         resolve_turn(&mut session);
         assert_eq!(shown(&session), ((colony, 3), None, (0, 0)));
     }
@@ -2806,8 +2806,8 @@ mod tests {
         (session, first, settlement)
     }
 
-    /// Outposts drawing `demand`, and nothing past them.
-    fn outposts_draw(session: &mut GameSession, demand: u16) {
+    /// Footholds drawing `demand`, and nothing past them.
+    fn footholds_draw(session: &mut GameSession, demand: u16) {
         session
             .world
             .set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
@@ -2954,7 +2954,7 @@ mod tests {
     #[test]
     fn test_settlements_draw_before_buildings_and_one_in_the_dark_lays_no_district_out() {
         let (mut session, first, landfall) = electric_session(100, 3);
-        outposts_draw(&mut session, 2);
+        footholds_draw(&mut session, 2);
         session.world.set_district_rules(Box::new(Districts {
             credits: 0,
             step: 0,
@@ -3084,7 +3084,7 @@ mod tests {
     fn test_what_a_short_grid_is_shown_to_come_to_is_what_the_turn_makes_of_it() {
         // credits for the plant to run twice and then stop, halfway through
         let (mut session, first, _) = electric_session(2, 2);
-        outposts_draw(&mut session, 1);
+        footholds_draw(&mut session, 1);
         let buildings = [
             built(&mut session, MILL, 2, 1),
             built(&mut session, LAMP, 1, 0),
@@ -3114,7 +3114,7 @@ mod tests {
     fn test_what_a_settlement_is_shown_to_hold_adds_up_to_what_the_turn_changes() {
         // a mill switched off, a plant paid for a turn, a mill, a lamp left short, a mill rising
         let (mut session, first, landfall) = electric_session(1, 0);
-        outposts_draw(&mut session, 1);
+        footholds_draw(&mut session, 1);
         let [off, solar, mill, lamp] = [(MILL, 2, 1), (SOLAR, 1, 0), (MILL, 1, 2), (LAMP, 2, 2)]
             .map(|(template, col, row)| {
                 construct(&mut session, template, col, row).unwrap();
@@ -3679,7 +3679,7 @@ mod tests {
     #[test]
     fn test_a_turn_ends_once_nothing_is_left_to_switch_off() {
         let (mut session, first, landfall) = electric_session(0, 0);
-        outposts_draw(&mut session, 1);
+        footholds_draw(&mut session, 1);
         let mill = built(&mut session, MILL, 2, 1);
         assert!(session.begin_turn().is_err());
 

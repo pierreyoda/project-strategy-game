@@ -3,7 +3,7 @@
 
 use std::collections::VecDeque;
 
-use project_x_core::{
+use asterra_core::{
     game::state::TileIndex,
     hex_map::{HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape},
 };
@@ -121,7 +121,7 @@ impl PlanetSurface {
     /// Row-major index of a tile, wrapped around east-west, or `None` beyond the poles.
     pub fn index(&self, coords: CubeCoords) -> Option<TileIndex> {
         let offset =
-            project_x_core::hex_map::coordinates::OffsetCoords::from(self.shape.wrap(coords)?);
+            asterra_core::hex_map::coordinates::OffsetCoords::from(self.shape.wrap(coords)?);
         Some(
             offset.row() as TileIndex * self.shape.columns() as TileIndex
                 + offset.col() as TileIndex,
@@ -130,7 +130,7 @@ impl PlanetSurface {
 
     pub fn coords(&self, index: TileIndex) -> CubeCoords {
         let columns = self.shape.columns() as TileIndex;
-        project_x_core::hex_map::coordinates::OffsetCoords::new(
+        asterra_core::hex_map::coordinates::OffsetCoords::new(
             (index % columns) as i16,
             (index / columns) as i16,
         )
@@ -169,7 +169,7 @@ impl PlanetSurface {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use project_x_core::hex_map::shape::RectangularHexMapShape;
+    use asterra_core::hex_map::shape::RectangularHexMapShape;
 
     use crate::map::TerrainKind;
 

@@ -1,6 +1,6 @@
 //! Where each nation starts: the best site left on its landmass, no two capitals too close.
 
-use project_x_core::{
+use asterra_core::{
     game::{
         rng::{GameRng, RngPurpose},
         state::TileIndex,
@@ -262,7 +262,7 @@ impl Siting<'_> {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::simulation::ids::EntityIndex;
+    use asterra_core::simulation::ids::EntityIndex;
 
     use super::{apportion, place_capitals};
     use crate::{

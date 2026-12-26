@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, fmt, rc::Rc};
 
 use rhai::{AST, Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
 
-use project_x_core::simulation::{
+use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     ids::SimulationID,
@@ -80,7 +80,8 @@ impl Scenario {
             .map(|building| building.template())
     }
 
-    /// What each level of its settlements takes and gives: outposts without limits, unless it says.
+    /// What each level of its settlements takes and gives: footholds without limits, unless it
+    /// says.
     pub fn settlement_levels(&self) -> SettlementLevels {
         self.definitions
             .settlement_levels
@@ -214,7 +215,7 @@ impl Scenario {
 /// game is set up with.
 ///
 /// The hook is handed `#{ districts, stage, capital, population }` - `stage` is the level the
-/// settlement was raised to, "outpost" to "city"; `capital` whether its nation rules from it - and
+/// settlement was raised to, "foothold" to "city"; `capital` whether its nation rules from it - and
 /// returns `#{ cost, turns }`, or `throw`s why the settlement cannot have one, which is the
 /// reason the order is refused with.
 pub struct ScriptedDistrictRules {

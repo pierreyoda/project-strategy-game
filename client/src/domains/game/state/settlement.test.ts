@@ -7,7 +7,7 @@ import { ringTilesOf, settlementViewOf } from "./settlement";
 import {
   COLONY,
   MINE,
-  OUTPOST,
+  FOOTHOLD,
   PLANT,
   RIVAL,
   type TestTile,
@@ -144,7 +144,7 @@ describe("what the dock shows of a settlement", () => {
       );
       return settlementViewOf(world, SEAT)?.districts.most;
     };
-    expect(most(OUTPOST, true), "room for the two of an outpost").toBe(2);
+    expect(most(FOOTHOLD, true), "room for the two of a foothold").toBe(2);
     expect(most(COLONY, true), "but not for the four of a colony").toBeNull();
     expect(most(COLONY, false)).toBeNull();
   });
@@ -161,7 +161,7 @@ describe("what the dock shows of a settlement", () => {
       ["Landfall itself", { electricity: -1 }],
     ]);
     expect(view?.balance.total).toStrictEqual({ credits: 2, food: -1, electricity: -1 });
-    expect(view).toMatchObject({ people: { count: 800, change: 32 }, level: OUTPOST, raise: { missing: 200 } });
+    expect(view).toMatchObject({ people: { count: 800, change: 32 }, level: FOOTHOLD, raise: { missing: 200 } });
   });
 
   it("leaves a shared tile's building to the settlement it belongs to, both rings showing it", () => {

@@ -2,7 +2,7 @@
 //! `TextRenderer::render_nations` and, with the `debug-images` feature,
 //! `ImageRenderer::render_nations`.
 
-use project_x_core::{game::state::TileIndex, simulation::ids::EntityIndex};
+use asterra_core::{game::state::TileIndex, simulation::ids::EntityIndex};
 
 use crate::map::TerrainKind;
 

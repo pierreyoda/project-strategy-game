@@ -1,6 +1,6 @@
 //! An AI script playing a nation, through the very turn loop a game runs.
 
-use project_x_core::{
+use asterra_core::{
     game::{
         ai::ControllerSlot,
         commands::GameCommand,
@@ -27,7 +27,7 @@ use project_x_core::{
         strength::{Damage, Recovery},
     },
 };
-use project_x_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
+use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
 const SEED: GameSeed = 20_261_031;
 const DEFAULT_AI: &str = include_str!("../../scripts/ai/default.rhai");

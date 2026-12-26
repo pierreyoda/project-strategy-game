@@ -31,7 +31,7 @@ export function assetPack(): Plugin {
   let watcher: AssetPack | null = null;
 
   return {
-    name: "project-x:assetpack",
+    name: "asterra:assetpack",
     configResolved(config) {
       isServing = config.command === "serve";
     },

@@ -4,7 +4,7 @@ use std::{cell::RefCell, error::Error, fmt, rc::Rc};
 
 use rhai::{AST, Engine, EvalAltResult, module_resolvers::DummyModuleResolver};
 
-use project_x_core::{
+use asterra_core::{
     game::rng::{GameRng, GameSeed, RngPurpose},
     simulation::ids::NationId,
 };
@@ -346,7 +346,7 @@ mod tests {
     #[test]
     fn test_no_script_at_all_is_a_game_without_scripted_ai() {
         let engine = ScriptEngine::load(&[]).expect("nothing to refuse");
-        let nation = project_x_core::simulation::ids::EntityIndex::from_index(1);
+        let nation = asterra_core::simulation::ids::EntityIndex::from_index(1);
         assert!(engine.controller_for(nation, 7).is_none());
     }
 

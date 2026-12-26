@@ -11,7 +11,7 @@
 
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
-use project_x_core::{
+use asterra_core::{
     game::{
         ai::{ControllerSlot, stub_ai_for},
         genesis::{Homeland, WorldGenesis},
@@ -33,13 +33,13 @@ use project_x_core::{
         settlements::{Settlement, SettlementLevels},
     },
 };
-use project_x_procgen::{
+use asterra_procgen::{
     deposits::{self, DepositKind, DepositsGeneratorSettings, GeneratedDeposits},
     forests::Forests,
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
-use project_x_scripting::{NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules};
+use asterra_scripting::{NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules};
 
 use crate::wire::{
     CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, TurnRefusalWire,
@@ -1041,7 +1041,7 @@ fn to_js_error(error: serde_json::Error) -> JsError {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::{
+    use asterra_core::{
         game::session::LoggedCommand, hex_map::vegetation::Vegetation,
         simulation::fog::TileVisibility,
     };
@@ -1142,7 +1142,7 @@ mod tests {
 
     #[test]
     fn test_a_game_sent_no_scenario_is_refused() {
-        use project_x_scripting::ScriptEngine;
+        use asterra_scripting::ScriptEngine;
 
         let error = super::StartingContent::from_scripts(&ScriptEngine::load(&[]).unwrap(), 2)
             .err()
@@ -1152,7 +1152,7 @@ mod tests {
 
     #[test]
     fn test_a_game_sent_an_ai_script_has_its_nations_played_by_it() {
-        use project_x_core::{
+        use asterra_core::{
             game::commands::GameCommand,
             simulation::ids::{EntityIndex, NationId},
         };
@@ -1311,7 +1311,7 @@ mod tests {
 
     #[test]
     fn test_a_new_game_prices_districts_by_its_scenario() {
-        use project_x_core::simulation::{
+        use asterra_core::simulation::{
             districts::DistrictTerms,
             ids::{EntityIndex, NationId},
             resources::Resource,
@@ -1355,7 +1355,7 @@ mod tests {
                 id: "lamp", levels: [#{ turns: 1, maintenance: #{ electricity: 1 } }]
             });
             scenario.define_settlement_levels(#{
-                outpost: #{ electricity: 1 },
+                foothold: #{ electricity: 1 },
                 colony: #{ people: 100, turns: 1, electricity: 1 },
                 town: #{ people: 200, turns: 1, electricity: 1 },
                 city: #{ people: 300, turns: 1, electricity: 1 }
@@ -1383,7 +1383,7 @@ mod tests {
 
     /// Lay `lamps` districts out around the player's capital, and have a lamp built on each.
     fn light_lamps(session: &mut GameSession, lamps: usize) {
-        use project_x_core::{
+        use asterra_core::{
             hex_map::coordinates::OffsetCoords,
             simulation::ids::{EntityIndex, NationId},
         };
@@ -1487,7 +1487,7 @@ mod tests {
 
     #[test]
     fn test_a_viewer_is_told_of_its_own_people_and_never_of_a_rivals() {
-        use project_x_core::game::projection::SettlementMeta;
+        use asterra_core::game::projection::SettlementMeta;
 
         let session = start_game();
         let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
@@ -1554,7 +1554,7 @@ mod tests {
 
     #[test]
     fn test_the_client_lays_a_district_out_next_to_its_capital() {
-        use project_x_core::{
+        use asterra_core::{
             game::projection::tile_flags,
             hex_map::coordinates::OffsetCoords,
             simulation::ids::{EntityIndex, NationId},
@@ -1686,8 +1686,8 @@ mod tests {
             kinds.insert(*resource);
         }
         // every nation is guaranteed water and metals, so both are always there
-        assert!(kinds.contains(&project_x_core::simulation::resources::Resource::Water));
-        assert!(kinds.contains(&project_x_core::simulation::resources::Resource::Metals));
+        assert!(kinds.contains(&asterra_core::simulation::resources::Resource::Water));
+        assert!(kinds.contains(&asterra_core::simulation::resources::Resource::Metals));
 
         // and the viewer's tile flags say so wherever it has looked
         let snapshot = session.snapshot(0);
@@ -1695,14 +1695,14 @@ mod tests {
         for (index, coords) in world.shape().coords().enumerate() {
             let has = !world.tile(coords).unwrap().natural().deposits().is_empty();
             let seen = visibility[index] != TileVisibility::Unexplored as u8;
-            let flagged = flags[index] & project_x_core::game::projection::tile_flags::DEPOSIT != 0;
+            let flagged = flags[index] & asterra_core::game::projection::tile_flags::DEPOSIT != 0;
             assert_eq!(flagged, has && seen, "tile {index}");
         }
     }
 
     #[test]
     fn test_a_new_games_snapshot_carries_the_deposits_the_viewer_has_explored() {
-        use project_x_core::simulation::resources::Resource;
+        use asterra_core::simulation::resources::Resource;
 
         let session = start_game();
         let world = session.inner.world();

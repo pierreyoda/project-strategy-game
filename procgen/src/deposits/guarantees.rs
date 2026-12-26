@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use project_x_core::{game::state::TileIndex, simulation::ids::NationId};
+use asterra_core::{game::state::TileIndex, simulation::ids::NationId};
 
 use super::{
     DepositOrigin, GeneratedDeposit,
@@ -190,7 +190,7 @@ pub fn capital_distances(surface: &PlanetSurface, capital: TileIndex) -> Vec<u32
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::simulation::ids::EntityIndex;
+    use asterra_core::simulation::ids::EntityIndex;
 
     use super::{GUARANTEE_REACH, GUARANTEED_KINDS, Zone, guarantee, territory_owners};
     use crate::{

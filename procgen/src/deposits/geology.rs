@@ -14,7 +14,7 @@
 
 use std::collections::VecDeque;
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use super::settings::{DepositKind, PerKind};
 use crate::{

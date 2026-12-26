@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, rc::Rc};
 
 use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map};
 
-use project_x_core::{
+use asterra_core::{
     game::{ai::NationView, state::TileIndex},
     hex_map::{
         coordinates::{CubeCoords, OffsetCoords},

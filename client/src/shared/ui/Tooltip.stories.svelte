@@ -32,7 +32,7 @@
 </Story>
 
 <Story name="Explaining a disabled control" args={{ content: "Requires 40 metals.", open: true }}>
-  <Button icon="settlement" disabled>Build outpost</Button>
+  <Button icon="settlement" disabled>Build foothold</Button>
 </Story>
 
 {#snippet breakdown()}

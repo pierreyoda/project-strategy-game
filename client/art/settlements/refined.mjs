@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import sharp from "sharp";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
 const variants = ["Meridian", "Arboretum", "Gateway"];
-const stages = ["Outpost", "Colony", "Town", "City", "Capital"];
+const stages = ["Foothold", "Colony", "Town", "City", "Capital"];
 const nation = "#e85d9a",
   warm = "#ffda80",
   glass = "#214259",

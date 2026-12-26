@@ -447,7 +447,7 @@ function mine(d, level) {
     pennant(d, 640, 470, 70);
     d.line([640, 528], [640, 462], { stroke: c("st-mid"), "stroke-width": 7, "stroke-linecap": "round" });
     beacon(d, 640, 452, 11);
-    // cabin (the outpost's small pod, reused)
+    // cabin (the foothold's small pod, reused)
     box(d, -60, 110, 96, 72, 56, 0, { seams: 2 });
     stripL(d, -60, 110, 96, 72, 22, 38, 0.14, 0.5);
     stripR(d, -60, 110, 96, 72, 22, 36, 0.2, 0.5, { opacity: 0.4 });
@@ -801,7 +801,7 @@ function clarifier(d, x, y, rx, h = 34) {
 function pump(d, level) {
   const c = d.c.bind(d);
   if (level === 1) {
-    // scrape, a borehole at the centre, a ground tank, the outpost's pod as pump shack, a mast
+    // scrape, a borehole at the centre, a ground tank, the foothold's pod as pump shack, a mast
     d.ellipse(CX, 752, 290, 110, { fill: c("st-deep"), opacity: 0.26 });
     d.ellipse(CX + 60, 790, 150, 56, { fill: c("st-deep"), opacity: 0.16 });
     d.path(`M${CX + 150} 930 C 700 960 820 975 960 980`, {
@@ -811,7 +811,7 @@ function pump(d, level) {
       opacity: 0.28,
       "stroke-dasharray": "26 18",
     });
-    // the pump shack (the outpost's pod) with its window strip
+    // the pump shack (the foothold's pod) with its window strip
     box(d, -150, 60, 96, 72, 56, 0, { seams: 2 });
     stripL(d, -150, 60, 96, 72, 22, 38, 0.14, 0.5);
     stripR(d, -150, 60, 96, 72, 22, 36, 0.2, 0.5, { opacity: 0.4 });

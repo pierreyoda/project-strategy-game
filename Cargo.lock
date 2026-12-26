@@ -24,6 +24,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "asterra_core"
+version = "0.0.1"
+dependencies = [
+ "rand 0.10.5",
+]
+
+[[package]]
+name = "asterra_procgen"
+version = "0.0.1"
+dependencies = [
+ "asterra_core",
+ "fake",
+ "image",
+ "noise",
+ "rand 0.10.5",
+]
+
+[[package]]
+name = "asterra_scripting"
+version = "0.1.0"
+dependencies = [
+ "asterra_core",
+ "rand 0.10.5",
+ "rhai",
+]
+
+[[package]]
+name = "asterra_wasm_bridge"
+version = "0.0.1"
+dependencies = [
+ "asterra_core",
+ "asterra_procgen",
+ "asterra_scripting",
+ "console_error_panic_hook",
+ "getrandom",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-test",
+]
+
+[[package]]
 name = "autocfg"
 version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -413,49 +456,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "project_x_core"
-version = "0.0.1"
-dependencies = [
- "rand 0.10.5",
-]
-
-[[package]]
-name = "project_x_procgen"
-version = "0.0.1"
-dependencies = [
- "fake",
- "image",
- "noise",
- "project_x_core",
- "rand 0.10.5",
-]
-
-[[package]]
-name = "project_x_scripting"
-version = "0.1.0"
-dependencies = [
- "project_x_core",
- "rand 0.10.5",
- "rhai",
-]
-
-[[package]]
-name = "project_x_wasm_bridge"
-version = "0.0.1"
-dependencies = [
- "console_error_panic_hook",
- "getrandom",
- "js-sys",
- "project_x_core",
- "project_x_procgen",
- "project_x_scripting",
- "serde",
- "serde_json",
- "wasm-bindgen",
- "wasm-bindgen-test",
 ]
 
 [[package]]

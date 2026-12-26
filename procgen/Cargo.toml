@@ -1,6 +1,6 @@
 [package]
-name = "project_x_procgen"
-description = "Project X: crate pertaining to procedural generation in the game."
+name = "asterra_procgen"
+description = "Asterra: crate pertaining to procedural generation in the game."
 version = "0.0.1"
 authors = ["pierreyoda <pierreyoda@users.noreply.github.com>"]
 edition = "2024"
@@ -15,7 +15,7 @@ debug-images = ["dep:image"]
 
 [dependencies]
 # internal:
-project_x_core = { path = "../core" }
+asterra_core = { path = "../core" }
 # external:
 fake = "5.1.0"
 image = { version = "0.25.10", optional = true, default-features = false, features = [

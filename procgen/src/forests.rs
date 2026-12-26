@@ -21,7 +21,7 @@
 //!
 //! `ForestParams` gathers what tuning moves; `Forests::grow` uses its defaults.
 
-use project_x_core::{game::state::TileIndex, hex_map::vegetation::Vegetation};
+use asterra_core::{game::state::TileIndex, hex_map::vegetation::Vegetation};
 
 use crate::{
     deposits::Geology,

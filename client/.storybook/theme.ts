@@ -3,7 +3,7 @@ import { create } from "storybook/theming";
 // Mirrors the design tokens of `src/index.css`.
 export default create({
   base: "dark",
-  brandTitle: "Project X",
+  brandTitle: "Asterra",
   colorPrimary: "#3ec6e8",
   colorSecondary: "#3ec6e8",
   appBg: "#0f161f",

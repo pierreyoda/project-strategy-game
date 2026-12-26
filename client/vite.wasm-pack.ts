@@ -6,7 +6,7 @@ import type { Plugin } from "vite";
 /** Cargo workspace crates compiled into the WASM bridge. */
 const GAME_RUST_CRATES = ["core", "procgen", "wasm_bridge"];
 const RUST_SOURCE_REGEX = /\.rs$|Cargo\.toml$/;
-const WASM_OUT_NAME = "project-x-wasm-pkg";
+const WASM_OUT_NAME = "asterra-wasm-pkg";
 /**
  * The Cargo profile of development builds, defined in the workspace's `Cargo.toml`: a debug build, but
  * optimised. Plain `--dev` is unoptimised, and generating a planet in the game then takes half a minute.
@@ -51,7 +51,7 @@ export function wasmPack(): Plugin {
   };
 
   return {
-    name: "project-x:wasm-pack",
+    name: "asterra:wasm-pack",
     configResolved(config) {
       workspaceDir = resolve(config.root, "..");
       isProduction = config.isProduction;

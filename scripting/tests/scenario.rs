@@ -1,6 +1,6 @@
 //! A scenario script: the templates it defines, and the nation it answers for each slot.
 
-use project_x_core::simulation::{
+use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
@@ -9,7 +9,7 @@ use project_x_core::simulation::{
     settlements::{SettlementLevels, SettlementStage},
     strength::Recovery,
 };
-use project_x_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
+use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
 const DEFAULT_SCENARIO: &str = include_str!("../../scripts/scenarios/default.rhai");
 const SCRIPT_NAME: &str = "under_test";
@@ -404,7 +404,7 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
     assert_eq!(
         scenario.settlement_levels(),
         SettlementLevels::default(),
-        "its settlements stay outposts, without limits"
+        "its settlements stay footholds, without limits"
     );
     assert_eq!(
         scenario.people_rules(),
@@ -670,39 +670,39 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_settlement_levels(#{
-                outpost: #{}, colony: #{ people: 1, turns: 1 }, town: #{ people: 2, turns: 1 }
+                foothold: #{}, colony: #{ people: 1, turns: 1 }, town: #{ people: 2, turns: 1 }
             })",
             "the table of settlement levels needs `city`",
         ),
         (
-            "scenario.define_settlement_levels(#{ outpost: #{}, village: #{} })",
-            "the table of settlement levels has no `village`; it takes outpost, colony, town, city",
+            "scenario.define_settlement_levels(#{ foothold: #{}, village: #{} })",
+            "the table of settlement levels has no `village`; it takes foothold, colony, town, city",
         ),
         (
-            "scenario.define_settlement_levels(#{ outpost: 1 })",
-            "the table of settlement levels's `outpost` must be a map, got 1",
+            "scenario.define_settlement_levels(#{ foothold: 1 })",
+            "the table of settlement levels's `foothold` must be a map, got 1",
         ),
         (
-            "scenario.define_settlement_levels(#{ outpost: #{ people: 100 } })",
-            "settlement level `outpost` has no `people`; it takes housing, districts, electricity",
+            "scenario.define_settlement_levels(#{ foothold: #{ people: 100 } })",
+            "settlement level `foothold` has no `people`; it takes housing, districts, electricity",
         ),
         (
-            "scenario.define_settlement_levels(#{ outpost: #{}, colony: #{ turns: 3 } })",
+            "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ turns: 3 } })",
             "settlement level `colony` needs `people`",
         ),
         (
-            "scenario.define_settlement_levels(#{ outpost: #{}, colony: #{ people: 10, turns: 0 } })",
+            "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ people: 10, turns: 0 } })",
             "settlement level `colony` takes no turns; reaching a level takes at least one",
         ),
         (
             "scenario.define_settlement_levels(#{
-                outpost: #{}, colony: #{ people: 10, turns: 1, cost: #{ electricity: 5 } }
+                foothold: #{}, colony: #{ people: 10, turns: 1, cost: #{ electricity: 5 } }
             })",
             "settlement level `colony`'s `cost` holds electricity, which is never stored",
         ),
         (
             "let levels = #{
-                outpost: #{}, colony: #{ people: 1, turns: 1 },
+                foothold: #{}, colony: #{ people: 1, turns: 1 },
                 town: #{ people: 2, turns: 1 }, city: #{ people: 3, turns: 1 }
              };
              scenario.define_settlement_levels(levels);

@@ -1,6 +1,6 @@
 [package]
-name = "project_x_scripting"
-description = "Project X: the scripts that define the game's content and play for its nations."
+name = "asterra_scripting"
+description = "Asterra: the scripts that define the game's content and play for its nations."
 version = "0.1.0"
 authors = ["pierreyoda <pierreyoda@users.noreply.github.com>"]
 edition = "2024"
@@ -11,7 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # internal:
-project_x_core = { path = "../core" }
+asterra_core = { path = "../core" }
 # external:
 rand = { version = "0.10.5", default-features = false }
 # - `no_time`: a script that can read the clock is a script that does not replay;

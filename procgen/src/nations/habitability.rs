@@ -1,6 +1,6 @@
 //! Where people would want to live: a score per land tile.
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use super::settings::NationsGeneratorSettings;
 use crate::{

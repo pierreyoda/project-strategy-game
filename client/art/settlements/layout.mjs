@@ -1,6 +1,6 @@
 // Source crops and placement in the approved 340 × 392 preview.
 export const sprites = [
-  ["Outpost", 33, 249, 289, 300, 0.565, 0.699],
+  ["Foothold", 33, 249, 289, 300, 0.565, 0.699],
   ["Colony", 369, 218, 370, 347, 0.708, 0.741],
   ["Town", 785, 201, 383, 384, 0.796, 0.79],
   ["City", 1207, 225, 436, 354, 0.891, 0.805],

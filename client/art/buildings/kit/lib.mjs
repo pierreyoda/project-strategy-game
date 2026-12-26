@@ -696,7 +696,7 @@ export class Draw {
     this.beacon(x, y - h - 10, o.r || 9, o.col);
     return [x, y - h];
   }
-  /** The outpost's pod, kept from level 1 in every building of the set. */
+  /** The foothold's pod, kept from level 1 in every building of the set. */
   cabin(a, b, o = {}) {
     const B = this.box(a, b, 88, 62, 50, { seams: 2 });
     this.winL(B, 20, 35, { t0: 0.14, t1: 0.66, n: 3 });

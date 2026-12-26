@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { fileURLToPath } from "node:url";
 process.chdir(fileURLToPath(new URL(".", import.meta.url)));
-const names = ["Outpost", "Colony", "Town", "City", "Capital"];
+const names = ["Foothold", "Colony", "Town", "City", "Capital"];
 const types = ["D · Relay", "E · Canopy", "F · Citadel"];
 function draw(v, s, mode = "full") {
   const d = new Draw(mode);
@@ -191,7 +191,7 @@ for (let [v, title] of types.entries()) {
 labels = labels
   .replaceAll('font-size="25"', 'font-size="21"')
   .replaceAll('x="152"', 'x="202"')
-  .replaceAll('font-size="18"></text>', 'font-size="18">Outpost</text>');
+  .replaceAll('font-size="18"></text>', 'font-size="18">Foothold</text>');
 layers.push({
   input: Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="1392" height="1065"><g font-family="Helvetica" font-weight="bold">${labels}</g></svg>`,

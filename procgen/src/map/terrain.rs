@@ -1,6 +1,6 @@
 //! Terrain classification of the tiles of a generated map.
 
-use project_x_core::hex_map::coordinates::{CubeCoordsScalar, OffsetCoords};
+use asterra_core::hex_map::coordinates::{CubeCoordsScalar, OffsetCoords};
 
 use super::settings::MapGeneratorSettings;
 
@@ -33,7 +33,7 @@ pub(crate) fn elevation_band_bounds(
     TERRAIN_GRADIENT_BOUNDS.map(|bound| (sea_level + bound).mul_add(scale, bias))
 }
 
-pub use project_x_core::hex_map::terrain::TerrainKind;
+pub use asterra_core::hex_map::terrain::TerrainKind;
 
 /// Classifies the tiles of a map generated with the given settings, from their elevation
 /// and their latitude.
@@ -83,7 +83,7 @@ impl TerrainClassifier {
 
 #[cfg(test)]
 mod tests {
-    use project_x_core::hex_map::coordinates::OffsetCoords;
+    use asterra_core::hex_map::coordinates::OffsetCoords;
 
     use super::{TerrainClassifier, TerrainKind};
     use crate::map::MapGeneratorSettings;

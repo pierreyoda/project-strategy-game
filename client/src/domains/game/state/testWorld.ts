@@ -82,9 +82,9 @@ const flagsOf = ({ deposit, district }: TestTile) =>
   (district ? TileFlags.District : 0) |
   (district === "under way" ? TileFlags.DistrictWorks : 0);
 
-/** An outpost, and the colony it can be raised to. */
-export const OUTPOST: SettlementLevelMeta = {
-  stage: SettlementStage.Outpost,
+/** A foothold, and the colony it can be raised to. */
+export const FOOTHOLD: SettlementLevelMeta = {
+  stage: SettlementStage.Foothold,
   people: 0,
   cost: {},
   turns: 1,
@@ -108,15 +108,15 @@ export const peopleOf = (overrides: Partial<PeopleMeta> = {}): PeopleMeta => ({
   change: 0,
   wants: [],
   starving: false,
-  housing: { level: OUTPOST.housing, districts: 0, buildings: 0 },
+  housing: { level: FOOTHOLD.housing, districts: 0, buildings: 0 },
   meals: {},
   changes: {},
   ...overrides,
 });
 
-/** What an outpost with nothing around it and nobody in it holds, unless told otherwise. */
+/** What a foothold with nothing around it and nobody in it holds, unless told otherwise. */
 export const holdingsOf = (overrides: Partial<SettlementHoldings> = {}): SettlementHoldings => ({
-  level: OUTPOST,
+  level: FOOTHOLD,
   nextLevel: COLONY,
   turnsLeft: 0,
   turnsTotal: 0,

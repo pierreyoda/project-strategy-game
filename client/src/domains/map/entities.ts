@@ -82,7 +82,7 @@ export type CompanyState = "active" | "suppressed" | "lost";
 
 /** How far a settlement has grown, mirroring `SettlementStage` in the `core` crate. */
 export const SettlementStage = {
-  Outpost: 0,
+  Foothold: 0,
   Colony: 1,
   Town: 2,
   City: 3,
@@ -91,7 +91,7 @@ export const SettlementStage = {
 export type SettlementStage = (typeof SettlementStage)[keyof typeof SettlementStage];
 
 export const SETTLEMENT_STAGE_NAMES: Record<SettlementStage, string> = {
-  [SettlementStage.Outpost]: "Outpost",
+  [SettlementStage.Foothold]: "Foothold",
   [SettlementStage.Colony]: "Colony",
   [SettlementStage.Town]: "Town",
   [SettlementStage.City]: "City",
@@ -105,7 +105,7 @@ const settlementSprite = (stage: string): EntitySprite => ({
 });
 
 export const SETTLEMENT_SPRITES: Record<SettlementStage, EntitySprite> = {
-  [SettlementStage.Outpost]: settlementSprite("outpost"),
+  [SettlementStage.Foothold]: settlementSprite("foothold"),
   [SettlementStage.Colony]: settlementSprite("colony"),
   [SettlementStage.Town]: settlementSprite("town"),
   [SettlementStage.City]: settlementSprite("city"),
@@ -114,7 +114,7 @@ export const SETTLEMENT_SPRITES: Record<SettlementStage, EntitySprite> = {
 
 /** Tracking the footprints the sprites themselves grow through, from a corner of the hex to most of it. */
 export const SETTLEMENT_TOKENS: Record<SettlementStage, EntityToken> = {
-  [SettlementStage.Outpost]: { side: 0.4 },
+  [SettlementStage.Foothold]: { side: 0.4 },
   [SettlementStage.Colony]: { side: 0.55 },
   [SettlementStage.Town]: { side: 0.7 },
   [SettlementStage.City]: { side: 0.85 },

@@ -1,6 +1,6 @@
 //! The continents and islands of a planet.
 
-use project_x_core::game::state::TileIndex;
+use asterra_core::game::state::TileIndex;
 
 use super::surface::PlanetSurface;
 

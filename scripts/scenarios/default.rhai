@@ -165,14 +165,14 @@ scenario.define_building_template(#{
     ]
 });
 
-// The levels of a settlement. It is founded an outpost, and raised when its nation orders it: that
+// The levels of a settlement. It is founded a foothold, and raised when its nation orders it: that
 // takes `people` living there, then `cost` at once and `turns` of works. A level is never lost,
 // whatever becomes of its people. At each, it houses `housing` people itself, takes `districts` at
 // most, and draws `electricity` every turn: it is served before any building but the plants, and
 // cannot be switched off - one left in the dark does no works.
 // TODO: placeholder figures, to tune with the economy.
 scenario.define_settlement_levels(#{
-    outpost: #{ housing: 1500, districts: 2, electricity: 1 },
+    foothold: #{ housing: 1500, districts: 2, electricity: 1 },
     colony: #{ people: 1000, cost: #{ credits: 300, metals: 150 }, turns: 4,
                housing: 3000, districts: 4, electricity: 2 },
     town: #{ people: 5000, cost: #{ credits: 800, metals: 400 }, turns: 6,
@@ -186,7 +186,7 @@ scenario.define_settlement_levels(#{
 // fed, lit and have room grows by `growth` percent - on what the turn makes of food and water beyond
 // its use, never on the stock. One that cannot feed or house them all loses `leaving` percent. Either
 // way `fewest` at least come or go. A district houses `district_housing` once laid out, on top of
-// what its settlement's level and its buildings do; and `founders` settle a new outpost.
+// what its settlement's level and its buildings do; and `founders` settle a new foothold.
 // TODO: placeholder figures, to tune with the economy.
 scenario.define_population(#{
     per_food: 1000, per_water: 2000, per_credit: 400,
@@ -197,7 +197,7 @@ scenario.define_population(#{
 // What a settlement's next district costs and takes. A district is a building slot it lays out on
 // its land next to it, and any building but an extractor stands on one. `settlement` is
 // #{ districts, stage, capital, population }: the districts it has, those being laid out included;
-// `stage`, the level it was raised to, "outpost" to "city"; `capital`, whether its nation rules from
+// `stage`, the level it was raised to, "foothold" to "city"; `capital`, whether its nation rules from
 // it. Returns #{ cost, turns } - or `throw` why it cannot have one, the reason its order is refused
 // with. It is not asked about a settlement with all the districts its level takes.
 // TODO: placeholder figures, to tune with the economy.

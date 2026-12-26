@@ -1,6 +1,6 @@
 [package]
-name = "project_x_core"
-description = "Project X: the foundation for the whole game."
+name = "asterra_core"
+description = "Asterra: the foundation for the whole game."
 version = "0.0.1"
 authors = ["pierreyoda <pierreyoda@users.noreply.github.com>"]
 edition = "2024"

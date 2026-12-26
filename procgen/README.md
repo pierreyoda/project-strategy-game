@@ -1,3 +1,3 @@
-# Project X: `procedural` core Rust crate
+# Asterra: `procedural` core Rust crate
 
-Procedural Generation crate for the Project X game.
+Procedural Generation crate for the Asterra game.
