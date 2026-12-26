@@ -7,7 +7,8 @@ Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
 Seeded brush strokes → ground:build → 7 repeating ground textures
 Terrain art sheets → features:build → 27 transparent overlays
 Building and unit generators → SVG → rsvg-convert → 74 base and mark frames
-Deposit generator            → SVG → rsvg-convert → 36 deposits and chips
+Deposit sheets → art/deposits/build.mjs → 12 deposits
+Resource lens generator → SVG → rsvg-convert → 24 chips
 Settlement PNGs                                  → 10 base and mark frames
 
 All raw-assets/ PNGs → AssetPack → public/assets/manifest.json + images and atlas JSON
@@ -41,6 +42,8 @@ node art/terrain/preview.mjs
 The [three source sheets](art/terrain/) each hold nine images in reading order. Keep [terrainArt.ts](src/domains/map/terrainArt.ts) and the scales in the feature builder aligned with those cells. [tileset.ts](src/domains/map/tileset.ts) assigns the resulting names to terrain types. The feature builder prunes obsolete PNGs from its generated bundle. The purchased masters in `raw-assets/tiles/` remain independent.
 
 ### Updating sprites
+
+Run `node art/deposits/build.mjs` to rebuild the map deposits. The SVG generator below is only needed for resource lens chips.
 
 For settlements, run `node art/settlements/build.mjs` from `client/`. The builder and [preview](art/settlements/ivory.mjs) share [layout.mjs](art/settlements/layout.mjs) for crops, scale and vertical placement. The builder converts coral paint into a white alpha mask before resizing to the 1110×1280 frame. For the Mine, Solar Power Plant, Water Pump, Oil Well, Oil-fired Plant, Uranium Mine, Fission Reactor, Workshop, Recycling Plant, Farm and Habitat, run `node art/buildings/industry/build.mjs`. Skip their old SVGs when rasterizing other buildings.
 

@@ -1,5 +1,6 @@
 /**
- * Generates the deposit art: water, oil, metals and uranium as they lie on the ground of a tile, at
+ * Generates the resource lens chips and the original SVG studies. Use build.mjs for map sprites.
+ * The studies show water, oil, metals and uranium as they lie on the ground of a tile, at
  * the three levels of richness the simulation reads a deposit at (`resources::DEPOSIT_LEVELS`), in
  * the terrain tiles' own manner - organic outlines, light from the upper left, no keyline. Designed
  * on the "Resources" artboard of the UI-kit design canvas.
@@ -13,7 +14,6 @@
  *
  * Usage, from `client/`:
  *   node art/deposits/deposits.mjs art/deposits/svg
- *   for f in art/deposits/svg/[!c]*.svg; do rsvg-convert -w 1110 -h 1280 "$f" -o "raw-assets/deposits{m}{tps}/$(basename "${f%.svg}").png"; done
  *   for f in art/deposits/svg/chip_*.svg; do rsvg-convert -w 512 -h 224 "$f" -o "raw-assets/deposits{m}{tps}/$(basename "${f%.svg}").png"; done
  */
 import { mkdirSync, writeFileSync } from "node:fs";
