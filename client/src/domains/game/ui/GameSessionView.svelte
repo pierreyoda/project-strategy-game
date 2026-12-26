@@ -28,7 +28,7 @@
   import LensPanel from "./LensPanel.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
-  import { RING_SIZE } from "./settlement/ringSize";
+  import { ringSizeOf } from "./settlement/ringSize";
   import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
@@ -165,7 +165,8 @@
   // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
   const seat = $derived(settlement?.tile ?? null);
   const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
-  const wanted = $derived(seat === null ? null : { tile: seat, ...RING_SIZE });
+  const rings = $derived(settlement?.rings ?? 1);
+  const wanted = $derived(seat === null ? null : { tile: seat, ...ringSizeOf(rings) });
   let picture = $state.raw<HTMLCanvasElement | null>(null);
 
   const switchBuilding = (tile: TileView | null, on: boolean) => {

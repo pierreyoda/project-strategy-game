@@ -5,7 +5,7 @@
 
   import { YOU } from "../tile/tileSamples";
   import SettlementDock from "./SettlementDock.svelte";
-  import { LANDFALL, RING } from "./settlementSamples";
+  import { LANDFALL, RING, TOWN } from "./settlementSamples";
 
   const { Story } = defineMeta({
     title: "Game/Settlement dock",
@@ -44,6 +44,9 @@
 
 <!-- The choices are longer than the dock: they scroll, under its header. -->
 <Story name="A free district" args={{ inHand: RING[2] }} template={docked} />
+
+<!-- The tiles next to it all taken, its districts go on to those around them, on nobody's land as well. -->
+<Story name="Its second ring open" args={{ settlement: TOWN, inHand: TOWN.ring[7] }} template={docked} />
 
 <Story
   name="Without electricity"

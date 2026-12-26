@@ -235,13 +235,9 @@
         {:else if slot.state === "free"}
           One building fits here: pick it above.
         {:else}
-          {slot.state === "land" ? "A district fits here, or an" : "An"}
-          <ConceptTerm id="outpost" text="outpost" {chain} />{slot.state === "land" ? "" : " fits here"}: pick it above.
+          An <ConceptTerm id="outpost" text="outpost" {chain} /> fits here: pick it above.
         {/if}
       </p>
-      {#if slot.state === "open" && slot.note}
-        <p class="m-0 max-w-80 text-xs leading-4 text-fg-subtle">{slot.note}</p>
-      {/if}
     </div>
   {:else}
     <span

@@ -1,6 +1,7 @@
 import { SettlementStage } from "../../../map/entities";
 import { TerrainKind } from "../../../map/terrain";
 import { BuildingState } from "../../session/protocol";
+import { ringTilesOf } from "../../state/rings";
 import type { RingTile, SettlementView } from "../../state/settlement";
 import { GROWING } from "./peopleSamples";
 import { type SlotFigures, type TileDetails, type TileView, slotOf } from "../../state/tileDetails";
@@ -17,6 +18,8 @@ export const viewOf = (details: TileDetails, figures: SlotFigures = {}): TileVie
 
 const NEXT_DISTRICT = {
   settlement: 0,
+  sites: [],
+  rings: 1,
   terms: { cost: DISTRICT_TERMS.cost, turns: DISTRICT_TERMS.turns },
   refusal: null,
   housing: DISTRICT_TERMS.housing,
@@ -40,6 +43,9 @@ export const DISTRICT: TileDetails = {
 };
 /** The nation's own land next to the settlement, with room for a district. */
 export const LAND: TileDetails = { ...PLOT, districtOffer: NEXT_DISTRICT };
+
+/** Where the tiles of both rings are from the settlement's. */
+const PLACES = ringTilesOf({ columns: 40, rows: 20 }, 416, 2);
 
 const around: [number, number, TileDetails, SlotFigures?][] = [
   [17, 9, HILLS, FIGURES],
@@ -81,10 +87,10 @@ const around: [number, number, TileDetails, SlotFigures?][] = [
 
 /** The capital and its six tiles: a mine, a solar plant, a workshop going up, a free district, land and water. */
 export const RING: RingTile[] = [
-  { ...viewOf({ ...SEAT, index: 0 }, HOLDING), edge: null },
-  ...around.map(([col, row, details, figures], edge) => ({
-    ...viewOf({ ...details, coords: { col, row }, index: edge + 1 }, figures),
-    edge,
+  { ...viewOf({ ...SEAT, index: 0 }, HOLDING), at: PLACES[0].at },
+  ...around.map(([col, row, details, figures], index) => ({
+    ...viewOf({ ...details, coords: { col, row }, index: index + 1 }, figures),
+    at: PLACES[index + 1].at,
   })),
 ];
 
@@ -94,8 +100,9 @@ export const LANDFALL: SettlementView = {
   name: "Landfall",
   stage: SettlementStage.Capital,
   tile: 0,
+  rings: 1,
   ring: RING,
-  districts: { total: 3, free: 1, underWay: 0, most: 4 },
+  districts: { total: 3, free: 1, underWay: 0, most: 4, moreAt: 2500 },
   dark: false,
   balance: {
     resources: ["credits", "water", "food", "electricity", "metals"],
@@ -120,4 +127,43 @@ export const LANDFALL: SettlementView = {
     ],
     total: { credits: 4, water: -2, food: -4, electricity: -1, metals: 8 },
   },
+};
+
+const built = (id: number, type: string, name: string, level: number): TileDetails => ({
+  ...DISTRICT,
+  building: building(type, name, level, { id }),
+});
+/** Nobody's land, which a district would claim. */
+const FURTHER: TileDetails = { ...LAND, owner: null, ground: null };
+
+/** A town whose first ring is full, the lake aside: its districts go on to the second. */
+export const TOWN: SettlementView = {
+  ...LANDFALL,
+  stage: SettlementStage.Town,
+  rings: 2,
+  ring: [
+    [{ ...SEAT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } }, HOLDING],
+    [HILLS, FIGURES],
+    [built(3, "farm", "Farm", 2), FIGURES],
+    [{ ...PLOT, terrain: TerrainKind.ShallowWater, terrainName: "Shallow water", ground: null }],
+    [built(4, "habitat", "Habitat", 1), FIGURES],
+    [built(5, "workshop", "Workshop", 3), FIGURES],
+    [built(1, "solar_plant", "Solar power plant", 1), FIGURES],
+    [FURTHER, { district: DISTRICT_TERMS }],
+    [DISTRICT, { options: DISTRICT_OPTIONS }],
+    [{ ...DISTRICT, district: { works: { turnsLeft: 2, turnsTotal: 4 } } }, { endsTurn: 43 }],
+    [{ ...PLOT, terrain: TerrainKind.ShallowWater, terrainName: "Shallow water", owner: null, ground: null }],
+    [{ ...PLOT, terrain: TerrainKind.DeepWater, terrainName: "Deep water", owner: null, ground: null }],
+    [FURTHER, { district: DISTRICT_TERMS }],
+    [FURTHER, { district: DISTRICT_TERMS }],
+    [built(6, "recycling_plant", "Recycling plant", 2), { ...FIGURES, short: true }],
+    [{ ...FURTHER, terrain: TerrainKind.Hills, terrainName: "Hills" }, { district: DISTRICT_TERMS }],
+    [FURTHER, { district: DISTRICT_TERMS }],
+    [{ ...FURTHER, terrain: null, terrainName: "Unexplored", districtOffer: null }],
+    [FURTHER, { district: DISTRICT_TERMS }],
+  ].map(([details, figures], index) => ({
+    ...viewOf({ ...(details as TileDetails), index }, figures as SlotFigures | undefined),
+    at: PLACES[index].at,
+  })),
+  districts: { total: 8, free: 1, underWay: 1, most: 9, moreAt: 17000 },
 };

@@ -1,4 +1,4 @@
-import type { Need, PeopleMeta } from "../../session/protocol";
+import type { DistrictCap, Need, PeopleMeta } from "../../session/protocol";
 import type { SettlementView } from "../../state/settlement";
 import type { TileView } from "../../state/tileDetails";
 import { RESOURCE_NAMES } from "../../resources";
@@ -35,11 +35,14 @@ export const tileLabel = ({ details, slot, figures }: Pick<TileView, "details" |
 export const depositName = ({ deposit }: TileView["details"]): string =>
   deposit ? `${RESOURCE_NAMES[deposit.resource]} deposit` : "Deposit";
 
+/** The most districts a level takes: "4 to 6", from what it takes at once to what its people bring. */
+export const capText = ({ from, to }: DistrictCap): string => (from === to ? String(to) : `${from} to ${to}`);
+
 /**
- * How many districts a settlement has, out of how many its level lets it have when that is what stops it, and
+ * How many districts a settlement has, out of how many it can have unless its land runs out before that, and
  * how many of them wait for something: "3 of 4 · 1 free".
  */
-export const districtsText = ({ total, free, underWay, most }: SettlementView["districts"]): string =>
+export const districtsText = ({ total, free, underWay, most }: Omit<SettlementView["districts"], "moreAt">): string =>
   [
     most !== null ? `${total} of ${most}` : total === 0 ? "None" : String(total),
     free > 0 && `${free} free`,

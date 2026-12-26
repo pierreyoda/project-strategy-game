@@ -2,7 +2,7 @@
 //!
 //! An outpost is a building like the others - levels, works, upkeep, electricity, the off switch -
 //! that belongs to no settlement and lives off its nation's supply instead: out of it, it stops
-//! working and its works wait. It holds the tile it stands on for its nation, and one that opens the
+//! working and its works wait. It keeps clear of the two rings any settlement grows its districts on. It holds the tile it stands on for its nation, and one that opens the
 //! land also holds the free tiles next to it, for extractors to stand on.
 //!
 //! What supply reaches is worked out once a turn (see `logistics`), so what is cut off is known
@@ -17,6 +17,7 @@ use crate::{
 
 use super::{
     buildings::Building,
+    districts::DISTRICT_REACH,
     economy::ConstructionCosts,
     fog::TileVisibility,
     ids::{BuildingId, NationId},
@@ -302,8 +303,11 @@ pub fn site_refusal(world: &World, nation: NationId, tile: CubeCoords) -> Option
     if artificial.settlement().is_some() || !artificial.buildings().is_empty() {
         return Some("the tile is already built on");
     }
-    if artificial.district().is_some() {
-        return Some("a district is laid out on the tile");
+    let settled = world.settlements().iter().any(|(_, settlement)| {
+        world.shape().distance(settlement.position(), tile) <= DISTRICT_REACH
+    });
+    if settled {
+        return Some("a settlement is less than three tiles away");
     }
     let holds = natural
         .deposits()
@@ -348,7 +352,6 @@ mod tests {
         },
         simulation::{
             buildings::{Building, BuildingLevel, BuildingTemplate},
-            districts::District,
             economy::{self, ConstructionCosts},
             fog::TileVisibility,
             ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
@@ -656,14 +659,10 @@ mod tests {
                 (5, 3) => TerrainKind::ShallowWater,
                 _ => TerrainKind::Flat,
             },
-            &[(4, 2)],
+            &[(6, 3)],
         );
         let (first, second) = (field.first, field.second);
         field.set_up(|world| {
-            let settlement = world.world().settlements().ids().next().unwrap();
-            let district = world.tile_mut(at(2, 4)).unwrap().artificial_mut();
-            district.set_owner(Some(first));
-            district.set_district(Some(District::laid_out(settlement)));
             let land = world.tile_mut(at(5, 6)).unwrap().artificial_mut();
             land.set_owner(Some(second));
         });
@@ -684,12 +683,15 @@ mod tests {
             field.order(POST, 3, 4),
             refused("the tile is already built on")
         );
+        for (col, row) in [(4, 4), (5, 4), (2, 6), (1, 4)] {
+            assert_eq!(
+                field.order(POST, col, row),
+                refused("a settlement is less than three tiles away"),
+                "({col}, {row}), which its districts may come to"
+            );
+        }
         assert_eq!(
-            field.order(POST, 2, 4),
-            refused("a district is laid out on the tile")
-        );
-        assert_eq!(
-            field.order(NODE, 4, 2),
+            field.order(NODE, 6, 3),
             refused("a deposit lies under the tile")
         );
         assert_eq!(
@@ -731,6 +733,21 @@ mod tests {
             field.order(POST, 5, 2),
             refused("a rival's unit is too close")
         );
+
+        // a rival's settlement keeps its two rings to itself too, the second being nobody's land yet
+        let scout = field.scout;
+        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(21, 4)));
+        field.play_turn();
+        assert_eq!(field.owner(24, 4), None);
+        assert_eq!(
+            field.order(POST, 24, 4),
+            refused("a settlement is less than three tiles away")
+        );
+        assert_eq!(
+            field.order(POST, 23, 4),
+            refused("the tile is out of supply"),
+            "and no more than that"
+        );
     }
 
     #[test]
@@ -750,13 +767,13 @@ mod tests {
         let mut field = Field::new();
         for (built, col) in (0u16..5).zip(1..) {
             let before = field.held(Resource::Credits);
-            field.order(POST, col, 2).expect("room for five");
+            field.order(POST, col, 1).expect("room for five");
             assert_eq!(before - field.held(Resource::Credits), 100 + 50 * built);
         }
         assert_eq!(owned_by(field.world(), field.first), 5);
         assert_eq!(owned_by(field.world(), field.second), 0);
         assert_eq!(
-            field.order(POST, 6, 2),
+            field.order(POST, 6, 1),
             Err(CommandRejection::OutpostRefused(
                 "five are plenty".to_string()
             ))
@@ -1128,7 +1145,7 @@ mod tests {
     #[test]
     fn test_a_unit_stops_next_to_a_rivals_fort_and_not_next_to_its_own() {
         let mut field = Field::new();
-        field.build(FORT, 5, 4);
+        field.build(FORT, 6, 4);
         field
             .walk(&[(4, 4), (5, 4), (6, 4), (7, 4)])
             .expect("its own fort");

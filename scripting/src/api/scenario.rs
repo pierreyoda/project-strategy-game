@@ -16,7 +16,7 @@ use asterra_core::simulation::{
     outposts::OutpostLevel,
     people::rules::PeopleRules,
     resources::Resource,
-    settlements::{SettlementLevel, SettlementLevels, SettlementStage},
+    settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
 
@@ -330,9 +330,7 @@ fn read_settlement_level(
     let open = SettlementLevel::default();
     let mut level = SettlementLevel {
         housing: fields.optional_number("housing")?.unwrap_or(open.housing),
-        districts: fields
-            .optional_number("districts")?
-            .unwrap_or(open.districts),
+        districts: read_district_cap(&what, &fields)?.unwrap_or(open.districts),
         power_demand: fields
             .optional_number("electricity")?
             .unwrap_or(open.power_demand),
@@ -345,6 +343,32 @@ fn read_settlement_level(
         level.turns = read_turns(&what, &fields)?;
     }
     Ok(level)
+}
+
+/// The most districts a level takes: as many whoever lives there, `districts: 4`, or more of them as
+/// people come, `districts: #{ from: 4, to: 6, per: 1500 }`.
+fn read_district_cap(what: &str, fields: &Fields<'_>) -> ScriptResult<Option<DistrictCap>> {
+    let growing = fields
+        .value("districts")
+        .is_some_and(|value| value.is_map());
+    if !growing {
+        return Ok(fields.optional_number("districts")?.map(DistrictCap::flat));
+    }
+    let what = format!("{what}'s `districts`");
+    let cap = fields.map("districts")?;
+    let fields = Fields::new(&what, &cap, &["from", "to", "per"])?;
+    let cap = DistrictCap {
+        from: fields.number("from")?,
+        to: fields.number("to")?,
+        per: fields.number("per")?,
+    };
+    if cap.to < cap.from {
+        return Err(format!("{what} go from {} down to {}", cap.from, cap.to).into());
+    }
+    if cap.per == 0 {
+        return Err(format!("{what} take no people each; write how many `per` district").into());
+    }
+    Ok(Some(cap))
 }
 
 /// The figures people live by. One left out is zero: people who eat nothing, pay nothing, and

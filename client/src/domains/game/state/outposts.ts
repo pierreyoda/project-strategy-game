@@ -7,6 +7,7 @@ import {
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
+import { DISTRICT_REACH, ringTilesOf } from "./rings";
 import { type UnitView, type WorldState, neighborsOf } from "./worldState";
 
 /** What the viewer has out of its settlements, `null` before a game and for a viewer that is not a nation. */
@@ -54,6 +55,10 @@ export const outpostSiteOf = (world: WorldState, index: number): OutpostSite | n
 const refusalOf = (world: WorldState, index: number): string | null => {
   if (world.visibility[index] !== TileVisibility.Visible) {
     return "it is out of sight";
+  }
+  const around = new Set(ringTilesOf(world, index, DISTRICT_REACH).map(({ tile }) => tile));
+  if ([...world.settlements.values()].some(({ tile }) => around.has(tile))) {
+    return "a settlement is less than three tiles away";
   }
   if ([...world.deposits.values()].some(({ tile, level }) => tile === index && level > 0)) {
     return "a deposit lies under it, which an extraction node next to it would open to an extractor";

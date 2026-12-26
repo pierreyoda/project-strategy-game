@@ -136,7 +136,7 @@ export const FOOTHOLD: SettlementLevelMeta = {
   cost: {},
   turns: 1,
   housing: 1500,
-  districts: 2,
+  districts: { from: 1, to: 2, per: 500 },
   electricity: 1,
 };
 export const COLONY: SettlementLevelMeta = {
@@ -145,7 +145,7 @@ export const COLONY: SettlementLevelMeta = {
   cost: { credits: 300 },
   turns: 4,
   housing: 3000,
-  districts: 4,
+  districts: { from: 4, to: 6, per: 1500 },
   electricity: 3,
 };
 
@@ -169,8 +169,25 @@ export const holdingsOf = (overrides: Partial<SettlementHoldings> = {}): Settlem
   turnsTotal: 0,
   people: peopleOf(),
   districts: [],
+  mostDistricts: 1,
+  moreDistrictsAt: 500,
   own: { electricity: -1 },
   buildings: [],
+  ...overrides,
+});
+
+/** What a settlement's next district asks on the tiles given, next to it unless told otherwise. */
+export const offerOf = (
+  settlement: number,
+  sites: number[],
+  overrides: Partial<DistrictOffer> = {},
+): DistrictOffer => ({
+  settlement,
+  sites,
+  rings: 1,
+  terms: { cost: { credits: 100 }, turns: 2 },
+  refusal: null,
+  housing: 500,
   ...overrides,
 });
 

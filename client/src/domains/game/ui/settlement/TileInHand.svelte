@@ -164,17 +164,13 @@
 {#snippet offers(choices: readonly Choice[])}
   <ul class="m-0 flex list-none flex-col p-0">
     {#each choices as choice (choiceKey(choice))}
-      <li
-        class="flex items-center gap-2.5 border-t border-line py-2 first:border-t-0 first:pt-0"
-        {@attach previewsSupply(choice.outpost?.supply, onPreview)}
-      >
+      <li class="flex items-center gap-2.5 border-t border-line py-2 first:border-t-0 first:pt-0">
         <BuildingThumb sprite={choice.sprite} {tint} size={48} />
         <div class="flex min-w-0 grow flex-col">
           <div class="flex flex-wrap items-center gap-x-2">
             {@render title(choice.name)}
             {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
           </div>
-          {#if choice.outpost}<span class="text-xs text-fg-muted">{outpostText(choice.outpost)}</span>{/if}
           {#if choice.order === "district"}
             <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted">
               Room for any building <PeopleCount count={choice.housing} prefix="houses" />
@@ -204,7 +200,7 @@
   </ul>
 {/snippet}
 
-<!-- The tile in hand, under the settlement's seven: what it is, what it comes to, and the orders it takes. -->
+<!-- The tile in hand, under those of the settlement: what it is, what it comes to, and the orders it takes. -->
 <section class="flex flex-col gap-3.5 text-sm" aria-label="Tile {details.coords.col}, {details.coords.row}">
   {#if slot.state === "built"}
     {@const { building } = slot}
@@ -331,7 +327,9 @@
   {:else if slot.state === "land"}
     {@render head(details.terrainName, `No district yet · ${at}`, { sprite: null, icon: "district" })}
     {@render note(
-      "A district is a building slot. Once laid out, it takes any building that needs no deposit. Each one costs more than the last.",
+      `A district is a building slot. Once laid out, it takes any building that needs no deposit. Each one costs more than the last.${
+        details.owner ? "" : " This one claims the tile, which is nobody's land yet."
+      }`,
     )}
     {#if figures.district}
       {#if figures.district.housing > 0}
@@ -349,14 +347,6 @@
         onclick={onDistrict}
       />
     {/if}
-    {#if figures.outposts}
-      <h3 class="m-0 font-display text-2xs font-semibold tracking-wider text-fg-subtle uppercase">Or an outpost</h3>
-      {@render offers(choicesOf({ outposts: figures.outposts }))}
-    {/if}
-  {:else if slot.state === "open"}
-    {@render head(details.terrainName, `Room for an outpost · ${at}`, { sprite: null, icon: "map" })}
-    {#if slot.note}{@render note(slot.note)}{/if}
-    {@render offers(choicesOf(figures))}
   {:else if slot.state === "free"}
     <header class="flex items-baseline justify-between gap-3">
       {@render title(details.district ? "Free district" : depositName(details))}
@@ -420,7 +410,7 @@
       slot.building ?? undefined,
     )}
     {@render deposit()}
-  {:else}
+  {:else if slot.state === "none"}
     {@const owned = ownershipText(details, viewer)}
     {@render head(details.terrainName, owned ? `${owned} · ${at}` : `Tile ${place}`, {
       sprite: null,

@@ -189,6 +189,12 @@ struct OwnSettlement {
     /// What becomes of its people next turn: the figures its player is shown.
     outlook: Option<Outlook>,
     districts: Vec<OwnDistrict>,
+    /// The most it can have, with its level and its people, and the people it takes for one more:
+    /// `None` when that takes its next level.
+    most_districts: u8,
+    more_districts_at: Option<u32>,
+    /// Where its next one could go, whatever its terms.
+    district_sites: Vec<CubeCoords>,
     /// What its next district costs and takes; `None` when it cannot have one.
     district_terms: Option<DistrictTerms>,
 }
@@ -243,30 +249,38 @@ impl ScriptView {
         // the engine runs one script at a time
         let settlements = view
             .own_settlements()
-            .map(|(id, settlement)| OwnSettlement {
-                id,
-                tile: settlement.position(),
-                name: settlement.name().into(),
-                stage: settlement.stage(),
-                level: levels.of(settlement.stage()).clone(),
-                next_level: levels
-                    .after(settlement.stage())
-                    .map(|(stage, level)| (stage, level.clone())),
-                works: settlement
-                    .works()
-                    .map(|works| (works.turns_left(), works.turns_total())),
-                outlook: outlooks.remove(&id),
-                districts: view
-                    .districts_of(id)
-                    .into_iter()
-                    .map(|(tile, district)| OwnDistrict {
-                        tile,
-                        works: district
-                            .works()
-                            .map(|works| (works.turns_left(), works.turns_total())),
-                    })
-                    .collect(),
-                district_terms: view.district_terms(id).and_then(Result::ok),
+            .map(|(id, settlement)| {
+                let level = levels.of(settlement.stage());
+                let outlook = outlooks.remove(&id);
+                let people = outlook.as_ref().map_or(0, |outlook| outlook.people);
+                OwnSettlement {
+                    id,
+                    tile: settlement.position(),
+                    name: settlement.name().into(),
+                    stage: settlement.stage(),
+                    level: level.clone(),
+                    next_level: levels
+                        .after(settlement.stage())
+                        .map(|(stage, level)| (stage, level.clone())),
+                    works: settlement
+                        .works()
+                        .map(|works| (works.turns_left(), works.turns_total())),
+                    outlook,
+                    districts: view
+                        .districts_of(id)
+                        .into_iter()
+                        .map(|(tile, district)| OwnDistrict {
+                            tile,
+                            works: district
+                                .works()
+                                .map(|works| (works.turns_left(), works.turns_total())),
+                        })
+                        .collect(),
+                    most_districts: level.districts_with(people),
+                    more_districts_at: level.people_for_more_districts(people),
+                    district_sites: view.district_sites(id),
+                    district_terms: view.district_terms(id).and_then(Result::ok),
+                }
             })
             .collect();
         let foreign_units = view
@@ -823,6 +837,17 @@ impl OwnSettlement {
             })
             .collect();
         settlement.insert("districts".into(), Dynamic::from_array(districts));
+        settlement.insert(
+            "most_districts".into(),
+            INT::from(self.most_districts).into(),
+        );
+        settlement.insert(
+            "more_districts_at".into(),
+            self.more_districts_at
+                .map_or(Dynamic::UNIT, |people| INT::from(people).into()),
+        );
+        let sites: Array = self.district_sites.iter().copied().map(tile).collect();
+        settlement.insert("district_sites".into(), Dynamic::from_array(sites));
         let terms = self.district_terms.as_ref().map_or(Dynamic::UNIT, |terms| {
             let mut figures = Map::new();
             figures.insert("cost".into(), amounts(&terms.cost));
@@ -834,11 +859,16 @@ impl OwnSettlement {
     }
 }
 
-/// What a settlement has at a level: `#{housing: 3000, districts: 4, electricity: 2}`.
+/// What a settlement has at a level: `#{housing: 3000, districts: #{from: 4, to: 6, per: 1500},
+/// electricity: 2}`, its districts as a scenario writes them.
 fn level_figures(level: &SettlementLevel) -> Map {
     let mut figures = Map::new();
     figures.insert("housing".into(), INT::from(level.housing).into());
-    figures.insert("districts".into(), INT::from(level.districts).into());
+    let mut districts = Map::new();
+    districts.insert("from".into(), INT::from(level.districts.from).into());
+    districts.insert("to".into(), INT::from(level.districts.to).into());
+    districts.insert("per".into(), INT::from(level.districts.per).into());
+    figures.insert("districts".into(), Dynamic::from_map(districts));
     figures.insert("electricity".into(), INT::from(level.power_demand).into());
     figures
 }

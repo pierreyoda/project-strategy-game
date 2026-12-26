@@ -259,6 +259,10 @@ export type GridMeta = {
  */
 export type DistrictOffer = {
   settlement: number;
+  /** The tiles it could go on, by row-major index, whatever its terms. */
+  sites: number[];
+  /** How many rings around the settlement it goes on: 2 once the first has no room left. */
+  rings: number;
   terms: { cost: ResourceAmounts; turns: number } | null;
   refusal: string | null;
   /** The people the district would house. */
@@ -291,11 +295,21 @@ export type SettlementHoldings = {
   people: PeopleMeta;
   /** Its districts by row-major tile index, those being laid out included: their turns are zero once done. */
   districts: { tile: number; turnsLeft: number; turnsTotal: number }[];
+  /** The most districts it can have, with its level and its people. */
+  mostDistricts: number;
+  /** The people it takes for one more: `null` when that takes its next level. */
+  moreDistrictsAt: number | null;
   /** What it takes itself, its people and its buildings aside. */
   own: ResourceChanges;
   /** Its buildings, those still being built included. */
   buildings: BuildingShare[];
 };
+
+/**
+ * The most districts a level takes, like `DistrictCapWire` in the `wasm_bridge` crate: `from`, and one more for
+ * every `per` people beyond those the level takes, up to `to`.
+ */
+export type DistrictCap = { from: number; to: number; per: number };
 
 /** A level of a settlement's, like `SettlementLevelWire` in the `wasm_bridge` crate: the scenario's figures. */
 export type SettlementLevelMeta = {
@@ -306,8 +320,8 @@ export type SettlementLevelMeta = {
   turns: number;
   /** The people the settlement houses itself, its districts and buildings aside. */
   housing: number;
-  /** The most districts it can have. */
-  districts: number;
+  /** The most districts it can have, by its people. */
+  districts: DistrictCap;
   /** What it draws each turn. */
   electricity: number;
 };

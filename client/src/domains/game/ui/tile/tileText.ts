@@ -4,13 +4,11 @@ import type { TileDeposit, TileDetails } from "../../state/tileDetails";
 /** A colour of the nation table, as CSS takes it. */
 export const cssColor = (color: number): string => `#${color.toString(16).padStart(6, "0")}`;
 
+const GROUND_TEXTS = { seat: "at", district: "district of", land: "next to", near: "two tiles from" } as const;
+
 /** Which settlement of the viewer's a tile of its own goes with: " · next to Landfall". */
-const groundText = ({ ground, settlement }: TileDetails): string => {
-  if (!ground || settlement) {
-    return "";
-  }
-  return ground.as === "district" ? ` · district of ${ground.name}` : ` · next to ${ground.name}`;
-};
+const groundText = ({ ground, settlement }: TileDetails): string =>
+  ground && !settlement ? ` · ${GROUND_TEXTS[ground.as]} ${ground.name}` : "";
 
 /** Whose the tile is, from the viewer's side: theirs, someone's, or within someone's reach. */
 export const ownershipText = (details: TileDetails, viewer: number): string | null => {

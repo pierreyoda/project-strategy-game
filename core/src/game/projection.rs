@@ -16,7 +16,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingLevel, HaltCause},
-        districts::DistrictTerms,
+        districts::{self, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
@@ -139,6 +139,11 @@ pub struct OutpostsMeta {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DistrictOfferMeta {
     pub settlement: u32,
+    /// The tiles it could go on, in tile order, whatever its terms.
+    pub sites: Vec<TileIndex>,
+    /// How many rings around the settlement it lays districts out on as things stand: 1, then 2 once
+    /// the first has no room left.
+    pub rings: u32,
     pub terms: Result<DistrictTerms, String>,
     /// The people it would house once laid out.
     pub housing: u32,
@@ -165,6 +170,10 @@ pub struct SettlementHoldings {
     pub turns_left: u16,
     pub turns_total: u16,
     pub people: PeopleMeta,
+    /// The most districts it can have, with its level and its people.
+    pub most_districts: u8,
+    /// The people it takes for one more; `None` when it takes its next level.
+    pub more_districts_at: Option<u32>,
     /// Its districts in tile order, those being laid out included.
     pub districts: Vec<DistrictMeta>,
     /// What it takes itself, its people and its buildings aside.
@@ -878,6 +887,11 @@ fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
         .filter(|(_, settlement)| settlement.owner() == nation)
         .map(|(id, _)| DistrictOfferMeta {
             settlement: id.raw(),
+            sites: districts::sites_of(world, id)
+                .into_iter()
+                .filter_map(|tile| world.tile_index(tile))
+                .collect(),
+            rings: districts::reach_of(world, id),
             terms: world.district_terms(id),
             housing: world.people_rules().district_housing,
         })
@@ -898,10 +912,14 @@ fn holdings_of(
         .into_iter()
         .partition(|&(resource, _)| resource == Resource::Electricity);
     let works = settlement.works();
+    let level = levels.of(settlement.stage());
+    let population = world.population_of(settlement);
     SettlementHoldings {
+        most_districts: level.districts_with(population),
+        more_districts_at: level.people_for_more_districts(population),
         level: SettlementLevelMeta {
             stage: settlement.stage(),
-            rules: levels.of(settlement.stage()).clone(),
+            rules: level.clone(),
         },
         next_level: levels
             .after(settlement.stage())

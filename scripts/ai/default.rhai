@@ -8,8 +8,8 @@
 //   farm, a pump, a habitat. The last district goes to nothing else for as long as it is to have a farm
 //   or a habitat and has none; and with none left, an industry makes room.
 // - what its next level waits for the longest, credits or metals: it builds or raises what makes it.
-// - for either, with no deposit of what it lacks left on its land, it goes beyond: it builds an outpost
-//   that opens the land next to a deposit it knows of. It sends a unit ahead when it has to see the
+// - for either, with no deposit of what it lacks left on its land, it goes beyond: it lays a district out
+//   on one a settlement grows up to, or else builds an outpost that opens the land next to one it knows of. It sends a unit ahead when it has to see the
 //   place first, and when that is out of supply, it builds an outpost that carries supply there.
 // - the rest of the economy. It starts with one of each: an extractor on a deposit of its own land, then
 //   each industry - what else a district takes - what earns it the most credits first. It then raises
@@ -208,6 +208,18 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
     turns
 }
 
+// The turns until its settlements are raised to their next levels, one after the other, with a building's
+// `level` paid for and built.
+fn turns_with(view, upkeep, level) {
+    let turns = 0;
+    for settlement in view.settlements {
+        if settlement.next_level != () && settlement.works == () && settlement.people > 0 {
+            turns += turns_to_raise(view, settlement, upkeep, level.cost, unbuilt(), level);
+        }
+    }
+    turns
+}
+
 // Whether taking a building from `current` to `next` keeps no settlement waiting longer for its next
 // level: what it costs is no longer there for that, what it makes is.
 fn is_worth_it(view, upkeep, current, next) {
@@ -279,6 +291,7 @@ fn is_industry(template) {
 // - `sites`, the deposits it can extract, the richest first;
 // - `free`, the districts laid out with nothing on them, by settlement;
 // - `open`, the tiles a settlement could lay its next one out on, by settlement;
+// - `claims`, the deposits on nobody's land it would claim by laying one out on them, by settlement;
 // - `room`, how many more buildings its districts can take in all, those to lay out included;
 // - `reserved`, how many of those are kept for what its people will want and it has none of yet;
 // - `cramped`, whether some settlement's districts could never house enough people for its next level.
@@ -314,15 +327,18 @@ fn land_of(view, templates) {
     sites.sort(|first, second| second.deposit.level - first.deposit.level);
     // but for the richest deposit of each resource, kept for its extractor
     let kept = #{};
+    let apart = #{};
     for site in sites {
         if !kept.contains(site.deposit.resource) {
             kept[site.deposit.resource] = true;
+            apart[key(site.tile)] = true;
             plain.remove(key(site.tile));
         }
     }
 
     let free = [];
     let open = [];
+    let claims = [];
     let room = 0;
     let cramped = false;
     for settlement in view.settlements {
@@ -334,22 +350,44 @@ fn land_of(view, templates) {
             }
         }
     }
+    // settlements close enough share tiles: each counts for the first of them
+    let counted = #{};
     for settlement in view.settlements {
-        let more = 0;
         if settlement.district_terms != () {
-            for tile in view.neighbors(settlement.tile) {
-                if plain.contains(key(tile)) {
-                    open.push(#{ settlement: settlement.id, tile: tile });
-                    more += 1;
+            let bare = [];
+            let rich = [];
+            for tile in settlement.district_sites {
+                if counted.contains(key(tile)) {
+                    continue;
+                }
+                counted[key(tile)] = true;
+                let spot = #{ settlement: settlement.id, tile: tile };
+                let deposit = view.deposit(tile);
+                let claimed = view.owner(tile) == () && deposit != () && deposit.level > 0
+                    && extracted.contains(deposit.resource);
+                if claimed {
+                    claims.push(#{ spot: spot, deposit: deposit, terms: settlement.district_terms });
+                }
+                if claimed || apart.contains(key(tile)) {
+                    rich.push(spot);
+                } else {
+                    bare.push(spot);
                 }
             }
-            let most = settlement.level.districts - settlement.districts.len();
-            if more > most {
-                more = most;
-            }
+            // a deposit is left to an extractor for as long as there is other ground. Then it takes a
+            // district too, which an extractor stands on as well: bare, it would keep a settlement from
+            // ever growing past the tiles next to it
+            let spots = if bare.is_empty() { rich } else { bare };
+            open += spots;
+            let most = settlement.most_districts - settlement.districts.len();
+            room += if spots.len() > most { most } else { spots.len() };
         }
-        room += more;
         let next = settlement.next_level;
+        let more = settlement.level.districts.to - settlement.districts.len();
+        let ground = ground_left(view, settlement, taken);
+        if more > ground {
+            more = ground;
+        }
         cramped = cramped || next == () || settlement.housing + more * view.district_housing < next.people;
     }
 
@@ -368,7 +406,35 @@ fn land_of(view, templates) {
             reserved = 1;
         }
     }
-    #{ sites: sites, free: free, open: open, room: room, reserved: reserved, cramped: cramped }
+    #{
+        sites: sites, free: free, open: open, claims: claims, room: room, reserved: reserved,
+        cramped: cramped
+    }
+}
+
+// How many tiles of the two rings around a settlement a district could still come to, sooner or later:
+// `taken` are those built on.
+fn ground_left(view, settlement, taken) {
+    let seen = #{};
+    seen[key(settlement.tile)] = true;
+    for district in settlement.districts {
+        seen[key(district.tile)] = true;
+    }
+    let left = 0;
+    for next in view.neighbors(settlement.tile) {
+        for tile in [next] + view.neighbors(next) {
+            if seen.contains(key(tile)) {
+                continue;
+            }
+            seen[key(tile)] = true;
+            let owner = view.owner(tile);
+            if !taken.contains(key(tile)) && view.entry_cost(tile) != ()
+                && (owner == () || owner == view.nation) {
+                left += 1;
+            }
+        }
+    }
+    left
 }
 
 // Those of `spots` that are `settlement`'s, or all of them for `()`.
@@ -385,7 +451,7 @@ fn spots_of(spots, settlement) {
     own
 }
 
-// Lay a district out next to `settlement`, or to any for `()`. Returns whether it did.
+// Lay a district out around `settlement`, or any for `()`. Returns whether it did.
 fn lay_out(view, orders, rng, upkeep, land, settlement) {
     for at in view.settlements {
         let spots = spots_of(land.open, at.id);
@@ -410,6 +476,21 @@ fn place(view, orders, rng, upkeep, land, template, settlement) {
     }
     orders.construct_building(template.id, free[rng.range(0, free.len())].tile);
     true
+}
+
+// What a building's `first` level asks on a district of `settlement`, or of any for `()`: the price of the
+// district with its own, when there is none free to build it on.
+fn with_its_ground(view, land, first, settlement) {
+    if !spots_of(land.free, settlement).is_empty() {
+        return first;
+    }
+    for at in view.settlements {
+        if (settlement == () || at.id == settlement) && !spots_of(land.open, at.id).is_empty() {
+            first.cost = adjusted(first.cost, at.district_terms.cost, #{});
+            return first;
+        }
+    }
+    first
 }
 
 // Whether the districts have room left for `settlement`, or for any for `()`.
@@ -508,7 +589,7 @@ fn points_to(view, goals, most) {
 }
 
 // Whether an outpost could stand on a tile, supply aside: `sites` are those that can take one now, and
-// a tile out of sight may. The tiles next to a settlement are left to its districts.
+// a tile out of sight may. The two rings around a settlement are left to its districts.
 fn could_stand(view, sites, tile) {
     if view.visibility(tile) == "visible" && view.supplied(tile) && !sites.contains(key(tile)) {
         return false;
@@ -518,7 +599,7 @@ fn could_stand(view, sites, tile) {
         return false;
     }
     for settlement in view.settlements {
-        if view.distance(settlement.tile, tile) <= 1 {
+        if view.distance(settlement.tile, tile) <= 2 {
             return false;
         }
     }
@@ -639,6 +720,54 @@ fn expedition(view, upkeep, extractor) {
     } else {
         ()
     }
+}
+
+// The richest deposit for `extractor` on nobody's land that a district would claim, with the `whole` that
+// takes, or `()`.
+fn claim_for(view, upkeep, land, extractor) {
+    let best = ();
+    for claim in land.claims {
+        if claim.deposit.resource == extractor.deposit
+            && (best == () || claim.deposit.level > best.deposit.level) {
+            best = claim;
+        }
+    }
+    if best == () || land.room <= land.reserved {
+        return ();
+    }
+    let district = unbuilt();
+    district.cost = best.terms.cost;
+    let whole = together(district, extractor.levels[0]);
+    if is_worth_it(view, upkeep, unbuilt(), whole) {
+        #{ spot: best.spot, whole: whole }
+    } else {
+        ()
+    }
+}
+
+// Get `extractor` that deposit: lay a district out on it, which makes it its land. How that stands, as
+// `provide` tells it.
+fn claim(view, orders, upkeep, land, extractor) {
+    let claim = claim_for(view, upkeep, land, extractor);
+    if claim == () {
+        return "nothing";
+    }
+    let prospect = prospect(view, upkeep, unbuilt(), claim.whole);
+    if prospect != "ready" {
+        return prospect;
+    }
+    orders.lay_out_district(claim.spot.settlement, claim.spot.tile);
+    "ordered"
+}
+
+// What a deposit beyond its land asks for in all to get `extractor` one: the district that claims it, or
+// else the outpost that opens the land beside it. `()` for none it knows of that is worth it.
+fn beyond(view, upkeep, land, extractor) {
+    let way = claim_for(view, upkeep, land, extractor);
+    if way == () {
+        way = expedition(view, upkeep, extractor);
+    }
+    if way == () { () } else { way.whole }
 }
 
 // Get `extractor` a deposit beyond its land: build the outpost that takes. How that stands, as `provide`
@@ -766,8 +895,15 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     if outcome != "nothing" {
         return outcome;
     }
-    // an extractor it has no deposit left for
+    // an extractor it has no deposit left for, and what getting it one beyond its land would ask
     let landless = ();
+    for template in view.templates {
+        if template.deposit != () && amount(template.levels[0].production, what) > 0
+            && !land.sites.some(|site| site.deposit.resource == template.deposit) {
+            landless = template;
+        }
+    }
+    let beyond = if landless == () || pressing { () } else { beyond(view, upkeep, land, landless) };
     for template in view.templates {
         let first = template.levels[0];
         let tile = ();
@@ -778,16 +914,19 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
                 }
             }
             if tile == () {
-                if amount(first.production, what) > 0 {
-                    landless = template;
-                }
                 continue;
             }
         }
         if gives(view, template, first, tile, what) == 0 {
             continue;
         }
-        if !pressing && !is_worth_it(view, upkeep, unbuilt(), first) {
+        let whole = if tile == () { with_its_ground(view, land, first, at) } else { first };
+        if !pressing && !is_worth_it(view, upkeep, unbuilt(), whole) {
+            continue;
+        }
+        // a deposit further away may well be the shorter way to its next level
+        if beyond != () && tile == ()
+            && turns_with(view, upkeep, beyond) < turns_with(view, upkeep, whole) {
             continue;
         }
         let lacking = unfed(view, unbuilt(), first);
@@ -795,7 +934,8 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
             feed = lacking;
             continue;
         }
-        let prospect = prospect(view, upkeep, unbuilt(), first);
+        // what its people want for gets its district first, and the rest once there is enough for both
+        let prospect = prospect(view, upkeep, unbuilt(), if pressing { first } else { whole });
         if prospect != "ready" {
             if outcome == "nothing" {
                 outcome = prospect;
@@ -816,7 +956,10 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
         }
     }
     if outcome == "nothing" && landless != () {
-        outcome = reach_out(view, orders, upkeep, landless);
+        outcome = claim(view, orders, upkeep, land, landless);
+        if outcome == "nothing" {
+            outcome = reach_out(view, orders, upkeep, landless);
+        }
     }
     if outcome == "nothing" && feed != () && feed != what && deep {
         return provide(view, orders, rng, upkeep, templates, land, pressing, feed, settlement, false);
@@ -851,8 +994,10 @@ fn settle(view, orders, rng, upkeep, templates, land) {
                 && lay_out(view, orders, rng, upkeep, land, settlement.id) {
                 return "ordered";
             }
+            // enough of them live there for its next level: that comes first, unless they are leaving
+            let pressing = !is_due(settlement) || settlement.change < 0;
             let provided =
-                provide(view, orders, rng, upkeep, templates, land, true, need, settlement.id, true);
+                provide(view, orders, rng, upkeep, templates, land, pressing, need, settlement.id, true);
             if provided != "nothing" {
                 return provided;
             }
@@ -962,7 +1107,7 @@ fn extract(view, orders, upkeep, sites, built, only_new) {
 // The industry to build: the one it has fewest of, then the one that earns the most credits - what
 // everything else is paid with. With `only_new`, one it has none of. `short` tells whether one was
 // within its means but for electricity.
-fn industry_to_build(view, upkeep, built, only_new) {
+fn industry_to_build(view, upkeep, land, built, only_new) {
     let best = ();
     let best_count = 0;
     let best_earned = 0;
@@ -973,8 +1118,10 @@ fn industry_to_build(view, upkeep, built, only_new) {
         }
         let count = amount(built, template.id);
         let first = template.levels[0];
-        if (only_new && count > 0) || !within_means(view, upkeep, unbuilt(), first)
-            || !is_worth_it(view, upkeep, unbuilt(), first) {
+        // a district laid out for what it cannot build yet would only tie its metals down
+        let whole = with_its_ground(view, land, first, ());
+        if (only_new && count > 0) || !within_means(view, upkeep, unbuilt(), whole)
+            || !is_worth_it(view, upkeep, unbuilt(), whole) {
             continue;
         }
         if !powered(view, power_of(first)) {
@@ -1187,7 +1334,7 @@ fn economy(view, orders, rng, templates, upkeep) {
             return;
         }
         let industry = if land.room > land.reserved {
-            industry_to_build(view, upkeep, built, only_new)
+            industry_to_build(view, upkeep, land, built, only_new)
         } else {
             #{ template: (), short: false }
         };

@@ -12,20 +12,9 @@
   import { buildingStatus } from "../building/buildingStatus";
   import Pips from "../building/Pips.svelte";
   import { cssColor } from "../tile/tileText";
-  import { RING_SIZE } from "./ringSize";
+  import { ringSizeOf } from "./ringSize";
   import { tileLabel } from "./settlementText";
 
-  const HEX_HEIGHT = RING_SIZE.hexHeight;
-  const HEX_WIDTH = (HEX_HEIGHT * Math.sqrt(3)) / 2;
-  /** Where each tile's middle is from the settlement's own, in hexes, by the edge it lies across. */
-  const OFFSETS = [
-    [0.5, -0.75],
-    [1, 0],
-    [0.5, 0.75],
-    [-0.5, 0.75],
-    [-1, 0],
-    [-0.5, -0.75],
-  ];
   /** A hexagon in a 100 × 115.5 box, clockwise from its top: what its button outlines. */
   const HEX = "50,0.6 99.4,29.2 99.4,86.3 50,114.9 0.6,86.3 0.6,29.2";
   const CORNERS = [
@@ -36,22 +25,6 @@
     [-0.5, 0.25],
     [-0.5, -0.25],
   ];
-
-  /** The middle of a tile, in the ring's own pixels. */
-  const middleOf = ({ edge }: RingTile) => {
-    const [x, y] = edge === null ? [0, 0] : OFFSETS[edge];
-    return { x: RING_SIZE.width / 2 + x * HEX_WIDTH, y: RING_SIZE.height / 2 + y * HEX_HEIGHT };
-  };
-
-  /** The outline of the tiles there are, for the ground around them to be cut off. */
-  const cutOf = (ring: readonly RingTile[]): string =>
-    ring
-      .map(middleOf)
-      .map(({ x, y }) => {
-        const corners = CORNERS.map(([dx, dy]) => `${x + dx * HEX_WIDTH} ${y + dy * HEX_HEIGHT}`);
-        return `M${corners.join("L")}Z`;
-      })
-      .join("");
 
   /** What stands on a tile, as the map draws it. */
   const spriteOf = ({ details }: RingTile): EntitySprite | null => {
@@ -71,6 +44,8 @@
 <script lang="ts">
   type SettlementRingProps = {
     ring: readonly RingTile[];
+    /** How many rings around the settlement these are. */
+    rings: number;
     /** The map's ground under these tiles, `null` until it is pictured. */
     picture: HTMLCanvasElement | null;
     /** Row-major index of the tile in hand. */
@@ -79,7 +54,28 @@
     tint: number;
     onPick: (tile: number) => void;
   };
-  const { ring, picture, inHand, tint, onPick }: SettlementRingProps = $props();
+  const { ring, rings, picture, inHand, tint, onPick }: SettlementRingProps = $props();
+
+  const size = $derived(ringSizeOf(rings));
+  const hexHeight = $derived(size.hexHeight);
+  const hexWidth = $derived((hexHeight * Math.sqrt(3)) / 2);
+
+  /** The middle of a tile, in the picture's own pixels. */
+  const middleOf = ({ at }: RingTile) => ({
+    x: size.width / 2 + at.x * hexWidth,
+    y: size.height / 2 + at.y * hexHeight,
+  });
+
+  /** The outline of the tiles there are, for the ground around them to be cut off. */
+  const cut = $derived(
+    ring
+      .map(middleOf)
+      .map(({ x, y }) => {
+        const corners = CORNERS.map(([dx, dy]) => `${x + dx * hexWidth} ${y + dy * hexHeight}`);
+        return `M${corners.join("L")}Z`;
+      })
+      .join(""),
+  );
 
   // from the north down, for what overhangs its tile to be overlapped by its southern neighbours
   const drawn = $derived([...ring].sort((first, second) => middleOf(first).y - middleOf(second).y));
@@ -97,8 +93,8 @@
   A settlement and the tiles around it, cut from the map as they stand: a click takes one in hand. Drawn once
   a turn, it is a still: nothing smokes here.
 -->
-<div class="relative shrink-0" style:width="{RING_SIZE.width}px" style:height="{RING_SIZE.height}px">
-  <div class="absolute inset-0" style:clip-path="path('{cutOf(ring)}')" aria-hidden="true">
+<div class={["relative shrink-0", rings > 1 && "small"]} style:width="{size.width}px" style:height="{size.height}px">
+  <div class="absolute inset-0" style:clip-path="path('{cut}')" aria-hidden="true">
     {#if picture}
       <div class="size-full" {@attach showing(picture)}></div>
     {/if}
@@ -110,12 +106,12 @@
     {@const sprite = spriteOf(tile)}
     <div
       class="pointer-events-none absolute"
-      style:left="{x - HEX_WIDTH / 2}px"
-      style:top="{y - HEX_HEIGHT / 2}px"
+      style:left="{x - hexWidth / 2}px"
+      style:top="{y - hexHeight / 2}px"
       aria-hidden="true"
     >
       {#if !picture || details.terrain === null}
-        <svg class="absolute" width={HEX_WIDTH} height={HEX_HEIGHT} viewBox="0 0 100 115.5" preserveAspectRatio="none">
+        <svg class="absolute" width={hexWidth} height={hexHeight} viewBox="0 0 100 115.5" preserveAspectRatio="none">
           <polygon
             points={HEX}
             fill={details.terrain === null ? "var(--color-surface-sunken)" : cssColor(TERRAIN_COLORS[details.terrain])}
@@ -126,23 +122,23 @@
         <EntityPortrait
           {sprite}
           tint={details.owner?.color ?? tint}
-          width={HEX_WIDTH}
-          height={HEX_HEIGHT}
+          width={hexWidth}
+          height={hexHeight}
           ghost={tile.slot.state === "construction"}
           class="absolute"
         />
       {:else if details.deposit && (details.deposit.level ?? 0) > 0 && isDepositResource(details.deposit.resource)}
         <DepositPortrait
           deposit={{ resource: details.deposit.resource, level: details.deposit.level as DepositLevel }}
-          width={HEX_WIDTH}
-          height={HEX_HEIGHT}
+          width={hexWidth}
+          height={hexHeight}
           class="absolute"
         />
       {/if}
     </div>
   {/each}
 
-  <!-- in the ring's own order: the settlement, then clockwise from the north-east -->
+  <!-- in the ring's own order: the settlement, then ring by ring, clockwise from the north-east -->
   {#each ring as tile (tile.details.index)}
     {@const { x, y } = middleOf(tile)}
     {@const { details, slot } = tile}
@@ -150,10 +146,10 @@
     <button
       type="button"
       class={["hex", slot.state === "land" && "land", works && "works", details.terrain === null && "unknown"]}
-      style:left="{x - HEX_WIDTH / 2}px"
-      style:top="{y - HEX_HEIGHT / 2}px"
-      style:width="{HEX_WIDTH}px"
-      style:height="{HEX_HEIGHT}px"
+      style:left="{x - hexWidth / 2}px"
+      style:top="{y - hexHeight / 2}px"
+      style:width="{hexWidth}px"
+      style:height="{hexHeight}px"
       aria-label={tileLabel(tile)}
       aria-pressed={details.index === inHand}
       onclick={() => onPick(details.index)}
@@ -172,7 +168,7 @@
       </svg>
       {#if works}
         <span class="middle">
-          <b class="font-display text-[30px] leading-[30px] font-bold tabular-nums">{works.turnsLeft}</b>
+          <b class="count">{works.turnsLeft}</b>
           <span class="font-display text-2xs font-semibold tracking-wider uppercase">
             {works.turnsLeft === 1 ? "turn" : "turns"}
           </span>
@@ -276,6 +272,10 @@
     justify-content: center;
     text-shadow: 0 1px 4px #000;
   }
+  .count {
+    font: 700 30px/1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
   .plate {
     position: absolute;
     bottom: 8%;
@@ -292,5 +292,16 @@
     font: 600 12px/1 var(--font-display);
     white-space: nowrap;
     transform: translateX(-50%);
+  }
+
+  .small .count {
+    font-size: 20px;
+  }
+  .small .plate {
+    bottom: 11%;
+    gap: 3px;
+    height: 15px;
+    padding: 0 4px;
+    font-size: 11px;
   }
 </style>

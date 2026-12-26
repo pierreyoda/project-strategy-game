@@ -5,14 +5,12 @@ import { BuildingState, type ResourceChanges, type SettlementHoldings } from "..
 import { gridOf } from "./grid";
 import { type Inhabited, inhabitedOf } from "./people";
 import { cutOffOf } from "./outposts";
+import { DISTRICT_REACH, type PlacedTile, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
 import { type TileView, buildingName, tileViewOf } from "./tileDetails";
-import { type WorldState, neighborsOf } from "./worldState";
+import type { WorldState } from "./worldState";
 
-/** One of a settlement's seven tiles. */
-export type RingTile = TileView & {
-  /** The edge of the settlement's own tile it lies across, as `neighborAcross` numbers them; `null` for that tile. */
-  edge: number | null;
-};
+/** One of a settlement's tiles, and where it is from the settlement's own. */
+export type RingTile = TileView & Pick<PlacedTile, "at">;
 
 /** What one of the settlement's makes and takes next turn: a building of its own, its people, or itself. */
 export type BalanceRow = {
@@ -41,7 +39,9 @@ export type SettlementView = Inhabited & {
   stage: SettlementStage;
   /** Row-major index of the tile it stands on. */
   tile: number;
-  /** Its own tile, then those around it clockwise from the north-east. A tile beyond a pole is left out. */
+  /** How many rings of tiles go with it: see `ringsOf`. */
+  rings: number;
+  /** Its own tile, then those around it, ring by ring: see `ringTilesOf`. */
   ring: RingTile[];
   districts: {
     /** Laid out or being laid out. */
@@ -49,22 +49,15 @@ export type SettlementView = Inhabited & {
     /** Laid out, with nothing on them. */
     free: number;
     underWay: number;
-    /** The most its level lets it have, `null` when its land runs out before that. */
+    /** The most its level and its people let it have, `null` when its land runs out before that. */
     most: number | null;
+    /** The people it takes for one more, `null` when it takes its next level, or land it does not have. */
+    moreAt: number | null;
   };
   /** Whether it goes without electricity next turn. */
   dark: boolean;
   balance: SettlementBalance;
 };
-
-/**
- * The tiles of the settlement standing on a tile: that one, and those around it. Next to the seam where the
- * map wraps around, they are on both of its sides.
- */
-export const ringTilesOf = (world: WorldState, tile: number): { tile: number; edge: number | null }[] => [
-  { tile, edge: null },
-  ...neighborsOf(world, tile).flatMap((next, edge) => (next === null ? [] : [{ tile: next, edge }])),
-];
 
 const balanceRowsOf = (
   world: WorldState,
@@ -121,7 +114,7 @@ const addUp = (rows: BalanceRow[]): SettlementBalance => {
 /**
  * Gather what the dock shows of a settlement, `null` for one that is not the viewer's (any more).
  *
- * Two settlements close enough share tiles: both rings show them, but a district or a building counts for
+ * Two settlements close enough share tiles: the rings of both show them, but a district or a building counts for
  * the one the simulation says it belongs to.
  */
 export const settlementViewOf = (world: WorldState, id: number): SettlementView | null => {
@@ -131,26 +124,32 @@ export const settlementViewOf = (world: WorldState, id: number): SettlementView 
   if (!settlement || !meta?.holdings || !inhabited) {
     return null;
   }
-  const { districts, level } = meta.holdings;
+  const { districts, mostDistricts, moreDistrictsAt } = meta.holdings;
   const built = new Set([...world.buildings.values()].map(({ tile }) => tile));
   const laidOut = districts.filter(({ turnsLeft }) => turnsLeft === 0);
-  const ring = ringTilesOf(world, settlement.tile).map(({ tile, edge }) => ({
+  const rings = ringsOf(world, id);
+  const ring = ringTilesOf(world, settlement.tile, rings).map(({ tile, at }) => ({
     ...tileViewOf(world, tile, world.meta.viewer),
-    edge,
+    at,
   }));
-  const room = ring.filter(({ figures }) => figures.district?.settlement === id).length;
+  // the last ring opened, what is left of it is all the land there is
+  const offer = districtOffersOf(world).find(({ settlement }) => settlement === id);
+  const room = offer && offer.rings < DISTRICT_REACH ? Infinity : (offer?.sites.length ?? 0);
+  const landLasts = districts.length + room >= mostDistricts;
   return {
     ...inhabited,
     id,
     name: meta.name,
     stage: settlement.stage as SettlementStage,
     tile: settlement.tile,
+    rings,
     ring,
     districts: {
       total: districts.length,
       free: laidOut.filter(({ tile }) => !built.has(tile)).length,
       underWay: districts.length - laidOut.length,
-      most: districts.length + room >= level.districts ? level.districts : null,
+      most: landLasts ? mostDistricts : null,
+      moreAt: landLasts ? moreDistrictsAt : null,
     },
     dark: gridOf(world.meta, world.meta.viewer).dark.includes(id),
     balance: addUp(balanceRowsOf(world, meta.name, meta.holdings)),

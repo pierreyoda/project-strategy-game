@@ -520,11 +520,14 @@ mod tests {
             people::rules::{Need, PeopleRules},
             power::Grid,
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
-            settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
+            settlements::{
+                DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
+            },
             strength::{Damage, Recovery, StrengthOutcome},
         },
     };
 
+    use crate::hex_map::vegetation::Vegetation;
     use crate::simulation::ids::DepositId;
 
     use super::{GameSession, TurnRefusal, fill_with_stub_ai, military};
@@ -2021,26 +2024,37 @@ mod tests {
         construct(&mut session, PLANT, 2, 1).expect("on a district");
     }
 
-    #[test]
-    fn test_a_district_is_laid_out_on_free_land_of_the_nation_next_to_its_settlement() {
-        let (mut session, first, landfall) = districts_session(1000);
-        let refused = |reason| Err(CommandRejection::IllegalPlacement { reason });
+    fn set_owner(session: &mut GameSession, owner: Option<NationId>, col: i16, row: i16) {
         let mut changes = TurnChanges::new();
-        let mut gate = WorldMut::new(&mut session.world, &mut changes);
-        // land of its own two tiles away, and a tile of its ring handed back
-        gate.tile_mut(at(3, 1))
+        WorldMut::new(&mut session.world, &mut changes)
+            .tile_mut(at(col, row))
             .unwrap()
             .artificial_mut()
-            .set_owner(Some(first));
-        gate.tile_mut(at(2, 0))
-            .unwrap()
-            .artificial_mut()
-            .set_owner(None);
-        let theirs = gate.insert_settlement(crate::simulation::settlements::Settlement::found(
-            "Theirs".to_string(),
-            NationId::from_index(1),
-            at(8, 6),
-        ));
+            .set_owner(owner);
+    }
+
+    fn owner_at(session: &GameSession, col: i16, row: i16) -> Option<NationId> {
+        let tile = session.world().tile(at(col, row)).unwrap();
+        tile.artificial().owner()
+    }
+
+    fn misplaced(reason: &'static str) -> Result<(), CommandRejection> {
+        Err(CommandRejection::IllegalPlacement { reason })
+    }
+
+    #[test]
+    fn test_a_district_is_laid_out_on_free_land_next_to_its_settlement_first() {
+        let (mut session, first, landfall) = districts_session(1000);
+        let mut changes = TurnChanges::new();
+        let theirs = WorldMut::new(&mut session.world, &mut changes).insert_settlement(
+            crate::simulation::settlements::Settlement::found(
+                "Theirs".to_string(),
+                NationId::from_index(1),
+                at(8, 6),
+            ),
+        );
+        // a tile of its ring in a rival's hands
+        set_owner(&mut session, Some(NationId::from_index(1)), 2, 0);
         construct(&mut session, DRILL, 2, 2).unwrap();
 
         let unknown = SettlementId::from_index(99);
@@ -2056,35 +2070,196 @@ mod tests {
         );
         assert_eq!(
             lay_out(&mut session, landfall, 1, -1),
-            refused("the tile is off the map")
+            misplaced("the tile is off the map")
         );
         assert_eq!(
-            lay_out(&mut session, landfall, 3, 1),
-            refused("a district is laid out next to its settlement")
+            lay_out(&mut session, landfall, 4, 1),
+            misplaced("a district is laid out within two tiles of its settlement")
         );
         assert_eq!(
             lay_out(&mut session, landfall, 1, 1),
-            refused("a district is laid out next to its settlement"),
+            misplaced("a district is laid out within two tiles of its settlement"),
             "not on the settlement's own tile"
         );
         assert_eq!(
+            lay_out(&mut session, landfall, 3, 1),
+            misplaced("the tiles next to the settlement come first")
+        );
+        assert_eq!(
             lay_out(&mut session, landfall, 2, 0),
-            refused("the tile is not the nation's land")
+            misplaced("the tile is a rival's land")
         );
         assert_eq!(
             lay_out(&mut session, landfall, 0, 1),
-            refused("a district cannot be laid out on water")
+            misplaced("a district cannot be laid out on water")
         );
         assert_eq!(
             lay_out(&mut session, landfall, 2, 1),
-            refused("a district is already laid out on the tile")
+            misplaced("a district is already laid out on the tile")
         );
         assert_eq!(
             lay_out(&mut session, landfall, 2, 2),
-            refused("the tile is already built on")
+            misplaced("the tile is already built on")
         );
+
+        // what the rival gives up is nobody's: a district claims it
+        set_owner(&mut session, None, 2, 0);
+        lay_out(&mut session, landfall, 2, 0).expect("nobody's land next to it");
+        assert_eq!(owner_at(&session, 2, 0), Some(first));
         lay_out(&mut session, landfall, 1, 2)
             .expect("free land of its own next to it, deposit or not");
+    }
+
+    /// The districts of `districts_session` without a limit, all the tiles next to its settlement taken:
+    /// (0, 1) is water, a drill stands on (2, 2) and the others have districts.
+    fn full_ring_session() -> (GameSession, NationId, SettlementId) {
+        let (mut session, first, landfall) = districts_session(5000);
+        session.world.set_district_rules(Box::new(Districts {
+            credits: 10,
+            step: 0,
+            turns: 1,
+            most: u8::MAX,
+        }));
+        construct(&mut session, DRILL, 2, 2).unwrap();
+        lay_out(&mut session, landfall, 2, 0).unwrap();
+        assert_eq!(
+            lay_out(&mut session, landfall, 3, 1),
+            misplaced("the tiles next to the settlement come first"),
+            "one short of all"
+        );
+        lay_out(&mut session, landfall, 1, 2).unwrap();
+        (session, first, landfall)
+    }
+
+    #[test]
+    fn test_with_every_tile_next_to_it_taken_a_settlement_grows_into_the_second_ring_and_no_further()
+     {
+        let (mut session, first, landfall) = full_ring_session();
+        assert_eq!(owner_at(&session, 3, 1), None);
+        lay_out(&mut session, landfall, 3, 1).expect("the second ring");
+        assert_eq!(owner_at(&session, 3, 1), Some(first), "it claims its tile");
+        assert_eq!(owner_at(&session, 3, 0), None, "and no other");
+        assert_eq!(
+            lay_out(&mut session, landfall, 4, 1),
+            misplaced("a district is laid out within two tiles of its settlement")
+        );
+        assert_eq!(
+            session.world().district_site(landfall).unwrap().districts,
+            5,
+            "it counts with those next to it"
+        );
+
+        // laid out in its turn, and as good a building slot as any
+        resolve_turn(&mut session);
+        assert!(district_at(&session, 3, 1).unwrap().is_laid_out());
+        construct(&mut session, PLANT, 3, 1).unwrap();
+        let building = building_at(&session, 3, 1);
+        let plant = session.world().buildings().get(building).unwrap();
+        assert_eq!(plant.settlement(), Some(landfall));
+
+        // with room next to it again, that room comes first - and it keeps what it has further out
+        let drill = building_at(&session, 2, 2);
+        session
+            .submit(GameCommand::DemolishBuilding { building: drill })
+            .unwrap();
+        assert_eq!(
+            lay_out(&mut session, landfall, 3, 0),
+            misplaced("the tiles next to the settlement come first")
+        );
+        assert!(district_at(&session, 3, 1).is_some());
+        // what a rival holds next to it is no room
+        set_owner(&mut session, Some(NationId::from_index(1)), 2, 2);
+        lay_out(&mut session, landfall, 3, 0).expect("nothing left to lay out next to it");
+    }
+
+    #[test]
+    fn test_a_settlement_does_not_grow_over_ground_its_nation_never_saw() {
+        let (mut world, first, _, own, _) = two_nation_world();
+        // a forest next to where it settles hides what lies past it
+        let vegetation: Vec<Vegetation> = world
+            .shape()
+            .coords()
+            .map(
+                |coords| match coords == at(2, 1) || coords == at(2, 0) || coords == at(2, 2) {
+                    true => Vegetation::Forest,
+                    false => Vegetation::None,
+                },
+            )
+            .collect();
+        world.paint_vegetation(&vegetation);
+        world.set_district_rules(Box::new(Districts {
+            credits: 0,
+            step: 0,
+            turns: 1,
+            most: u8::MAX,
+        }));
+        let mut session = GameSession::new(world, SEED, first);
+        fill_with_stub_ai(&mut session);
+        session
+            .submit(GameCommand::FoundSettlement {
+                founder: own,
+                name: "Landfall".to_string(),
+            })
+            .unwrap();
+        let landfall = session.world().settlements().ids().next().unwrap();
+        for (col, row) in [(0, 1), (2, 1), (1, 0), (2, 0), (1, 2), (2, 2)] {
+            lay_out(&mut session, landfall, col, row).unwrap();
+        }
+        assert_eq!(
+            lay_out(&mut session, landfall, 3, 1),
+            misplaced("the tile is unexplored")
+        );
+        lay_out(&mut session, landfall, 1, 3).expect("in sight, on the open side");
+    }
+
+    #[test]
+    fn test_the_viewer_is_shown_where_its_next_district_can_go() {
+        let (mut session, first, landfall) = districts_session(1000);
+        let offer = |session: &GameSession| {
+            let mut offers = session
+                .snapshot(first)
+                .meta
+                .nations
+                .remove(0)
+                .district_offers;
+            let offer = offers.remove(0);
+            (offer.sites, offer.rings)
+        };
+        let tiles = |session: &GameSession, tiles: &[(i16, i16)]| -> Vec<u32> {
+            let index = |&(col, row)| session.world().tile_index(at(col, row)).unwrap();
+            tiles.iter().map(index).collect()
+        };
+        let next_to_it = tiles(&session, &[(2, 0), (1, 2), (2, 2)]);
+        assert_eq!(offer(&session), (next_to_it, 1));
+
+        (session, _, _) = full_ring_session();
+        let (sites, rings) = offer(&session);
+        assert_eq!(rings, 2);
+        // the map wraps around, and stops above row 0
+        let second = tiles(
+            &session,
+            &[
+                (0, 0),
+                (3, 0),
+                (3, 1),
+                (9, 1),
+                (0, 2),
+                (3, 2),
+                (0, 3),
+                (1, 3),
+                (2, 3),
+            ],
+        );
+        assert_eq!(sites, second);
+        for &site in &sites {
+            let tile = session.world().tile_coords(site).unwrap();
+            let order = GameCommand::LayOutDistrict {
+                settlement: landfall,
+                tile,
+            };
+            session.submit(order).expect("shown, so it is taken");
+        }
+        assert_eq!(offer(&session), (Vec::new(), 2), "nowhere left");
     }
 
     #[test]
@@ -2262,7 +2437,7 @@ mod tests {
             .world
             .set_settlement_levels(SettlementLevels::new(vec![
                 SettlementLevel {
-                    districts: 2,
+                    districts: DistrictCap::flat(2),
                     power_demand: 1,
                     ..SettlementLevel::default()
                 },
@@ -2270,7 +2445,7 @@ mod tests {
                     people: 500,
                     cost: [(Resource::Credits, 40)].into(),
                     turns: 2,
-                    districts: 3,
+                    districts: DistrictCap::flat(3),
                     power_demand: 2,
                     ..SettlementLevel::default()
                 },
@@ -2339,6 +2514,50 @@ mod tests {
     }
 
     #[test]
+    fn test_more_people_let_more_districts_in_up_to_what_the_level_takes() {
+        let (mut session, first, landfall) = districts_session(1000);
+        session
+            .world
+            .set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+                districts: DistrictCap {
+                    from: 2,
+                    to: 3,
+                    per: 500,
+                },
+                ..SettlementLevel::default()
+            }]));
+        let shown = |session: &GameSession| {
+            let holdings = session.snapshot(first).meta.settlements.remove(0).holdings;
+            let holdings = holdings.expect("the viewer's own");
+            (holdings.most_districts, holdings.more_districts_at)
+        };
+        populate(&mut session, landfall, 499);
+        assert_eq!(shown(&session), (2, Some(500)));
+        assert_eq!(
+            lay_out(&mut session, landfall, 2, 0),
+            Err(CommandRejection::DistrictRefused(
+                "a foothold needs 500 people for more than 2 districts".to_string()
+            ))
+        );
+
+        populate(&mut session, landfall, 500);
+        assert_eq!(shown(&session), (3, None));
+        lay_out(&mut session, landfall, 2, 0).expect("a third");
+        populate(&mut session, landfall, 5000);
+        assert_eq!(
+            lay_out(&mut session, landfall, 1, 2),
+            Err(CommandRejection::DistrictRefused(
+                "its level, foothold, takes 3 districts at most".to_string()
+            ))
+        );
+
+        // people leaving take no district with them
+        populate(&mut session, landfall, 10);
+        assert_eq!(shown(&session), (2, Some(500)));
+        assert_eq!(session.world().districts_of(landfall).len(), 3);
+    }
+
+    #[test]
     fn test_the_viewer_is_shown_the_level_of_its_settlement_the_next_one_and_its_works() {
         let (mut session, first, landfall) = colony_session(100, 2);
         populate(&mut session, landfall, 500);
@@ -2346,10 +2565,10 @@ mod tests {
             let holdings = session.snapshot(first).meta.settlements.remove(0).holdings;
             let holdings = holdings.expect("the viewer's own");
             (
-                (holdings.level.stage, holdings.level.rules.districts),
+                (holdings.level.stage, holdings.level.rules.districts.to),
                 holdings
                     .next_level
-                    .map(|next| (next.stage, next.rules.people, next.rules.districts)),
+                    .map(|next| (next.stage, next.rules.people, next.rules.districts.to)),
                 (holdings.turns_left, holdings.turns_total),
             )
         };

@@ -202,23 +202,14 @@
 <!-- An empty tile takes an outpost: what each does, and what it costs with those the nation has. -->
 <Story name="Room for an outpost" args={tile(OPEN, { outposts: OUTPOST_OPTIONS })} template={docked} />
 
-<!-- Next to a settlement that cannot have another district: an outpost still fits. -->
+<!-- Two tiles from a settlement: too close for an outpost, and too soon for a district. -->
 <Story
-  name="Room for an outpost, not for a district"
-  args={tile(
-    {
-      ...OPEN,
-      owner: YOU,
-      ground: PLOT.ground,
-      districtOffer: {
-        settlement: 0,
-        terms: null,
-        refusal: "its level, colony, takes 4 districts at most",
-        housing: 500,
-      },
-    },
-    { outposts: OUTPOST_OPTIONS },
-  )}
+  name="Left to a settlement's districts"
+  args={tile({
+    ...OPEN,
+    districtLater: "Landfall",
+    outpostSite: { refusal: "a settlement is less than three tiles away" },
+  })}
   template={docked}
 />
 

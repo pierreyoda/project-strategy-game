@@ -10,7 +10,7 @@ export const LEVELS = {
     cost: {},
     turns: 1,
     housing: 1500,
-    districts: 2,
+    districts: { from: 1, to: 2, per: 500 },
     electricity: 1,
   },
   colony: {
@@ -19,7 +19,7 @@ export const LEVELS = {
     cost: { credits: 300, metals: 150 },
     turns: 4,
     housing: 3000,
-    districts: 4,
+    districts: { from: 4, to: 6, per: 1500 },
     electricity: 2,
   },
   town: {
@@ -28,7 +28,7 @@ export const LEVELS = {
     cost: { credits: 800, metals: 400 },
     turns: 6,
     housing: 8000,
-    districts: 5,
+    districts: { from: 7, to: 10, per: 4000 },
     electricity: 4,
   },
   city: {
@@ -37,7 +37,7 @@ export const LEVELS = {
     cost: { credits: 2000, metals: 1000 },
     turns: 10,
     housing: 20000,
-    districts: 6,
+    districts: { from: 11, to: 18, per: 4000 },
     electricity: 8,
   },
 } satisfies Record<string, SettlementLevelMeta>;
