@@ -304,8 +304,8 @@
     look?: MapLook;
     /** Called when the pointer moves to another tile, with `null` once it leaves the map. */
     onTileHover?: (tile: OffsetCoords | null) => void;
-    /** Called when a tile is clicked. */
-    onTileClick?: (tile: OffsetCoords) => void;
+    /** Called when a tile is clicked, `shift` being held or not. */
+    onTileClick?: (tile: OffsetCoords, shift: boolean) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
     /** Called with the ground once it is drawn whole, and with `null` when it goes. */
@@ -397,7 +397,7 @@
       }
       const tile = tileUnder(event);
       if (tile) {
-        onTileClick?.(tile);
+        onTileClick?.(tile, event.shiftKey);
       }
     };
     const onRightClick = (event: FederatedPointerEvent) => {

@@ -9,6 +9,7 @@
   import MapEntityRenderer from "../../map/components/MapEntityRenderer.svelte";
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
+  import RoadPlanRenderer from "../../map/components/RoadPlanRenderer.svelte";
   import TileConstructionTurnsOverlay from "../../map/components/TileConstructionTurnsOverlay.svelte";
   import TilePictureRenderer from "../../map/components/TilePictureRenderer.svelte";
   import type { MapConstruction } from "../../map/constructions";
@@ -19,6 +20,7 @@
   import type { GroundPicture, MapGround } from "../../map/mapGround";
   import type { MapLook } from "../../map/mapLook";
   import type { PlanetNations } from "../../map/procgen/planetGenerator";
+  import type { RoadSketch } from "../../map/roadSketch";
   import type { PixiContext } from "../../../shared/pixi";
   import type { ReachableData } from "../session/protocol";
   import { type Lens, NO_LENS, filteredDeposits } from "../state/lens";
@@ -29,6 +31,8 @@
 
   /** One list for every lens but the supply one's, for the overlay not to be drawn again for a new empty one. */
   const NO_MARKS: readonly SupplyMark[] = [];
+  /** Likewise, for the roads being laid. */
+  const NO_WORKS: readonly (readonly number[])[] = [];
 
   type GameViewProps = {
     map: HexMapData;
@@ -56,14 +60,18 @@
     deposits?: readonly MapDeposit[];
     /** Buildings going up, each tile showing the turns it has left. Nothing in a game has any yet. */
     constructions?: readonly MapConstruction[];
+    /** What is left of each road being laid, from the tile it has reached. */
+    roadWorks?: readonly (readonly number[])[];
+    /** The road the player is drawing, `null` while the road tool is put away. */
+    roadSketch?: RoadSketch | null;
     /** Draws the flat colors of the terrains only, without the textures of their tiles. */
     flatColors?: boolean;
     /** The knobs of the textured tiles' variety, for the test bench to turn; the game keeps the default. */
     look?: MapLook;
     /** Called when the pointer moves to another tile, with `null` once it leaves the map. */
     onTileHover?: (tile: OffsetCoords | null) => void;
-    /** Called when a tile is clicked. */
-    onTileClick?: (tile: OffsetCoords) => void;
+    /** Called when a tile is clicked, `shift` being held or not. */
+    onTileClick?: (tile: OffsetCoords, shift: boolean) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
     /**
@@ -115,6 +123,8 @@
     entities = [],
     deposits = [],
     constructions = [],
+    roadWorks = NO_WORKS,
+    roadSketch = null,
     flatColors = false,
     look,
     onTileHover,
@@ -333,6 +343,7 @@
       {onTileOrder}
       onGround={(drawn) => (ground = drawn)}
     />
+    <RoadPlanRenderer {pixi} {map} {layout} works={roadWorks} sketch={roadSketch} {muted} />
     <DepositRenderer {pixi} {map} {layout} {deposits} {muted} hidden={resourceLens} />
     <MapEntityRenderer {pixi} {map} {layout} {entities} dimmed={resourceLens} />
     <MapParticleRenderer {pixi} {map} {layout} {entities} {deposits} {muted} hidden={resourceLens} />

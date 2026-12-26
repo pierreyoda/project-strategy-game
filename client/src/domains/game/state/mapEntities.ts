@@ -10,6 +10,7 @@ import {
 import { nationColor } from "../nations";
 import { BuildingState, TileFlags, TileVisibility } from "../session/protocol";
 import { cutOffOf } from "./outposts";
+import { roadsOf } from "./roads";
 import type { WorldState } from "./worldState";
 
 /**
@@ -91,8 +92,8 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
 };
 
 /**
- * The works the construction overlay draws the progress of: the viewer's own constructions and
- * upgrades. A rival's are sent with no turns - only that they are under way, which `mapEntitiesOf`
+ * The works the construction overlay draws the progress of: the viewer's own constructions, upgrades
+ * and roads. A rival's are sent with no turns - only that they are under way, which `mapEntitiesOf`
  * shows - so there is no progress of theirs to draw.
  */
 export const constructionsOf = (world: WorldState): MapConstruction[] => [
@@ -106,6 +107,13 @@ export const constructionsOf = (world: WorldState): MapConstruction[] => [
       ? [{ id: SETTLEMENT_WORKS_OFFSET + id, tile, turnsLeft: holdings.turnsLeft, turnsTotal: holdings.turnsTotal }]
       : [];
   }),
+  // a road being laid, on the tile it has reached
+  ...(roadsOf(world.meta)?.works ?? []).map(({ front, turnsLeft, turnsTotal }, index) => ({
+    id: ROAD_WORKS_OFFSET + index,
+    tile: front,
+    turnsLeft,
+    turnsTotal,
+  })),
 ];
 
 /**
@@ -121,3 +129,5 @@ const UNIT_ID_OFFSET = 2 << 24;
 const DISTRICT_ID_OFFSET = 3 << 24;
 /** Keep a settlement's works apart from a building's, which go by the building's id. */
 const SETTLEMENT_WORKS_OFFSET = 1 << 24;
+/** And a road's, which go by their order. */
+const ROAD_WORKS_OFFSET = 2 << 24;

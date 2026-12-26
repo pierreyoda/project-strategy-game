@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GameSessionHandle } from "../session/gameSession";
-import type { AlertMeta, GameCommand, SettlementMeta, WorldSnapshotData } from "../session/protocol";
+import {
+  type AlertMeta,
+  type CommandRejection,
+  type GameCommand,
+  RoadGround,
+  type RoadRoute,
+  type SettlementMeta,
+  type WorldSnapshotData,
+} from "../session/protocol";
 import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
 import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
 
@@ -10,13 +18,15 @@ let snapshot: WorldSnapshotData;
 /** The orders it was given. */
 const submitted: GameCommand[] = [];
 let supplyBrought: (tile: number, range: number) => Promise<Uint32Array>;
+/** Why it refuses them, `null` while it does not. */
+let rejection: CommandRejection | null = null;
 
 vi.mock("../session/gameSession", () => ({
   createGameSession: (): GameSessionHandle => ({
     start: () => Promise.resolve({ localPlayer: VIEWER, turn: 1, version: 1 }),
     submit: (command) => {
       submitted.push(command);
-      return Promise.resolve(null);
+      return Promise.resolve(rejection);
     },
     endTurn: () => Promise.resolve({ type: "complete", turn: 2, version: 2 }),
     cancelTurn: () => {},
@@ -24,14 +34,24 @@ vi.mock("../session/gameSession", () => ({
     project: () => Promise.resolve({ kind: "full", snapshot }),
     reachable: () => Promise.resolve(null),
     supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
-    roadGround: () => Promise.resolve(new Uint8Array()),
-    roadRoute: () => Promise.resolve(null),
+    roadGround: () => Promise.resolve(new Uint8Array(COLUMNS).fill(RoadGround.Start)),
+    roadRoute: (_viewer, stops) => Promise.resolve(straightTo(stops)),
     subscribe: () => () => {},
     dispose: () => {},
   }),
 }));
 
 const COLUMNS = 8;
+/** The way through some tiles, as if nothing were between them. */
+const straightTo = (stops: readonly number[]): RoadRoute => ({
+  kind: "plan",
+  path: [...stops],
+  tiles: stops.length - 1,
+  cost: { credits: 20 },
+  turns: 1,
+  walkBefore: 2,
+  walkAfter: 1,
+});
 /** A row of the viewer's land: the capital with a unit on it, and another unit two tiles away. */
 const CAPITAL = 0;
 /** Of the capital's ring: the map wraps around. */
@@ -298,5 +318,108 @@ describe("ordering an outpost", () => {
     answer(new Uint32Array([1]));
     await late;
     expect(game.supplyPreview).toBeNull();
+  });
+});
+
+describe("the road tool", () => {
+  const ROADS = { cost: { credits: 20 }, rough: 2, tilesPerTurn: 1, works: [] };
+  let game: ActiveGame;
+  const click = (index: number, shift = false) => game.selectOrInspect({ col: index, row: 0 }, shift);
+  /** Let the simulation's answers in. */
+  const answered = () => new Promise((resolve) => setTimeout(resolve));
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], roads: ROADS }, ROW);
+    rejection = null;
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("takes the clicks while it is out, and the inspected tile's place", async () => {
+    await click(PLAIN);
+    game.toggleRoadTool();
+    expect([game.roadTool?.on, game.inspected]).toStrictEqual([true, null]);
+    await answered();
+    await click(CAPITAL);
+    expect([game.roadTool?.start, game.selected]).toStrictEqual([CAPITAL, null]);
+
+    game.toggleRoadTool();
+    await click(CAPITAL);
+    expect([game.roadTool?.start, game.selected?.tile, game.roadSketch, game.roadDraft]).toStrictEqual([
+      null,
+      CAPITAL,
+      null,
+      null,
+    ]);
+  });
+
+  it("orders the road shown, and stays out for the next", async () => {
+    game.toggleRoadTool();
+    await answered();
+    await click(CAPITAL);
+    await click(NEXT, true);
+    await click(PLAIN);
+    await answered();
+    expect(game.roadDraft?.title).toBe("Landfall to tile 5, 0");
+    await game.orderRoad();
+    expect(submitted).toStrictEqual([
+      { type: "layRoad", path: [CAPITAL, NEXT, PLAIN].map((col) => ({ col, row: 0 })) },
+    ]);
+    expect([game.roadTool?.on, game.roadTool?.start]).toStrictEqual([true, null]);
+    await game.orderRoad();
+    expect(submitted.length, "nothing left to order").toBe(1);
+  });
+
+  it("keeps a road that was refused, and says why", async () => {
+    game.toggleRoadTool();
+    await answered();
+    await click(CAPITAL);
+    await click(PLAIN);
+    await answered();
+    rejection = { kind: "illegalPlacement", message: "cannot build here: a road cannot cross mountains" };
+    await game.orderRoad();
+    expect(game.roadTool?.plan?.path).toStrictEqual([CAPITAL, PLAIN]);
+    expect(game.log.at(-1)).toStrictEqual({ kind: "rejected", rejection });
+  });
+
+  it("orders no unit about", async () => {
+    await click(CAPITAL);
+    game.toggleRoadTool();
+    await game.orderMove({ col: NEXT, row: 0 });
+    expect([submitted.length, game.reach]).toStrictEqual([0, null]);
+  });
+
+  it("goes on Escape after the grid panel and before the rest: the road, then the tool", async () => {
+    game.openSettlement(CAPITAL);
+    game.toggleRoadTool();
+    await answered();
+    await click(CAPITAL);
+    game.toggleGrid();
+
+    game.escape();
+    expect([game.gridOpen, game.roadTool?.start]).toStrictEqual([false, CAPITAL]);
+    game.escape();
+    expect([game.roadTool?.on, game.roadTool?.start]).toStrictEqual([true, null]);
+    game.escape();
+    expect([game.roadTool?.on, game.settlement?.name]).toStrictEqual([false, "Landfall"]);
+    game.escape();
+    expect(game.settlement).toBeNull();
+  });
+
+  it("makes way for a tile a panel leads to, and does not follow into another game", async () => {
+    game.toggleRoadTool();
+    game.showTile(PLAIN);
+    expect([game.roadTool?.on, game.inspected?.details.index]).toStrictEqual([false, PLAIN]);
+    game.toggleRoadTool();
+    await game.startNewGame();
+    expect(game.roadTool?.on).toBe(false);
+  });
+
+  it("is nowhere in a scenario without roads to lay", async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    await game.startNewGame();
+    game.toggleRoadTool();
+    expect([game.roadTool, game.roadSketch, game.roadDraft]).toStrictEqual([null, null, null]);
   });
 });

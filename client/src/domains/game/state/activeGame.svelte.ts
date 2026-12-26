@@ -2,6 +2,7 @@ import type { MapDeposit } from "../../map/deposits";
 import type { MapConstruction } from "../../map/constructions";
 import type { MapEntity } from "../../map/entities";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
+import type { RoadSketch } from "../../map/roadSketch";
 import { SvelteSet } from "svelte/reactivity";
 
 import { MAX_SEED } from "../../map/procgen/planetGenerator";
@@ -45,6 +46,8 @@ import {
   unitSupplyOf,
 } from "./outposts";
 import { type NationPeople, nationPeopleOf } from "./people";
+import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
+import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
 import { type SettlementView, settlementViewOf } from "./settlement";
 import { stocksOf } from "./stocks";
 import { type TileView, tileDetailsOf, tileViewOf } from "./tileDetails";
@@ -142,6 +145,20 @@ export type ActiveGame = {
   readonly entities: readonly MapEntity[];
   /** The viewer's works under way, for the construction overlay: rebuilt on every projection too. */
   readonly constructions: readonly MapConstruction[];
+  /** What is left of each road the viewer is having laid, from the tile it has reached. */
+  readonly roadWorks: readonly (readonly number[])[];
+  /** The road tool, which takes the clicks on the map while it is out; `null` in a scenario with no roads to lay. */
+  readonly roadTool: RoadToolState | null;
+  /** Take the road tool out, in the place of the inspected tile, or put it away. */
+  toggleRoadTool: () => void;
+  /** Forget the road being planned, the tool staying out for another. */
+  dropRoad: () => void;
+  /** What the map draws of the road being planned, `null` while the tool is put away. */
+  readonly roadSketch: RoadSketch | null;
+  /** What the bar under the map tells of it, likewise. */
+  readonly roadDraft: RoadDraft | null;
+  /** Order the road being planned. A refusal lands in the turn log, and leaves it as it was. */
+  orderRoad: () => Promise<void>;
   /** The deposits the map draws on the ground, rebuilt on every projection for the same reason. */
   readonly deposits: readonly MapDeposit[];
   /** The nation being played, whose eyes everything is seen through. */
@@ -206,10 +223,14 @@ export type ActiveGame = {
   cancelTurn: () => void;
   /**
    * What a left click does: select the viewer's unit on the tile, or show the tile, as `showTile` does. A
-   * click on the unit already selected shows the ground under it, which it would otherwise hide.
+   * click on the unit already selected shows the ground under it, which it would otherwise hide. With the road
+   * tool out, it picks a tile for the road instead, one to pass by with `shift` held.
    */
-  selectOrInspect: (tile: OffsetCoords) => Promise<void>;
-  /** What a right click does: order the selected unit onto the tile. Nothing without one selected. */
+  selectOrInspect: (tile: OffsetCoords, shift?: boolean) => Promise<void>;
+  /**
+   * What a right click does: order the selected unit onto the tile. Nothing without one selected, nor with the
+   * road tool out.
+   */
   orderMove: (tile: OffsetCoords) => Promise<void>;
   /** The tile the inspector bar describes, `null` when none is inspected. */
   readonly inspected: TileView | null;
@@ -246,8 +267,9 @@ export type ActiveGame = {
   closeInspection: () => void;
   deselectUnit: () => void;
   /**
-   * What Escape does, the last thing opened first: close the grid panel, else the inspected tile, else the
-   * settlement, else deselect the unit, else the lens.
+   * What Escape does, the last thing opened first: close the grid panel, else drop the road being planned, else
+   * put the road tool away, else close the inspected tile, else the settlement, else deselect the unit, else the
+   * lens.
    */
   escape: () => void;
   /** The tile under the pointer, `null` once it leaves the map: what the path preview follows. */
@@ -319,6 +341,16 @@ export const createActiveGame = (): ActiveGame => {
   const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
+  const roadTool = createRoadTool({
+    ground: () => session.roadGround(viewer),
+    route: (stops) => session.roadRoute(viewer, stops),
+  });
+  const mountains = $derived(mountainsOf(roadTool));
+  const roadSketch = $derived(roadSketchOf(roadTool, mountains));
+  const roadWorks = $derived(roadWorksOf(meta));
+  const roadDraft = $derived(
+    roadTool.on && world && meta ? roadDraftOf(world, roadTool, stocksOf(meta, viewer)) : null,
+  );
   const inHand = $derived(settlement?.ring.find(({ details }) => details.index === handTile) ?? null);
 
   /** Units set aside by the player this turn. Cleared when the turn ends, like their points refill. */
@@ -419,6 +451,7 @@ export const createActiveGame = (): ActiveGame => {
   /** Catch up with everything that changed since the projection currently drawn. */
   const catchUp = async (since: number) => {
     apply(await session.project(viewer, since));
+    roadTool.refresh();
     await refreshReach();
   };
 
@@ -435,6 +468,8 @@ export const createActiveGame = (): ActiveGame => {
       inspectedTile = null;
     } else {
       inspectedTile = tile;
+      // the bar has room for one of them
+      roadTool.close();
     }
   };
 
@@ -463,14 +498,18 @@ export const createActiveGame = (): ActiveGame => {
     supplyPreview = null;
   };
 
-  /** Give an order, and catch up with what it changed - or tell the turn log why it was refused. */
-  const order = async (command: GameCommand) => {
+  /**
+   * Give an order, and catch up with what it changed - or tell the turn log why it was refused. `given` is called
+   * once it is accepted, before anything it changed shows.
+   */
+  const order = async (command: GameCommand, given?: () => void) => {
     forgetPreview();
     const rejection = await session.submit(command);
     if (rejection) {
       record([{ kind: "rejected", rejection }]);
       return;
     }
+    given?.();
     if (meta) {
       await catchUp(meta.version);
     }
@@ -490,6 +529,7 @@ export const createActiveGame = (): ActiveGame => {
     selectedUnit = null;
     reach = null;
     forgetPreview();
+    roadTool.close();
     hoveredIndex = null;
     skipped.clear();
     justExhausted.clear();
@@ -528,6 +568,18 @@ export const createActiveGame = (): ActiveGame => {
     },
     get constructions() {
       return constructions;
+    },
+    get roadWorks() {
+      return roadWorks;
+    },
+    get roadTool() {
+      return roadsOf(meta) ? roadTool : null;
+    },
+    get roadSketch() {
+      return roadSketch;
+    },
+    get roadDraft() {
+      return roadDraft;
     },
     get deposits() {
       return deposits;
@@ -596,10 +648,11 @@ export const createActiveGame = (): ActiveGame => {
       return knownNations(world, viewer);
     },
     get reach() {
-      return reach;
+      // the pointer gives the unit no orders while it draws a road
+      return roadTool.on ? null : reach;
     },
     get previewPath() {
-      if (hoveredIndex === null || !reach || selectedUnit === null) {
+      if (roadTool.on || hoveredIndex === null || !reach || selectedUnit === null) {
         return null;
       }
       const path = pathTo(reach, hoveredIndex);
@@ -680,11 +733,15 @@ export const createActiveGame = (): ActiveGame => {
 
     cancelTurn: () => session.cancelTurn(),
 
-    selectOrInspect: async (tile: OffsetCoords) => {
+    selectOrInspect: async (tile: OffsetCoords, shift = false) => {
       if (!world) {
         return;
       }
       const index = tile.row * world.columns + tile.col;
+      if (roadTool.on) {
+        roadTool.pick(index, shift);
+        return;
+      }
       const own = [...world.units.values()].find((unit) => unit.tile === index && unit.owner === viewer);
       if (own && !resolving && own.id !== selectedUnit) {
         // selecting a unit replaces the tile inspected before it: its own is a second click away, but in the
@@ -743,6 +800,26 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
 
+    toggleRoadTool: () => {
+      if (roadTool.on) {
+        roadTool.close();
+      } else if (roadsOf(meta)) {
+        inspectedTile = null;
+        roadTool.open();
+      }
+    },
+    dropRoad: roadTool.drop,
+    orderRoad: async () => {
+      const { plan, ready } = roadTool;
+      if (!world || resolving || !plan || !ready) {
+        return;
+      }
+      const { columns } = world;
+      const path = plan.path.map((tile) => ({ col: tile % columns, row: Math.floor(tile / columns) }));
+      // the tool stays out, for the next road
+      await order({ type: "layRoad", path }, roadTool.drop);
+    },
+
     orderSwitch: async (buildings: readonly number[], on: boolean) => {
       if (!resolving && buildings.length > 0) {
         await order({ type: "switchBuildings", buildings: [...buildings], on });
@@ -750,7 +827,7 @@ export const createActiveGame = (): ActiveGame => {
     },
 
     orderMove: async (tile: OffsetCoords) => {
-      if (!world || !meta || resolving || selectedUnit === null) {
+      if (!world || !meta || resolving || selectedUnit === null || roadTool.on) {
         return;
       }
       const index = tile.row * world.columns + tile.col;
@@ -795,6 +872,8 @@ export const createActiveGame = (): ActiveGame => {
     escape: () => {
       if (gridOpen) {
         gridOpen = false;
+      } else if (roadTool.on) {
+        roadTool.back();
       } else if (inspectedTile !== null) {
         inspectedTile = null;
       } else if (settlement) {
@@ -829,6 +908,7 @@ export const createActiveGame = (): ActiveGame => {
 
     hoverTile: (tile: OffsetCoords | null) => {
       hoveredIndex = tile && world ? tile.row * world.columns + tile.col : null;
+      roadTool.hover(hoveredIndex);
     },
 
     skipUnit: () => {

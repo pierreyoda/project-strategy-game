@@ -151,8 +151,8 @@
             details.supplied ? "" : "text-fg-muted",
           )}
         {/if}
-        {#if details.infrastructure}
-          {@render fact("Infrastructure", "Built")}
+        {#if details.road}
+          {@render fact("Road", "Half a point")}
         {/if}
       </div>
     {/if}

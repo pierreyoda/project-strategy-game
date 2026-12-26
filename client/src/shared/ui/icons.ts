@@ -26,6 +26,7 @@ import Pickaxe from "@lucide/svelte/icons/pickaxe";
 import Plus from "@lucide/svelte/icons/plus";
 import Power from "@lucide/svelte/icons/power";
 import Radiation from "@lucide/svelte/icons/radiation";
+import Road from "@lucide/svelte/icons/road";
 import Route from "@lucide/svelte/icons/route";
 import Scale from "@lucide/svelte/icons/scale";
 import Settings from "@lucide/svelte/icons/settings";
@@ -67,6 +68,7 @@ export const icons = {
   elevation: Mountain,
   visibility: Eye,
   supply: Route,
+  road: Road,
   upgrade: ArrowUp,
   demolish: Trash2,
   switch: Power,
