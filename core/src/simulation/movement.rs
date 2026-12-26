@@ -3,6 +3,9 @@
 //!
 //! `commands::move_unit` validates an order with `step_cost` and `reachable` previews it with the
 //! same function, so the map can never promise a step the order would refuse.
+//!
+//! Everything here is counted in half points. A scenario and a player count in whole ones, which are
+//! turned into halves where they come in, and back where they are shown.
 
 use std::{
     cmp::Reverse,
@@ -11,34 +14,64 @@ use std::{
 
 use crate::{
     game::state::{TileIndex, World},
-    hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
+    hex_map::{
+        coordinates::CubeCoords, terrain::TerrainKind, tile::HexMapTile, vegetation::Vegetation,
+    },
     simulation::{
         fog::TileVisibility,
         ids::{NationId, UnitId},
         outposts,
+        roads::{self, Edge, Exits},
     },
 };
+
+/// A movement point, in the halves they are counted in.
+pub const POINT: u8 = 2;
 
 /// The entry cost of ground no land unit crosses.
 pub const IMPASSABLE: u8 = u8::MAX;
 
-/// Points a forest adds to the entry cost of its ground.
-pub const FOREST_EXTRA_COST: u8 = 1;
+/// Half points a forest adds to the entry cost of its ground.
+pub const FOREST_EXTRA_COST: u8 = POINT;
 
-/// Points a unit spends to enter a tile of this kind, with this vegetation on it.
+/// Half points from a tile to the next along the road that links them, whatever the ground.
+pub const ROAD_COST: u8 = 1;
+
+/// Half points a unit spends to enter a tile of this kind, with this vegetation on it, off any road.
 ///
 /// A table for now; script-defined per template later, through `UnitTemplate::attributes`.
 pub fn entry_cost(kind: TerrainKind, vegetation: Vegetation) -> u8 {
     let ground = match kind {
-        TerrainKind::Flat => 1,
-        TerrainKind::Hills | TerrainKind::Ice => 2,
-        TerrainKind::Mountains | TerrainKind::RoughIce => 3,
+        TerrainKind::Flat => POINT,
+        TerrainKind::Hills | TerrainKind::Ice => 2 * POINT,
+        TerrainKind::Mountains | TerrainKind::RoughIce => 3 * POINT,
         TerrainKind::DeepWater | TerrainKind::ShallowWater => return IMPASSABLE,
     };
     if vegetation.is_forest() {
         ground + FOREST_EXTRA_COST
     } else {
         ground
+    }
+}
+
+/// Half points from a tile onto the one across an edge: along the road there, or by the ground's own
+/// entry cost.
+pub fn crossing_cost(from: &HexMapTile, edge: Edge, onto: &HexMapTile) -> u8 {
+    let ground = onto.natural();
+    cost_across(
+        from.artificial().exits(),
+        edge,
+        ground.terrain(),
+        ground.vegetation(),
+    )
+}
+
+/// `crossing_cost`, for what a nation knows of two tiles: the roads out of the one, the ground of the other.
+pub fn cost_across(exits: Exits, edge: Edge, kind: TerrainKind, vegetation: Vegetation) -> u8 {
+    if exits & (1 << edge) != 0 {
+        ROAD_COST
+    } else {
+        entry_cost(kind, vegetation)
     }
 }
 
@@ -113,12 +146,12 @@ fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
         .collect()
 }
 
-/// The points one step from `from` onto `to` costs a unit with `left` points, or why it cannot be
-/// taken. The wrapped coordinates of the tile entered come with the cost.
+/// The half points one step from `from` onto `to` costs a unit with `left` of them, or why it cannot
+/// be taken. The wrapped coordinates of the tile entered come with the cost.
 ///
-/// A step needs at least one point and costs the ground's entry cost, capped by what is left: a
-/// unit can always finish on the hill it reached rather than stand one point short of it. Next to a
-/// rival's fort, it costs all of them.
+/// A step needs something left and costs what the road or the ground takes, capped by what is: a unit
+/// can always finish on the hill it reached rather than stand one point short of it. Next to a rival's
+/// fort, it costs all of it.
 pub fn step_cost(
     world: &World,
     obstacles: &Obstacles,
@@ -132,17 +165,12 @@ pub fn step_cost(
     let shape = world.shape();
     let to = shape.wrap(to).ok_or(StepRefusal::OffMap)?;
     let index = world.tile_index(to).ok_or(StepRefusal::OffMap)?;
-    if !shape
-        .neighbors(from)
-        .any(|neighbor| world.tile_index(neighbor) == Some(index))
-    {
-        return Err(StepRefusal::NotAdjacent);
-    }
-    let (kind, vegetation) = world
-        .tile(to)
-        .map(|tile| (tile.natural().terrain(), tile.natural().vegetation()))
+    let edge = roads::edge_between(shape, from, to).ok_or(StepRefusal::NotAdjacent)?;
+    let (left_behind, entered) = world
+        .tile(from)
+        .zip(world.tile(to))
         .ok_or(StepRefusal::OffMap)?;
-    let cost = entry_cost(kind, vegetation);
+    let cost = crossing_cost(left_behind, edge, entered);
     if cost == IMPASSABLE {
         return Err(StepRefusal::Impassable);
     }
@@ -160,7 +188,7 @@ pub fn step_cost(
 pub struct Reachable {
     /// Row-major indices, ascending, the unit's own tile included.
     pub tiles: Vec<TileIndex>,
-    /// Points spent to reach each one, parallel to `tiles`.
+    /// Half points spent to reach each one, parallel to `tiles`.
     pub costs: Vec<u8>,
     /// The tile before each one on its cheapest path, parallel to `tiles`; the origin names itself.
     pub parents: Vec<TileIndex>,
@@ -247,7 +275,7 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
 
 #[cfg(test)]
 mod tests {
-    use super::{FOREST_EXTRA_COST, IMPASSABLE, entry_cost};
+    use super::{FOREST_EXTRA_COST, IMPASSABLE, POINT, entry_cost};
     use crate::hex_map::{terrain::TerrainKind, vegetation::Vegetation};
 
     const BARE: Vegetation = Vegetation::None;
@@ -271,10 +299,13 @@ mod tests {
     #[test]
     fn test_a_forest_slows_its_ground_down() {
         let forest = Vegetation::Forest;
-        assert_eq!(entry_cost(TerrainKind::Flat, forest), 1 + FOREST_EXTRA_COST);
+        assert_eq!(
+            entry_cost(TerrainKind::Flat, forest),
+            POINT + FOREST_EXTRA_COST
+        );
         assert_eq!(
             entry_cost(TerrainKind::Hills, forest),
-            2 + FOREST_EXTRA_COST
+            2 * POINT + FOREST_EXTRA_COST
         );
         assert_eq!(entry_cost(TerrainKind::ShallowWater, forest), IMPASSABLE);
     }

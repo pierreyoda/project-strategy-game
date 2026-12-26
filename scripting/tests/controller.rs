@@ -15,6 +15,7 @@ use asterra_core::{
         HexMap, HexMapStorage,
         coordinates::{CubeCoords, OffsetCoords},
         shape::RectangularHexMapShape,
+        terrain::TerrainKind,
         tile::HexMapTile,
     },
     simulation::{
@@ -25,7 +26,8 @@ use asterra_core::{
         military::{self, Unit, UnitTemplate},
         nations::Nation,
         outposts::{OutpostLevel, OutpostRules},
-        resources::Resource,
+        resources::{Resource, ResourceDataStore},
+        roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels},
         strength::{Damage, Recovery},
     },
@@ -515,6 +517,15 @@ fn test_numbers_a_script_makes_up_are_errors_not_panics() {
             "coordinates need an integer `q`",
         ),
         ("orders.move_unit(0, [42])", "a path is made of coordinates"),
+        ("orders.lay_road([42])", "a path is made of coordinates"),
+        (
+            "orders.lay_road([#{ q: 0 }])",
+            "coordinates need an integer `r`",
+        ),
+        (
+            "view.road_to(#{ q: 0 }, offset(1, 1))",
+            "coordinates need an integer `r`",
+        ),
         (
             "view.terrain(axial(20000, 20000))",
             "20000 is out of bounds",
@@ -562,5 +573,73 @@ fn test_a_script_draws_from_its_own_nation_stream() {
     assert_ne!(
         first, second,
         "the stream carries on from one turn to the next"
+    );
+}
+
+#[test]
+fn test_a_script_lays_a_road_and_reads_what_it_takes_to_go_along_it() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let home = offset(11, 6);
+            let end = offset(8, 6);
+            let road = view.road_to(home, end);
+            if road == () {
+                print("no road left to lay");
+            } else {
+                print(`${road.path.len()} ${road.tiles} ${road.cost} ${road.turns}`);
+            }
+            print(`${view.step_cost(home, offset(10, 6))} ${view.step_cost(offset(9, 6), end)}`);
+            print(`${view.step_cost(home, end)} ${view.road_to(home, offset(9, 5))}`);
+            for works in view.road_works {
+                print(`${works.path.len()} ${works.works}`);
+            }
+            if view.turn == 1 {
+                orders.lay_road(road.path);
+                orders.lay_road([home, offset(10, 6), offset(9, 5)]);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.set_road_rules(RoadRules {
+            cost: [(Resource::Credits, 5)].into(),
+            rough: 2,
+            tiles_per_turn: 1,
+        });
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let nation = gate.nation_mut(ai).unwrap();
+        nation.resources_mut().replenish(Resource::Credits, 100);
+        gate.insert_settlement(Settlement::found("Camp".to_string(), ai, at(11, 6)));
+        let ground = gate.tile_mut(at(11, 6)).unwrap().artificial_mut();
+        ground.set_owner(Some(ai));
+        let peak = gate.tile_mut(at(9, 5)).unwrap().natural_mut();
+        peak.set_terrain(TerrainKind::Mountains);
+    });
+
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        ["4 3 #{\"credits\": 15} 3", "1.0 1.0", " "]
+    );
+    assert_eq!(
+        rejections(&events),
+        [&GameEvent::CommandRejected {
+            nation: ai,
+            reason: "cannot build here: a road cannot cross mountains".to_string(),
+        }]
+    );
+    // the turn it was ordered in laid its first tile
+    let log = logged_by(ai, &end_turn(&mut session));
+    assert_eq!(
+        log,
+        [
+            "no road left to lay",
+            "0.5 1.0",
+            " ",
+            "3 #{\"turns_left\": 2, \"turns_total\": 3}"
+        ]
     );
 }

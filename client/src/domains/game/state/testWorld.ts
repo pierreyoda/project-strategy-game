@@ -1,4 +1,4 @@
-import { TerrainKind } from "../../map/terrain";
+import { TerrainKind, type UNKNOWN_TERRAIN } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
 import { RESOURCES } from "../resources";
 import {
@@ -6,11 +6,13 @@ import {
   type BuildingLevelMeta,
   type DistrictOffer,
   type GridMeta,
+  HALF_POINTS,
   type OutpostLevelMeta,
   type OutpostsMeta,
   type ProjectionMeta,
   type PeopleMeta,
   type ResourceAmounts,
+  type RoadsMeta,
   type SettlementHoldings,
   type SettlementLevelMeta,
   type SettlementMeta,
@@ -104,7 +106,7 @@ const meta: ProjectionMeta = {
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */
 export type TestTile = {
-  terrain?: TerrainKind;
+  terrain?: TerrainKind | typeof UNKNOWN_TERRAIN;
   owner?: number;
   /** `[resource, level]` of the deposit on it. */
   deposit?: [(typeof RESOURCES)[number], number];
@@ -121,9 +123,12 @@ export type TestTile = {
   turnsUnsupplied?: number;
   /** Whether the viewer sees it, as it does unless told otherwise. */
   visibility?: TileVisibility;
+  /** The edges a road leaves it by, a bit each. */
+  roads?: number;
 };
 
-const flagsOf = ({ deposit, district, supplied }: TestTile) =>
+const flagsOf = ({ deposit, district, supplied, settlement }: TestTile) =>
+  (settlement ? TileFlags.Settlement : 0) |
   (supplied ? TileFlags.Supplied : 0) |
   (deposit ? TileFlags.Deposit : 0) |
   (district ? TileFlags.District : 0) |
@@ -198,6 +203,7 @@ export type TestViewer = {
   settlements?: SettlementMeta[];
   /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
   outposts?: OutpostsMeta;
+  roads?: RoadsMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
 };
@@ -209,7 +215,7 @@ export type TestViewer = {
  */
 export const snapshotOf = (
   columns: number,
-  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, alerts = [], alertsLog = [] }: TestViewer,
+  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, roads, alerts = [], alertsLog = [] }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
   const posted = tiles.flatMap((tile, index) => (tile.unit ? [{ index, owner: tile.owner ?? NOBODY }] : []));
@@ -219,7 +225,17 @@ export const snapshotOf = (
   return {
     meta: {
       ...meta,
-      nations: [{ id: VIEWER, name: "Viewer", resources: [], districtOffers, grid, outposts: outposts ?? NO_OUTPOSTS }],
+      nations: [
+        {
+          id: VIEWER,
+          name: "Viewer",
+          resources: [],
+          districtOffers,
+          grid,
+          outposts: outposts ?? NO_OUTPOSTS,
+          roads: roads ?? null,
+        },
+      ],
       settlements,
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
       alerts,
@@ -234,6 +250,7 @@ export const snapshotOf = (
     tileOwner: new Uint16Array(tiles.map(({ owner = NOBODY }) => owner)),
     tileSphere: new Uint16Array(tiles.length).fill(NOBODY),
     tileFlags: new Uint8Array(tiles.map(flagsOf)),
+    tileRoads: new Uint8Array(tiles.map(({ roads = 0 }) => roads)),
     units: {
       ids: new Uint32Array(posted.map((_, id) => id)),
       tiles: new Uint32Array(posted.map(({ index }) => index)),
@@ -242,7 +259,7 @@ export const snapshotOf = (
       suppressed: new Uint8Array(posted.length),
       lost: new Uint8Array(posted.length),
       kinds: new Uint8Array(posted.length),
-      movementLeft: new Uint8Array(posted.length).fill(2),
+      movementLeft: new Uint8Array(posted.length).fill(2 * HALF_POINTS),
       turnsUnsupplied: new Uint8Array(posted.map(({ index }) => tiles[index].turnsUnsupplied ?? 0)),
     },
     settlements: {

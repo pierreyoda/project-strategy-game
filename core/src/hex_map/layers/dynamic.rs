@@ -7,6 +7,7 @@
 use crate::simulation::{
     districts::District,
     ids::{BuildingId, InfrastructureId, NationId, SettlementId},
+    roads::{Edge, Exits},
 };
 
 #[derive(Debug, Default)]
@@ -21,6 +22,10 @@ pub struct HexMapArtificialTileData {
     /// of its tile, see `simulation::districts`.
     district: Option<District>,
     buildings: Vec<BuildingId>,
+    /// The edges its streets leave by, worked out from the districts: see `simulation::roads`.
+    streets: Exits,
+    /// The edges the roads laid on it leave by.
+    roads: Exits,
 }
 
 impl HexMapArtificialTileData {
@@ -82,5 +87,23 @@ impl HexMapArtificialTileData {
 
     pub fn remove_building(&mut self, building: BuildingId) {
         self.buildings.retain(|&standing| standing != building);
+    }
+
+    /// Every edge a road leaves it by, streets included: they are all the same to go along.
+    pub fn exits(&self) -> Exits {
+        self.streets | self.roads
+    }
+
+    pub fn streets(&self) -> Exits {
+        self.streets
+    }
+
+    pub fn set_streets(&mut self, exits: Exits) {
+        self.streets = exits;
+    }
+
+    /// Lay a road out of the tile by one more edge: see `simulation::roads::link`.
+    pub fn add_road(&mut self, edge: Edge) {
+        self.roads |= 1 << edge;
     }
 }

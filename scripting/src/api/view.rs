@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
 };
 
-use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map};
+use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
 use asterra_core::{
     game::{ai::NationView, state::TileIndex},
@@ -26,6 +26,10 @@ use asterra_core::{
         people::rules::{Need, Outlook},
         power::Grid,
         resources::{Resource, ResourceQuantity},
+        roads::{
+            self, Exits,
+            planning::{RoadPlan, RoadSurvey},
+        },
         settlements::{SettlementLevel, SettlementStage},
         strength::Strength,
     },
@@ -60,6 +64,8 @@ struct Knowledge {
     buildings: Vec<OwnBuilding>,
     /// Its outposts, likewise.
     outposts: Vec<OwnBuilding>,
+    /// The roads it is laying, in the order it asked for them.
+    road_works: Vec<OwnRoadWorks>,
     /// What its next outpost costs on top of its template's price; `None` when it cannot have one.
     outpost_surcharge: Option<ConstructionCosts>,
     /// The game's building templates: its rules, every nation's to know. Those of outposts apart.
@@ -89,6 +95,10 @@ struct Ground {
     owners: Vec<Option<NationId>>,
     /// Per tile, row-major: whether the nation's supply reaches it.
     supplied: Vec<bool>,
+    /// Per tile, row-major: the roads out of it, none where the nation has never looked.
+    exits: Vec<Exits>,
+    /// Where it can lay roads, by the rules its order will be judged by; `None` when the scenario has none.
+    roads: Option<RoadSurvey>,
     /// Where each unit that can still move can get to, by the rules its order will be judged by.
     ///
     /// Computed up front, since nothing is left to compute it from once the view is handed over;
@@ -116,6 +126,8 @@ impl Ground {
                 .collect(),
             owners: shape.coords().map(|coords| view.owner(coords)).collect(),
             supplied: shape.coords().map(|coords| view.supplied(coords)).collect(),
+            exits: shape.coords().map(|coords| view.exits(coords)).collect(),
+            roads: view.road_survey(),
             reachable: view
                 .own_units()
                 .filter(|(_, unit)| unit.movement_left() > 0)
@@ -158,6 +170,14 @@ struct OwnBuilding {
 }
 
 #[derive(Debug)]
+struct OwnRoadWorks {
+    /// What is left to lay, from the tile it has reached.
+    path: Vec<CubeCoords>,
+    /// Turns left, and in all.
+    turns: (u16, u16),
+}
+
+#[derive(Debug)]
 struct TemplateData {
     id: ImmutableString,
     kind: ImmutableString,
@@ -170,6 +190,7 @@ struct OwnUnit {
     id: UnitId,
     tile: CubeCoords,
     template: ImmutableString,
+    /// In half points, like every cost here: see `movement::POINT`.
     movement_left: u8,
     strength: Strength,
 }
@@ -373,6 +394,14 @@ impl ScriptView {
             deposits,
             buildings,
             outposts,
+            road_works: view
+                .road_works()
+                .into_iter()
+                .map(|(works, turns_left)| OwnRoadWorks {
+                    path: works.path().to_vec(),
+                    turns: (turns_left, works.turns_total()),
+                })
+                .collect(),
             outpost_surcharge: view.outpost_surcharge().ok(),
             templates: templates_of(false),
             outpost_templates: templates_of(true),
@@ -427,6 +456,30 @@ impl Knowledge {
         Ok(self
             .index(coords)
             .and_then(|index| ground.vegetation[index]))
+    }
+
+    /// Half points from a tile onto one next to it, along the road between them if there is one: `None`
+    /// for tiles apart, for water, and for a tile the nation has not explored.
+    fn step_cost(&self, from: CubeCoords, to: CubeCoords) -> ScriptResult<Option<u8>> {
+        let ground = self.ground()?;
+        let known = self.terrain(to)?.zip(self.vegetation(to)?);
+        let edge = roads::edge_between(self.shape, from, to);
+        let exits = self.index(from).map_or(0, |index| ground.exits[index]);
+        Ok(known
+            .zip(edge)
+            .map(|((terrain, vegetation), edge)| {
+                movement::cost_across(exits, edge, terrain, vegetation)
+            })
+            .filter(|&cost| cost != movement::IMPASSABLE))
+    }
+
+    fn road_to(&self, from: CubeCoords, to: CubeCoords) -> ScriptResult<Option<RoadPlan>> {
+        let survey = self.ground()?.roads.as_ref();
+        let stops = [from, to].map(|tile| self.index(tile).map(|index| index as TileIndex));
+        Ok(match (survey, stops) {
+            (Some(survey), [Some(from), Some(to)]) => survey.route(&[from, to]).ok(),
+            _ => None,
+        })
     }
 }
 
@@ -509,7 +562,7 @@ pub fn register(engine: &mut Engine) {
         })
         .register_fn(
             "entry_cost",
-            // the movement points it takes to enter it, for a unit and for supply alike: `()` for water,
+            // the movement points it takes to enter it off a road, for a unit and for supply: `()` for water,
             // and for a tile it has not explored
             |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
                 let at = coords::from_map(&at)?;
@@ -517,9 +570,51 @@ pub fn register(engine: &mut Engine) {
                 Ok(ground
                     .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
                     .filter(|&cost| cost != movement::IMPASSABLE)
-                    .map_or(Dynamic::UNIT, |cost| INT::from(cost).into()))
+                    // the ground's own costs are whole points, all of them
+                    .map_or(Dynamic::UNIT, |cost| {
+                        INT::from(cost / movement::POINT).into()
+                    }))
             },
         )
+        .register_fn(
+            "step_cost",
+            // the movement points from a tile to one next to it: half a one along a road or a street, or
+            // else what it takes to enter it, and `()` likewise
+            |view: &mut ScriptView, from: Map, to: Map| -> ScriptResult<Dynamic> {
+                let (from, to) = (coords::from_map(&from)?, coords::from_map(&to)?);
+                let cost = view.0.step_cost(from, to)?;
+                Ok(cost.map_or(Dynamic::UNIT, |cost| points(cost).into()))
+            },
+        )
+        .register_fn(
+            "road_to",
+            // the best road to lay from a settlement, a building or a road of its own to a tile, going
+            // along those there are: `()` when there is no way, or nothing left to lay
+            |view: &mut ScriptView, from: Map, to: Map| -> ScriptResult<Dynamic> {
+                let (from, to) = (coords::from_map(&from)?, coords::from_map(&to)?);
+                let Some(plan) = view.0.road_to(from, to)? else {
+                    return Ok(Dynamic::UNIT);
+                };
+                let mut road = Map::new();
+                let path = plan.path.iter();
+                road.insert(
+                    "path".into(),
+                    Dynamic::from_array(path.map(|&index| tile(view.0.coords(index))).collect()),
+                );
+                // those without a road yet: they are what it costs
+                road.insert("tiles".into(), INT::from(plan.tiles).into());
+                road.insert("cost".into(), amounts(&plan.cost));
+                road.insert("turns".into(), INT::from(plan.turns).into());
+                Ok(Dynamic::from_map(road))
+            },
+        )
+        .register_get("road_works", |view: &mut ScriptView| -> Array {
+            view.0
+                .road_works
+                .iter()
+                .map(OwnRoadWorks::to_dynamic)
+                .collect()
+        })
         .register_fn(
             "neighbors",
             |view: &mut ScriptView, at: Map| -> ScriptResult<Array> {
@@ -549,7 +644,7 @@ pub fn register(engine: &mut Engine) {
                     .map(|(&index, &cost)| {
                         let mut spot = Map::new();
                         spot.insert("tile".into(), tile(view.0.coords(index)));
-                        spot.insert("cost".into(), INT::from(cost).into());
+                        spot.insert("cost".into(), points(cost).into());
                         Dynamic::from_map(spot)
                     })
                     .collect())
@@ -709,6 +804,19 @@ impl OwnBuilding {
     }
 }
 
+impl OwnRoadWorks {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut road = Map::new();
+        let path = self.path.iter();
+        road.insert(
+            "path".into(),
+            Dynamic::from_array(path.map(|&coords| tile(coords)).collect()),
+        );
+        road.insert("works".into(), works(Some(self.turns)));
+        Dynamic::from_map(road)
+    }
+}
+
 /// Works under way, as scripts read them: `#{turns_left: 2, turns_total: 3}`, or `()` for none.
 fn works(works: Option<(u16, u16)>) -> Dynamic {
     works.map_or(Dynamic::UNIT, |(turns_left, turns_total)| {
@@ -785,7 +893,7 @@ impl OwnUnit {
         unit.insert("id".into(), id(self.id).into());
         unit.insert("tile".into(), tile(self.tile));
         unit.insert("template".into(), self.template.clone().into());
-        unit.insert("movement_left".into(), INT::from(self.movement_left).into());
+        unit.insert("movement_left".into(), points(self.movement_left).into());
         unit.insert("strength".into(), strength(self.strength));
         Dynamic::from_map(unit)
     }
@@ -896,6 +1004,11 @@ fn strength(strength: Strength) -> Dynamic {
 
 fn id(id: impl EntityIndex) -> INT {
     id.index() as INT
+}
+
+/// Movement points, as a script counts them: with a half, on or off a road.
+fn points(half_points: u8) -> FLOAT {
+    FLOAT::from(half_points) / FLOAT::from(movement::POINT)
 }
 
 fn ids(of: &[impl EntityIndex]) -> Dynamic {

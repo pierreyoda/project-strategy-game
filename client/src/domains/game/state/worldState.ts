@@ -5,6 +5,7 @@ import { RESOURCES, type Resource } from "../resources";
 import {
   type BuildingsBuffers,
   type DepositsBuffers,
+  HALF_POINTS,
   NO_TURNS_LEFT,
   type ProjectionMeta,
   type SettlementStage,
@@ -25,7 +26,7 @@ export type UnitView = {
   strength: EntityStrength;
   /** Its template's type (`infantry_division`...), `null` for one the simulation could not name. */
   type: string | null;
-  /** Movement points per turn, and those left this turn. The simulation's figures, never ours. */
+  /** Movement points per turn, and those left this turn - with a half, on or off a road. The simulation's figures. */
   movement: number;
   movementLeft: number;
   sight: number;
@@ -102,6 +103,8 @@ export type WorldState = {
   /** Spheres of influence, as far as the viewer knows them. */
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  /** The edges a road leaves each tile by, streets included: see `HexMapData.roadMasks`. */
+  tileRoads: Uint8Array;
   units: Map<number, UnitView>;
   settlements: Map<number, SettlementView>;
   buildings: Map<number, BuildingView>;
@@ -141,6 +144,7 @@ export const toHexMapData = (state: WorldState): HexMapData => ({
   elevations: state.elevations,
   terrain: state.terrain,
   vegetation: state.vegetation,
+  roadMasks: state.tileRoads,
 });
 
 /** Fold a projection's units into a map of views, the kinds resolved against that projection's meta. */
@@ -160,7 +164,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       },
       type: template?.type ?? null,
       movement: template?.movement ?? 0,
-      movementLeft: buffers.movementLeft[index],
+      movementLeft: buffers.movementLeft[index] / HALF_POINTS,
       sight: template?.sight ?? 0,
       turnsUnsupplied: buffers.turnsUnsupplied[index],
     });
@@ -236,6 +240,7 @@ const fromSnapshot = (snapshot: WorldSnapshotData): WorldState => {
     tileOwner: snapshot.tileOwner,
     tileSphere: snapshot.tileSphere,
     tileFlags: snapshot.tileFlags,
+    tileRoads: snapshot.tileRoads,
     units,
     settlements,
     buildings,
@@ -254,6 +259,7 @@ const patch = (state: WorldState, delta: WorldDeltaData): WorldState => {
     state.tileOwner[tile] = delta.tileOwner[index];
     state.tileSphere[tile] = delta.tileSphere[index];
     state.tileFlags[tile] = delta.tileFlags[index];
+    state.tileRoads[tile] = delta.tileRoads[index];
   }
 
   for (const id of delta.unitsRemoved) {

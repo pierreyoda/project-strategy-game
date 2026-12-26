@@ -1,0 +1,92 @@
+import { Container, Graphics, GraphicsContext, Text } from "pixi.js";
+
+import { tokenColor } from "../../shared/pixi";
+
+/** A run of a tag: words, or an icon before a figure. */
+export type TagPart = string | { icon: TagIcon };
+export type TagIcon = "turns" | "mountain";
+
+/** Lucide's drawings, the interface's own (see `shared/ui/icons.ts`), on their 24 × 24 grid. */
+const ICON_PATHS: Record<TagIcon, readonly string[]> = {
+  turns: [
+    "M5 22h14",
+    "M5 2h14",
+    "M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22",
+    "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2",
+  ],
+  mountain: ["m8 3 4 8 5-5 5 15H2L8 3z"],
+};
+
+/** In CSS pixels: a tag is as large on screen whatever the zoom. */
+const TAG = { height: 26, padding: 10, gap: 6, cut: 6, font: 14, icon: 14 };
+
+/** The faces the tags are written in, to be loaded before any is drawn: a canvas does not load them itself. */
+export const TAG_FONT = `600 ${TAG.font}px Rajdhani`;
+
+export type TagTone = "accent" | "danger";
+/** Each tone's own color, its plate's edge and icons in it. */
+const TONE_TOKENS: Record<TagTone, string> = { accent: "--color-accent", danger: "--color-danger" };
+
+/**
+ * A few words over a tile, as a panel would write them: a plate with two corners cut, its bottom in the middle
+ * of (0, 0). `resolution` is the screen's.
+ */
+export const createMapTag = (
+  parts: readonly TagPart[],
+  tone: TagTone,
+  resolution: number,
+): { tag: Container; destroy: () => void } => {
+  const [words, color] = [tokenColor("--color-fg"), tokenColor(TONE_TOKENS[tone])];
+  const contexts: GraphicsContext[] = [];
+  const context = (made: GraphicsContext) => {
+    contexts.push(made);
+    return made;
+  };
+
+  let width = TAG.padding;
+  const drawn = parts.map((part) => {
+    let piece: Container;
+    if (typeof part === "string") {
+      piece = new Text({
+        text: part,
+        anchor: { x: 0, y: 0.5 },
+        resolution,
+        style: { fontFamily: "Rajdhani", fontWeight: "600", fontSize: TAG.font, fill: words },
+      });
+    } else {
+      const paths = ICON_PATHS[part.icon].map((d) => `<path d="${d}"/>`).join("");
+      piece = new Graphics({
+        context: context(new GraphicsContext().svg(`<svg fill="none" stroke="#fff" stroke-width="2">${paths}</svg>`)),
+        tint: color,
+        scale: TAG.icon / 24,
+        y: -TAG.icon / 2,
+      });
+    }
+    piece.x = width;
+    width += (typeof part === "string" ? piece.width : TAG.icon) + TAG.gap;
+    return piece;
+  });
+  width += TAG.padding - TAG.gap;
+
+  const { height, cut } = TAG;
+  const outline = [cut, 0, width, 0, width, height - cut, width - cut, height, 0, height, 0, cut];
+  const plate = new Graphics({
+    context: context(
+      new GraphicsContext()
+        .poly(outline)
+        .fill({ color: tokenColor("--color-surface"), alpha: 0.96 })
+        .poly(outline)
+        .stroke({ width: 1, color, alignment: 1 }),
+    ),
+    y: -height / 2,
+  });
+  const inner = new Container({ x: -width / 2, y: -height / 2, children: [plate, ...drawn] });
+  const tag = new Container({ children: [inner] });
+  return {
+    tag,
+    destroy: () => {
+      tag.destroy({ children: true });
+      contexts.forEach((made) => made.destroy());
+    },
+  };
+};

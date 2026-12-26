@@ -507,6 +507,8 @@ fn test_an_alerts_script_is_not_shown_the_map() {
         "view.supply",
         "view.territory",
         "view.outpost_sites",
+        "view.step_cost(offset(1, 1), offset(2, 1))",
+        "view.road_to(offset(1, 1), offset(2, 1))",
         "view.reachable(0)",
         "view.path_to(0, offset(1, 1))",
     ] {

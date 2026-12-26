@@ -68,6 +68,7 @@ impl UnitTemplate {
         &self.upkeep
     }
 
+    /// Movement points per turn, whole ones.
     pub fn movement(&self) -> u8 {
         self.movement
     }
@@ -103,7 +104,7 @@ pub struct Unit {
     owner: NationId,
     position: CubeCoords,
     strength: Strength,
-    /// Movement points left this turn, refilled by `TurnPhase::Finalize`.
+    /// Movement left this turn, in half points, refilled by `TurnPhase::Finalize`.
     movement_left: u8,
     /// Turns in a row it has ended out of its nation's supply: see `logistics`.
     turns_unsupplied: u8,
@@ -146,16 +147,17 @@ impl Unit {
         &mut self.strength
     }
 
+    /// What it can still spend this turn, in half points: see `movement::POINT`.
     pub fn movement_left(&self) -> u8 {
         self.movement_left
     }
 
-    pub fn spend_movement(&mut self, points: u8) {
-        self.movement_left = self.movement_left.saturating_sub(points);
+    pub fn spend_movement(&mut self, half_points: u8) {
+        self.movement_left = self.movement_left.saturating_sub(half_points);
     }
 
-    pub fn refill_movement(&mut self, points: u8) {
-        self.movement_left = points;
+    pub fn refill_movement(&mut self, half_points: u8) {
+        self.movement_left = half_points;
     }
 
     /// Turns in a row it has ended out of supply, as of the last one: 0 for a unit in supply.

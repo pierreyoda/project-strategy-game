@@ -20,6 +20,7 @@ use super::{
         Resource, ResourceData, ResourceDataStorage, ResourceDataStore, ResourceDeposit,
         ResourceQuantity,
     },
+    roads,
 };
 
 // `BTreeMap` rather than `HashMap`: costs are iterated during turn resolution, and a resolution
@@ -188,17 +189,22 @@ pub fn run_settlement_works(world: &mut WorldMut<'_>, nation: NationId, events: 
             })
             .collect()
     };
+    let mut finished = false;
     for (coords, name) in under_way {
         if let Some(district) = world
             .tile_mut(coords)
             .and_then(|tile| tile.artificial_mut().district_mut())
             && district.advance_works()
         {
+            finished = true;
             events.push(GameEvent::Log {
                 nation: Some(nation),
                 message: format!("A district of {name} is laid out."),
             });
         }
+    }
+    if finished {
+        roads::pave_streets(world);
     }
 }
 

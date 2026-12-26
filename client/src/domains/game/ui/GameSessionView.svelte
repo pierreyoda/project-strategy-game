@@ -16,8 +16,10 @@
   import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
+  import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
+  import BuildPanel from "./BuildPanel.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
@@ -28,6 +30,7 @@
   import LensPanel from "./LensPanel.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
+  import RoadBar from "./road/RoadBar.svelte";
   import { ringSizeOf } from "./settlement/ringSize";
   import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
@@ -203,17 +206,24 @@
 
   /**
    * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
-   * before it does, in the capture phase - then what `escape` says. The lenses have a key each.
+   * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so has the
+   * road tool.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
       game.escape();
       return;
     }
-    const lens = event.repeat || isTyping(event.target) ? null : lensForKey(event);
-    if (lens && game.world) {
+    if (event.repeat || isTyping(event.target) || !game.world) {
+      return;
+    }
+    const lens = lensForKey(event);
+    if (lens) {
       event.preventDefault();
       game.toggleLens(lens);
+    } else if (isRoadKey(event)) {
+      event.preventDefault();
+      game.toggleRoadTool();
     }
   };
 
@@ -276,6 +286,8 @@
         dirtyTiles={game.dirtyTiles}
         entities={game.entities}
         constructions={game.constructions}
+        roadWorks={game.roadWorks}
+        roadSketch={game.roadSketch}
         deposits={game.deposits}
         focusTile={game.focusTile}
         selectedTile={game.selected?.tile ?? null}
@@ -289,7 +301,7 @@
           hoveredTile = tile;
           game.hoverTile(tile);
         }}
-        onTileClick={(tile) => void game.selectOrInspect(tile)}
+        onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
         onTileOrder={(tile) => void game.orderMove(tile)}
         {framing}
         inspectedTile={game.inspected?.details.index ?? null}
@@ -378,7 +390,7 @@
             {/each}
           </ul>
         {/if}
-        <!-- the lenses in the corner, the unit's panel beside them -->
+        <!-- the lenses in the corner, what is built on the map beside them, then the unit's panel -->
         <div class="corner">
           {#if game.selected}
             <UnitPanel
@@ -390,24 +402,31 @@
               onNext={() => game.nextUnit()}
             />
           {/if}
-          {#if game.world}
-            <LensPanel
-              lens={game.lens}
-              nations={game.knownNations}
-              viewer={game.viewer}
-              onToggle={(kind) => game.toggleLens(kind)}
-              onFilter={(filter) => game.filterResources(filter)}
-            />
-          {/if}
+          <div class="tools" class:crowded={game.selected !== null}>
+            {#if game.roadTool}
+              <BuildPanel road={game.roadTool.on} onRoad={() => game.toggleRoadTool()} />
+            {/if}
+            {#if game.world}
+              <LensPanel
+                lens={game.lens}
+                nations={game.knownNations}
+                viewer={game.viewer}
+                onToggle={(kind) => game.toggleLens(kind)}
+                onFilter={(filter) => game.filterResources(filter)}
+              />
+            {/if}
+          </div>
         </div>
       </div>
 
-      <div class="edge" class:inspecting={game.inspected !== null}>
+      <div class="edge" class:inspecting={game.inspected !== null || game.roadDraft !== null}>
         <div class="line">
           {@render menu?.()}
           <div class="hint">
             {#if game.error}
               <span class="text-danger">{game.error}</span>
+            {:else if game.roadTool?.on}
+              <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
             {:else if game.selected}
               <span class="text-fg-muted">
                 Right-click a highlighted tile to move the unit · Click it again for its tile{settlement ||
@@ -451,6 +470,18 @@
               onPreview={(range) => void game.previewSupply(details.index, range)}
               onOpen={(id) => void openSettlement(id, details.index)}
               onClose={() => game.closeInspection()}
+            />
+          </div>
+        {/if}
+
+        {#if game.roadDraft}
+          <div class="inspector">
+            <RoadBar
+              draft={game.roadDraft}
+              chain={concepts}
+              unavailable={game.resolving ? WHILE_RESOLVING : null}
+              onLay={() => void game.orderRoad()}
+              onDrop={() => (game.roadTool?.start === null ? game.toggleRoadTool() : game.dropRoad())}
             />
           </div>
         {/if}
@@ -505,7 +536,8 @@
     @apply pointer-events-none absolute inset-x-3 bottom-3 flex flex-col gap-3 text-sm;
     container-type: inline-size;
   }
-  .corner > :global(*),
+  .corner > :global(:not(.tools)),
+  .tools > :global(*),
   .log,
   .inspector,
   .line > :global(button),
@@ -534,9 +566,18 @@
   .corner {
     @apply ml-auto flex flex-wrap items-end justify-end gap-3;
   }
+  .tools {
+    @apply flex flex-wrap items-end justify-end gap-3;
+  }
+  /* one over the other beside a unit's panel, which they would otherwise push over the middle of the map */
+  @container (60rem <= width < 84rem) {
+    .tools.crowded {
+      @apply flex-col;
+    }
+  }
 
-  /* the line of hints and the turn's controls, and between them the inspected tile when there is one: in the middle of
-     the edge when there is room, else under them for the whole width */
+  /* the line of hints and the turn's controls, and between them the inspected tile or the road being planned when there
+     is one: in the middle of the edge when there is room, else under them for the whole width */
   .edge {
     @apply grid items-end gap-x-3 gap-y-2;
     grid-template: "line controls" auto / minmax(0, 1fr) auto;

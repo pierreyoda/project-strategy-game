@@ -1,7 +1,7 @@
 //! Supply: how far a nation's settlements reach across the land, and what being out of it does.
 //!
 //! It spreads the way a unit moves, by the entry cost of the ground, so hills and forests shorten it
-//! and water stops it. A logistics node it reaches carries it on, with a range of its own. Worked out
+//! and water stops it, while a road carries it further. A logistics node it reaches carries it on, with a range of its own. Worked out
 //! once a turn, in its logistics phase, and good until the next: what a player reads during a turn is
 //! what the turn is played on.
 
@@ -15,8 +15,9 @@ use crate::{
     simulation::{
         fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        movement::{IMPASSABLE, entry_cost},
+        movement::{IMPASSABLE, POINT, crossing_cost},
         outposts,
+        roads::{self, EDGES},
     },
 };
 
@@ -91,7 +92,7 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
             && let Some(range) = levels.of(settlement.stage()).supply
             && let Some(index) = world.tile_index(settlement.position())
         {
-            spread.reach(index, range);
+            spread.start(index, range);
         }
     }
     spread.run();
@@ -150,7 +151,7 @@ pub fn supply_brought(
     let relays = relays_of(world, viewer);
     let mut spread = Spread::new(world, &blocked, &relays);
     if (tile as usize) < world.tiles_count() {
-        spread.reach(tile, range);
+        spread.start(tile, range);
         spread.run();
     }
     (0..world.tiles_count() as TileIndex)
@@ -162,15 +163,16 @@ pub fn supply_brought(
         .collect()
 }
 
-/// Supply on its way across the map: the points it has left on every tile reached so far.
+/// Supply on its way across the map: the half points it has left on every tile reached so far. Ranges
+/// come in as whole points.
 struct Spread<'a> {
     world: &'a World,
     blocked: &'a BTreeSet<TileIndex>,
     /// The nodes that carry supply on, and how far each does.
     relays: &'a BTreeMap<TileIndex, u8>,
-    left: Vec<Option<u8>>,
-    /// The tiles to spread from, those with the most points left first.
-    frontier: BinaryHeap<(u8, TileIndex)>,
+    left: Vec<Option<u16>>,
+    /// The tiles to spread from, those with the most left first.
+    frontier: BinaryHeap<(u16, TileIndex)>,
 }
 
 impl<'a> Spread<'a> {
@@ -188,16 +190,21 @@ impl<'a> Spread<'a> {
         }
     }
 
-    /// Supply gets to a tile with this many points left, unless more already had. A node there gives
-    /// it its own range, if that is more.
-    fn reach(&mut self, index: TileIndex, left: u8) {
+    /// Have supply start from a tile, for `range` points around it.
+    fn start(&mut self, index: TileIndex, range: u8) {
+        self.reach(index, in_halves(range));
+    }
+
+    /// Supply gets to a tile with this much left, unless more already had. A node there gives it its
+    /// own range, if that is more.
+    fn reach(&mut self, index: TileIndex, left: u16) {
         if self.blocked.contains(&index) {
             return;
         }
         let left = self
             .relays
             .get(&index)
-            .map_or(left, |&range| range.max(left));
+            .map_or(left, |&range| in_halves(range).max(left));
         let known = &mut self.left[index as usize];
         if known.is_none_or(|known| known < left) {
             *known = Some(left);
@@ -210,23 +217,31 @@ impl<'a> Spread<'a> {
             if self.left[index as usize] != Some(left) {
                 continue;
             }
-            let Some(coords) = self.world.tile_coords(index) else {
+            let world = self.world;
+            let Some((coords, from)) = world
+                .tile_coords(index)
+                .and_then(|coords| Some((coords, world.tile(coords)?)))
+            else {
                 continue;
             };
-            for neighbor in self.world.shape().neighbors(coords) {
-                let (Some(next), Some(tile)) =
-                    (self.world.tile_index(neighbor), self.world.tile(neighbor))
+            for edge in EDGES {
+                let Some((next, onto)) = roads::across(world.shape(), coords, edge)
+                    .and_then(|next| world.tile_index(next).zip(world.tile(next)))
                 else {
                     continue;
                 };
-                let cost = entry_cost(tile.natural().terrain(), tile.natural().vegetation());
+                let cost = crossing_cost(from, edge, onto);
                 // in full, unlike a unit's last step: a range is a promise, not an effort
-                if cost != IMPASSABLE && cost <= left {
-                    self.reach(next, left - cost);
+                if cost != IMPASSABLE && u16::from(cost) <= left {
+                    self.reach(next, left - u16::from(cost));
                 }
             }
         }
     }
+}
+
+fn in_halves(range: u8) -> u16 {
+    u16::from(range) * u16::from(POINT)
 }
 
 /// Work out what every nation supplies, until the next time, and tell each of its outposts cut off or
@@ -336,7 +351,7 @@ mod tests {
         },
     };
 
-    use super::movement_supplied;
+    use super::{POINT, movement_supplied};
 
     fn at(col: i16, row: i16) -> CubeCoords {
         OffsetCoords::new(col, row).into()
@@ -460,7 +475,10 @@ mod tests {
         }
         assert!(supplied(&session, first, 20, 4));
         let unit = session.world().units().get(unit).unwrap();
-        assert_eq!((unit.turns_unsupplied(), unit.movement_left()), (0, 3));
+        assert_eq!(
+            (unit.turns_unsupplied(), unit.movement_left()),
+            (0, 3 * POINT)
+        );
     }
 
     #[test]
@@ -488,7 +506,8 @@ mod tests {
             (
                 unit.turns_unsupplied(),
                 unit.strength().suppressed(),
-                unit.movement_left(),
+                // whole points, as long as there is no road
+                unit.movement_left() / POINT,
             )
         };
 

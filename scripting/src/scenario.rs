@@ -18,6 +18,7 @@ use asterra_core::simulation::{
     outposts::OutpostRules,
     people::rules::PeopleRules,
     resources::{Resource, ResourceDataStore},
+    roads::planning::RoadRules,
     settlements::SettlementLevels,
 };
 
@@ -94,6 +95,11 @@ impl Scenario {
     /// What its people pay, eat and house themselves in: nothing becomes of them, unless it says.
     pub fn people_rules(&self) -> PeopleRules {
         self.definitions.people_rules.unwrap_or_default()
+    }
+
+    /// What laying roads asks: none can be laid, unless it says.
+    pub fn road_rules(&self) -> Option<RoadRules> {
+        self.definitions.road_rules.clone()
     }
 
     /// What its districts cost, through its `fn district(settlement)`: none if it declares none,

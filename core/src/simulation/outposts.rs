@@ -357,9 +357,10 @@ mod tests {
             ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
             logistics,
             military::{Unit, UnitTemplate},
-            movement,
+            movement::{self, POINT},
             nations::Nation,
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+            roads,
             settlements::{Settlement, SettlementLevel, SettlementLevels},
             strength::Recovery,
         },
@@ -1149,7 +1150,7 @@ mod tests {
         field
             .walk(&[(4, 4), (5, 4), (6, 4), (7, 4)])
             .expect("its own fort");
-        assert_eq!(field.stands(field.scout), (at(7, 4), 2));
+        assert_eq!(field.stands(field.scout), (at(7, 4), 2 * POINT));
 
         let mut field = Field::new();
         let fort = field.rival_outpost(FORT, 24, 4);
@@ -1171,7 +1172,7 @@ mod tests {
         );
         assert_eq!(
             preview.costs[preview.tiles.binary_search(&beside).unwrap()],
-            6,
+            6 * POINT,
             "for all its points"
         );
         assert_eq!(
@@ -1188,6 +1189,36 @@ mod tests {
                 reason: "not enough movement points left"
             })
         );
+    }
+
+    #[test]
+    fn test_a_road_past_a_rivals_fort_takes_neither_units_nor_supply_by_it() {
+        let lay_road = |field: &mut Field| {
+            field.set_up(|world| (3..14).for_each(|col| roads::link(world, at(col, 4), 1)));
+        };
+        let mut field = Field::new();
+        lay_road(&mut field);
+        field.play_turn();
+        assert!(
+            field.supplied(13, 4),
+            "ten tiles of a road, for five points"
+        );
+        field.rival_outpost(FORT, 9, 4);
+        // its own supply, for it to work
+        let owner = field.second;
+        for col in [22, 18, 14, 10] {
+            field.rival_outpost(DEPOT, col, 4);
+        }
+        field.set_up(|world| world.nation_mut(owner).unwrap().set_power_supply(9));
+        for _ in 0..2 {
+            field.play_turn();
+        }
+        assert!(field.supplied(7, 4));
+        assert!(!field.supplied(8, 4) && !field.supplied(10, 4));
+        field
+            .walk(&[(4, 4), (5, 4), (6, 4), (7, 4), (8, 4)])
+            .expect("up to it");
+        assert_eq!(field.stands(field.scout), (at(8, 4), 0));
     }
 
     #[test]
@@ -1240,7 +1271,7 @@ mod tests {
         field
             .walk(&[(21, 4), (22, 4), (23, 4), (24, 4)])
             .expect("nothing stops it");
-        assert_eq!(field.stands(scout), (at(24, 4), 2));
+        assert_eq!(field.stands(scout), (at(24, 4), 2 * POINT));
     }
 
     #[test]

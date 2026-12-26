@@ -24,6 +24,7 @@ use crate::{
         people::rules::Need,
         power::{Consumer, Grid},
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
+        roads::planning::{self, RoadRules},
         settlements::{Settlement, SettlementLevel, SettlementStage},
     },
 };
@@ -119,6 +120,28 @@ pub struct NationMeta {
     pub district_offers: Vec<DistrictOfferMeta>,
     /// Its outposts, and what one more asks. Only for the viewer, likewise.
     pub outposts: Option<OutpostsMeta>,
+    /// What laying a road asks, and those it is laying: none in a scenario without any. Only for the
+    /// viewer, likewise.
+    pub roads: Option<RoadsMeta>,
+}
+
+/// The roads a nation can lay, by the scenario's rules, and those it has under way.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoadsMeta {
+    pub rules: RoadRules,
+    /// In the order they were asked for.
+    pub works: Vec<RoadWorksMeta>,
+}
+
+/// A road being laid.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoadWorksMeta {
+    /// What is left to lay, from the tile it has reached.
+    pub path: Vec<TileIndex>,
+    /// The tile being worked on.
+    pub front: TileIndex,
+    pub turns_left: u16,
+    pub turns_total: u16,
 }
 
 /// What a nation has out of its settlements.
@@ -259,6 +282,9 @@ pub struct WorldSnapshot {
     pub tile_sphere: Vec<u16>,
     /// `tile_flags` bits.
     pub tile_flags: Vec<u8>,
+    /// The edges a road leaves each tile by, streets included (see `roads::Exits`): none on a tile the
+    /// viewer has never explored.
+    pub tile_roads: Vec<u8>,
     pub unit_ids: Vec<u32>,
     pub unit_tiles: Vec<u32>,
     pub unit_owners: Vec<u16>,
@@ -269,7 +295,7 @@ pub struct WorldSnapshot {
     pub unit_lost: Vec<u8>,
     /// Indices into the meta's `unit_templates`, or `UNKNOWN_UNIT_KIND`.
     pub unit_kinds: Vec<u8>,
-    /// Movement points left this turn.
+    /// Movement left this turn, in half points: see `movement::POINT`.
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
@@ -342,6 +368,7 @@ pub struct WorldDelta {
     pub tile_owner: Vec<u16>,
     pub tile_sphere: Vec<u16>,
     pub tile_flags: Vec<u8>,
+    pub tile_roads: Vec<u8>,
     pub unit_ids: Vec<u32>,
     pub unit_tiles: Vec<u32>,
     pub unit_owners: Vec<u16>,
@@ -352,7 +379,7 @@ pub struct WorldDelta {
     pub unit_lost: Vec<u8>,
     /// Indices into the meta's `unit_templates`, or `UNKNOWN_UNIT_KIND`.
     pub unit_kinds: Vec<u8>,
-    /// Movement points left this turn.
+    /// Movement left this turn, in half points: see `movement::POINT`.
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
@@ -405,6 +432,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         tile_owner: vec![NO_NATION; tiles_count],
         tile_sphere: vec![NO_NATION; tiles_count],
         tile_flags: vec![0; tiles_count],
+        tile_roads: vec![0; tiles_count],
         unit_ids: Vec::new(),
         unit_tiles: Vec::new(),
         unit_owners: Vec::new(),
@@ -445,6 +473,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             .owner()
             .map_or(NO_NATION, |owner| owner.raw());
         snapshot.tile_flags[index] = flags_of(world, viewer, coords);
+        snapshot.tile_roads[index] = tile.artificial().exits();
     }
 
     let unit_kinds = unit_kinds(world);
@@ -528,6 +557,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         tile_owner: Vec::with_capacity(changes.tiles_count()),
         tile_sphere: Vec::with_capacity(changes.tiles_count()),
         tile_flags: Vec::with_capacity(changes.tiles_count()),
+        tile_roads: Vec::with_capacity(changes.tiles_count()),
         unit_ids: Vec::new(),
         unit_tiles: Vec::new(),
         unit_owners: Vec::new(),
@@ -570,6 +600,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
             delta.elevations.push(0);
             delta.tile_owner.push(NO_NATION);
             delta.tile_flags.push(0);
+            delta.tile_roads.push(0);
             continue;
         }
         let elevation = world.tile(coords).map_or(0, |tile| tile.elevation());
@@ -580,6 +611,10 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         delta.elevations.push(elevation);
         delta.tile_owner.push(owner);
         delta.tile_flags.push(flags_of(world, viewer, coords));
+        let roads = world
+            .tile(coords)
+            .map_or(0, |tile| tile.artificial().exits());
+        delta.tile_roads.push(roads);
     }
 
     // Entities the turn touched, plus every entity standing on a tile whose visibility moved: a
@@ -879,6 +914,28 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
     }
 }
 
+/// What a nation is to know of roads, `None` in a scenario without any to lay.
+fn roads_of(world: &World, id: NationId) -> Option<RoadsMeta> {
+    let (rules, nation) = world.road_rules().zip(world.nations().get(id))?;
+    let turns = planning::turns_left(world, id);
+    let works = nation.road_works().iter().zip(turns);
+    Some(RoadsMeta {
+        rules: rules.clone(),
+        works: works
+            .filter_map(|(works, turns_left)| {
+                let path = works.path().iter();
+                Some(RoadWorksMeta {
+                    path: path.filter_map(|&tile| world.tile_index(tile)).collect(),
+                    front: world.tile_index(works.front(world))?,
+                    turns_left,
+                    // more than it was to take, when something kept it waiting
+                    turns_total: works.turns_total().max(turns_left),
+                })
+            })
+            .collect(),
+    })
+}
+
 /// The next district of each of a nation's settlements, in ID order.
 fn district_offers(world: &World, nation: NationId) -> Vec<DistrictOfferMeta> {
     world
@@ -1030,6 +1087,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     grid: None,
                     district_offers: Vec::new(),
                     outposts: None,
+                    roads: None,
                 };
                 if id == viewer {
                     meta.resources = forecast
@@ -1045,6 +1103,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     meta.grid = Some(forecast.grid.clone());
                     meta.district_offers = district_offers(world, id);
                     meta.outposts = Some(outposts_of(world, id, &forecast));
+                    meta.roads = roads_of(world, id);
                 }
                 meta
             })

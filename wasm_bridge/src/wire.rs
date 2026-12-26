@@ -18,8 +18,8 @@ use asterra_core::{
         events::GameEvent,
         projection::{
             BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, NationMeta, OutpostsMeta,
-            PeopleMeta, ResourceMeta, SettlementHoldings, SettlementLevelMeta, SettlementMeta,
-            SnapshotMeta,
+            PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings, SettlementLevelMeta,
+            SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -30,6 +30,7 @@ use asterra_core::{
         people::rules::Need,
         power::Grid,
         resources::Resource,
+        roads::planning::{RoadPlan, RoadRefusal},
     },
 };
 use asterra_procgen::nations::GenerationReport;
@@ -166,6 +167,9 @@ pub enum CommandWire {
         settlement: u32,
         tile: OffsetCoordsWire,
     },
+    /// From the tile it starts from, included.
+    #[serde(rename_all = "camelCase")]
+    LayRoad { path: Vec<OffsetCoordsWire> },
     #[serde(rename_all = "camelCase")]
     DemolishBuilding { building: u32 },
     #[serde(rename_all = "camelCase")]
@@ -199,6 +203,9 @@ impl From<CommandWire> for GameCommand {
             CommandWire::LayOutDistrict { settlement, tile } => Self::LayOutDistrict {
                 settlement: SettlementId::from_index(settlement as usize),
                 tile: tile.into(),
+            },
+            CommandWire::LayRoad { path } => Self::LayRoad {
+                path: path.into_iter().map(CubeCoords::from).collect(),
             },
             CommandWire::DemolishBuilding { building } => Self::DemolishBuilding {
                 building: BuildingId::from_index(building as usize),
@@ -720,6 +727,75 @@ pub struct NationWire {
     pub district_offers: Vec<DistrictOfferWire>,
     /// The viewer's only, likewise.
     pub outposts: Option<OutpostsWire>,
+    /// The viewer's only, likewise, and `null` in a scenario without roads to lay.
+    pub roads: Option<RoadsWire>,
+}
+
+/// What laying roads asks, and those under way, like `projection::RoadsMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoadsWire {
+    /// What a tile costs on open plains.
+    pub cost: BTreeMap<&'static str, u16>,
+    /// How many times that it costs on hills, on ice or in a forest.
+    pub rough: u16,
+    pub tiles_per_turn: u8,
+    pub works: Vec<RoadWorksWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoadWorksWire {
+    /// What is left to lay, from the tile the road has reached.
+    pub path: Vec<u32>,
+    /// The tile being worked on.
+    pub front: u32,
+    pub turns_left: u16,
+    pub turns_total: u16,
+}
+
+/// The road the client asked the way of: a plan, or why there is none.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum RoadRouteWire {
+    /// Like `planning::RoadPlan` in the `core` crate.
+    #[serde(rename_all = "camelCase")]
+    Plan {
+        path: Vec<u32>,
+        tiles: u16,
+        cost: BTreeMap<&'static str, u16>,
+        turns: u16,
+        walk_before: u32,
+        walk_after: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    Refused {
+        reason: &'static str,
+        /// The tile it is about, if it is about one.
+        tile: Option<u32>,
+    },
+}
+
+impl From<Result<RoadPlan, RoadRefusal>> for RoadRouteWire {
+    fn from(value: Result<RoadPlan, RoadRefusal>) -> Self {
+        match value {
+            Ok(plan) => Self::Plan {
+                cost: named(&plan.cost),
+                path: plan.path,
+                tiles: plan.tiles,
+                turns: plan.turns,
+                walk_before: plan.walk_before,
+                walk_after: plan.walk_after,
+            },
+            Err(refusal) => Self::Refused {
+                reason: refusal.reason(),
+                tile: match refusal {
+                    RoadRefusal::Ground { tile, .. } => Some(tile),
+                    _ => None,
+                },
+            },
+        }
+    }
 }
 
 /// What a nation has out of its settlements, like `projection::OutpostsMeta` in the `core` crate.
@@ -934,6 +1010,24 @@ impl From<&NationMeta> for NationWire {
                 .map(DistrictOfferWire::from)
                 .collect(),
             outposts: value.outposts.as_ref().map(OutpostsWire::from),
+            roads: value.roads.as_ref().map(RoadsWire::from),
+        }
+    }
+}
+
+impl From<&RoadsMeta> for RoadsWire {
+    fn from(value: &RoadsMeta) -> Self {
+        let works = value.works.iter().map(|works| RoadWorksWire {
+            path: works.path.clone(),
+            front: works.front,
+            turns_left: works.turns_left,
+            turns_total: works.turns_total,
+        });
+        Self {
+            cost: named(&value.rules.cost),
+            rough: value.rules.rough,
+            tiles_per_turn: value.rules.tiles_per_turn,
+            works: works.collect(),
         }
     }
 }

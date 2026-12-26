@@ -16,12 +16,8 @@ use std::{
 use crate::{
     game::{GameTurnScalar, genesis::WorldGenesis, journal::TurnChanges},
     hex_map::{
-        HexMap,
-        coordinates::{CubeCoords, OffsetCoords},
-        shape::RectangularHexMapShape,
-        terrain::TerrainKind,
-        tile::HexMapTile,
-        vegetation::Vegetation,
+        HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape, terrain::TerrainKind,
+        tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
         buildings::{Building, BuildingTemplate},
@@ -39,6 +35,7 @@ use crate::{
         outposts::{self, OutpostRules},
         people::{leaders::Leader, population::PopulationGroup, rules::PeopleRules},
         resources::{ResourceDeposit, ResourceQuantity},
+        roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevels},
         store::EntityStore,
     },
@@ -81,6 +78,8 @@ pub struct World {
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
     people_rules: PeopleRules,
+    /// The scenario's figures for laying roads; none, and none can be laid.
+    road_rules: Option<RoadRules>,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -113,6 +112,7 @@ impl World {
             outpost_rules: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
+            road_rules: None,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -148,21 +148,12 @@ impl World {
     /// Coordinates are wrapped around east-west first, so a path that leaves the map to the east
     /// indexes the tile it comes back in on.
     pub fn tile_index(&self, coords: CubeCoords) -> Option<TileIndex> {
-        let wrapped = self.shape.wrap(coords)?;
-        let offset = OffsetCoords::from(wrapped);
-        Some((offset.row() as u32) * self.shape.columns() as u32 + offset.col() as u32)
+        self.shape.index_of(coords)
     }
 
     /// Coordinates of a tile from its row-major index.
     pub fn tile_coords(&self, index: TileIndex) -> Option<CubeCoords> {
-        let columns = self.shape.columns() as u32;
-        if index >= self.tiles_count() as u32 {
-            return None;
-        }
-        Some(CubeCoords::from(OffsetCoords::new(
-            (index % columns) as i16,
-            (index / columns) as i16,
-        )))
+        self.shape.coords_at(index)
     }
 
     /// Every tile within `radius` of `center`, the center included, wrapping around east-west.
@@ -357,6 +348,10 @@ impl World {
         &self.people_rules
     }
 
+    pub fn road_rules(&self) -> Option<&RoadRules> {
+        self.road_rules.as_ref()
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, id: SettlementId, settlement: &Settlement) -> u32 {
@@ -480,6 +475,12 @@ impl World {
     /// Set the scenario's figures for people. See `register_unit_template`.
     pub fn set_people_rules(&mut self, rules: PeopleRules) {
         self.people_rules = rules;
+    }
+
+    /// Set the scenario's figures for laying roads. See `register_unit_template`.
+    pub fn set_road_rules(&mut self, rules: RoadRules) {
+        assert!(rules.tiles_per_turn >= 1, "a road gets on by a tile a turn");
+        self.road_rules = Some(rules);
     }
 
     /// Add a nation before the game starts, with its fog record.

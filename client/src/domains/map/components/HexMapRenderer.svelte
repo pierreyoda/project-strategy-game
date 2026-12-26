@@ -59,6 +59,7 @@
     texturedTiles: Container;
     /** Textured tiles, one sprite per tile indexed row-major, one array per copy of the map. */
     tileSprites: Sprite[][];
+    roads: { layer: Container; sprites: Map<number, Sprite> }[];
     /** The ground noise over the textured tiles, generated for this map and destroyed with it. */
     noise: Texture;
     /**
@@ -95,6 +96,28 @@
     }
   };
 
+  // Keep the full untrimmed hex as the registration box, even for narrow straight roads.
+  const paintRoad = (
+    drawn: DrawnMap,
+    layout: HexLayout,
+    coords: OffsetCoords,
+    index: number,
+    texture: Texture | undefined,
+  ) => {
+    for (const { layer, sprites } of drawn.roads) {
+      const existing = sprites.get(index);
+      if (!texture) {
+        existing?.destroy();
+        sprites.delete(index);
+        continue;
+      }
+      const sprite = existing ?? layer.addChild(new Sprite({ anchor: 0.5, position: hexCenter(layout, coords) }));
+      sprite.texture = texture;
+      sprite.setSize(layout.width, 2 * layout.size);
+      sprites.set(index, sprite);
+    }
+  };
+
   const paintTexturedTile = (
     drawn: DrawnMap,
     map: HexMapData,
@@ -106,6 +129,10 @@
     const terrain = map.terrain[index];
     const coords = { col: index % map.columns, row: Math.floor(index / map.columns) };
     const explored = textures !== null && isExplored(terrain);
+    const mask = map.roadMasks?.[index];
+    if (mask || drawn.roads[0].sprites.has(index)) {
+      paintRoad(drawn, layout, coords, index, explored && mask ? textures.roads[`road_${mask}.png`] : undefined);
+    }
     // trees stand over whatever the terrain's own tile would have shown
     const wooded = explored && isForest(map.vegetation?.[index]) && textures[terrain].forest.length > 0;
     // the ground layer paints the ground: a tile with nothing standing on it has nothing left to draw
@@ -209,7 +236,11 @@
       }),
     );
 
-    const drawn: DrawnMap = { layer, rows, texturedTiles, tileSprites, noise, ground };
+    const roads = copiesX.map((x) => ({
+      layer: texturedTiles.addChild(new Container({ label: "roads", x })),
+      sprites: new Map<number, Sprite>(),
+    }));
+    const drawn: DrawnMap = { layer, rows, texturedTiles, tileSprites, roads, noise, ground };
     for (let row = 0; row < map.rows; row++) {
       paintRow(drawn, map, layout, row);
     }
@@ -273,8 +304,8 @@
     look?: MapLook;
     /** Called when the pointer moves to another tile, with `null` once it leaves the map. */
     onTileHover?: (tile: OffsetCoords | null) => void;
-    /** Called when a tile is clicked. */
-    onTileClick?: (tile: OffsetCoords) => void;
+    /** Called when a tile is clicked, `shift` being held or not. */
+    onTileClick?: (tile: OffsetCoords, shift: boolean) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
     /** Called with the ground once it is drawn whole, and with `null` when it goes. */
@@ -366,7 +397,7 @@
       }
       const tile = tileUnder(event);
       if (tile) {
-        onTileClick?.(tile);
+        onTileClick?.(tile, event.shiftKey);
       }
     };
     const onRightClick = (event: FederatedPointerEvent) => {

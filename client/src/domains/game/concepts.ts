@@ -75,6 +75,7 @@ export type GameConceptId =
   | "stability"
   | "shortage"
   | "supply"
+  | "road"
   | "outpost"
   | "upkeep"
   | "research"
@@ -165,7 +166,16 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     icon: "supply",
     summary: conceptText(
-      "Spreads over land from every [[settlement]], less far through hills and forests, and a logistics node carries it on. Out of it, an [[outpost]] stops, and a unit recovers no suppressed company, then moves half as far.",
+      "Spreads over land from every [[settlement]], less far through hills and forests, farther along [[road|roads]], and a logistics node carries it on. Out of it, an [[outpost]] stops, and a unit recovers no suppressed company, then moves half as far.",
+    ),
+  },
+  road: {
+    id: "road",
+    title: "Road",
+    kind: "Building",
+    icon: "road",
+    summary: conceptText(
+      "Each tile along it takes half a movement point, whatever the ground, for units and for [[supply]]. Laid a tile a turn and paid for at once, dearer over hills, ice and forests, never over mountains. Any [[nation]] can use it. A [[settlement]] has its own to its districts.",
     ),
   },
   outpost: {

@@ -98,6 +98,7 @@ const buffersOf = (projection: WorldProjection): Transferable[] => {
       snapshot.tileOwner.buffer,
       snapshot.tileSphere.buffer,
       snapshot.tileFlags.buffer,
+      snapshot.tileRoads.buffer,
       ...entities(snapshot.units, snapshot.settlements, snapshot.buildings, snapshot.deposits),
     ];
   }
@@ -111,6 +112,7 @@ const buffersOf = (projection: WorldProjection): Transferable[] => {
     delta.tileOwner.buffer,
     delta.tileSphere.buffer,
     delta.tileFlags.buffer,
+    delta.tileRoads.buffer,
     delta.unitsRemoved.buffer,
     delta.settlementsRemoved.buffer,
     delta.buildingsRemoved.buffer,
@@ -129,6 +131,7 @@ const readSnapshot = (view: {
   tileOwner: Uint16Array;
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  tileRoads: Uint8Array;
   unitIds: Uint32Array;
   unitTiles: Uint32Array;
   unitOwners: Uint16Array;
@@ -169,6 +172,7 @@ const readSnapshot = (view: {
   tileOwner: view.tileOwner,
   tileSphere: view.tileSphere,
   tileFlags: view.tileFlags,
+  tileRoads: view.tileRoads,
   units: readUnits(view),
   settlements: {
     ids: view.settlementIds,
@@ -250,6 +254,7 @@ const readDelta = (view: {
   tileOwner: Uint16Array;
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  tileRoads: Uint8Array;
   unitIds: Uint32Array;
   unitTiles: Uint32Array;
   unitOwners: Uint16Array;
@@ -291,6 +296,7 @@ const readDelta = (view: {
   tileOwner: view.tileOwner,
   tileSphere: view.tileSphere,
   tileFlags: view.tileFlags,
+  tileRoads: view.tileRoads,
   units: readUnits(view),
   unitsRemoved: view.unitsRemoved,
   settlements: {
@@ -419,6 +425,16 @@ const handle = async (request: GameSessionRequest) => {
     case "supplyBrought": {
       const tiles = requireSession().supplyBrought(request.viewer, request.tile, request.range);
       respond({ type: "supplyBrought", id: request.id, tiles }, [tiles.buffer]);
+      return;
+    }
+    case "roadGround": {
+      const ground = requireSession().roadGround(request.viewer);
+      respond({ type: "roadGround", id: request.id, ground }, [ground.buffer]);
+      return;
+    }
+    case "roadRoute": {
+      const route = requireSession().roadRoute(request.viewer, request.stops);
+      respond({ type: "roadRoute", id: request.id, route: route === undefined ? null : JSON.parse(route) });
       return;
     }
     case "snapshot": {

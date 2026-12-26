@@ -90,7 +90,8 @@ export type TileDetails = {
   ground: SettlementGround | null;
   /** Whether the viewer's nation supplies it: see `TileFlags.Supplied`. */
   supplied: boolean;
-  infrastructure: boolean;
+  /** Whether a road goes over it, a settlement's street included. */
+  road: boolean;
   hasDeposit: boolean;
   /** The building slot a settlement laid out on the tile, if any: see `slotOf`. A rival's says no turns. */
   district: { works: TileWorks | null } | null;
@@ -301,7 +302,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
       : null,
     ground: settlementGroundOf(world, index),
     supplied: isSupplied(world, index),
-    infrastructure: (flags & TileFlags.Infrastructure) !== 0,
+    road: world.tileRoads[index] !== 0,
     hasDeposit: (flags & TileFlags.Deposit) !== 0,
     district:
       (flags & TileFlags.District) !== 0

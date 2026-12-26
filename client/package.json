@@ -20,6 +20,7 @@
     "test:watch": "vitest",
     "ground:build": "node scripts/build-ground.ts",
     "features:build": "node scripts/build-features.ts",
+    "roads:build": "node art/roads/build.mjs",
     "storybook": "storybook dev -p 6006",
     "storybook:build": "storybook build"
   },

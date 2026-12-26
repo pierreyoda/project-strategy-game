@@ -21,6 +21,8 @@ export type HexMapData = {
   terrain: Uint8Array;
   /** `Vegetation` values; a map without them draws no forest. */
   vegetation?: Uint8Array;
+  /** Optional row-major exit masks, bits 0–5 clockwise from north-east. Zero draws nothing. */
+  roadMasks?: Uint8Array;
 };
 
 export const tileIndex = (map: HexMapData, { col, row }: OffsetCoords): number => row * map.columns + col;

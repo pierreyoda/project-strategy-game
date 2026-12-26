@@ -17,6 +17,7 @@ pub mod people;
 pub mod power;
 pub mod properties;
 pub mod resources;
+pub mod roads;
 pub mod settlements;
 pub mod store;
 pub mod strength;
