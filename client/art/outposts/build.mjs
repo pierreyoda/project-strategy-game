@@ -1,69 +1,60 @@
-/**
- * Draws the outposts: a comparison sheet of the two designs of each, and the base and nation-mask
- * frames of the one in use. Run from `client/` as `node art/outposts/build.mjs`.
- */
+// Run from client/ with node art/outposts/build.mjs.
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { extractNationMask } from "../nation-mask.mjs";
-import { outposts } from "./outposts.mjs";
 
 const local = (path) => fileURLToPath(new URL(path, import.meta.url));
-const [W, H] = [1110, 1280];
 const frames = "../../raw-assets/entities/buildings{m}{tps}/";
+const [width, height] = [1110, 1280];
+// Source bounds in selected.png, then width, height and baseline measured
+// on the 236 x 344 concept tiles. Map both axes to the renderer tile.
+const sprites = [
+  ["fort_1", [111, 78, 493, 432], 228, 208, 267],
+  ["extraction_node_1", [569, 100, 968, 458], 230, 198, 279],
+  ["observation_post_1", [1093, 18, 1398, 488], 179, 289, 303],
+  ["logistics_node_1", [125, 586, 492, 951], 210, 215, 291],
+  ["logistics_node_2", [578, 533, 958, 959], 212, 245, 294],
+  ["logistics_node_3", [1036, 509, 1435, 964], 213, 279, 296],
+];
 
-/** The design in use of each outpost. */
-const PICKS = { fort: "A", extraction_node: "A", observation_post: "A", logistics_node: "A" };
-
-const raster = (scene) => sharp(Buffer.from(scene.svg()));
-
-const layers = [];
-let labels = "";
 const [w, h] = [245, 283];
 const tile = await sharp(local("../../raw-assets/tiles/nature{m}{tps}/nature_tile_01.png"))
   .resize(w, h, { fit: "fill" })
   .png()
   .toBuffer();
-
-/** Where each outpost goes on the sheet: its row, and the column its first level takes. */
-const PLACES = {
-  fort: [0, 0],
-  extraction_node: [0, 1],
-  observation_post: [0, 2],
-  logistics_node: [1, 0],
-};
-
-for (const [key, outpost] of Object.entries(outposts)) {
-  const [row, column] = PLACES[key];
-  for (const [side, design] of ["A", "B"].entries()) {
-    for (let level = 1; level <= outpost.levels; level++) {
-      const png = await raster(outpost[design](level)).png().toBuffer();
-      const left = 22 + side * 825 + (column + level - 1) * 269;
-      const top = 52 + row * 365;
-      layers.push({ input: tile, left, top }, { input: await sharp(png).resize(w, h).png().toBuffer(), left, top });
-      const name = outpost.levels > 1 ? `${outpost.title}, level ${level}` : outpost.title;
-      labels += `<text x="${left + w / 2}" y="${top + h + 24}" font-size="17" fill="#dbe6ee" text-anchor="middle">${name}</text>`;
-      if (PICKS[key] !== design) continue;
-      const base = await sharp(png).ensureAlpha().raw().toBuffer();
-      const mark = extractNationMask(base);
-      for (const [suffix, data] of [
-        ["", base],
-        ["_mark", mark],
-      ])
-        await sharp(data, { raw: { width: W, height: H, channels: 4 } })
-          .png()
-          .toFile(local(`${frames}${key}_${level}${suffix}.png`));
-    }
+const layers = [];
+for (const [index, [key, [x, y, right, bottom], span, rise, baseline]] of sprites.entries()) {
+  const crop = { left: x, top: y, width: right - x, height: bottom - y };
+  const base = await sharp(local("selected.png")).extract(crop).raw().toBuffer();
+  const mark = extractNationMask(base);
+  const targetWidth = Math.round((width * span) / 236);
+  const targetHeight = Math.round((height * rise) / 344);
+  const left = Math.round((width - targetWidth) / 2);
+  const top = Math.max(0, Math.round((height * baseline) / 344) - targetHeight);
+  const previews = [];
+  for (const [suffix, data] of [
+    ["", base],
+    ["_mark", mark],
+  ]) {
+    const frame = await sharp(data, { raw: { width: crop.width, height: crop.height, channels: 4 } })
+      .resize(targetWidth, targetHeight, { fit: "fill" })
+      .extend({
+        left,
+        top,
+        right: width - left - targetWidth,
+        bottom: height - top - targetHeight,
+        background: "#0000",
+      })
+      .png()
+      .toBuffer();
+    await sharp(frame).toFile(local(frames + key + suffix + ".png"));
+    const preview = sharp(frame).resize(w, h, { fit: "fill" });
+    previews.push(await (suffix ? preview.linear([0.09, 0.48, 1, 1], [0, 0, 0, 0]) : preview).png().toBuffer());
   }
+  for (const input of [tile, ...previews])
+    layers.push({ input, left: 10 + (index % 3) * 255, top: 10 + Math.floor(index / 3) * 293 });
 }
-const [sheetWidth, sheetHeight] = [1650, 780];
-layers.push({
-  input: Buffer.from(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${sheetWidth}" height="${sheetHeight}"><g font-family="Helvetica" font-weight="bold"><g font-size="26" fill="#55d5ed"><text x="22" y="34">A</text><text x="847" y="34">B</text></g>${labels}</g><path d="M815 0V${sheetHeight}" stroke="#405670"/></svg>`,
-  ),
-  left: 0,
-  top: 0,
-});
-await sharp({ create: { width: sheetWidth, height: sheetHeight, channels: 3, background: "#0f161f" } })
+await sharp({ create: { width: 775, height: 596, channels: 3, background: "#101923" } })
   .composite(layers)
   .png()
   .toFile(local("compare.png"));

@@ -12,10 +12,11 @@ The third field in each row of `industry`, `energy` and `civic` selects A or B. 
 
 ## Outposts
 
-Run `node art/outposts/build.mjs` from `client/` to build the six base and nation-mask pairs of the fort, the
-extraction node, the observation post and the three levels of the logistics node, with their
-[comparison sheet](../outposts/compare.png). `PICKS` in [build.mjs](../outposts/build.mjs) selects design A or B of
-each, both drawn in [outposts.mjs](../outposts/outposts.mjs).
+Run `node art/outposts/build.mjs` from `client/` to rebuild six base and nation-mask pairs and the
+[blue nation preview](../outposts/compare.png). The [sprite sheet](../outposts/selected.png) uses
+[concept](../outposts/concepts.png) B for the fort, extraction node and three logistics levels, and A for
+the observation post. The builder maps each concept's bounds to the full tile frame. The older procedural
+drawings in `outposts.mjs` are retained for reference.
 
 ## Other buildings and original SVGs
 
