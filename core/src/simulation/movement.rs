@@ -21,7 +21,7 @@ use crate::{
         fog::TileVisibility,
         ids::{NationId, UnitId},
         outposts,
-        roads::{self, Edge},
+        roads::{self, Edge, Exits},
     },
 };
 
@@ -57,10 +57,21 @@ pub fn entry_cost(kind: TerrainKind, vegetation: Vegetation) -> u8 {
 /// Half points from a tile onto the one across an edge: along the road there, or by the ground's own
 /// entry cost.
 pub fn crossing_cost(from: &HexMapTile, edge: Edge, onto: &HexMapTile) -> u8 {
-    if from.artificial().exits() & (1 << edge) != 0 {
+    let ground = onto.natural();
+    cost_across(
+        from.artificial().exits(),
+        edge,
+        ground.terrain(),
+        ground.vegetation(),
+    )
+}
+
+/// `crossing_cost`, for what a nation knows of two tiles: the roads out of the one, the ground of the other.
+pub fn cost_across(exits: Exits, edge: Edge, kind: TerrainKind, vegetation: Vegetation) -> u8 {
+    if exits & (1 << edge) != 0 {
         ROAD_COST
     } else {
-        entry_cost(onto.natural().terrain(), onto.natural().vegetation())
+        entry_cost(kind, vegetation)
     }
 }
 

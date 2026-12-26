@@ -25,7 +25,7 @@ use crate::{
         vegetation::Vegetation,
     },
     simulation::{
-        ids::{EntityIndex, NationId, SimulationID, UnitId},
+        ids::{NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         nations::Nation,
         resources::{Resource, ResourceDataStore},

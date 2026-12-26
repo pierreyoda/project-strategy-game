@@ -35,6 +35,11 @@ use crate::{
         outposts,
         people::rules::PeopleRules,
         resources::{ResourceDataStorage, ResourceDeposit},
+        roads::{
+            Exits,
+            planning::{self, RoadSurvey},
+            works::RoadWorks,
+        },
         settlements::{Settlement, SettlementLevels},
     },
 };
@@ -127,6 +132,33 @@ impl<'a> NationView<'a> {
     /// one: the terms its order will be judged by.
     pub fn outpost_surcharge(&self) -> Result<ConstructionCosts, String> {
         self.world.outpost_surcharge(self.nation)
+    }
+
+    /// The roads and streets out of a tile, none on one this nation has never explored: they show on its
+    /// map.
+    pub fn exits(&self, coords: CubeCoords) -> Exits {
+        if self.visibility(coords) == TileVisibility::Unexplored {
+            return 0;
+        }
+        self.world
+            .tile(coords)
+            .map_or(0, |tile| tile.artificial().exits())
+    }
+
+    /// What this nation knows of the ground for laying roads, by which its orders will be judged. `None`
+    /// in a scenario without any to lay.
+    pub fn road_survey(&self) -> Option<RoadSurvey> {
+        RoadSurvey::of(self.world, self.nation)
+    }
+
+    /// The roads this nation is laying, with the turns each has left.
+    pub fn road_works(&self) -> Vec<(&RoadWorks, u16)> {
+        let nation = self.world.nations().get(self.nation);
+        nation
+            .map_or(&[][..], |nation| nation.road_works())
+            .iter()
+            .zip(planning::turns_left(self.world, self.nation))
+            .collect()
     }
 
     /// Where one of this nation's units can get to this turn, by the very rules its move order

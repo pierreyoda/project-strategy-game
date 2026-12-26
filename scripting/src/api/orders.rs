@@ -10,6 +10,7 @@ use rhai::{Array, Engine, INT, ImmutableString, Map};
 
 use asterra_core::{
     game::commands::GameCommand,
+    hex_map::coordinates::CubeCoords,
     simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
 };
 
@@ -33,26 +34,36 @@ impl Orders {
     }
 }
 
+fn path_from(path: &Array) -> ScriptResult<Vec<CubeCoords>> {
+    path.iter()
+        .map(|step| {
+            step.read_lock::<Map>()
+                .ok_or_else(|| format!("a path is made of coordinates, got {step}").into())
+                .and_then(|step| coords::from_map(&step))
+        })
+        .collect()
+}
+
 pub fn register(engine: &mut Engine) {
     engine
         .register_type_with_name::<Orders>("Orders")
         .register_fn(
             "move_unit",
             |orders: &mut Orders, unit: INT, path: Array| -> ScriptResult<()> {
-                let path = path
-                    .iter()
-                    .map(|step| {
-                        step.read_lock::<rhai::Map>()
-                            .ok_or_else(|| {
-                                format!("a path is made of coordinates, got {step}").into()
-                            })
-                            .and_then(|step| coords::from_map(&step))
-                    })
-                    .collect::<ScriptResult<Vec<_>>>()?;
+                let path = path_from(&path)?;
                 orders.push(GameCommand::MoveUnit {
                     unit: entity_id::<UnitId>(unit, "unit")?,
                     path,
                 });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "lay_road",
+            // all along a path, the tile it starts from included: the `path` of `view.road_to`
+            |orders: &mut Orders, path: Array| -> ScriptResult<()> {
+                let path = path_from(&path)?;
+                orders.push(GameCommand::LayRoad { path });
                 Ok(())
             },
         )

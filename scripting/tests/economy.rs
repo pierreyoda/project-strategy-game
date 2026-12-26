@@ -14,6 +14,7 @@ use asterra_core::{
         HexMap, HexMapStorage,
         coordinates::{CubeCoords, OffsetCoords},
         shape::RectangularHexMapShape,
+        terrain::TerrainKind,
         tile::HexMapTile,
     },
     simulation::{
@@ -25,6 +26,7 @@ use asterra_core::{
         outposts::OutpostLevel,
         people::rules::PeopleRules,
         resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+        roads::{self, planning::RoadRules},
         settlements::{
             DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
         },
@@ -155,6 +157,32 @@ fn game_set_up(
     levels: SettlementLevels,
     set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
 ) -> Game {
+    game_with_roads(
+        None,
+        credits,
+        deposit,
+        laid_out,
+        (draw, base),
+        more,
+        income,
+        levels,
+        set_up,
+    )
+}
+
+/// `game_set_up` in a scenario with roads to lay, or without.
+#[allow(clippy::too_many_arguments)]
+fn game_with_roads(
+    roads: Option<RoadRules>,
+    credits: u16,
+    deposit: Option<(i16, i16)>,
+    laid_out: bool,
+    (draw, base): (u16, u16),
+    more: Vec<BuildingTemplate>,
+    income: Option<(Resource, u16)>,
+    levels: SettlementLevels,
+    set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
+) -> Game {
     let shape = RectangularHexMapShape::new(12, 10);
     let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
     for coords in shape.coords() {
@@ -235,6 +263,9 @@ fn game_set_up(
     }
     set_up(&mut gate, foothold);
 
+    if let Some(roads) = roads {
+        world.set_road_rules(roads);
+    }
     world.set_settlement_levels(levels);
     world.set_people_rules(PEOPLE);
     world.register_unit_template(scout);
@@ -1278,4 +1309,125 @@ fn test_it_pulls_down_a_camp_with_nothing_left_beside_it() {
     end_turn(&mut session);
     let buildings = session.world().buildings();
     assert!(buildings.get(camp.unwrap()).is_none());
+}
+
+/// 10 credits a tile, a tile a turn.
+fn cheap_roads() -> RoadRules {
+    RoadRules {
+        cost: [(Resource::Credits, 10)].into(),
+        rough: 2,
+        tiles_per_turn: 1,
+    }
+}
+
+/// Every tile roads and streets lead to from the scripted nation's settlement.
+fn linked_to_its_settlement(session: &GameSession) -> Vec<CubeCoords> {
+    let world = session.world();
+    let mut linked = vec![at(SETTLEMENT.0, SETTLEMENT.1)];
+    let mut next = 0;
+    while next < linked.len() {
+        let from = linked[next];
+        next += 1;
+        for edge in roads::EDGES {
+            if let Some(to) = roads::across(world.shape(), from, edge)
+                && roads::is_linked(world, from, edge)
+                && !linked.contains(&to)
+            {
+                linked.push(to);
+            }
+        }
+    }
+    linked
+}
+
+/// Mountains in between its settlement and the deposit, but for the northernmost row.
+const RIDGE: [(i16, i16); 9] = [
+    (6, 1),
+    (6, 2),
+    (6, 3),
+    (6, 4),
+    (6, 5),
+    (6, 6),
+    (6, 7),
+    (6, 8),
+    (6, 9),
+];
+
+#[test]
+fn test_with_nothing_else_to_build_it_links_its_camp_and_its_mine_around_the_mountains() {
+    let deposit = (4, 3);
+    let ridge = |gate: &mut WorldMut<'_>, _: SettlementId| {
+        for (col, row) in RIDGE {
+            let ground = gate.tile_mut(at(col, row)).unwrap().natural_mut();
+            ground.set_terrain(TerrainKind::Mountains);
+        }
+    };
+    let Game {
+        mut session, ai, ..
+    } = game_with_roads(
+        Some(cheap_roads()),
+        10_000,
+        Some(deposit),
+        false,
+        (0, 0),
+        camp_and_depot(),
+        None,
+        wanting_metals(7),
+        ridge,
+    );
+    let built = built_over(&mut session, ai, 50);
+    assert_eq!(names(&built), ["camp", "mine"]);
+    let linked = linked_to_its_settlement(&session);
+    for (name, tile) in &built {
+        assert!(linked.contains(tile), "the {name}: {linked:?}");
+    }
+    for (col, row) in RIDGE {
+        let ground = session.world().tile(at(col, row)).unwrap();
+        assert_eq!(ground.artificial().exits(), 0, "none over a mountain");
+    }
+    let nation = session.world().nations().get(ai).unwrap();
+    assert!(nation.road_works().is_empty(), "nor more than it takes");
+}
+
+#[test]
+fn test_it_lays_no_road_that_would_keep_its_settlement_waiting() {
+    // enough people live there: the colony waits for its price alone, which a road takes from
+    let wait = |gate: &mut WorldMut<'_>, foothold: SettlementId| {
+        enough_people(gate, foothold);
+        standing(gate, foothold, "workshop");
+        // and a mine it has yet to link
+        let ai = gate.world().settlements().get(foothold).unwrap().owner();
+        let template = SimulationID::new_abstract_id("mine");
+        let site = at(DEPOSIT.0, DEPOSIT.1);
+        let mut mine = Building::order(template, ai, foothold, site, 1);
+        mine.advance_works();
+        gate.insert_building(mine);
+    };
+    for (dear, laid) in [(true, 0), (false, 1)] {
+        let mut levels = levels(1, 1_000);
+        if !dear {
+            levels = SettlementLevels::new(vec![levels.of(SettlementStage::Foothold).clone()]);
+        }
+        let Game {
+            mut session, ai, ..
+        } = game_with_roads(
+            Some(cheap_roads()),
+            80,
+            Some(DEPOSIT),
+            false,
+            (0, 5),
+            industries(),
+            Some((Resource::Credits, 1)),
+            levels,
+            wait,
+        );
+        let begun = (0..6)
+            .flat_map(|_| end_turn(&mut session))
+            .filter(|event| {
+                matches!(event, GameEvent::Log { nation, message }
+                    if *nation == Some(ai) && message == "A road is begun.")
+            })
+            .count();
+        assert_eq!(begun, laid, "a colony to raise: {dear}");
+    }
 }

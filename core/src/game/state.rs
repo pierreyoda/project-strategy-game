@@ -16,12 +16,8 @@ use std::{
 use crate::{
     game::{GameTurnScalar, genesis::WorldGenesis, journal::TurnChanges},
     hex_map::{
-        HexMap,
-        coordinates::{CubeCoords, OffsetCoords},
-        shape::RectangularHexMapShape,
-        terrain::TerrainKind,
-        tile::HexMapTile,
-        vegetation::Vegetation,
+        HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape, terrain::TerrainKind,
+        tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
         buildings::{Building, BuildingTemplate},

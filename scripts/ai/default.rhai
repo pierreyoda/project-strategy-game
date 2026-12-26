@@ -15,6 +15,8 @@
 //   each industry - what else a district takes - what earns it the most credits first. It then raises
 //   what it has - extractors first, then the lowest level - or failing that builds another extractor, or
 //   the industry it has fewest of.
+// - roads: with nothing else to build, it links the closest of its outposts and mines without one to its
+//   settlement, one road at a time. Units and supply go twice as far along them.
 // - scouting: every unit walks to the reachable tile bordering the most ground its nation has never
 //   seen, ties drawn at random. No two units head for - or through - the same tile in a turn: the
 //   second order would be refused, since the first unit stands there by the time it is judged.
@@ -560,32 +562,39 @@ fn together(first, second) {
     }
 }
 
-// The movement points it takes to get to one of `goals` from the tiles around them, up to `most`: by
-// tile, over ground it knows.
-fn points_to(view, goals, most) {
-    let points = #{};
-    // the tiles found so far, by the points it takes from them
+// How many half points it takes to get to one of `goals` from the tiles around them, up to `most` whole
+// ones: by tile, over ground it knows and along the roads there are.
+fn half_points_to(view, goals, most) {
+    let halves = #{};
+    // the tiles found so far, by the half points it takes from them
     let rings = [];
-    for ring in 0..=most {
+    for ring in 0..=2 * most {
         rings.push([]);
     }
-    rings[0] = goals;
-    for spent in 0..=most {
+    for goal in goals {
+        if view.entry_cost(goal) != () {
+            rings[0].push(goal);
+        }
+    }
+    for spent in 0..=2 * most {
         for tile in rings[spent] {
-            let cost = view.entry_cost(tile);
-            if cost == () || points.contains(key(tile)) {
+            if halves.contains(key(tile)) {
                 continue;
             }
-            points[key(tile)] = spent;
+            halves[key(tile)] = spent;
             // to come from further, this tile has to be entered
-            if spent + cost <= most {
-                for next in view.neighbors(tile) {
-                    rings[spent + cost].push(next);
+            for next in view.neighbors(tile) {
+                if halves.contains(key(next)) || view.entry_cost(next) == () {
+                    continue;
+                }
+                let from_there = spent + (2.0 * view.step_cost(next, tile)).to_int();
+                if from_there <= 2 * most {
+                    rings[from_there].push(next);
                 }
             }
         }
     }
-    points
+    halves
 }
 
 // Whether an outpost could stand on a tile, supply aside: `sites` are those that can take one now, and
@@ -674,14 +683,14 @@ fn way_to(view, resource, range) {
     }
     let fewest = 0;
     for goal in beyond {
-        // too far even over flat ground
+        // too far even over flat ground: its roads go no further than its supply does
         let distance = distance_to_supply(view, goal.deposit);
         if distance == () || distance > range + 1 {
             continue;
         }
-        let points = points_to(view, goal.around, range);
+        let halves = half_points_to(view, goal.around, range);
         for tile in view.supply {
-            let left = points[key(tile)];
+            let left = halves[key(tile)];
             if left != () && (best == () || left < fewest) && could_stand(view, sites, tile) {
                 best = tile;
                 fewest = left;
@@ -1238,21 +1247,63 @@ fn clear(view, orders, templates) {
 }
 
 // Get more electricity: raise a plant, or else build one - in place of an industry if it takes that and
-// it is `pressing`.
+// it is `pressing`. Returns whether it ordered either.
 fn power_up(view, orders, rng, upkeep, templates, land, pressing) {
     if raise_plant(view, orders, upkeep, templates, pressing) {
-        return;
+        return true;
     }
     let plant = plant_to_build(view, upkeep, pressing);
     if plant == () {
-        return;
+        return false;
     }
     if land.room > land.reserved {
-        place(view, orders, rng, upkeep, land, plant, ());
-    } else if pressing && !can_raise_plant(view, templates)
-        && !replace_industry(view, orders, templates, plant, (), "electricity") && land.room > 0 {
-        // even the last district: nothing would run on it without electricity
-        place(view, orders, rng, upkeep, land, plant, ());
+        return place(view, orders, rng, upkeep, land, plant, ());
+    }
+    if !pressing || can_raise_plant(view, templates) {
+        return false;
+    }
+    // even the last district: nothing would run on it without electricity
+    replace_industry(view, orders, templates, plant, (), "electricity")
+        || (land.room > 0 && place(view, orders, rng, upkeep, land, plant, ()))
+}
+
+// Link the closest of its outposts and mines that has no road to its settlement, once it can pay for it:
+// one road at a time, and none that would keep a settlement waiting longer for its next level.
+fn connect(view, orders, upkeep, templates) {
+    if !view.road_works.is_empty() {
+        return;
+    }
+    let ends = [];
+    for building in view.buildings + view.outposts {
+        if building.settlement != () && templates[building.template].deposit == () {
+            continue;
+        }
+        let from = ();
+        let distance = 0;
+        for settlement in view.settlements {
+            let away = view.distance(settlement.tile, building.tile);
+            if from == () || away < distance {
+                from = settlement.tile;
+                distance = away;
+            }
+        }
+        if from != () {
+            ends.push(#{ from: from, to: building.tile, distance: distance });
+        }
+    }
+    ends.sort(|first, second| first.distance - second.distance);
+    for end in ends {
+        let road = view.road_to(end.from, end.to);
+        // no way there, or roads all along
+        if road == () || road.tiles == 0 {
+            continue;
+        }
+        let laid = unbuilt();
+        laid.cost = road.cost;
+        if affordable(view, road.cost, upkeep) && is_worth_it(view, upkeep, unbuilt(), laid) {
+            orders.lay_road(road.path);
+        }
+        return;
     }
 }
 
@@ -1341,10 +1392,15 @@ fn economy(view, orders, rng, templates, upkeep) {
         wanted = industry.template;
         short = raising == "short" || extracting == "short" || industry.short;
     }
-    if wanted != () {
-        place(view, orders, rng, upkeep, land, wanted, ());
+    let ordered = if wanted != () {
+        place(view, orders, rng, upkeep, land, wanted, ())
     } else if short || !industrious {
-        power_up(view, orders, rng, upkeep, templates, land, false);
+        power_up(view, orders, rng, upkeep, templates, land, false)
+    } else {
+        false
+    };
+    if !ordered {
+        connect(view, orders, upkeep, templates);
     }
 }
 
@@ -1376,10 +1432,10 @@ fn crosses(path, claimed) {
     false
 }
 
-// How far a tile is from `place`: the points it takes, or further than any of them for want of a way
-// among `points`.
-fn way_left(view, points, place, tile) {
-    let left = points[key(tile)];
+// How far a tile is from `place`: the half points it takes, or further than any of them for want of a way
+// among `halves`.
+fn way_left(view, halves, place, tile) {
+    let left = halves[key(tile)];
     if left == () { never() + view.distance(tile, place) } else { left }
 }
 
@@ -1387,11 +1443,11 @@ fn way_left(view, points, place, tile) {
 // has no unit.
 fn send_to_see(view, place) {
     // the way around what is in between, once it is not too far
-    let points = points_to(view, [place], 16);
+    let halves = half_points_to(view, [place], 16);
     let sent = ();
     let closest = 0;
     for unit in view.units {
-        let left = way_left(view, points, place, unit.tile);
+        let left = way_left(view, halves, place, unit.tile);
         if sent == () || left < closest {
             sent = unit;
             closest = left;
@@ -1402,7 +1458,7 @@ fn send_to_see(view, place) {
     }
     let there = ();
     for spot in view.reachable(sent.id) {
-        let left = way_left(view, points, place, spot.tile);
+        let left = way_left(view, halves, place, spot.tile);
         if left < closest {
             there = spot.tile;
             closest = left;
