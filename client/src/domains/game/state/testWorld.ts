@@ -122,6 +122,8 @@ export type TestTile = {
   turnsUnsupplied?: number;
   /** Whether the viewer sees it, as it does unless told otherwise. */
   visibility?: TileVisibility;
+  /** The edges a road leaves it by, a bit each. */
+  roads?: number;
 };
 
 const flagsOf = ({ deposit, district, supplied, settlement }: TestTile) =>
@@ -236,6 +238,7 @@ export const snapshotOf = (
     tileOwner: new Uint16Array(tiles.map(({ owner = NOBODY }) => owner)),
     tileSphere: new Uint16Array(tiles.length).fill(NOBODY),
     tileFlags: new Uint8Array(tiles.map(flagsOf)),
+    tileRoads: new Uint8Array(tiles.map(({ roads = 0 }) => roads)),
     units: {
       ids: new Uint32Array(posted.map((_, id) => id)),
       tiles: new Uint32Array(posted.map(({ index }) => index)),

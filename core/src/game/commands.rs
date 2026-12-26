@@ -22,13 +22,14 @@ use crate::{
         movement::{self, Obstacles, StepRefusal},
         outposts,
         resources::{Resource, ResourceQuantity},
+        roads,
         settlements::Settlement,
     },
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameCommand {
-    /// Walk a unit along a path of adjacent tiles, each step costing the ground's entry cost
+    /// Walk a unit along a path of adjacent tiles, each step costing what its road or its ground takes
     /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort on the way is no
     /// refusal, but the unit stops next to it.
     MoveUnit { unit: UnitId, path: Vec<CubeCoords> },
@@ -330,6 +331,7 @@ fn found_settlement(
             tile.artificial_mut().set_held_by(None);
         }
     }
+    roads::pave_streets(world);
 
     events.push(GameEvent::SettlementFounded {
         settlement,

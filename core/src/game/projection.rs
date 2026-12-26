@@ -259,6 +259,9 @@ pub struct WorldSnapshot {
     pub tile_sphere: Vec<u16>,
     /// `tile_flags` bits.
     pub tile_flags: Vec<u8>,
+    /// The edges a road leaves each tile by, streets included (see `roads::Exits`): none on a tile the
+    /// viewer has never explored.
+    pub tile_roads: Vec<u8>,
     pub unit_ids: Vec<u32>,
     pub unit_tiles: Vec<u32>,
     pub unit_owners: Vec<u16>,
@@ -342,6 +345,7 @@ pub struct WorldDelta {
     pub tile_owner: Vec<u16>,
     pub tile_sphere: Vec<u16>,
     pub tile_flags: Vec<u8>,
+    pub tile_roads: Vec<u8>,
     pub unit_ids: Vec<u32>,
     pub unit_tiles: Vec<u32>,
     pub unit_owners: Vec<u16>,
@@ -405,6 +409,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         tile_owner: vec![NO_NATION; tiles_count],
         tile_sphere: vec![NO_NATION; tiles_count],
         tile_flags: vec![0; tiles_count],
+        tile_roads: vec![0; tiles_count],
         unit_ids: Vec::new(),
         unit_tiles: Vec::new(),
         unit_owners: Vec::new(),
@@ -445,6 +450,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             .owner()
             .map_or(NO_NATION, |owner| owner.raw());
         snapshot.tile_flags[index] = flags_of(world, viewer, coords);
+        snapshot.tile_roads[index] = tile.artificial().exits();
     }
 
     let unit_kinds = unit_kinds(world);
@@ -528,6 +534,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         tile_owner: Vec::with_capacity(changes.tiles_count()),
         tile_sphere: Vec::with_capacity(changes.tiles_count()),
         tile_flags: Vec::with_capacity(changes.tiles_count()),
+        tile_roads: Vec::with_capacity(changes.tiles_count()),
         unit_ids: Vec::new(),
         unit_tiles: Vec::new(),
         unit_owners: Vec::new(),
@@ -570,6 +577,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
             delta.elevations.push(0);
             delta.tile_owner.push(NO_NATION);
             delta.tile_flags.push(0);
+            delta.tile_roads.push(0);
             continue;
         }
         let elevation = world.tile(coords).map_or(0, |tile| tile.elevation());
@@ -580,6 +588,10 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         delta.elevations.push(elevation);
         delta.tile_owner.push(owner);
         delta.tile_flags.push(flags_of(world, viewer, coords));
+        let roads = world
+            .tile(coords)
+            .map_or(0, |tile| tile.artificial().exits());
+        delta.tile_roads.push(roads);
     }
 
     // Entities the turn touched, plus every entity standing on a tile whose visibility moved: a

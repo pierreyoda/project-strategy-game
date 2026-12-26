@@ -1,7 +1,7 @@
 //! Supply: how far a nation's settlements reach across the land, and what being out of it does.
 //!
 //! It spreads the way a unit moves, by the entry cost of the ground, so hills and forests shorten it
-//! and water stops it. A logistics node it reaches carries it on, with a range of its own. Worked out
+//! and water stops it, while a road carries it further. A logistics node it reaches carries it on, with a range of its own. Worked out
 //! once a turn, in its logistics phase, and good until the next: what a player reads during a turn is
 //! what the turn is played on.
 
@@ -15,8 +15,9 @@ use crate::{
     simulation::{
         fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        movement::{IMPASSABLE, POINT, entry_cost},
+        movement::{IMPASSABLE, POINT, crossing_cost},
         outposts,
+        roads::{self, EDGES},
     },
 };
 
@@ -216,16 +217,20 @@ impl<'a> Spread<'a> {
             if self.left[index as usize] != Some(left) {
                 continue;
             }
-            let Some(coords) = self.world.tile_coords(index) else {
+            let world = self.world;
+            let Some((coords, from)) = world
+                .tile_coords(index)
+                .and_then(|coords| Some((coords, world.tile(coords)?)))
+            else {
                 continue;
             };
-            for neighbor in self.world.shape().neighbors(coords) {
-                let (Some(next), Some(tile)) =
-                    (self.world.tile_index(neighbor), self.world.tile(neighbor))
+            for edge in EDGES {
+                let Some((next, onto)) = roads::across(world.shape(), coords, edge)
+                    .and_then(|next| world.tile_index(next).zip(world.tile(next)))
                 else {
                     continue;
                 };
-                let cost = entry_cost(tile.natural().terrain(), tile.natural().vegetation());
+                let cost = crossing_cost(from, edge, onto);
                 // in full, unlike a unit's last step: a range is a promise, not an effort
                 if cost != IMPASSABLE && u16::from(cost) <= left {
                     self.reach(next, left - u16::from(cost));

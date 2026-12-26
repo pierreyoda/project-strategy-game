@@ -572,6 +572,8 @@ export type WorldSnapshotData = {
    */
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  /** The edges a road leaves each tile by, streets included: see `HexMapData.roadMasks`. None where unexplored. */
+  tileRoads: Uint8Array;
   units: UnitsBuffers;
   settlements: SettlementsBuffers;
   buildings: BuildingsBuffers;
@@ -600,6 +602,8 @@ export type WorldDeltaData = {
    */
   tileSphere: Uint16Array;
   tileFlags: Uint8Array;
+  /** The edges a road leaves each tile by, streets included: see `HexMapData.roadMasks`. None where unexplored. */
+  tileRoads: Uint8Array;
   units: UnitsBuffers;
   /** Units to drop: destroyed, or simply no longer in sight. */
   unitsRemoved: Uint32Array;

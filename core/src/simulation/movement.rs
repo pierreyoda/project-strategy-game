@@ -14,11 +14,14 @@ use std::{
 
 use crate::{
     game::state::{TileIndex, World},
-    hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
+    hex_map::{
+        coordinates::CubeCoords, terrain::TerrainKind, tile::HexMapTile, vegetation::Vegetation,
+    },
     simulation::{
         fog::TileVisibility,
         ids::{NationId, UnitId},
         outposts,
+        roads::{self, Edge},
     },
 };
 
@@ -31,7 +34,10 @@ pub const IMPASSABLE: u8 = u8::MAX;
 /// Half points a forest adds to the entry cost of its ground.
 pub const FOREST_EXTRA_COST: u8 = POINT;
 
-/// Half points a unit spends to enter a tile of this kind, with this vegetation on it.
+/// Half points from a tile to the next along the road that links them, whatever the ground.
+pub const ROAD_COST: u8 = 1;
+
+/// Half points a unit spends to enter a tile of this kind, with this vegetation on it, off any road.
 ///
 /// A table for now; script-defined per template later, through `UnitTemplate::attributes`.
 pub fn entry_cost(kind: TerrainKind, vegetation: Vegetation) -> u8 {
@@ -45,6 +51,16 @@ pub fn entry_cost(kind: TerrainKind, vegetation: Vegetation) -> u8 {
         ground + FOREST_EXTRA_COST
     } else {
         ground
+    }
+}
+
+/// Half points from a tile onto the one across an edge: along the road there, or by the ground's own
+/// entry cost.
+pub fn crossing_cost(from: &HexMapTile, edge: Edge, onto: &HexMapTile) -> u8 {
+    if from.artificial().exits() & (1 << edge) != 0 {
+        ROAD_COST
+    } else {
+        entry_cost(onto.natural().terrain(), onto.natural().vegetation())
     }
 }
 
@@ -122,8 +138,8 @@ fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
 /// The half points one step from `from` onto `to` costs a unit with `left` of them, or why it cannot
 /// be taken. The wrapped coordinates of the tile entered come with the cost.
 ///
-/// A step needs something left and costs the ground's entry cost, capped by what is: a unit can
-/// always finish on the hill it reached rather than stand one point short of it. Next to a rival's
+/// A step needs something left and costs what the road or the ground takes, capped by what is: a unit
+/// can always finish on the hill it reached rather than stand one point short of it. Next to a rival's
 /// fort, it costs all of it.
 pub fn step_cost(
     world: &World,
@@ -138,17 +154,12 @@ pub fn step_cost(
     let shape = world.shape();
     let to = shape.wrap(to).ok_or(StepRefusal::OffMap)?;
     let index = world.tile_index(to).ok_or(StepRefusal::OffMap)?;
-    if !shape
-        .neighbors(from)
-        .any(|neighbor| world.tile_index(neighbor) == Some(index))
-    {
-        return Err(StepRefusal::NotAdjacent);
-    }
-    let (kind, vegetation) = world
-        .tile(to)
-        .map(|tile| (tile.natural().terrain(), tile.natural().vegetation()))
+    let edge = roads::edge_between(shape, from, to).ok_or(StepRefusal::NotAdjacent)?;
+    let (left_behind, entered) = world
+        .tile(from)
+        .zip(world.tile(to))
         .ok_or(StepRefusal::OffMap)?;
-    let cost = entry_cost(kind, vegetation);
+    let cost = crossing_cost(left_behind, edge, entered);
     if cost == IMPASSABLE {
         return Err(StepRefusal::Impassable);
     }

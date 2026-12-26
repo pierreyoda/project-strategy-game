@@ -73,6 +73,7 @@ const snapshot = (): WorldSnapshotData => ({
   tileOwner: new Uint16Array(5).fill(0xffff),
   tileSphere: new Uint16Array(5).fill(0xffff),
   tileFlags: new Uint8Array(5),
+  tileRoads: new Uint8Array(5),
   units: {
     ...none(),
     companies: new Uint8Array(),

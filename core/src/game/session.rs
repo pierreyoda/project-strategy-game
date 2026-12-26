@@ -24,6 +24,7 @@ use crate::{
         logistics, military, movement, outposts,
         people::rules::Outlook,
         resources::ResourceDataStore,
+        roads,
     },
 };
 
@@ -101,6 +102,7 @@ impl GameSession {
         // the first turn starts the way every other one ends: everyone is supplied, can move and looks
         // - the supply of an outpost it starts with being no news
         let mut world = WorldMut::new(&mut session.world, session.journal.pending_mut());
+        roads::pave_streets(&mut world);
         logistics::resupply(&mut world, &mut EventBuffer::new());
         session.refill_movement();
         session.recompute_all_fog();
@@ -520,6 +522,7 @@ mod tests {
             people::rules::{Need, PeopleRules},
             power::Grid,
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+            roads,
             settlements::{
                 DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
             },
@@ -556,11 +559,13 @@ mod tests {
     /// would, rather than ordered.
     fn laid_out(session: &mut GameSession, settlement: SettlementId, col: i16, row: i16) {
         let mut changes = TurnChanges::new();
-        WorldMut::new(&mut session.world, &mut changes)
+        let mut world = WorldMut::new(&mut session.world, &mut changes);
+        world
             .tile_mut(at(col, row))
             .unwrap()
             .artificial_mut()
             .set_district(Some(District::laid_out(settlement)));
+        roads::pave_streets(&mut world);
     }
 
     /// A free building, so that a test can construct one without a stockpile to budget for.
@@ -2353,6 +2358,34 @@ mod tests {
         resolve_turn(&mut session);
         assert_eq!(flags(&session), tile_flags::DISTRICT, "laid out");
         assert_eq!(turns(&session), Some((0, 0)));
+    }
+
+    #[test]
+    fn test_a_finished_districts_street_is_projected_to_whoever_explored_it() {
+        let (mut session, first, landfall) = districts_session(100);
+        let second = NationId::from_index(1);
+        // north-east of Landfall, whose street goes south-west to it
+        let [seat, district] =
+            [at(1, 1), at(2, 0)].map(|tile| session.world().tile_index(tile).unwrap() as usize);
+        lay_out(&mut session, landfall, 2, 0).unwrap();
+        resolve_turn(&mut session);
+        let before = session.snapshot(first).tile_roads;
+        assert_eq!(before[district], 0, "still being laid out");
+        let version = session.version();
+        resolve_turn(&mut session);
+
+        let roads = session.snapshot(first).tile_roads;
+        assert_eq!(roads[district], 1 << 3);
+        assert_eq!(roads[seat], before[seat] | 1 << 0);
+        let Projection::Delta(delta) = session.project(first, version) else {
+            panic!("a street must not cost a full snapshot");
+        };
+        for tile in [seat, district] {
+            let position = delta.tile_indices.binary_search(&(tile as u32)).unwrap();
+            assert_eq!(delta.tile_roads[position], roads[tile]);
+        }
+        let rivals = session.snapshot(second).tile_roads;
+        assert_eq!((rivals[seat], rivals[district]), (0, 0), "never seen");
     }
 
     #[test]

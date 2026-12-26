@@ -458,6 +458,12 @@ impl WorldSnapshotView {
         self.inner.tile_flags.clone()
     }
 
+    /// The edges a road leaves each tile by, streets included: see `simulation::roads::Exits`.
+    #[wasm_bindgen(getter, js_name = tileRoads)]
+    pub fn tile_roads(&self) -> Vec<u8> {
+        self.inner.tile_roads.clone()
+    }
+
     #[wasm_bindgen(getter, js_name = unitIds)]
     pub fn unit_ids(&self) -> Vec<u32> {
         self.inner.unit_ids.clone()
@@ -715,6 +721,12 @@ impl WorldDeltaView {
     #[wasm_bindgen(getter, js_name = tileFlags)]
     pub fn tile_flags(&self) -> Vec<u8> {
         self.inner.tile_flags.clone()
+    }
+
+    /// The edges a road leaves each tile by, streets included: see `simulation::roads::Exits`.
+    #[wasm_bindgen(getter, js_name = tileRoads)]
+    pub fn tile_roads(&self) -> Vec<u8> {
+        self.inner.tile_roads.clone()
     }
 
     #[wasm_bindgen(getter, js_name = unitIds)]
