@@ -18,6 +18,7 @@ import type {
   NewGameSettings,
   ProjectionMeta,
   ReachableData,
+  ResourceAmounts,
   ResourceChanges,
   SettlementPage,
   TurnPhase,
@@ -55,6 +56,7 @@ import {
   supplyMarksOf,
   unitSupplyOf,
 } from "./outposts";
+import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type NationPeople, nationPeopleOf } from "./people";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
@@ -95,6 +97,7 @@ export type SelectedUnit = {
   tile: number;
   unit: UnitView;
   supply: UnitSupply;
+  pay: UnitPay;
   /** Set aside for this turn by the player: `nextUnit` passes over it. UI state, nothing more. */
   skipped: boolean;
 };
@@ -192,6 +195,8 @@ export type ActiveGame = {
   readonly gridBuildings: readonly GridBuilding[];
   /** What the viewer's outposts change of the next turn, all together. */
   readonly outpostChanges: ResourceChanges;
+  /** What the viewer's divisions take of the next turn, all together. */
+  readonly divisionUpkeep: ResourceAmounts;
   /** What the supply lens marks: what supply comes from, and what goes without. */
   readonly supplyMarks: readonly SupplyMark[];
   /** Whether the grid panel is open: the player's doing, or a turn's that cannot end without it. */
@@ -284,6 +289,10 @@ export type ActiveGame = {
   orderDistrict: (tile: number) => Promise<void>;
   /** Raise a settlement to its next level. A refusal lands in the turn log. */
   orderRaise: (settlement: number) => Promise<void>;
+  /** Have a settlement raise a division of `template`. A refusal lands in the turn log. */
+  orderDivision: (settlement: number, template: string) => Promise<void>;
+  /** Disband the selected unit, for nothing back. A refusal lands in the turn log. */
+  orderDisband: () => Promise<void>;
   /** Switch buildings of the viewer's on or off, all at once. A refusal lands in the turn log. */
   orderSwitch: (buildings: readonly number[], on: boolean) => Promise<void>;
   /**
@@ -700,6 +709,9 @@ export const createActiveGame = (): ActiveGame => {
     get outpostChanges() {
       return outpostChangesOf(meta);
     },
+    get divisionUpkeep() {
+      return payrollOf(meta).paid;
+    },
     get supplyMarks() {
       return supplyMarks;
     },
@@ -724,7 +736,14 @@ export const createActiveGame = (): ActiveGame => {
       }
       const unit = world.units.get(selectedUnit);
       return unit
-        ? { id: unit.id, tile: unit.tile, unit, supply: unitSupplyOf(world, unit), skipped: skipped.has(unit.id) }
+        ? {
+            id: unit.id,
+            tile: unit.tile,
+            unit,
+            supply: unitSupplyOf(world, unit),
+            pay: unitPayOf(meta, unit),
+            skipped: skipped.has(unit.id),
+          }
         : null;
     },
     get hasNextUnit() {
@@ -904,6 +923,26 @@ export const createActiveGame = (): ActiveGame => {
     orderRaise: async (id: number) => {
       if (!resolving) {
         await order({ type: "upgradeSettlement", settlement: id });
+      }
+    },
+
+    orderDivision: async (id: number, template: string) => {
+      if (!resolving) {
+        await order({ type: "raiseUnit", settlement: id, template });
+      }
+    },
+
+    orderDisband: async () => {
+      if (!resolving && selectedUnit !== null) {
+        // another unit may take its ID
+        const unit = selectedUnit;
+        await order({ type: "disbandUnit", unit }, () => {
+          skipped.delete(unit);
+          if (selectedUnit === unit) {
+            selectedUnit = null;
+            reach = null;
+          }
+        });
       }
     },
 

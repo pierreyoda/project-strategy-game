@@ -12,6 +12,7 @@ export const LEVELS = {
     housing: 1500,
     districts: { from: 1, to: 2, per: 500 },
     electricity: 1,
+    recruitsAbove: null,
   },
   colony: {
     stage: SettlementStage.Colony,
@@ -21,6 +22,7 @@ export const LEVELS = {
     housing: 3000,
     districts: { from: 4, to: 6, per: 1500 },
     electricity: 2,
+    recruitsAbove: 1000,
   },
   town: {
     stage: SettlementStage.Town,
@@ -30,6 +32,7 @@ export const LEVELS = {
     housing: 8000,
     districts: { from: 7, to: 10, per: 4000 },
     electricity: 4,
+    recruitsAbove: 1000,
   },
   city: {
     stage: SettlementStage.City,
@@ -39,6 +42,7 @@ export const LEVELS = {
     housing: 20000,
     districts: { from: 11, to: 18, per: 4000 },
     electricity: 8,
+    recruitsAbove: 1000,
   },
 } satisfies Record<string, SettlementLevelMeta>;
 

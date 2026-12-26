@@ -5,6 +5,7 @@ import { groundName, isForest } from "../../map/vegetation";
 import { nationColor } from "../nations";
 import { type Resource, isStored } from "../resources";
 import {
+  type BuildingLevelMeta,
   BuildingState,
   type BuildingTemplateMeta,
   type DistrictOffer,
@@ -18,7 +19,15 @@ import {
 } from "../session/protocol";
 import { hostOf, levelsIn, ownerOf } from "./figures";
 import { type GridEffect, effectOfSwitch, effectOfWorks, gridOf, powerOf } from "./grid";
-import { type OutpostSite, cutOffOf, isSupplied, outpostSiteOf, outpostTemplateOf, outpostsOf } from "./outposts";
+import {
+  type OutpostSite,
+  besideWhich,
+  cutOffOf,
+  isSupplied,
+  outpostSiteOf,
+  outpostTemplateOf,
+  outpostsOf,
+} from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
 import type { WorldState } from "./worldState";
@@ -47,7 +56,12 @@ export type TileBuilding = {
   turnsTotal: number;
   /** Whether it is an outpost, which goes with no settlement. */
   outpost: boolean;
-  /** Whether it is out of supply, or on land an outpost that stopped had opened. Never told of a rival's. */
+  /** The outpost it works with, by name; `null` for one that goes with none, and for a rival's. */
+  beside: string | null;
+  /**
+   * Whether it is out of supply, or stopped with the outpost it stands beside or that opened its land. Never told
+   * of a rival's.
+   */
   cutOff: boolean;
 };
 
@@ -127,7 +141,7 @@ export type SlotView =
   | { state: "free" }
   /** No slot yet, but a settlement can lay a district out on it. */
   | { state: "land" }
-  /** Too far from any settlement for a district, but an outpost can stand there. */
+  /** Too far from any settlement for a district, but an outpost can stand there, or what goes with one. */
   | { state: "open" }
   /** The district is being laid out: it takes a building once it is done. */
   | { state: "laying"; turnsLeft: number; turnsTotal: number }
@@ -148,6 +162,8 @@ export type SlotOption = {
   turns?: number;
   /** Why it suits the tile, as a badge: an extractor on a deposit of what it extracts. */
   favoured?: string;
+  /** Why it cannot be built there after all, for one the tile would take but for that. */
+  refusal?: string;
   /** Per turn at its first level, electricity left out: see `grid`. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
@@ -155,6 +171,8 @@ export type SlotOption = {
   housing?: number;
   /** What building it does to the viewer's electricity, left out when it neither makes nor draws any. */
   grid?: GridEffect;
+  /** What the nation has more room for with it, left out when that is nothing. */
+  stores?: ResourceAmounts;
   /** What an outpost does at its first level. */
   outpost?: OutpostLevelMeta;
 };
@@ -162,7 +180,7 @@ export type SlotOption = {
 /** What a slot's actions cost and give, read from its templates. */
 export type SlotFigures = {
   options?: SlotOption[];
-  /** The outposts that can stand on the tile, at what the next one costs. */
+  /** What goes with an outpost next to the tile, then the outposts that can stand on it, at what the next one costs. */
   outposts?: SlotOption[];
   /** What laying a district out on the tile asks, and the people it houses. */
   district?: { settlement: number; cost: ResourceAmounts; turns: number; housing: number };
@@ -173,6 +191,8 @@ export type SlotFigures = {
   power?: number;
   /** The people it houses at that level while it works, left out when it houses none. */
   housing?: number;
+  /** What the nation has more room for at that level while it works, left out when that is nothing. */
+  stores?: ResourceAmounts;
   /** What an outpost does at that level while it works. */
   outpost?: OutpostLevelMeta;
   /** Whether there is not enough electricity for it next turn. */
@@ -188,6 +208,7 @@ export type SlotFigures = {
     upkeep?: ResourceAmounts;
     power: number;
     housing?: number;
+    stores?: ResourceAmounts;
     outpost?: OutpostLevelMeta;
     grid?: GridEffect;
   };
@@ -272,6 +293,11 @@ const districtLaterOf = (world: WorldState, index: number): string | null => {
   return world.meta.settlements.find(({ id }) => id === waiting?.settlement)?.name ?? null;
 };
 
+const besideName = (world: WorldState, building: number): string | null => {
+  const outpost = besideWhich(world, building);
+  return outpost && buildingName(outpost.type);
+};
+
 /** Gather what the projection says of the tile at `index`. */
 export const tileDetailsOf = (world: WorldState, index: number): TileDetails => {
   const terrain = world.terrain[index];
@@ -335,6 +361,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
           turnsLeft: building.turnsLeft,
           turnsTotal: building.turnsTotal,
           outpost: outpostTemplateOf(world.meta, building.template) !== undefined,
+          beside: besideName(world, building.id),
           cutOff: cutOffOf(world.meta).has(building.id),
         }
       : null,
@@ -354,8 +381,9 @@ const noDistrictOn = ({ districtOffer, districtLater }: TileDetails): string | n
  *
  * Presentation only: the simulation judges every order. What is here mirrors its rules - a nation
  * builds on its own land, never on water, one building to a tile; an extractor on its deposit, and
- * anything else on a district laid out, on nobody's land as well, which it claims; but for an outpost, which
- * stands on empty ground further away - so that the panel only offers what an order would be accepted for.
+ * anything else on a district laid out, on nobody's land as well, which it claims; but for an outpost, and what
+ * goes with one, which stand on empty ground further away - so that the panel only offers what an order would be
+ * accepted for.
  */
 export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.terrain === null) {
@@ -386,7 +414,7 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.districtOffer?.terms) {
     return { state: "land" };
   }
-  if (site?.refusal === null) {
+  if (site && (site.refusal === null || site.beside.some(({ refusal }) => refusal === null))) {
     return { state: "open" };
   }
   const noDistrict = noDistrictOn(details);
@@ -433,8 +461,20 @@ const optionOf = (
   output: storedOf(first?.production),
   upkeep: storedOf(first?.maintenance),
   housing: first?.housing || undefined,
+  ...storesOf(first),
   grid: effectOfWorks(grid, powerOf(first)),
 });
+
+/** What a level stores, left out when it stores nothing. */
+const storesOf = (level: BuildingLevelMeta | undefined): { stores?: ResourceAmounts } =>
+  level && Object.keys(level.stores).length > 0 ? { stores: level.stores } : {};
+
+/** What can stand beside an outpost next to a tile, and why not for what cannot. */
+const besideOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] =>
+  (outpostSite?.beside ?? []).flatMap(({ template, refusal }) => {
+    const defined = world.meta.buildingTemplates.find(({ id }) => id === template);
+    return defined ? [{ ...optionOf(defined, grid), ...(refusal !== null && { refusal }) }] : [];
+  });
 
 /** The outposts that can stand on a tile, each at its template's price and what those there are already add. */
 const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] => {
@@ -474,7 +514,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     return { district };
   }
   if (slot.state === "open") {
-    return { outposts: outpostOptionsOf(world, details, grid) };
+    return { outposts: [...besideOptionsOf(world, details, grid), ...outpostOptionsOf(world, details, grid)] };
   }
   if (slot.state === "settlement") {
     const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;
@@ -503,7 +543,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     return {
       district,
       options: templates
-        .filter(({ deposit, levels: [first] }) => takes(deposit) && !first?.outpost)
+        .filter(({ deposit, beside, levels: [first] }) => takes(deposit) && beside === null && !first?.outpost)
         .map((template) => ({
           ...optionOf({ ...template, levels: levelsIn(host, template) }, grid),
           favoured: template.deposit === null ? undefined : "Deposit",
@@ -533,6 +573,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     upkeep: storedOf(current?.maintenance),
     power,
     housing: current?.housing || undefined,
+    ...storesOf(current),
     ...(current?.outpost && { outpost: current.outpost }),
     short: grid.short.includes(building.id),
     switched: unpaid || building.cutOff ? undefined : effectOfSwitch(grid, power, !on),
@@ -544,6 +585,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       upkeep: storedOf(next.maintenance),
       power: powerOf(next),
       housing: next.housing || undefined,
+      ...storesOf(next),
       ...(next.outpost && { outpost: next.outpost }),
       grid: on && !building.cutOff ? effectOfWorks(grid, powerOf(next) - power) : undefined,
     },

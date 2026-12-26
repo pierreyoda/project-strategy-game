@@ -196,8 +196,10 @@ export const UNIT_TYPE_NAMES: Record<UnitType, string> = {
   motorized_division: "Motorized division",
   light_tank_division: "Light tank division",
 };
+export const unitTypeName = (type: string | null): string =>
+  type !== null && isUnitType(type) ? UNIT_TYPE_NAMES[type] : "Unknown unit";
 
-const isUnitType = (type: string): type is UnitType => (UNIT_TYPES as readonly string[]).includes(type);
+export const isUnitType = (type: string): type is UnitType => (UNIT_TYPES as readonly string[]).includes(type);
 
 const unitSprite = (type: UnitType): EntitySprite => ({
   entitySet: "units",

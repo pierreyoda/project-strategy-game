@@ -14,6 +14,7 @@
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
   import MayorPortrait from "./mayors/MayorPortrait.svelte";
+  import SettlementDivisions from "./SettlementDivisions.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
@@ -28,6 +29,7 @@
     { id: "districts", name: "Districts", icon: "district" },
     { id: "balance", name: "Balance", icon: "balance" },
     { id: "people", name: "People", icon: "population" },
+    { id: "divisions", name: "Divisions", icon: "division" },
   ] as const satisfies readonly { id: SettlementPage; name: string; icon: IconName }[];
 </script>
 
@@ -56,6 +58,8 @@
     onDemolish: () => void;
     /** Raise the settlement to its next level. */
     onRaise: () => void;
+    /** Have the settlement raise a division, by its template. */
+    onDivision: (template: string) => void;
     /** Show on the map how far a node would carry supply, before it is ordered. */
     onPreview?: PreviewSupply;
     /** Bring the camera to the settlement. */
@@ -79,6 +83,7 @@
     onSwitch,
     onDemolish,
     onRaise,
+    onDivision,
     onPreview,
     onLocate,
     onClose,
@@ -88,6 +93,7 @@
   const electricity = $derived(settlement.balance.total.electricity ?? 0);
   const stored = $derived({ ...settlement.balance.total, electricity: 0 });
   const moves = $derived(Object.values(stored).some((change) => change !== 0));
+  const sections = $derived(SECTIONS.filter(({ id }) => id !== "divisions" || settlement.divisions !== null));
 </script>
 
 {#snippet fact(name: string)}
@@ -132,7 +138,7 @@
           <MayorPortrait {seed} id={settlement.id} {tint} />
         </button>
       {/if}
-      {#each SECTIONS as { id, name, icon } (id)}
+      {#each sections as { id, name, icon } (id)}
         <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
           <Icon name={icon} size="lg" />
           {name}
@@ -193,6 +199,16 @@
         <SettlementBalance balance={settlement.balance} />
       {:else if section === "mayor" && settlement.mayor}
         <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
+      {:else if section === "divisions" && settlement.divisions}
+        <SettlementDivisions
+          divisions={settlement.divisions}
+          stage={settlement.level.stage}
+          dark={settlement.dark}
+          {tint}
+          {chain}
+          {unavailable}
+          onRaise={onDivision}
+        />
       {:else}
         <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
       {/if}

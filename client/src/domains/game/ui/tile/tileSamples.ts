@@ -39,6 +39,7 @@ export const HILLS: TileDetails = {
     turnsLeft: 0,
     turnsTotal: 0,
     outpost: false,
+    beside: null,
     cutOff: false,
   },
   movementCost: 2,
@@ -96,6 +97,7 @@ export const building = (
   turnsLeft: 0,
   turnsTotal: 0,
   outpost: false,
+  beside: null,
   cutOff: false,
   ...overrides,
 });
@@ -203,6 +205,30 @@ export const OUTPOST_OPTIONS: SlotOption[] = [
     outpost: does({ stopsRivals: true, sight: 3 }),
   }),
 ];
+
+/** What goes with a logistics node, on a tile next to it. */
+export const SILO_OPTION: SlotOption = option("oil_silo", {
+  cost: { credits: 200, metals: 100 },
+  turns: 3,
+  upkeep: { credits: 2 },
+  stores: { oil: 150 },
+});
+
+/** A level 1 silo's. */
+export const SILO_FIGURES: SlotFigures = {
+  output: {},
+  upkeep: { credits: 2 },
+  power: 0,
+  stores: { oil: 150 },
+  upgrade: {
+    cost: { credits: 300, metals: 150 },
+    turns: 3,
+    output: {},
+    upkeep: { credits: 3 },
+    power: 0,
+    stores: { oil: 300 },
+  },
+};
 
 /** A level 1 logistics node's. */
 export const NODE_FIGURES: SlotFigures = {

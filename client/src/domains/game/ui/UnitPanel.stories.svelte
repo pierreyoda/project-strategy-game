@@ -1,9 +1,10 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
   import type { ComponentProps } from "svelte";
-  import { fn } from "storybook/test";
+  import { expect, fn } from "storybook/test";
 
   import type { SelectedUnit } from "../state/activeGame.svelte";
+  import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
   import UnitPanel from "./UnitPanel.svelte";
 
@@ -11,15 +12,18 @@
     title: "Game/Unit panel",
     component: UnitPanel,
     tags: ["autodocs"],
-    args: { viewer: 0, hasNext: true, onSkip: fn(), onNext: fn() },
+    args: { viewer: 0, hasNext: true, onSkip: fn(), onNext: fn(), onDisband: fn() },
     parameters: { layout: "fullscreen" },
   });
 
-  const unit = (supply: UnitSupply, movementLeft: number, suppressed = 0): SelectedUnit => ({
+  const PAID: UnitPay = { upkeep: { credits: 1 }, unpaid: false, short: false };
+
+  const unit = (supply: UnitSupply, movementLeft: number, suppressed = 0, pay = PAID): SelectedUnit => ({
     id: 0,
     tile: 12,
     skipped: false,
     supply,
+    pay,
     unit: {
       id: 0,
       tile: 12,
@@ -29,6 +33,7 @@
       movement: 4,
       movementLeft,
       sight: 2,
+      upkeep: pay.upkeep,
       turnsUnsupplied: supply.turns,
     },
   });
@@ -51,3 +56,30 @@
 <Story name="Out for longer" args={{ selected: unit({ turns: 3, supplied: false }, 2, 2) }} template={onMap} />
 
 <Story name="Back in supply" args={{ selected: unit({ turns: 3, supplied: true }, 0, 2) }} template={onMap} />
+
+<!-- The next turn leaves nothing for it: nothing lost yet. -->
+<Story
+  name="About to go unpaid"
+  args={{ selected: unit({ turns: 0, supplied: true }, 4, 0, { ...PAID, short: true }) }}
+  template={onMap}
+/>
+
+<Story
+  name="Unpaid for longer"
+  args={{ selected: unit({ turns: 3, supplied: true }, 2, 2, { ...PAID, unpaid: true, short: true }) }}
+  template={onMap}
+/>
+
+<!-- For nothing back: it asks first. -->
+<Story
+  name="Being disbanded"
+  args={{ selected: unit({ turns: 0, supplied: true }, 4) }}
+  template={onMap}
+  play={async ({ args, canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Disband" }));
+    await expect(args.onDisband).not.toHaveBeenCalled();
+    await expect(canvas.getByRole("button", { name: "Confirm" })).toHaveAccessibleDescription(
+      "Nothing is paid back, and its people do not return",
+    );
+  }}
+/>

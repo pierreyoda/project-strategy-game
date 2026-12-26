@@ -2,6 +2,7 @@ import type { SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { RESOURCES, type Resource } from "../resources";
 import { BuildingState, type MayorMeta, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
+import { type SettlementDivisions, divisionsOf } from "./divisions";
 import { gridOf } from "./grid";
 import { type Inhabited, inhabitedOf } from "./people";
 import { cutOffOf } from "./outposts";
@@ -59,6 +60,8 @@ export type SettlementView = Inhabited & {
   balance: SettlementBalance;
   /** Who runs it, `null` in a scenario without any mayors. */
   mayor: MayorMeta | null;
+  /** What it raises, and can; `null` in a scenario where nobody raises any division. */
+  divisions: SettlementDivisions | null;
 };
 
 const balanceRowsOf = (
@@ -156,5 +159,6 @@ export const settlementViewOf = (world: WorldState, id: number): SettlementView 
     dark: gridOf(world.meta, world.meta.viewer).dark.includes(id),
     balance: addUp(balanceRowsOf(world, meta.name, meta.holdings)),
     mayor: meta.holdings.mayor,
+    divisions: divisionsOf(world.meta, id),
   };
 };

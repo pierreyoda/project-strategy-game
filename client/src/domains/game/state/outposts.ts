@@ -7,8 +7,9 @@ import {
   TileFlags,
   TileVisibility,
 } from "../session/protocol";
+import { payrollOf } from "./divisions";
 import { DISTRICT_REACH, ringTilesOf } from "./rings";
-import { type UnitView, type WorldState, neighborsOf } from "./worldState";
+import { type BuildingView, type UnitView, type WorldState, neighborsOf } from "./worldState";
 
 /** What the viewer has out of its settlements, `null` before a game and for a viewer that is not a nation. */
 export const outpostsOf = (meta: ProjectionMeta | null): OutpostsMeta | null =>
@@ -34,8 +35,15 @@ export const outpostChangesOf = (meta: ProjectionMeta | null): ResourceChanges =
   return total;
 };
 
+/** A building that goes with an outpost next to a tile: `refusal` says why it cannot stand there, `null` when it can. */
+export type BesideSite = { template: string; refusal: string | null };
+
 /** Whether an outpost can stand on a tile: `refusal` says why not, `null` when nothing is in the way. */
-export type OutpostSite = { refusal: string | null };
+export type OutpostSite = {
+  refusal: string | null;
+  /** What goes with the viewer's outposts next to it, which is none of them itself. */
+  beside: BesideSite[];
+};
 
 /**
  * Whether the viewer can have an outpost on an empty tile, `null` when the scenario has none.
@@ -43,13 +51,48 @@ export type OutpostSite = { refusal: string | null };
  * Presentation only, like `slotOf`, which rules water, a rival's land and what is built on out: it mirrors
  * `outposts::site_refusal` in the `core` crate, for the panel to offer what an order would be accepted for.
  * Out of sight comes first here too, so that nothing is said of what may stand on a tile nobody watches.
+ * What goes with an outpost next to the tile takes the same ground: see `outposts::host_for`.
  */
 export const outpostSiteOf = (world: WorldState, index: number): OutpostSite | null => {
   const offer = outpostsOf(world.meta);
   if (!offer || !world.meta.buildingTemplates.some(({ levels: [first] }) => first?.outpost)) {
     return null;
   }
-  return { refusal: refusalOf(world, index) ?? offer.refusal };
+  const refusal = refusalOf(world, index);
+  const beside = besideOf(world, index, offer).map((site) => ({ ...site, refusal: refusal ?? site.refusal }));
+  return { refusal: refusal ?? offer.refusal, beside };
+};
+
+/** What goes with the viewer's outposts next to a tile, one of each kind to an outpost. */
+const besideOf = (world: WorldState, index: number, { hosts }: OutpostsMeta): BesideSite[] => {
+  const around = neighborsOf(world, index);
+  const own = [...world.buildings.values()].filter(
+    ({ owner, tile }) => owner === world.meta.viewer && around.includes(tile),
+  );
+  return world.meta.buildingTemplates.flatMap(({ id: template, beside }) => {
+    const outposts = own.filter((building) => beside !== null && building.template === beside);
+    if (outposts.length === 0) {
+      return [];
+    }
+    const built = outposts.filter(({ state }) => (state & BuildingState.UnderConstruction) === 0);
+    const taken = (outpost: number) =>
+      Object.entries(hosts).some(
+        ([id, host]) => host === outpost && world.buildings.get(Number(id))?.template === template,
+      );
+    const refusal =
+      built.length === 0
+        ? "the outpost next to the tile is still being built"
+        : built.every(({ id }) => taken(id))
+          ? "the outpost next to the tile has one already"
+          : null;
+    return [{ template, refusal }];
+  });
+};
+
+/** The viewer's outpost a building works with, `null` for one that goes with none. */
+export const besideWhich = (world: WorldState, building: number): BuildingView | null => {
+  const host = outpostsOf(world.meta)?.hosts[building];
+  return (host === undefined ? null : world.buildings.get(host)) ?? null;
 };
 
 const refusalOf = (world: WorldState, index: number): string | null => {
@@ -76,7 +119,7 @@ export const isSupplied = (world: Pick<WorldState, "tileFlags">, index: number):
 
 /** How the supply of one of the viewer's units stands, for the panels to word. */
 export type UnitSupply = {
-  /** The turns it has gone without already: what they cost it is true now. */
+  /** The turns it has gone without already, unpaid or out of supply: what they cost it is true now. */
   turns: number;
   /** Whether the tile it stands on is supplied: what the turn is about to find. */
   supplied: boolean;
@@ -124,8 +167,11 @@ export const supplyMarksOf = (world: WorldState): SupplyMark[] => {
       }
     }
   }
-  for (const { owner, tile, turnsUnsupplied } of world.units.values()) {
-    if (owner === viewer && (turnsUnsupplied > 0 || !isSupplied(world, tile))) {
+  const unpaid = payrollOf(world.meta).unpaid;
+  for (const { id, owner, tile, turnsUnsupplied } of world.units.values()) {
+    // one that went unpaid counts the same turns, for want of credits rather than of supply
+    const without = turnsUnsupplied > 0 && !unpaid.includes(id);
+    if (owner === viewer && (without || !isSupplied(world, tile))) {
       marks.push({ tile, kind: "unit" });
     }
   }

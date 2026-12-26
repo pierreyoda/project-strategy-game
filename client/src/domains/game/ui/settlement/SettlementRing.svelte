@@ -178,7 +178,7 @@
       {:else if slot.state === "free"}
         <span class="plate text-accent"><Icon name="plus" size="xs" /></span>
       {:else if slot.state === "built"}
-        {@const status = buildingStatus(slot.building, tile.figures.short === true)}
+        {@const status = buildingStatus(slot.building, tile.figures)}
         <span class="plate">
           <Pips
             count={slot.building.level}

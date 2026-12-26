@@ -9,6 +9,7 @@ import {
   HALF_POINTS,
   type OutpostLevelMeta,
   type OutpostsMeta,
+  type PayrollMeta,
   type ProjectionMeta,
   type PeopleMeta,
   type ResourceAmounts,
@@ -42,6 +43,7 @@ const level = (
   maintenance: electricity ? { credits: turns, electricity } : { credits: turns },
   production,
   housing: 0,
+  stores: {},
   outpost: null,
 });
 
@@ -50,6 +52,7 @@ export const MINE = 0;
 export const PLANT = 1;
 export const POST = 2;
 export const NODE = 3;
+export const SILO = 4;
 
 /** An outpost that only watches, unless told otherwise. */
 const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
@@ -60,27 +63,39 @@ const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
   ...overrides,
 });
 
-/** Outposts, for the worlds that have some: one that watches, and one that carries supply on. */
+/** Outposts, for the worlds that have some: one that watches, one that carries supply on, and what goes with it. */
 export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
   {
     id: "post",
     type: "post",
     deposit: null,
+    beside: null,
     levels: [{ ...level({ credits: 100 }, 2, {}), outpost: does({ sight: 5 }) }],
   },
   {
     id: "node",
     type: "node",
     deposit: null,
+    beside: null,
     levels: [
       { ...level({ credits: 250, metals: 120 }, 3, {}, 1), outpost: does({ supply: 5 }) },
       { ...level({ credits: 400, metals: 200 }, 4, {}, 2), outpost: does({ supply: 8 }) },
     ],
   },
+  {
+    id: "silo",
+    type: "oil_silo",
+    deposit: null,
+    beside: "node",
+    levels: [
+      { ...level({ credits: 200 }, 3, {}), stores: { oil: 150 } },
+      { ...level({ credits: 300 }, 3, {}), stores: { oil: 300 } },
+    ],
+  },
 ];
 
 /** A nation with no outpost yet, whose next one costs its template's price. */
-export const NO_OUTPOSTS: OutpostsMeta = { surcharge: {}, refusal: null, buildings: [], cutOff: [] };
+export const NO_OUTPOSTS: OutpostsMeta = { surcharge: {}, refusal: null, buildings: [], hosts: {}, cutOff: [] };
 
 /** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
 const meta: ProjectionMeta = {
@@ -95,11 +110,30 @@ const meta: ProjectionMeta = {
       id: "mine",
       type: "mine",
       deposit: "metals",
+      beside: null,
       levels: [level({ credits: 200 }, 3, { metals: 5 }, 1), level({ credits: 300 }, 4, { metals: 8 }, 3)],
     },
-    { id: "plant", type: "plant", deposit: null, levels: [level({ metals: 50 }, 2, { electricity: 3 })] },
+    {
+      id: "plant",
+      type: "plant",
+      deposit: null,
+      beside: null,
+      levels: [level({ metals: 50 }, 2, { electricity: 3 })],
+    },
   ],
-  unitTemplates: [{ type: "infantry", movement: 2, sight: 2, companies: 4 }],
+  unitTemplates: [
+    {
+      id: "infantry",
+      type: "infantry_division",
+      movement: 2,
+      sight: 2,
+      companies: 4,
+      upkeep: { credits: 1 },
+      recruitment: { cost: { credits: 150 }, people: 1000, turns: 5 },
+    },
+    // those a nation starts with are all there are of it
+    { id: "guard", type: "guard", movement: 2, sight: 2, companies: 4, upkeep: { credits: 3 }, recruitment: null },
+  ],
   alerts: [],
   alertsLog: [],
 };
@@ -143,6 +177,7 @@ export const FOOTHOLD: SettlementLevelMeta = {
   housing: 1500,
   districts: { from: 1, to: 2, per: 500 },
   electricity: 1,
+  recruitsAbove: null,
 };
 export const COLONY: SettlementLevelMeta = {
   stage: SettlementStage.Colony,
@@ -152,6 +187,7 @@ export const COLONY: SettlementLevelMeta = {
   housing: 3000,
   districts: { from: 4, to: 6, per: 1500 },
   electricity: 3,
+  recruitsAbove: 1000,
 };
 
 /** Nobody, unless told otherwise. */
@@ -172,6 +208,8 @@ export const holdingsOf = (overrides: Partial<SettlementHoldings> = {}): Settlem
   nextLevel: COLONY,
   turnsLeft: 0,
   turnsTotal: 0,
+  raising: null,
+  recruits: null,
   people: peopleOf(),
   districts: [],
   mostDistricts: 1,
@@ -205,6 +243,7 @@ export type TestViewer = {
   settlements?: SettlementMeta[];
   /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
   outposts?: OutpostsMeta;
+  payroll?: PayrollMeta;
   roads?: RoadsMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
@@ -217,7 +256,16 @@ export type TestViewer = {
  */
 export const snapshotOf = (
   columns: number,
-  { districtOffers = [], grid = NO_GRID, settlements = [], outposts, roads, alerts = [], alertsLog = [] }: TestViewer,
+  {
+    districtOffers = [],
+    grid = NO_GRID,
+    settlements = [],
+    outposts,
+    payroll = { paid: {}, unpaid: [], short: [] },
+    roads,
+    alerts = [],
+    alertsLog = [],
+  }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
   const posted = tiles.flatMap((tile, index) => (tile.unit ? [{ index, owner: tile.owner ?? NOBODY }] : []));
@@ -235,6 +283,7 @@ export const snapshotOf = (
           districtOffers,
           grid,
           outposts: outposts ?? NO_OUTPOSTS,
+          payroll,
           roads: roads ?? null,
         },
       ],

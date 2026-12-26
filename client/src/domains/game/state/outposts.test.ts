@@ -4,7 +4,19 @@ import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type OutpostsMeta, TileVisibility } from "../session/protocol";
 import { outpostChangesOf, supplyMarksOf, unitSupplyOf } from "./outposts";
 import { settlementViewOf } from "./settlement";
-import { MINE, NODE, NO_OUTPOSTS, POST, RIVAL, type TestTile, VIEWER, holdingsOf, offerOf, worldOf } from "./testWorld";
+import {
+  MINE,
+  NODE,
+  NO_OUTPOSTS,
+  POST,
+  RIVAL,
+  SILO,
+  type TestTile,
+  VIEWER,
+  holdingsOf,
+  offerOf,
+  worldOf,
+} from "./testWorld";
 import { tileViewOf } from "./tileDetails";
 
 const { UnderConstruction, SwitchedOff } = BuildingState;
@@ -115,6 +127,62 @@ describe("an outpost standing", () => {
   });
 });
 
+describe("ground next to an outpost", () => {
+  const node = (state = 0, owner = VIEWER): TestTile => ({ owner, building: [NODE, state === 0 ? 1 : 0, state, 0, 0] });
+  /** The empty tile next to `outpost`, two tiles from the next one on the row. */
+  const next = (outpost: TestTile, outposts: Partial<OutpostsMeta> = {}, others: TestTile[] = [{}, {}, {}]) =>
+    viewOf(OPEN, { ...NO_OUTPOSTS, ...outposts }, [outpost, ...others]);
+  const offered = ({ figures }: ReturnType<typeof next>) =>
+    figures.outposts?.map(({ template, refusal }) => [template, refusal]);
+
+  it("takes what goes with it first, at its own price, then outposts", () => {
+    const view = next(node(), { surcharge: { credits: 50 } });
+    expect(offered(view)).toStrictEqual([
+      ["silo", undefined],
+      ["post", undefined],
+      ["node", undefined],
+    ]);
+    expect(view.figures.outposts?.[0]).toMatchObject({ cost: { credits: 200 }, turns: 3, stores: { oil: 150 } });
+  });
+
+  it("says what is in the way of it, and still takes an outpost", () => {
+    const building = next(node(UnderConstruction));
+    expect(offered(building)?.[0]).toStrictEqual(["silo", "the outpost next to the tile is still being built"]);
+    expect(building.slot).toStrictEqual({ state: "open" });
+
+    // on the tile past the node, and going with it
+    const silo: TestTile = { owner: VIEWER, building: [SILO, 1, 0, 0, 0] };
+    const taken = next(node(), { hosts: { 1: 0 } }, [silo, {}, {}]);
+    expect(offered(taken)?.[0]).toStrictEqual(["silo", "the outpost next to the tile has one already"]);
+    const free = next(node(), { hosts: { 1: 7 } }, [silo, {}, {}]);
+    expect(offered(free)?.[0], "that one goes with another").toStrictEqual(["silo", undefined]);
+  });
+
+  it("takes it where the nation can have no more outposts, but nowhere an outpost could not stand", () => {
+    const refused = next(node(), { surcharge: null, refusal: "it has six already" });
+    expect(refused.slot).toStrictEqual({ state: "open" });
+    expect(offered(refused)).toStrictEqual([["silo", undefined]]);
+    expect(reasonOn({ supplied: false }, NO_OUTPOSTS, [node(), {}, {}])).toContain("it is out of supply");
+  });
+
+  it("offers it next to the viewer's own outposts of its kind alone", () => {
+    const kinds = (view: ReturnType<typeof next>) => offered(view)?.map(([template]) => template);
+    expect(kinds(next({ owner: VIEWER, building: [POST, 1, 0, 0, 0] }))).toStrictEqual(["post", "node"]);
+    expect(kinds(next(node(0, RIVAL)))).toStrictEqual(["post", "node"]);
+    expect(kinds(next({}, {}, [node(), {}, {}])), "two tiles away").toStrictEqual(["post", "node"]);
+  });
+
+  it("holds a building that names its outpost, and what it stores at each level", () => {
+    const silo: TestTile = { owner: VIEWER, building: [SILO, 1, 0, 0, 0] };
+    const { details, slot, figures } = viewOf(silo, { ...NO_OUTPOSTS, hosts: { 0: 1 } }, [node(), {}, {}]);
+    expect(slot.state).toBe("built");
+    expect(details.building).toMatchObject({ outpost: false, beside: "node" });
+    expect(figures).toMatchObject({ stores: { oil: 150 }, upgrade: { stores: { oil: 300 } } });
+    expect(viewOf(node()).details.building?.beside).toBeNull();
+    expect(viewOf(node()).figures).not.toHaveProperty("stores");
+  });
+});
+
 describe("what the viewer's outposts change of the turn", () => {
   it("adds them up, and is nothing without any", () => {
     const buildings = [
@@ -164,6 +232,13 @@ describe("what the supply lens marks", () => {
       { tile: 2, kind: "unit" },
       { tile: 3, kind: "unit" },
     ]);
+  });
+
+  it("leaves out a unit in supply that goes without its pay", () => {
+    const unit: TestTile = { owner: VIEWER, unit: true, turnsUnsupplied: 2 };
+    const payroll = { paid: {}, unpaid: [0, 1], short: [] };
+    const world = worldOf(2, { payroll }, [{ ...unit, supplied: true }, unit]);
+    expect(supplyMarksOf(world)).toStrictEqual([{ tile: 1, kind: "unit" }]);
   });
 
   it("is nothing of a rival's", () => {

@@ -215,6 +215,8 @@ export type ResourceMeta = {
   income: number;
   /** Lost next turn. */
   depletion: number;
+  /** The most of it the nation has room for, `null` without a limit. */
+  limit: number | null;
 };
 
 /** A nation, like `NationWire` in the `wasm_bridge` crate. */
@@ -229,11 +231,22 @@ export type NationMeta = {
   districtOffers: DistrictOffer[];
   /** Its outposts, and what one more asks. Only ever there for the viewer, likewise. */
   outposts: OutpostsMeta | null;
+  /** What its divisions take, and those that go without. Only ever there for the viewer, likewise. */
+  payroll: PayrollMeta | null;
   /**
    * What laying roads asks, and those it is laying: `null` in a scenario without any to lay. Only ever there
    * for the viewer, likewise.
    */
   roads: RoadsMeta | null;
+};
+
+/** What a nation's units take of its next turn, like `PayrollWire` in the `wasm_bridge` crate. */
+export type PayrollMeta = {
+  paid: ResourceAmounts;
+  /** The units that went unpaid the last turn. */
+  unpaid: number[];
+  /** Those there will be nothing left for the next one. */
+  short: number[];
 };
 
 /** The roads a nation can lay, by the scenario's rules, like `RoadsWire` in the `wasm_bridge` crate. */
@@ -299,9 +312,11 @@ export type OutpostsMeta = {
    */
   surcharge: ResourceAmounts | null;
   refusal: string | null;
-  /** Those still being built included. */
+  /** Those still being built included, and what stands beside them. */
   buildings: BuildingShare[];
-  /** Those out of supply, and the buildings on land they opened that stop with them. */
+  /** The outpost each building beside one works with, by the building's ID. */
+  hosts: Record<number, number>;
+  /** Those out of supply, and the buildings beside them or on land they opened that stop with them. */
   cutOff: number[];
 };
 
@@ -365,6 +380,10 @@ export type SettlementHoldings = {
   /** Turns the works raising it have left, and take in all: zero without any. */
   turnsLeft: number;
   turnsTotal: number;
+  /** The unit it is raising, `null` when it raises none. */
+  raising: RaisingMeta | null;
+  /** The people it can raise units out of, `null` at a level that raises none. */
+  recruits: number | null;
   people: PeopleMeta;
   /** Its districts by row-major tile index, those being laid out included: their turns are zero once done. */
   districts: { tile: number; turnsLeft: number; turnsTotal: number }[];
@@ -383,6 +402,14 @@ export type SettlementHoldings = {
    * `ProjectionMeta.buildingTemplates` says before anything moves it. Read through `state/figures.ts`.
    */
   buildingFigures: Record<string, BuildingFigures[]>;
+};
+
+/** A unit a settlement is raising, like `RaisingWire` in the `wasm_bridge` crate. */
+export type RaisingMeta = {
+  /** Its index in `ProjectionMeta.unitTemplates`. */
+  kind: number;
+  turnsLeft: number;
+  turnsTotal: number;
 };
 
 /** Who runs a settlement, like `MayorWire` in the `wasm_bridge` crate. */
@@ -449,6 +476,8 @@ export type SettlementLevelMeta = {
   districts: DistrictCap;
   /** What it draws each turn. */
   electricity: number;
+  /** The people it keeps when it raises units, `null` for a level that raises none. */
+  recruitsAbove: number | null;
 };
 
 /** Something people want for, like `people::rules::Need` in the `core` crate. */
@@ -532,7 +561,7 @@ export type AlertPlace =
 export type AlertPanel = "electricity";
 
 /** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
-export type SettlementPage = "districts" | "balance" | "people" | "mayor";
+export type SettlementPage = "districts" | "balance" | "people" | "divisions" | "mayor";
 
 /** Quantities of resources, by name: a cost, an upkeep, an output. */
 export type ResourceAmounts = Partial<Record<Resource, number>>;
@@ -550,6 +579,8 @@ export type BuildingLevelMeta = {
   production: ResourceAmounts;
   /** The people it houses, while it works. */
   housing: number;
+  /** What its nation has more room for, while it works. */
+  stores: ResourceAmounts;
   /** What an outpost does at this level, while it works; null for any other building. */
   outpost: OutpostLevelMeta | null;
 };
@@ -578,17 +609,25 @@ export type BuildingTemplateMeta = {
   type: string;
   /** The resource it extracts from the deposit it stands on, `null` for none. */
   deposit: Resource | null;
+  /** The template of the outposts it stands beside, `null` for one that goes with none. */
+  beside: string | null;
   /** Level n is `levels[n - 1]`. */
   levels: BuildingLevelMeta[];
 };
 
 export type UnitTemplateMeta = {
+  /** What `raiseUnit` names it by. */
+  id: string;
   type: string;
   /** Movement points per turn. */
   movement: number;
   sight: number;
   /** Companies a unit is recruited with. */
   companies: number;
+  /** What one takes every turn. */
+  upkeep: ResourceAmounts;
+  /** What raising one asks, `null` for one no settlement raises. */
+  recruitment: { cost: ResourceAmounts; people: number; turns: number } | null;
 };
 
 /** The entities of a projection, as parallel arrays. */

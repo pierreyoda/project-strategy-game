@@ -8,6 +8,7 @@ import Building from "@lucide/svelte/icons/building";
 import Check from "@lucide/svelte/icons/check";
 import ChevronDown from "@lucide/svelte/icons/chevron-down";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
+import ChevronsUp from "@lucide/svelte/icons/chevrons-up";
 import Coins from "@lucide/svelte/icons/coins";
 import Droplet from "@lucide/svelte/icons/droplet";
 import FlaskConical from "@lucide/svelte/icons/flask-conical";
@@ -76,6 +77,7 @@ export const icons = {
   switch: Power,
   district: Hexagon,
   outpost: TowerControl,
+  division: ChevronsUp,
   balance: Scale,
   unpowered: ZapOff,
   // the map's lenses

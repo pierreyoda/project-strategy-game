@@ -21,12 +21,12 @@
   });
 
   const midGame: Record<StoredResource, ResourceStock> = {
-    credits: { quantity: 1240, income: 52, depletion: 14 },
-    water: { quantity: 860, income: 20, depletion: 8 },
-    food: { quantity: 512, income: 30, depletion: 36 },
-    metals: { quantity: 96, income: 3, depletion: 5 },
-    oil: { quantity: 54, income: 5, depletion: 0 },
-    uranium: { quantity: 7, income: 1, depletion: 0 },
+    credits: { quantity: 1240, income: 52, depletion: 14, limit: null },
+    water: { quantity: 860, income: 20, depletion: 8, limit: null },
+    food: { quantity: 512, income: 30, depletion: 36, limit: null },
+    metals: { quantity: 96, income: 3, depletion: 5, limit: null },
+    oil: { quantity: 54, income: 5, depletion: 0, limit: 100 },
+    uranium: { quantity: 7, income: 1, depletion: 0, limit: null },
   };
   const midGameGrid: GridMeta = { supply: 18, demand: 15, settlements: 4, coming: -2, short: [], dark: [] };
 
@@ -44,12 +44,12 @@
 
   // quantities are `u16` in the `core` crate, and people `u32`
   const extremes: Record<StoredResource, ResourceStock> = {
-    credits: { quantity: 65535, income: 0, depletion: 0 },
-    water: { quantity: 0, income: 0, depletion: 0 },
-    food: { quantity: 0, income: 0, depletion: 1200 },
-    metals: { quantity: 65535, income: 120, depletion: 120 },
-    oil: { quantity: 9, income: 0, depletion: 0 },
-    uranium: { quantity: 0, income: 0, depletion: 0 },
+    credits: { quantity: 65535, income: 0, depletion: 0, limit: null },
+    water: { quantity: 0, income: 0, depletion: 0, limit: null },
+    food: { quantity: 0, income: 0, depletion: 1200, limit: null },
+    metals: { quantity: 65535, income: 120, depletion: 120, limit: null },
+    oil: { quantity: 9, income: 0, depletion: 0, limit: null },
+    uranium: { quantity: 0, income: 0, depletion: 0, limit: null },
   };
   const extremesPeople: NationPeople = {
     count: 1240000,
@@ -85,7 +85,7 @@
       {#if concept.id === "population"}
         <PeopleBreakdown people={midGamePeople} />
       {:else if concept.resource}
-        <ResourceBreakdown resource={concept.resource} stocks={midGame} grid={midGameGrid} />
+        <ResourceBreakdown resource={concept.resource} stocks={midGame} grid={midGameGrid} divisions={{ credits: 6 }} />
       {/if}
     {/snippet}
   </ConceptChain>

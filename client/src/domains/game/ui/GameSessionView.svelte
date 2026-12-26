@@ -354,6 +354,7 @@
           onSwitch={(on) => switchBuilding(game.inHand, on)}
           onDemolish={() => void game.orderDemolish(index)}
           onRaise={() => void game.orderRaise(settlement.id)}
+          onDivision={(template) => void game.orderDivision(settlement.id, template)}
           onPreview={(range) => void game.previewSupply(index, range)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
@@ -417,8 +418,10 @@
               viewer={game.viewer}
               hasNext={game.hasNextUnit}
               chain={concepts}
+              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onSkip={() => game.skipUnit()}
               onNext={() => game.nextUnit()}
+              onDisband={() => void game.orderDisband()}
             />
           {/if}
           <div class="tools" class:crowded={game.selected !== null}>
@@ -548,6 +551,7 @@
         stocks={game.stocks}
         grid={game.grid}
         outposts={game.outpostChanges}
+        divisions={game.divisionUpkeep}
       />
     {/if}
   {/snippet}

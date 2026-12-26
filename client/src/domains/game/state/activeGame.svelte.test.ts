@@ -290,7 +290,8 @@ describe("ordering an outpost", () => {
   it("is told apart from a building by its template", async () => {
     await game.orderBuild(EMPTY, "node");
     await game.orderBuild(EMPTY, "mine");
-    expect(submitted.map(({ type }) => type)).toStrictEqual(["buildOutpost", "constructBuilding"]);
+    await game.orderBuild(EMPTY, "silo");
+    expect(submitted.map(({ type }) => type)).toStrictEqual(["buildOutpost", "constructBuilding", "constructBuilding"]);
   });
 
   it("shows what a node would supply while it is considered, on the tile shown alone", async () => {
@@ -320,6 +321,40 @@ describe("ordering an outpost", () => {
     answer(new Uint32Array([1]));
     await late;
     expect(game.supplyPreview).toBeNull();
+  });
+});
+
+describe("the divisions", () => {
+  let game: ActiveGame;
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+  afterEach(() => (rejection = null));
+
+  it("are raised by a settlement, by their template", async () => {
+    await game.orderDivision(CAPITAL, "infantry");
+    expect(submitted).toStrictEqual([{ type: "raiseUnit", settlement: CAPITAL, template: "infantry" }]);
+  });
+
+  it("are disbanded one at a time, the selected one, which no longer is", async () => {
+    await game.orderDisband();
+    expect(submitted, "none selected").toStrictEqual([]);
+
+    await game.selectOrInspect({ col: CAPITAL, row: 0 });
+    const unit = game.selected!.id;
+    rejection = { kind: "notYourTurn", message: "" };
+    await game.orderDisband();
+    expect(game.selected?.id, "refused").toBe(unit);
+
+    rejection = null;
+    await game.orderDisband();
+    expect(submitted.at(-1)).toStrictEqual({ type: "disbandUnit", unit });
+    // the snapshot still has it, as it would another unit that took its ID
+    expect(game.selected).toBeNull();
   });
 });
 

@@ -8,6 +8,7 @@ import {
   HALF_POINTS,
   NO_TURNS_LEFT,
   type ProjectionMeta,
+  type ResourceAmounts,
   type SettlementStage,
   UNKNOWN_BUILDING_KIND,
   UNKNOWN_UNIT_KIND,
@@ -30,6 +31,8 @@ export type UnitView = {
   movement: number;
   movementLeft: number;
   sight: number;
+  /** What it takes every turn. */
+  upkeep: ResourceAmounts;
   /** The turns it has gone without supply. Always 0 for a rival's, which is its own to know. */
   turnsUnsupplied: number;
 };
@@ -182,6 +185,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       movement: template?.movement ?? 0,
       movementLeft: buffers.movementLeft[index] / HALF_POINTS,
       sight: template?.sight ?? 0,
+      upkeep: template?.upkeep ?? {},
       turnsUnsupplied: buffers.turnsUnsupplied[index],
     });
   }
