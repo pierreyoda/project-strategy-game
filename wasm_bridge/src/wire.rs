@@ -161,7 +161,11 @@ pub enum CommandWire {
     #[serde(rename_all = "camelCase")]
     AttackUnit { unit: u32, target: u32 },
     #[serde(rename_all = "camelCase")]
-    FoundSettlement { founder: u32, name: String },
+    FoundSettlement {
+        founder: u32,
+        /// `null` for a name out of its nation's culture.
+        name: Option<String>,
+    },
     #[serde(rename_all = "camelCase")]
     ConstructBuilding {
         template: String,
@@ -298,6 +302,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::NotYours(_) => "notYours",
             CommandRejection::IllegalMove { .. } => "illegalMove",
             CommandRejection::TileOccupied => "tileOccupied",
+            CommandRejection::NameRefused(_) => "nameRefused",
             CommandRejection::InsufficientResources { .. } => "insufficientResources",
             CommandRejection::IllegalPlacement { .. } => "illegalPlacement",
             CommandRejection::MissingDeposit { .. } => "missingDeposit",

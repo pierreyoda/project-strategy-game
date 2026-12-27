@@ -1588,6 +1588,27 @@ fn test_a_nation_is_of_the_culture_it_names_or_of_the_only_one() {
 }
 
 #[test]
+fn test_a_capital_is_given_a_name_a_settlement_can_have() {
+    let capital = |name: &str| {
+        let source = format!(
+            r#"
+            fn nation(slot) {{ #{{ definition: "lone", name: "Lone", capital: "{name}" }} }}
+            fn starting_units(slot) {{ [] }}
+            "#
+        );
+        let engine = load(&source).expect("it loads");
+        let setup = engine.scenario().unwrap().nation(0);
+        setup.map(|setup| setup.capital)
+    };
+    assert_eq!(capital(" Landfall ").unwrap().unwrap(), "Landfall");
+    let said = failure(capital(" "));
+    assert!(
+        said.contains("slot 0's nation's `capital` is no name for a settlement: it is blank"),
+        "{said}"
+    );
+}
+
+#[test]
 fn test_cultures_written_wrong_are_refused_with_why() {
     let leaders = |names: &str| {
         format!(

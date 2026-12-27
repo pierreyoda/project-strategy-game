@@ -21,7 +21,7 @@ use asterra_core::simulation::{
     people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
     resources::{Resource, ResourceDataStore},
     roads::planning::RoadRules,
-    settlements::SettlementLevels,
+    settlements::{SettlementLevels, checked_name},
     storage::Storage,
 };
 
@@ -205,6 +205,12 @@ impl Scenario {
             }
         }
 
+        let capital = fields.optional_text("capital")?;
+        let capital = capital.as_deref().map(checked_name).transpose();
+        let capital = capital.map_err(|refusal| {
+            format!("{what}'s `capital` is no name for a settlement: {refusal}")
+        })?;
+
         let starting_units = roster
             .into_iter()
             .map(|unit| {
@@ -222,7 +228,7 @@ impl Scenario {
 
         Ok(NationSetup {
             nation: setup,
-            capital: fields.optional_text("capital")?,
+            capital: capital.map(str::to_string),
             population: fields.optional_number("population")?.unwrap_or(0),
             starting_units,
         })

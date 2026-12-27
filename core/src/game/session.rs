@@ -1261,7 +1261,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: own,
-                name: "Landfall".to_string(),
+                name: Some("Landfall".to_string()),
             })
             .expect("a legal founding");
         resolve_turn(&mut session);
@@ -1280,6 +1280,76 @@ mod tests {
         );
         // and a rival is told of it once it has seen it
         assert_eq!(capitals_known_to(&session, second), vec![None, None]);
+    }
+
+    #[test]
+    fn test_a_settlement_founded_without_a_name_has_one_of_its_nations_culture() {
+        use crate::simulation::{
+            people::names::{Culture, LeaderNames},
+            settlements::NameRefusal,
+        };
+
+        let found = |founder, name: Option<&str>| GameCommand::FoundSettlement {
+            founder,
+            name: name.map(str::to_string),
+        };
+        let (mut world, first, _, own, _) = two_nation_world();
+        let template = scout_template();
+        let next = world.place_unit(Unit::recruit(&template, first, at(4, 4)));
+        let mut session = GameSession::new(world, SEED, first);
+        assert_eq!(
+            session.submit(found(own, None)),
+            Err(CommandRejection::NameRefused(NameRefusal::NoneToGive)),
+            "of no culture yet"
+        );
+
+        let settlers = SimulationID::new_abstract_id("settlers");
+        let culture = Culture {
+            id: settlers.clone(),
+            places: ["Landfall", "Verge"].map(str::to_string).to_vec(),
+            leaders: LeaderNames::default(),
+        };
+        session.world.set_cultures([culture], SEED);
+        session.write(|world: &mut WorldMut<'_>| {
+            let nation = world.nation_mut(first).unwrap();
+            nation.set_culture(Some(settlers));
+        });
+        let told = session.world().name_for_settlement(first, at(1, 1), &[]);
+        session.submit(found(own, None)).expect("a legal founding");
+        session.submit(found(next, None)).expect("a legal founding");
+        let settlements = session.world().settlements();
+        let mut names: Vec<&str> = settlements.iter().map(|(_, it)| it.name()).collect();
+        assert_eq!(Some(names[0]), told.as_deref());
+        names.sort_unstable();
+        assert_eq!(names, ["Landfall", "Verge"]);
+    }
+
+    #[test]
+    fn test_a_settlement_is_called_as_it_is_asked_to_unless_it_cannot_be() {
+        use crate::simulation::settlements::NameRefusal;
+
+        let (mut world, first, second, own, _) = two_nation_world();
+        let template = scout_template();
+        let next = world.place_unit(Unit::recruit(&template, first, at(4, 4)));
+        let mut session = GameSession::new(world, SEED, first);
+        session.write(|world: &mut WorldMut<'_>| {
+            world.insert_settlement(Settlement::found("Meridian".to_string(), second, at(8, 2)));
+        });
+        let mut found = |founder, name: &str| {
+            let name = Some(name.to_string());
+            session.submit(GameCommand::FoundSettlement { founder, name })
+        };
+        let refused = |refusal| Err(CommandRejection::NameRefused(refusal));
+        assert_eq!(found(own, "  "), refused(NameRefusal::Blank));
+        assert_eq!(found(own, &"a".repeat(33)), refused(NameRefusal::TooLong));
+        // a refusal spends nobody, and nothing says that a rival has one of the name
+        assert_eq!(found(own, " Meridian "), Ok(()));
+        assert_eq!(found(next, "Meridian"), refused(NameRefusal::Taken));
+        assert_eq!(found(next, "New Meridian"), Ok(()));
+
+        let settlements = session.world().settlements();
+        let names: Vec<&str> = settlements.iter().map(|(_, it)| it.name()).collect();
+        assert_eq!(names, ["Meridian", "Meridian", "New Meridian"]);
     }
 
     #[test]
@@ -1515,7 +1585,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: own,
-                name: "Landfall".to_string(),
+                name: Some("Landfall".to_string()),
             })
             .expect("a legal founding");
         let settlement =
@@ -1660,7 +1730,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: own,
-                name: "Landfall".to_string(),
+                name: Some("Landfall".to_string()),
             })
             .expect("a legal founding");
         let settlement = session.world().settlements().ids().next().unwrap();
@@ -1825,7 +1895,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: scout,
-                name: "Foothold".to_string(),
+                name: Some("Foothold".to_string()),
             })
             .expect("a legal founding");
         let foothold = session
@@ -1861,7 +1931,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: scout,
-                name: "Foothold".to_string(),
+                name: Some("Foothold".to_string()),
             })
             .expect("a legal founding");
         let foothold = session
@@ -2279,7 +2349,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder: own,
-                name: "Landfall".to_string(),
+                name: Some("Landfall".to_string()),
             })
             .unwrap();
         let landfall = session.world().settlements().ids().next().unwrap();
@@ -3950,7 +4020,7 @@ mod tests {
         session
             .submit(GameCommand::FoundSettlement {
                 founder,
-                name: "Outreach".to_string(),
+                name: Some("Outreach".to_string()),
             })
             .unwrap();
         let founded = session.world().settlements().ids().last().unwrap();
@@ -4304,7 +4374,7 @@ mod tests {
         assert!(matches!(
             session.submit(GameCommand::FoundSettlement {
                 founder: rival,
-                name: "Nowhere".to_string(),
+                name: Some("Nowhere".to_string()),
             }),
             Err(CommandRejection::NotYours(_))
         ));

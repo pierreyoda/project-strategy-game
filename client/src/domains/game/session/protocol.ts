@@ -55,7 +55,8 @@ export type GameCommand =
   | { type: "moveUnit"; unit: number; path: readonly OffsetCoordsWire[] }
   /** Another nation's unit next to it, once a turn: settled at once. */
   | { type: "attackUnit"; unit: number; target: number }
-  | { type: "foundSettlement"; founder: number; name: string }
+  /** Where the unit stands, which is spent. Without a name, it is named out of its nation's culture. */
+  | { type: "foundSettlement"; founder: number; name: string | null }
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** On a free land tile in sight and in supply, whoever's but a rival's. */
@@ -93,6 +94,7 @@ export type CommandRejection = {
     | "notYours"
     | "illegalMove"
     | "tileOccupied"
+    | "nameRefused"
     | "insufficientResources"
     | "illegalPlacement"
     | "missingDeposit"

@@ -2369,6 +2369,31 @@ mod tests {
     }
 
     #[test]
+    fn test_a_settlement_founded_mid_game_has_a_name_and_a_mayor_of_its_own() {
+        let mut session = start_game();
+        // the second of the player's divisions, which starts next to the capital
+        order(
+            &mut session,
+            serde_json::json!({ "type": "foundSettlement", "founder": 1, "name": null }),
+        );
+        let meta = session.snapshot(0).meta();
+        let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+        let settlements = meta["settlements"].as_array().unwrap().iter();
+        let own: Vec<_> = settlements
+            .filter(|known| !known["holdings"].is_null())
+            .collect();
+        assert_eq!(own.len(), 2);
+        assert_ne!(own[0]["name"], own[1]["name"]);
+        let mayor = |index: usize| &own[index]["holdings"]["mayor"];
+        assert_ne!(mayor(0)["number"], mayor(1)["number"]);
+        let last_name = |index: usize| {
+            let name = mayor(index)["name"].as_str().unwrap();
+            name.split_once(' ').unwrap().1.to_string()
+        };
+        assert_ne!(last_name(0), last_name(1));
+    }
+
+    #[test]
     fn test_a_capital_goes_by_the_name_the_scenario_gives_it_and_no_other_does() {
         let named = |culture: &str| {
             let source = format!(

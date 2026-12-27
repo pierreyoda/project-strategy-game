@@ -765,6 +765,40 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
     assert!(said[4].contains("settlement 99 is none of the nation's"));
 }
 
+#[test]
+fn test_a_script_founds_settlements_and_names_them_or_not() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            if view.settlements.is_empty() {
+                orders.found_settlement(view.units[0].id, "Outreach");
+                orders.found_settlement(view.units[1].id);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        let culture = Culture {
+            id: SimulationID::new_abstract_id("settlers"),
+            places: vec!["Landfall".to_string()],
+            leaders: LeaderNames::default(),
+        };
+        world.set_cultures([culture], SEED);
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let nation = gate.nation_mut(ai).unwrap();
+        nation.set_culture(Some(SimulationID::new_abstract_id("settlers")));
+    });
+    let events = end_turn(&mut session);
+    assert!(rejections(&events).is_empty());
+    let settlements = session.world().settlements().iter();
+    let founded: Vec<(&str, NationId)> = settlements
+        .map(|(_, settlement)| (settlement.name(), settlement.owner()))
+        .collect();
+    assert_eq!(founded, [("Outreach", ai), ("Landfall", ai)]);
+}
+
 /// A building that costs nothing and takes a turn, with `outpost` and `stores` at its only level.
 fn free(id: &str, outpost: Option<OutpostLevel>, stores: Storage) -> BuildingTemplate {
     let level = BuildingLevel {
