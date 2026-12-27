@@ -5,11 +5,12 @@ import type { OutpostLevelMeta, ResourceAmounts } from "../../session/protocol";
 const PLAIN_SIGHT = 2;
 
 /** What an outpost does while it works, in a line: "Stops rivals next to it, sees 3 tiles around". */
-export const outpostText = ({ supply, sight, opensLand, stopsRivals }: OutpostLevelMeta): string => {
+export const outpostText = ({ supply, sight, opensLand, stopsRivals, shelters }: OutpostLevelMeta): string => {
   const does = [
     opensLand && "opens the land next to it to mines and pumps",
     supply !== null && `carries supply ${supply} points further`,
     stopsRivals && "stops rivals next to it",
+    shelters > 0 && `takes ${shelters} off the odds of attacks on it`,
   ].filter((effect) => effect !== false);
   // worth a word when it sees further than any other, or when that is all it does
   if (sight > PLAIN_SIGHT || does.length === 0) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { GameEvent } from "../session/protocol";
+import type { Fight, FightSide, GameEvent } from "../session/protocol";
 import { logLineOf } from "./turnLog";
 
 const VIEWER = 0;
@@ -20,6 +20,64 @@ describe("the turn log", () => {
     const completed = { type: "buildingCompleted", building: 3, level: 1 } as const;
     expect(lineOf({ ...completed, nation: VIEWER })).toBe("A building was completed.");
     expect(lineOf({ ...completed, nation: RIVAL })).toBeNull();
+  });
+
+  describe("of a fight", () => {
+    const side = (nation: number, overrides: Partial<FightSide>): FightSide => ({
+      unit: 0,
+      nation,
+      tile: 0,
+      lost: 0,
+      suppressed: 0,
+      destroyed: false,
+      ...overrides,
+    });
+    const fight = (
+      [attacker, first]: [number, Partial<FightSide>],
+      [defender, second]: [number, Partial<FightSide>],
+      rest: Partial<Fight> = {},
+    ) =>
+      lineOf({
+        type: "unitAttacked",
+        odds: 0,
+        fellBack: null,
+        cornered: false,
+        again: false,
+        attacker: side(attacker, first),
+        defender: side(defender, second),
+        ...rest,
+      });
+
+    it("tells what the viewer's attack came to", () => {
+      expect(fight([VIEWER, { lost: 1 }], [RIVAL, { lost: 2 }], { fellBack: 4 })).toBe(
+        "Our attack: they lost 2 companies and fell back. We lost 1 company.",
+      );
+      expect(fight([VIEWER, { suppressed: 1 }], [RIVAL, { suppressed: 3 }])).toBe(
+        "Our attack: they had 3 companies suppressed and held. We had 1 company suppressed.",
+      );
+      expect(fight([VIEWER, { suppressed: 1 }], [RIVAL, { lost: 1, suppressed: 4 }], { cornered: true })).toBe(
+        "Our attack: they lost 1 company, had 4 suppressed and could not fall back. We had 1 company suppressed.",
+      );
+      expect(fight([VIEWER, { lost: 1 }], [RIVAL, { lost: 3, destroyed: true }])).toBe(
+        "Our attack: they lost the division. We lost 1 company.",
+      );
+    });
+
+    it("tells what a rival's cost, a division that is no more having a line of its own", () => {
+      expect(fight([RIVAL, { lost: 2 }], [VIEWER, {}])).toBe(
+        "One of our divisions was attacked: we held. They lost 2 companies.",
+      );
+      expect(fight([RIVAL, { lost: 2 }], [VIEWER, { lost: 4, destroyed: true }])).toBe(
+        "One of our divisions was attacked. They lost 2 companies.",
+      );
+      expect(lineOf({ type: "unitDestroyed", unit: 0, nation: VIEWER, tile: 0 })).toBe(
+        "One of our units was destroyed.",
+      );
+    });
+
+    it("is not told to anyone else", () => {
+      expect(fight([RIVAL, { lost: 2 }], [RIVAL + 1, {}])).toBeNull();
+    });
   });
 
   it("says why an order was refused", () => {

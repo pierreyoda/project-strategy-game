@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CameraView, cameraMove } from "./framing";
+import { type CameraView, besideHex, cameraMove } from "./framing";
 
 describe("where the camera goes for a panel", () => {
   /** A map 4,000 around, seen at half its size from its north-western corner: 2,000 by 1,600 of it. */
@@ -42,5 +42,26 @@ describe("where the camera goes for a panel", () => {
       x: 500,
       y: -1200,
     });
+  });
+});
+
+describe("where a card goes beside a hex", () => {
+  const VIEW = { width: 1000, height: 800 };
+  const CARD = { width: 200, height: 160 };
+  const beside = (x: number, y: number, side: "west" | "east") => besideHex({ x, y, reach: 30 }, CARD, VIEW, side);
+
+  it("is on the side asked for, in the middle of its height", () => {
+    expect(beside(500, 400, "east")).toStrictEqual({ x: 540, y: 320 });
+    expect(beside(500, 400, "west")).toStrictEqual({ x: 260, y: 320 });
+  });
+
+  it("is on the other when there is no room for it", () => {
+    expect(beside(900, 400, "east").x).toBe(660);
+    expect(beside(100, 400, "west").x).toBe(140);
+  });
+
+  it("stays in sight, up and down too", () => {
+    expect(beside(500, 20, "east").y).toBe(10);
+    expect(beside(500, 790, "east").y).toBe(630);
   });
 });

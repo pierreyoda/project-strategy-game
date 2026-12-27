@@ -1,12 +1,14 @@
 <script lang="ts">
   import { Viewport } from "pixi-viewport";
   import { Application } from "pixi.js";
-  import { onMount, untrack } from "svelte";
+  import { type Snippet, onMount, untrack } from "svelte";
 
+  import AttackTargetsRenderer from "../../map/components/AttackTargetsRenderer.svelte";
   import DepositLensRenderer from "../../map/components/DepositLensRenderer.svelte";
   import DepositRenderer from "../../map/components/DepositRenderer.svelte";
   import HexMapRenderer from "../../map/components/HexMapRenderer.svelte";
   import MapEntityRenderer from "../../map/components/MapEntityRenderer.svelte";
+  import MapNotesRenderer from "../../map/components/MapNotesRenderer.svelte";
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
   import RoadPlanRenderer from "../../map/components/RoadPlanRenderer.svelte";
@@ -19,14 +21,17 @@
   import type { HexMapData, OffsetCoords } from "../../map/hexMap";
   import type { GroundPicture, MapGround } from "../../map/mapGround";
   import type { MapLook } from "../../map/mapLook";
+  import type { MapNote } from "../../map/mapNotes";
   import type { PlanetNations } from "../../map/procgen/planetGenerator";
   import type { RoadSketch } from "../../map/roadSketch";
   import type { PixiContext } from "../../../shared/pixi";
   import type { ReachableData } from "../session/protocol";
   import type { CameraPlace } from "../state/activeGame.svelte";
+  import type { MapTarget } from "../state/combat";
   import { type Lens, NO_LENS, filteredDeposits } from "../state/lens";
   import type { SupplyMark } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
+  import BesideTile from "./BesideTile.svelte";
   import { type Framing, cameraMove } from "./framing";
   import WorldOverlayRenderer from "./WorldOverlayRenderer.svelte";
 
@@ -34,6 +39,9 @@
   const NO_MARKS: readonly SupplyMark[] = [];
   /** Likewise, for the roads being laid. */
   const NO_WORKS: readonly (readonly number[])[] = [];
+  /** And for the enemies within reach, and what is written on the map. */
+  const NO_TARGETS: readonly MapTarget[] = [];
+  const NO_NOTES: readonly MapNote[] = [];
 
   type GameViewProps = {
     map: HexMapData;
@@ -96,6 +104,14 @@
     reach?: ReachableData | null;
     /** The steps to the hovered tile, previewed from the selected tile. */
     previewPath?: readonly number[] | null;
+    /** The enemies the selected unit can attack, marked with the odds of it. */
+    targets?: readonly MapTarget[];
+    /** The attack the pointer is on, or open in the sheet, from a tile to another: an arrow between them. */
+    pointedAttack?: { from: number; to: number } | null;
+    /** What there is to say of the enemy pointed at, beside it on the map. */
+    attackCard?: Snippet | null;
+    /** What is written on the map for a moment. */
+    notes?: readonly MapNote[];
     /** The nation being played, whose colour the reach takes. */
     viewer?: number | null;
     /** The tiles a logistics node about to be ordered would bring into supply, as the simulation answered. */
@@ -145,6 +161,10 @@
     openTiles = [],
     reach = null,
     previewPath = null,
+    targets = NO_TARGETS,
+    pointedAttack = null,
+    attackCard = null,
+    notes = NO_NOTES,
     viewer = null,
     supplyPreview = null,
     supplyMarks = [],
@@ -348,7 +368,7 @@
   });
 </script>
 
-<div bind:this={host} class="size-full overflow-hidden">
+<div bind:this={host} class="relative size-full overflow-hidden">
   <!-- the right button gives orders on the map: its menu would cover them -->
   <canvas bind:this={canvas} class="block" oncontextmenu={(event) => event.preventDefault()}></canvas>
   {#if pixi}
@@ -389,6 +409,8 @@
         shown={overlayShown}
       />
     {/if}
+    <AttackTargetsRenderer {pixi} {map} {layout} {targets} pointed={pointedAttack} />
+    <MapNotesRenderer {pixi} {map} {layout} {notes} />
     {#if lens.kind === "resources"}
       <DepositLensRenderer {pixi} {map} {layout} deposits={filteredDeposits(deposits, lens.filter)} />
     {/if}
@@ -397,6 +419,11 @@
     {/if}
     {#if nations}
       <NationsOverlayRenderer {pixi} {map} {nations} {layout} />
+    {/if}
+    {#if camera && attackCard && pointedAttack}
+      <BesideTile app={pixi.app} {camera} {map} {layout} tile={pointedAttack.to} clearOf={pointedAttack.from}>
+        {@render attackCard()}
+      </BesideTile>
     {/if}
   {/if}
 </div>

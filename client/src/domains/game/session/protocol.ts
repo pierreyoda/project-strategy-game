@@ -53,6 +53,8 @@ export type ScriptFile = {
 /** An order, like `GameCommand` in the `core` crate. */
 export type GameCommand =
   | { type: "moveUnit"; unit: number; path: readonly OffsetCoordsWire[] }
+  /** Another nation's unit next to it, once a turn: settled at once. */
+  | { type: "attackUnit"; unit: number; target: number }
   | { type: "foundSettlement"; founder: number; name: string }
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
@@ -72,6 +74,8 @@ export type GameCommand =
   | { type: "raiseUnit"; settlement: number; template: string }
   /** At once and for nothing back. */
   | { type: "disbandUnit"; unit: number }
+  /** One of those it lost, once a turn: suppressed at first, for its share of what the unit was raised for. */
+  | { type: "replaceCompany"; unit: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean }
   /** At once: so many lots of each good, bought above zero and sold below. All of it or, if it cannot be, none. */
@@ -100,6 +104,8 @@ export type CommandRejection = {
     | "districtRefused"
     | "outpostRefused"
     | "unitRefused"
+    | "attackRefused"
+    | "replacementRefused"
     | "tradeRefused"
     | "dependedOn"
     | "notImplemented";
@@ -114,16 +120,46 @@ export type TurnRefusal = {
   message: string;
 };
 
+/** What an attack did to one side of it, like `SideWire` in the `wasm_bridge` crate. */
+export type FightSide = {
+  unit: number;
+  nation: number;
+  /** Where it stood. */
+  tile: number;
+  /** The companies the fight cost it. */
+  lost: number;
+  suppressed: number;
+  destroyed: boolean;
+};
+
+/** An attack that was made and what came of it, like `Fight` in the `core` crate. */
+export type Fight = {
+  /** Before chance had its say. */
+  odds: number;
+  attacker: FightSide;
+  defender: FightSide;
+  /** Where the defender fell back to, `null` when it did not. */
+  fellBack: number | null;
+  /** Whether it had to with nowhere to go: all it has is suppressed instead. */
+  cornered: boolean;
+  /** Whether the attacker can attack again this turn. */
+  again: boolean;
+};
+
 /** Something that happened during a turn, like `GameEvent` in the `core` crate. */
 export type GameEvent =
   | { type: "turnStarted"; turn: number }
   | { type: "log"; nation: number | null; message: string }
   | { type: "unitMoved"; unit: number; from: number; to: number }
+  | ({ type: "unitAttacked" } & Fight)
+  /** Out of supply for too long, next to an enemy: so many companies were lost to it. */
+  | { type: "unitStarved"; nation: number; unit: number; tile: number; lost: number }
   /** A unit lost its last company: it is gone. `tile` is where it stood. */
   | { type: "unitDestroyed"; unit: number; nation: number; tile: number }
   /** A nation raises and pays its units out of sight of the others: these are its own to know. */
   | { type: "raisingStarted"; nation: number; settlement: number }
   | { type: "unitRaised"; nation: number; unit: number; settlement: number }
+  | { type: "companyReplaced"; nation: number; unit: number; settlement: number }
   /** Its upkeep could not be paid; told the turn it begins, once. */
   | { type: "unitUnpaid"; nation: number; unit: number }
   | { type: "unitDisbanded"; nation: number; unit: number }
@@ -557,11 +593,75 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** What the player is told of the rules of combat, `null` in a scenario without any. */
+  combat: CombatMeta | null;
   /** What there is to alert the viewer to, in the order its scripts raised them. */
   alerts: AlertMeta[];
   /** What the alerts scripts printed, and the errors they stopped on. */
   alertsLog: string[];
 };
+
+/** The rules of combat that show outside of a forecast, like `CombatWire` in the `wasm_bridge` crate. */
+export type CombatMeta = {
+  /** The companies fit to fight a unit takes to hold the ground around it. */
+  zoneCompanies: number;
+  /** The turns in a row without supply from which a unit cannot attack. */
+  noAttack: number;
+  /** From which none of its companies is fit to fight. */
+  suppressed: number;
+  /** From which it loses `loses` of them a turn, next to an enemy. */
+  losing: number;
+  loses: number;
+};
+
+/** What a unit of the viewer's can be ordered besides going somewhere, like `UnitOrdersWire` in the `wasm_bridge` crate. */
+export type UnitOrders = {
+  /** The enemies next to it, in sight. */
+  targets: UnitTarget[];
+  replacement: Replacement;
+  /** What disbanding it gives back, as far as there is room. */
+  returned: ResourceAmounts;
+};
+
+/** An enemy a unit has within reach, like `TargetWire`: what would come of attacking it, or why it cannot be. */
+export type UnitTarget = { unit: number } & (
+  { forecast: AttackForecast; refusal: null } | { forecast: null; refusal: string }
+);
+
+/** What would come of an attack, like `Forecast` in the `core` crate. Every chance is in percent. */
+export type AttackForecast = {
+  odds: number;
+  /** What makes the odds: how the two compare first, then what shifts it. */
+  factors: { factor: CombatFactor; shift: number }[];
+  /** What the two make of it, company by company. */
+  attack: number;
+  defence: number;
+  attackerLoses: LossChance[];
+  defenderLoses: LossChance[];
+  destroyed: number;
+  /** That it is not destroyed, and has to fall back. */
+  fallsBack: number;
+  /** That the attacker can attack again, once the tile is cleared. */
+  overruns: number;
+  /** The companies earlier attacks of the turn cost it, each making it likelier to fall back. */
+  worn: number;
+  /** Whether it has nowhere to fall back to: all it has is suppressed instead. */
+  cornered: boolean;
+};
+
+export type LossChance = { companies: number; percent: number };
+
+/** What moves the odds, like `Factor::name` in the `core` crate. */
+export type CombatFactor =
+  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor";
+
+/** Replacing a company a unit lost, like `ReplacementWire` in the `wasm_bridge` crate. */
+export type Replacement =
+  /** It has all of them. */
+  | { type: "noneLost" }
+  /** Whether the nation holds its cost is the client's to compare. `settlement` is the one its people leave. */
+  | { type: "offered"; cost: ResourceAmounts; people: number; settlement: number }
+  | { type: "refused"; reason: string };
 
 /** How pressing an alert is, like `AlertLevel` in the `scripting` crate. */
 export type AlertLevel = "critical" | "warning" | "notice";
@@ -587,6 +687,8 @@ export type AlertRow = {
   subject:
     | { type: "settlement"; settlement: number }
     | { type: "building"; building: number }
+    /** A division, which may be no more: its type, and where it was. */
+    | { type: "division"; division: string; col: number; row: number }
     | { type: "text"; text: string };
   /** What there is to add to its name. */
   note: string | null;
@@ -597,7 +699,9 @@ export type AlertFigure = { type: "amount"; value: number; of: number | null } |
 
 /** Where an alert leads, like `AlertPlaceWire` in the `wasm_bridge` crate. */
 export type AlertPlace =
-  { type: "panel"; panel: AlertPanel } | { type: "settlement"; settlement: number; page: SettlementPage };
+  | { type: "panel"; panel: AlertPanel }
+  | { type: "settlement"; settlement: number; page: SettlementPage }
+  | { type: "unit"; unit: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
 export type AlertPanel = "electricity";
@@ -643,6 +747,8 @@ export type OutpostLevelMeta = {
   opensLand: boolean;
   /** Whether it stops the units and the supply of rivals next to it. */
   stopsRivals: boolean;
+  /** By how much it lowers the odds of attacking a unit of its nation's on it. */
+  shelters: number;
 };
 
 export type BuildingTemplateMeta = {
@@ -666,12 +772,14 @@ export type UnitTemplateMeta = {
   sight: number;
   /** Companies a unit is recruited with. */
   companies: number;
+  /** What each of them counts for, when it attacks and when it is attacked. */
+  attack: number;
+  defence: number;
+  armored: boolean;
   /** What one takes every turn. */
   upkeep: ResourceAmounts;
   /** What raising one asks, `null` for one no settlement raises. */
   recruitment: { cost: ResourceAmounts; people: number; turns: number } | null;
-  /** What disbanding one gives back, as far as there is room. */
-  returned: ResourceAmounts;
 };
 
 /** The entities of a projection, as parallel arrays. */
@@ -692,7 +800,17 @@ export type UnitsBuffers = {
   movementLeft: Uint8Array;
   /** The turns each has gone without supply, 0 for a rival's. */
   turnsUnsupplied: Uint8Array;
+  /** `UnitState` bits. */
+  states: Uint8Array;
 };
+
+/** Bits of `UnitsBuffers.states`, like `projection::unit_states` in the `core` crate. */
+export const UnitState = {
+  /** It has made its attack of the turn. Never set for a rival's. */
+  HasAttacked: 1 << 0,
+  /** It has dug in where it stands. */
+  DugIn: 1 << 1,
+} as const;
 
 /**
  * How many of what the simulation counts movement in make a point, like `movement::POINT` in the `core`
@@ -858,6 +976,8 @@ export type GameSessionRequest =
   | { type: "project"; id: number; viewer: number; since: number }
   /** Where the viewer's unit can get to this turn. */
   | { type: "reachable"; id: number; viewer: number; unit: number }
+  /** What the viewer's unit can be ordered besides that. */
+  | { type: "unitOrders"; id: number; viewer: number; unit: number }
   /** What a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
   | { type: "supplyBrought"; id: number; viewer: number; tile: number; range: number }
   /** What each tile of the map is to a road of the viewer's. */
@@ -881,6 +1001,7 @@ export type GameSessionResponse =
   | { type: "projection"; id: number; projection: WorldProjection }
   /** `null` for a unit the viewer does not own. */
   | { type: "reachable"; id: number; reach: ReachableData | null }
+  | { type: "unitOrders"; id: number; orders: UnitOrders | null }
   /** Row-major indices, ascending: explored tiles only, for as much as the viewer knows. */
   | { type: "supplyBrought"; id: number; tiles: Uint32Array }
   /** `RoadGround` values, for as much as the viewer knows: empty in a scenario without roads to lay. */

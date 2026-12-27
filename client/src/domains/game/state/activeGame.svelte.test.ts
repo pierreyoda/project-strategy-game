@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { GameSessionHandle } from "../session/gameSession";
+import type { GameSessionHandle, GameSessionListener } from "../session/gameSession";
 import {
   type AlertMeta,
   type CommandRejection,
@@ -9,10 +9,11 @@ import {
   type RoadRoute,
   type SettlementMeta,
   type TurnRefusal,
+  type UnitOrders,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
-import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
+import { NO_OUTPOSTS, RIVAL, type TestTile, VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
@@ -25,6 +26,10 @@ let turnResolved: Promise<void> = Promise.resolve();
 let turnRefusal: TurnRefusal | null = null;
 /** Why it refuses the orders, `null` while it does not. */
 let rejection: CommandRejection | null = null;
+/** What each unit can be ordered besides going somewhere. */
+let unitOrders: (unit: number) => UnitOrders | null = () => null;
+/** Told what happens in the session. */
+let listener: GameSessionListener = () => {};
 
 vi.mock("../session/gameSession", () => ({
   createGameSession: (): GameSessionHandle => ({
@@ -41,10 +46,14 @@ vi.mock("../session/gameSession", () => ({
     snapshot: () => Promise.resolve({ kind: "full", snapshot }),
     project: () => Promise.resolve({ kind: "full", snapshot }),
     reachable: () => Promise.resolve(null),
+    unitOrders: (_viewer, unit) => Promise.resolve(unitOrders(unit)),
     supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
     roadGround: () => Promise.resolve(new Uint8Array(COLUMNS).fill(RoadGround.Start)),
     roadRoute: (_viewer, stops) => Promise.resolve(straightTo(stops)),
-    subscribe: () => () => {},
+    subscribe: (told) => {
+      listener = told;
+      return () => {};
+    },
     dispose: () => {},
   }),
 }));
@@ -364,6 +373,135 @@ describe("the divisions", () => {
   });
 });
 
+describe("attacking", () => {
+  let game: ActiveGame;
+  /** An enemy next to the capital's unit, across the seam. */
+  const ENEMY = ACROSS_SEAM;
+  const click = (col: number) => game.selectOrInspect({ col, row: 0 });
+  const forecast = {
+    odds: 1,
+    factors: [],
+    attack: 16,
+    defence: 10,
+    attackerLoses: [],
+    defenderLoses: [],
+    destroyed: 0,
+    fallsBack: 20,
+    overruns: 0,
+    worn: 0,
+    cornered: false,
+  };
+  const [OWN, SECOND, RIVALS] = [0, 1, 2];
+
+  beforeEach(async () => {
+    const row = ROW.map((tile, index) => (index === ENEMY ? { owner: RIVAL, unit: true } : tile));
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, row);
+    unitOrders = (unit) => ({
+      targets: unit === OWN ? [{ unit: RIVALS, forecast, refusal: null }] : [],
+      replacement: { type: "refused", reason: "the unit is out of supply" },
+      returned: { small_arms: 15 },
+    });
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+  afterEach(() => {
+    unitOrders = () => null;
+    rejection = null;
+  });
+
+  it("marks the enemies the selected unit has within reach, and tells of the one pointed at", async () => {
+    expect(game.targets).toStrictEqual([]);
+    await click(CAPITAL);
+    expect(game.targets).toStrictEqual([{ tile: ENEMY, odds: 1 }]);
+    expect(game.selected).toMatchObject({
+      replacement: { refusal: "the unit is out of supply" },
+      pay: { returned: { small_arms: 15 } },
+    });
+
+    game.hoverTile({ col: ENEMY, row: 0 });
+    expect(game.pointedAttack).toMatchObject({ attacker: { id: OWN }, target: { id: RIVALS }, forecast });
+    game.hoverTile({ col: PLAIN, row: 0 });
+    expect(game.pointedAttack).toBeNull();
+
+    await click(SECOND_UNIT);
+    expect([game.selected?.id, game.targets]).toStrictEqual([SECOND, []]);
+  });
+
+  it("opens the sheet on a click, and the enemy's tile on a second one", async () => {
+    await click(ENEMY);
+    expect([game.attack, game.inspected?.details.index], "no unit selected").toStrictEqual([null, ENEMY]);
+
+    await click(CAPITAL);
+    game.hoverTile({ col: ENEMY, row: 0 });
+    await click(ENEMY);
+    expect(game.attack?.target.id).toBe(RIVALS);
+    expect(game.inspected).toBeNull();
+    expect(game.pointedAttack, "the sheet says it all").toBeNull();
+
+    await click(ENEMY);
+    expect(game.inspected?.details.index).toBe(ENEMY);
+    game.escape();
+    expect([game.inspected, game.attack?.target.id]).toStrictEqual([null, RIVALS]);
+    game.escape();
+    expect([game.attack, game.selected?.id]).toStrictEqual([null, OWN]);
+  });
+
+  it("is ordered from the sheet, which closes, or by a right click", async () => {
+    await click(CAPITAL);
+    await click(ENEMY);
+    rejection = { kind: "attackRefused", message: "" };
+    await game.orderAttack();
+    expect(game.attack, "refused").not.toBeNull();
+
+    rejection = null;
+    await game.orderAttack();
+    expect(submitted.at(-1)).toStrictEqual({ type: "attackUnit", unit: OWN, target: RIVALS });
+    expect(game.attack).toBeNull();
+
+    submitted.length = 0;
+    await game.orderTo({ col: ENEMY, row: 0 });
+    await game.orderTo({ col: NEXT, row: 0 });
+    expect(submitted.map(({ type }) => type)).toStrictEqual(["attackUnit", "moveUnit"]);
+  });
+
+  it("writes what the viewer's own attacks came to on the map", () => {
+    const side = { lost: 1, suppressed: 0, destroyed: false };
+    const [ours, theirs] = [
+      { ...side, unit: OWN, nation: VIEWER, tile: CAPITAL },
+      { ...side, unit: RIVALS, nation: RIVAL, tile: ENEMY },
+    ];
+    const fight = { type: "unitAttacked", odds: 1, fellBack: null, cornered: false, again: false } as const;
+    listener({ type: "events", events: [{ ...fight, attacker: theirs, defender: ours }] });
+    expect(game.notes, "an alert tells of a rival's").toStrictEqual([]);
+    listener({ type: "events", events: [{ ...fight, attacker: ours, defender: theirs }] });
+    expect(game.notes.map(({ words }) => words.map(({ tile }) => tile))).toStrictEqual([[CAPITAL, ENEMY]]);
+  });
+
+  it("leaves nobody selected when the unit falls", async () => {
+    await click(SECOND_UNIT);
+    const row = ROW.map((tile, index) => (index === SECOND_UNIT ? {} : tile));
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, row);
+    await game.endTurn();
+    expect(game.selected).toBeNull();
+  });
+
+  it("selects the division an alert leads to, but no rival's", async () => {
+    await game.selectUnit(SECOND);
+    expect(game.selected?.tile).toBe(SECOND_UNIT);
+    await game.selectUnit(RIVALS);
+    expect(game.selected?.tile).toBe(SECOND_UNIT);
+  });
+
+  it("has a company of the selected unit's replaced", async () => {
+    await game.orderReplacement();
+    expect(submitted, "none selected").toStrictEqual([]);
+    await click(CAPITAL);
+    await game.orderReplacement();
+    expect(submitted).toStrictEqual([{ type: "replaceCompany", unit: OWN }]);
+  });
+});
+
 describe("the road tool", () => {
   const ROADS = { cost: { credits: 20 }, rough: 2, tilesPerTurn: 1, works: [] };
   let game: ActiveGame;
@@ -429,7 +567,7 @@ describe("the road tool", () => {
   it("orders no unit about", async () => {
     await click(CAPITAL);
     game.toggleRoadTool();
-    await game.orderMove({ col: NEXT, row: 0 });
+    await game.orderTo({ col: NEXT, row: 0 });
     expect([submitted.length, game.reach]).toStrictEqual([0, null]);
   });
 

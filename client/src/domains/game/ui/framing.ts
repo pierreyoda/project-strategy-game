@@ -37,3 +37,29 @@ export const cameraMove = (
   // brought out from under it, and no further than the middle
   return hidden <= 0 ? null : { x: Math.max(-(hidden + MARGIN) / scale, by.x), y: 0 };
 };
+
+/** Between a hex and the card beside it, and at least between the card and the edges of the view, in CSS pixels. */
+const CARD_GAP = 10;
+
+/**
+ * Where a card goes beside a hex, in CSS pixels from the top left of the view: on the side asked for, on the other
+ * when that one has no room for it, and as high as the hex, give or take what keeps it in sight. `reach` is how far
+ * the hex goes on either side of its middle.
+ */
+export const besideHex = (
+  hex: Point & { reach: number },
+  card: { width: number; height: number },
+  view: { width: number; height: number },
+  side: "west" | "east",
+): Point => {
+  const west = hex.x - hex.reach - CARD_GAP - card.width;
+  const east = hex.x + hex.reach + CARD_GAP;
+  const fits = { west: west >= CARD_GAP, east: east + card.width <= view.width - CARD_GAP };
+  const other = side === "west" ? "east" : "west";
+  const taken = !fits[side] && fits[other] ? other : side;
+  const within = (at: number, size: number, room: number) => Math.max(Math.min(at, room - size - CARD_GAP), CARD_GAP);
+  return {
+    x: within(taken === "west" ? west : east, card.width, view.width),
+    y: within(hex.y - card.height / 2, card.height, view.height),
+  };
+};

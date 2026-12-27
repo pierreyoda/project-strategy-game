@@ -2,6 +2,7 @@ import type { MapDeposit } from "../../map/deposits";
 import type { MapConstruction } from "../../map/constructions";
 import type { MapEntity } from "../../map/entities";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
+import { type MapNote, isOver } from "../../map/mapNotes";
 import type { RoadSketch } from "../../map/roadSketch";
 import { SvelteSet } from "svelte/reactivity";
 
@@ -10,6 +11,7 @@ import type { ResourceStock, StoredResource } from "../resources";
 import { DEFAULT_SCRIPTS } from "../scripts";
 import { holdSession } from "../session/hotReload";
 import type {
+  CombatMeta,
   CommandRejection,
   Deal,
   GameCommand,
@@ -25,6 +27,7 @@ import type {
   SettlementPage,
   TurnPhase,
   TurnRefusal,
+  UnitOrders,
   WorldProjection,
 } from "../session/protocol";
 import {
@@ -38,6 +41,17 @@ import {
   stillPutAway,
   withPutAway,
 } from "./alerts";
+import {
+  type AttackView,
+  type MapTarget,
+  type ReplacementView,
+  attackViewOf,
+  canStillAct,
+  fightNoteOf,
+  mapTargetsOf,
+  replacementOf,
+  targetOn,
+} from "./combat";
 import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
   type Lens,
@@ -101,6 +115,12 @@ export type SelectedUnit = {
   unit: UnitView;
   supply: UnitSupply;
   pay: UnitPay;
+  /** The rules of combat it goes by, `null` in a scenario without any. */
+  combat: CombatMeta | null;
+  /** Whether it has nothing left to do this turn: nowhere to go, and nobody to attack. */
+  spent: boolean;
+  /** Replacing one of the companies it lost, `null` when it lost none. */
+  replacement: ReplacementView | null;
   /** Set aside for this turn by the player: `nextUnit` passes over it. UI state, nothing more. */
   skipped: boolean;
 };
@@ -236,6 +256,19 @@ export type ActiveGame = {
   readonly reach: ReachableData | null;
   /** The steps to the hovered tile when it is in reach, for the map to preview; `null` otherwise. */
   readonly previewPath: readonly number[] | null;
+  /** The enemies the selected unit can attack, for the map to mark with the odds of it. */
+  readonly targets: readonly MapTarget[];
+  /** The attack the pointer is on, for the card beside the enemy: none while the sheet is open on the same one. */
+  readonly pointedAttack: AttackView | null;
+  /** The attack open in the sheet, `null` while it is closed. */
+  readonly attack: AttackView | null;
+  closeAttack: () => void;
+  /** Make the attack open in the sheet. A refusal lands in the turn log. */
+  orderAttack: () => Promise<void>;
+  /** Replace one of the companies the selected unit lost. A refusal lands in the turn log. */
+  orderReplacement: () => Promise<void>;
+  /** What the viewer's attacks have just come to, written on the map until it fades. */
+  readonly notes: readonly MapNote[];
   /**
    * The tiles a node being considered on the tile shown would bring into supply, as the simulation answered;
    * `null` while none is.
@@ -272,16 +305,17 @@ export type ActiveGame = {
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
   /**
-   * What a left click does: select the viewer's unit on the tile, or show the tile, as `showTile` does. A
-   * click on the unit already selected shows the ground under it, which it would otherwise hide. With the road
-   * tool out, it picks a tile for the road instead, one to pass by with `shift` held.
+   * What a left click does: select the viewer's unit on the tile, open the sheet on an enemy the selected one has
+   * within reach, or show the tile, as `showTile` does. A click on the unit already selected, or on the enemy the
+   * sheet is open on, shows the ground under it, which it would otherwise hide. With the road tool out, it picks a
+   * tile for the road instead, one to pass by with `shift` held.
    */
   selectOrInspect: (tile: OffsetCoords, shift?: boolean) => Promise<void>;
   /**
-   * What a right click does: order the selected unit onto the tile. Nothing without one selected, nor with the
-   * road tool out.
+   * What a right click does: have the selected unit attack the enemy on the tile, or go there. Nothing without one
+   * selected, nor with the road tool out.
    */
-  orderMove: (tile: OffsetCoords) => Promise<void>;
+  orderTo: (tile: OffsetCoords) => Promise<void>;
   /** The tile the inspector bar describes, `null` when none is inspected. */
   readonly inspected: TileView | null;
   /** The settlement of the viewer's open in the dock, `null` while it is closed. */
@@ -319,11 +353,13 @@ export type ActiveGame = {
    */
   showTile: (tile: number) => void;
   closeInspection: () => void;
+  /** Select one of the viewer's units, wherever it is: nothing for one that is not theirs, or is no more. */
+  selectUnit: (unit: number) => Promise<void>;
   deselectUnit: () => void;
   /**
    * What Escape does, the last thing opened first: close the trading desk, else the grid panel, else drop the road being planned, else
-   * put the road tool away, else close the inspected tile, else the settlement, else deselect the unit, else the
-   * lens.
+   * put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
+   * deselect the unit, else the lens.
    */
   escape: () => void;
   /** The tile under the pointer, `null` once it leaves the map: what the path preview follows. */
@@ -331,7 +367,7 @@ export type ActiveGame = {
   /** Set the selected unit aside for this turn and go to the next one that can still act. */
   skipUnit: () => void;
   /**
-   * Select the next of the viewer's units that still has points and was not skipped, after the
+   * Select the next of the viewer's units that still has something to do and was not skipped, after the
    * selected one in the simulation's order, and frame the camera on it. Nothing when none is left.
    */
   nextUnit: () => void;
@@ -359,6 +395,7 @@ type KeptView = {
   camera: CameraPlace | null;
   log: readonly GameLogEntry[];
   selectedUnit: number | null;
+  attacked: number | null;
   inspectedTile: number | null;
   openId: number | null;
   handTile: number | null;
@@ -382,6 +419,7 @@ export const createActiveGame = (): ActiveGame => {
     camera,
     log: $state.snapshot(log),
     selectedUnit,
+    attacked,
     inspectedTile,
     openId,
     handTile,
@@ -420,6 +458,8 @@ export const createActiveGame = (): ActiveGame => {
   let error = $state<string | null>(null);
   let log = $state<GameLogEntry[]>([...(kept?.log ?? [])]);
   let selectedUnit = $state<number | null>(kept?.selectedUnit ?? null);
+  /** The enemy the attack sheet is open on. */
+  let attacked = $state<number | null>(kept?.attacked ?? null);
   let inspectedTile = $state<number | null>(kept?.inspectedTile ?? null);
   let openId = $state<number | null>(kept?.openId ?? null);
   let handTile = $state<number | null>(kept?.handTile ?? null);
@@ -433,6 +473,9 @@ export const createActiveGame = (): ActiveGame => {
   let madeUp = $state.raw<Deal>(kept?.deal ?? {});
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
+  /** What else the selected unit can be ordered, and which it was asked for: another may be selected since. */
+  let unitOrders = $state.raw<(UnitOrders & { of: number }) | null>(null);
+  let notes = $state.raw<readonly MapNote[]>([]);
   let hoveredIndex = $state<number | null>(null);
   let supplyPreview = $state.raw<{ tile: number; tiles: Uint32Array } | null>(null);
   let lens = $state.raw<Lens>(kept?.lens ?? NO_LENS);
@@ -465,10 +508,11 @@ export const createActiveGame = (): ActiveGame => {
    * them going for that one turn. Forgotten when the next turn is ended.
    */
   const justExhausted = new SvelteSet<number>(kept?.justExhausted);
-  /** The latest reachability request: an older answer arriving late must not overwrite a newer one. */
-  let reachRequest = 0;
+  /** The latest request of what the unit can be ordered: an older answer arriving late must not overwrite a newer one. */
+  let ordersRequest = 0;
   /** The latest supply preview asked for, or given up: likewise. */
   let previewRequest = 0;
+  let nextNote = 0;
 
   const record = (entries: GameLogEntry[]) => {
     if (entries.length > 0) {
@@ -480,16 +524,44 @@ export const createActiveGame = (): ActiveGame => {
     error = thrown instanceof Error ? thrown.message : String(thrown);
   };
 
+  /** What the simulation answered for the unit selected now. */
+  const currentOrders = $derived(unitOrders?.of === selectedUnit ? unitOrders : null);
+  /** An attack of the selected unit's on a unit, if it has it within reach. */
+  const attackOn = (target: number | null): AttackView | null => {
+    // read `meta` for the same reason as `selected`, below; and the pointer gives no orders while it draws a road
+    if (selectedUnit === null || target === null || !world || !meta || roadTool.on) {
+      return null;
+    }
+    const attacker = world.units.get(selectedUnit);
+    return attacker ? attackViewOf(world, currentOrders, attacker, target) : null;
+  };
+  const targets = $derived(world && meta && !roadTool.on ? mapTargetsOf(world, currentOrders) : []);
+  const attack = $derived(attackOn(attacked));
+  const pointedAttack = $derived.by(() => {
+    const target = world && meta && hoveredIndex !== null ? targetOn(world, currentOrders, hoveredIndex) : null;
+    return target === attack?.target.id ? null : attackOn(target);
+  });
+
+  const select = (unit: number | null) => {
+    selectedUnit = unit;
+    attacked = null;
+    if (unit === null) {
+      reach = null;
+      unitOrders = null;
+    }
+  };
+
   /**
    * The viewer's units with something left to do this turn, in the simulation's order, starting
-   * after `after` and wrapping around. The simulation says who can move; the player says who waits.
+   * after `after` and wrapping around. The player says who waits.
    */
   const actionable = (after: number | null): UnitView[] => {
     if (!world) {
       return [];
     }
+    const current = world;
     const own = [...world.units.values()].filter(
-      (unit) => unit.owner === viewer && unit.movementLeft > 0 && !skipped.has(unit.id),
+      (unit) => unit.owner === viewer && !skipped.has(unit.id) && canStillAct(current, unit),
     );
     if (after === null) {
       return own;
@@ -503,9 +575,9 @@ export const createActiveGame = (): ActiveGame => {
     if (!next) {
       return;
     }
-    selectedUnit = next.id;
+    select(next.id);
     focusTile = next.tile;
-    void refreshReach();
+    void refreshOrders();
   };
 
   /**
@@ -526,6 +598,10 @@ export const createActiveGame = (): ActiveGame => {
     // a new object on every projection, unlike the world it belongs to
     meta = applied.state.meta;
     dirtyTiles = applied.dirtyTiles;
+    if (selectedUnit !== null && !world.units.has(selectedUnit)) {
+      // it fell: another may take its ID
+      select(null);
+    }
     // settlements are sparse: rebuilding the list costs less than tracking which ones moved
     entities = mapEntitiesOf(applied.state);
     constructions = constructionsOf(applied.state);
@@ -537,19 +613,21 @@ export const createActiveGame = (): ActiveGame => {
   };
 
   /**
-   * Ask the simulation where the selected unit can get to. Asked again after every order and every
-   * projection applied, since both can move the answer.
+   * Ask the simulation what the selected unit can be ordered: where it can get to, and the rest. Asked again after
+   * every order and every projection applied, since both can move the answers.
    */
-  const refreshReach = async () => {
-    const request = ++reachRequest;
+  const refreshOrders = async () => {
+    const request = ++ordersRequest;
     const unit = selectedUnit;
     if (unit === null || !world) {
       reach = null;
+      unitOrders = null;
       return;
     }
-    const answer = await session.reachable(viewer, unit);
-    if (request === reachRequest) {
-      reach = answer;
+    const [reached, others] = await Promise.all([session.reachable(viewer, unit), session.unitOrders(viewer, unit)]);
+    if (request === ordersRequest) {
+      reach = reached;
+      unitOrders = others && { ...others, of: unit };
     }
   };
 
@@ -557,7 +635,7 @@ export const createActiveGame = (): ActiveGame => {
   const catchUp = async (since: number) => {
     apply(await session.project(viewer, since));
     roadTool.refresh();
-    await refreshReach();
+    await refreshOrders();
   };
 
   const takeInHand = (tile: number) => {
@@ -589,6 +667,10 @@ export const createActiveGame = (): ActiveGame => {
         for (const event of notification.events) {
           if (event.type === "depositExhausted" && event.nation === viewer) {
             justExhausted.add(event.deposit);
+          } else if (event.type === "unitAttacked" && event.attacker.nation === viewer) {
+            const now = performance.now();
+            const standing = notes.filter((note) => !isOver(note, now));
+            notes = [...standing, { id: nextNote++, since: now, ...fightNoteOf(event) }];
           }
         }
         break;
@@ -620,6 +702,13 @@ export const createActiveGame = (): ActiveGame => {
     }
   };
 
+  /** Have the selected unit attack another. The sheet closes: what came of it is on the map. */
+  const fight = async (target: number) => {
+    if (!resolving && selectedUnit !== null) {
+      await order({ type: "attackUnit", unit: selectedUnit, target }, () => (attacked = null));
+    }
+  };
+
   const start = async (settings: NewGameSettings) => {
     starting = true;
     error = null;
@@ -631,8 +720,8 @@ export const createActiveGame = (): ActiveGame => {
     entities = [];
     constructions = [];
     deposits = [];
-    selectedUnit = null;
-    reach = null;
+    select(null);
+    notes = [];
     forgetPreview();
     roadTool.close();
     hoveredIndex = null;
@@ -673,7 +762,7 @@ export const createActiveGame = (): ActiveGame => {
     try {
       await caughtUp;
       apply(await session.snapshot(viewer));
-      await refreshReach();
+      await refreshOrders();
     } catch (lost) {
       console.warn("The game in progress could not be kept through the reload:", lost);
       await startNewGame();
@@ -779,7 +868,10 @@ export const createActiveGame = (): ActiveGame => {
             tile: unit.tile,
             unit,
             supply: unitSupplyOf(world, unit),
-            pay: unitPayOf(meta, unit),
+            pay: unitPayOf(meta, unit, currentOrders?.returned ?? {}),
+            combat: meta.combat,
+            spent: !canStillAct(world, unit),
+            replacement: replacementOf(meta, currentOrders?.replacement),
             skipped: skipped.has(unit.id),
           }
         : null;
@@ -808,6 +900,18 @@ export const createActiveGame = (): ActiveGame => {
       }
       const path = pathTo(reach, hoveredIndex);
       return path && path.length > 0 ? path : null;
+    },
+    get targets() {
+      return targets;
+    },
+    get pointedAttack() {
+      return pointedAttack;
+    },
+    get attack() {
+      return attack;
+    },
+    get notes() {
+      return notes;
     },
     get focusTile() {
       return focusTile;
@@ -915,8 +1019,15 @@ export const createActiveGame = (): ActiveGame => {
         if (settlement?.ring.some(({ details }) => details.index === index)) {
           takeInHand(index);
         }
-        selectedUnit = own.id;
-        await refreshReach();
+        select(own.id);
+        await refreshOrders();
+        return;
+      }
+      const target = targetOn(world, currentOrders, index);
+      if (target !== null && target !== attacked) {
+        // likewise for an enemy within reach: its tile is a second click away
+        inspectedTile = null;
+        attacked = target;
         return;
       }
       showTile(index);
@@ -978,8 +1089,7 @@ export const createActiveGame = (): ActiveGame => {
         await order({ type: "disbandUnit", unit }, () => {
           skipped.delete(unit);
           if (selectedUnit === unit) {
-            selectedUnit = null;
-            reach = null;
+            select(null);
           }
         });
       }
@@ -1011,11 +1121,28 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
 
-    orderMove: async (tile: OffsetCoords) => {
+    orderAttack: async () => {
+      if (attack) {
+        await fight(attack.target.id);
+      }
+    },
+
+    orderReplacement: async () => {
+      if (!resolving && selectedUnit !== null) {
+        await order({ type: "replaceCompany", unit: selectedUnit });
+      }
+    },
+
+    orderTo: async (tile: OffsetCoords) => {
       if (!world || !meta || resolving || selectedUnit === null || roadTool.on) {
         return;
       }
       const index = tile.row * world.columns + tile.col;
+      const target = targetOn(world, currentOrders, index);
+      if (target !== null) {
+        await fight(target);
+        return;
+      }
       // the path the simulation itself offered, when it offered one; a tile it did not (never
       // explored, say) still gets the single step it always got, and the simulation's verdict on
       // it. No rule is checked here either way.
@@ -1025,7 +1152,7 @@ export const createActiveGame = (): ActiveGame => {
         steps && steps.length > 0
           ? steps.map((step) => ({ col: step % columns, row: Math.floor(step / columns) }))
           : [{ col: tile.col, row: tile.row }];
-      await order({ type: "moveUnit", unit: selectedUnit, path });
+      await order({ type: "moveUnit", unit: selectedUnit, path }, () => (attacked = null));
     },
 
     showTile,
@@ -1072,10 +1199,15 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
     closeInspection: () => (inspectedTile = null),
-    deselectUnit: () => {
-      selectedUnit = null;
-      reach = null;
+    selectUnit: async (unit: number) => {
+      if (!resolving && world?.units.get(unit)?.owner === viewer) {
+        inspectedTile = null;
+        select(unit);
+        await refreshOrders();
+      }
     },
+    deselectUnit: () => select(null),
+    closeAttack: () => (attacked = null),
     escape: () => {
       if (marketOpen) {
         marketOpen = false;
@@ -1085,11 +1217,12 @@ export const createActiveGame = (): ActiveGame => {
         roadTool.back();
       } else if (inspectedTile !== null) {
         inspectedTile = null;
+      } else if (attack) {
+        attacked = null;
       } else if (settlement) {
         openId = null;
       } else if (selectedUnit !== null) {
-        selectedUnit = null;
-        reach = null;
+        select(null);
       } else {
         lens = NO_LENS;
       }
@@ -1129,8 +1262,7 @@ export const createActiveGame = (): ActiveGame => {
       if (next) {
         selectNext();
       } else {
-        selectedUnit = null;
-        reach = null;
+        select(null);
       }
     },
 

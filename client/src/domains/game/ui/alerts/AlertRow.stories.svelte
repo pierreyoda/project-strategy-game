@@ -4,14 +4,14 @@
   import { fn, userEvent, within } from "storybook/test";
 
   import AlertRow from "./AlertRow.svelte";
-  import { FULL, FULL_EVERYWHERE, LOW, MANY, NONE_LEFT } from "./alertSamples";
+  import { ATTACKED, FULL, FULL_EVERYWHERE, LOW, MANY, NONE_LEFT } from "./alertSamples";
 
   const { Story } = defineMeta({
     title: "Game/Alerts",
     component: AlertRow,
     tags: ["autodocs"],
     args: {
-      open: { panels: [], settlement: null, page: "districts" },
+      open: { panels: [], settlement: null, page: "districts", unit: null },
       onFollow: fn(),
       onPutAway: fn(),
     },
@@ -51,7 +51,7 @@
 <!-- With the first settlement open, the next click goes to the second. -->
 <Story
   name="Between two settlements"
-  args={{ alerts: [FULL], open: { panels: [], settlement: 1, page: "people" } }}
+  args={{ alerts: [FULL], open: { panels: [], settlement: 1, page: "people", unit: null } }}
   template={wide}
   play={explain(/full/)}
 />
@@ -64,3 +64,6 @@
 
 <!-- What a settlement open in a window 800 pixels wide leaves: they go on to a second line. -->
 <Story name="In a narrow window" args={{ alerts: MANY }} template={narrow} />
+
+<!-- After a rival's turn: a click goes from one division to the next. -->
+<Story name="Divisions attacked" args={{ alerts: [ATTACKED, LOW] }} template={wide} play={explain(/attacked/)} />

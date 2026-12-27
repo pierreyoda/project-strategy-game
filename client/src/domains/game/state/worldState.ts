@@ -12,6 +12,7 @@ import {
   type SettlementStage,
   UNKNOWN_BUILDING_KIND,
   UNKNOWN_UNIT_KIND,
+  UnitState,
   type UnitsBuffers,
   type WorldDeltaData,
   type WorldProjection,
@@ -31,10 +32,14 @@ export type UnitView = {
   movement: number;
   movementLeft: number;
   sight: number;
+  /** What each of its companies counts for, when it attacks and when it is attacked. */
+  attack: number;
+  defence: number;
+  /** Whether it has made its attack of the turn. Always `false` for a rival's, which is its own to know. */
+  hasAttacked: boolean;
+  dugIn: boolean;
   /** What it takes every turn. */
   upkeep: ResourceAmounts;
-  /** What disbanding it gives back, as far as there is room. */
-  returned: ResourceAmounts;
   /** The turns it has gone without supply. Always 0 for a rival's, which is its own to know. */
   turnsUnsupplied: number;
 };
@@ -187,8 +192,11 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       movement: template?.movement ?? 0,
       movementLeft: buffers.movementLeft[index] / HALF_POINTS,
       sight: template?.sight ?? 0,
+      attack: template?.attack ?? 0,
+      defence: template?.defence ?? 0,
+      hasAttacked: (buffers.states[index] & UnitState.HasAttacked) !== 0,
+      dugIn: (buffers.states[index] & UnitState.DugIn) !== 0,
       upkeep: template?.upkeep ?? {},
-      returned: template?.returned ?? {},
       turnsUnsupplied: buffers.turnsUnsupplied[index],
     });
   }

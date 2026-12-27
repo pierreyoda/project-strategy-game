@@ -2,8 +2,8 @@ import { Container, Graphics, GraphicsContext, Text } from "pixi.js";
 
 import { tokenColor } from "../../shared/pixi";
 
-/** A run of a tag: words, or an icon before a figure. */
-export type TagPart = string | { icon: TagIcon };
+/** A run of a tag: words, words in the tag's own color, or an icon before a figure. */
+export type TagPart = string | { toned: string } | { icon: TagIcon };
 export type TagIcon = "turns" | "mountain";
 
 /** Lucide's drawings, the interface's own (see `shared/ui/icons.ts`), on their 24 × 24 grid. */
@@ -23,9 +23,14 @@ const TAG = { height: 26, padding: 10, gap: 6, cut: 6, font: 14, icon: 14 };
 /** The faces the tags are written in, to be loaded before any is drawn: a canvas does not load them itself. */
 export const TAG_FONT = `600 ${TAG.font}px Rajdhani`;
 
-export type TagTone = "accent" | "danger";
+export type TagTone = "accent" | "success" | "warning" | "danger";
 /** Each tone's own color, its plate's edge and icons in it. */
-const TONE_TOKENS: Record<TagTone, string> = { accent: "--color-accent", danger: "--color-danger" };
+const TONE_TOKENS: Record<TagTone, string> = {
+  accent: "--color-accent",
+  success: "--color-success",
+  warning: "--color-warning",
+  danger: "--color-danger",
+};
 
 /**
  * A few words over a tile, as a panel would write them: a plate with two corners cut, its bottom in the middle
@@ -46,12 +51,14 @@ export const createMapTag = (
   let width = TAG.padding;
   const drawn = parts.map((part) => {
     let piece: Container;
-    if (typeof part === "string") {
+    const written = typeof part === "string" || "toned" in part;
+    if (written) {
+      const [text, fill] = typeof part === "string" ? [part, words] : [part.toned, color];
       piece = new Text({
-        text: part,
+        text,
         anchor: { x: 0, y: 0.5 },
         resolution,
-        style: { fontFamily: "Rajdhani", fontWeight: "600", fontSize: TAG.font, fill: words },
+        style: { fontFamily: "Rajdhani", fontWeight: "600", fontSize: TAG.font, fill },
       });
     } else {
       const paths = ICON_PATHS[part.icon].map((d) => `<path d="${d}"/>`).join("");
@@ -63,7 +70,7 @@ export const createMapTag = (
       });
     }
     piece.x = width;
-    width += (typeof part === "string" ? piece.width : TAG.icon) + TAG.gap;
+    width += (written ? piece.width : TAG.icon) + TAG.gap;
     return piece;
   });
   width += TAG.padding - TAG.gap;

@@ -34,6 +34,7 @@ import Scale from "@lucide/svelte/icons/scale";
 import Settings from "@lucide/svelte/icons/settings";
 import Shield from "@lucide/svelte/icons/shield";
 import Swords from "@lucide/svelte/icons/swords";
+import Target from "@lucide/svelte/icons/target";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import TowerControl from "@lucide/svelte/icons/tower-control";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
@@ -69,6 +70,7 @@ export const icons = {
   research: FlaskConical,
   attack: Swords,
   defense: Shield,
+  target: Target,
   movement: Footprints,
   health: Heart,
   turn: Hourglass,

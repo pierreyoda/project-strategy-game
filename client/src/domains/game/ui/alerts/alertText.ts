@@ -25,8 +25,24 @@ const PAGE_NAMES: Record<SettlementPage, string> = {
   mayor: "mayor",
 };
 
-const placeName = (place: AlertPlaceView): string =>
-  place.type === "panel" ? PANEL_NAMES[place.panel] : `${place.name}'s ${PAGE_NAMES[place.page]}`;
+const placeName = (place: AlertPlaceView): string => {
+  switch (place.type) {
+    case "panel":
+      return PANEL_NAMES[place.panel];
+    case "settlement":
+      return `${place.name}'s ${PAGE_NAMES[place.page]}`;
+    case "unit":
+      return `the ${place.name.toLowerCase()}`;
+  }
+};
+
+/** The one after `next`, what it shares with it going without saying. */
+const nameAfter = (next: AlertPlaceView, after: AlertPlaceView): string => {
+  if (next.type === "settlement" && after.type === "settlement" && next.page === after.page) {
+    return `${after.name}'s`;
+  }
+  return next.type === "unit" && after.type === "unit" && next.name === after.name ? "the other" : placeName(after);
+};
 
 /**
  * What clicks do, given where they lead from here: "Click for Landfall's people, again for Northgate's". `null`
@@ -46,7 +62,5 @@ export const clickText = ([next, after, ...others]: readonly AlertPlaceView[], o
   if (others.length > 0) {
     return `${first}, again for the ${others.length + 1} others`;
   }
-  // the same side of another settlement goes without saying
-  const same = next.type === "settlement" && after.type === "settlement" && next.page === after.page;
-  return `${first}, again for ${same ? `${after.name}'s` : placeName(after)}`;
+  return `${first}, again for ${nameAfter(next, after)}`;
 };

@@ -22,9 +22,11 @@ export type UnitPay = {
   returned: ResourceAmounts;
 };
 
+/** `returned` is what the simulation says disbanding it gives back, room aside. */
 export const unitPayOf = (
   meta: ProjectionMeta,
-  { id, upkeep, returned }: Pick<UnitView, "id" | "upkeep" | "returned">,
+  { id, upkeep }: Pick<UnitView, "id" | "upkeep">,
+  returned: ResourceAmounts,
 ): UnitPay => {
   const { unpaid, short } = payrollOf(meta);
   return {

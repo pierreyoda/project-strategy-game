@@ -7,9 +7,10 @@
 // `upkeep` is what one takes every turn, those a nation starts with included. It is paid last, after the
 // people and the buildings; unpaid, a division gets by as one out of supply does. `raised` is what raising
 // one asks of a settlement: its `people` leave and its `cost` is paid when it is ordered, then come its
-// `turns`. Replacing one of its companies takes its share of both. A division without it is never raised. Its equipment comes out of the stock: only the factories by a
-// fort make some, and the market sells it dearly. `disbanded` is what its nation has back of it, half of that
-// here, for the companies it still has. Each takes three small arms for each of its people.
+// `turns`. Replacing one of its companies takes its share of both. A division without it is never raised. Its
+// equipment comes out of the stock: only the factories by a fort make some, and the market sells it dearly.
+// `disbanded` is what its nation has back of it, half of that here, for the companies it still has. Each
+// takes three small arms for each of its people.
 // TODO: first guesses, to tune by playing.
 scenario.define_unit_template(#{
     id: "infantry_division", movement: 2, sight: 2,

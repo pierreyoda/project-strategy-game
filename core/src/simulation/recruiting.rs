@@ -168,7 +168,7 @@ impl ReplaceRefusal {
             Self::NeverRaised => "nobody raises any of these",
             Self::ReplacedAlready => "one was replaced already this turn",
             Self::OutOfSupply => "the unit is out of supply",
-            Self::NoSettlement => "no settlement is large enough to raise any",
+            Self::NoSettlement => "no settlement is large enough to raise divisions",
             Self::TooFewPeople { .. } => "no settlement can spare the people",
         }
     }

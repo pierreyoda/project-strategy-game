@@ -4,7 +4,7 @@ import type { AlertPlaceView, OpenPlaces } from "../../state/alerts";
 import { clickText, figureText, iconOf } from "./alertText";
 
 describe("the words of an alert that are the interface's", () => {
-  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts" };
+  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null };
   const grid: AlertPlaceView = { type: "panel", panel: "electricity" };
   const at = (name: string, page: "people" | "balance" = "people"): AlertPlaceView => ({
     type: "settlement",
@@ -29,6 +29,18 @@ describe("the words of an alert that are the interface's", () => {
     );
     expect(clickText([at("Landfall"), at("Northgate"), at("Highmoor")], closed)).toBe(
       "Click for Landfall's people, again for the 2 others",
+    );
+  });
+
+  it("name the divisions clicks go to, twins apart", () => {
+    const division = (unit: number, name: string): AlertPlaceView => ({ type: "unit", unit, tile: unit, name });
+    const infantry = division(1, "Infantry division");
+    expect(clickText([infantry], closed)).toBe("Click for the infantry division");
+    expect(clickText([infantry, division(2, "Light tank division")], closed)).toBe(
+      "Click for the infantry division, again for the light tank division",
+    );
+    expect(clickText([infantry, division(3, "Infantry division")], closed)).toBe(
+      "Click for the infantry division, again for the other",
     );
   });
 

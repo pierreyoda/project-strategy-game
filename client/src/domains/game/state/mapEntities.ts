@@ -10,6 +10,7 @@ import {
 import { nationColor } from "../nations";
 import { BuildingState, TileFlags, TileVisibility } from "../session/protocol";
 import { isDisabled } from "./buildings";
+import { canStillAct } from "./combat";
 import { cutOffOf } from "./outposts";
 import { roadsOf } from "./roads";
 import type { WorldState } from "./worldState";
@@ -75,7 +76,8 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
       tint: nationColor(owner),
     });
   }
-  for (const { id, tile, owner, type, strength, movementLeft } of world.units.values()) {
+  for (const unit of world.units.values()) {
+    const { id, tile, owner, type, strength } = unit;
     const drawing = unitDrawing(type);
     if (drawing) {
       entities.push({
@@ -84,7 +86,8 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         ...drawing,
         tint: nationColor(owner),
         strength,
-        spent: movementLeft === 0,
+        // a rival's turn is over whatever it has left
+        spent: owner === world.meta.viewer && !canStillAct(world, unit),
       });
     }
   }

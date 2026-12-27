@@ -130,6 +130,26 @@ describe("an alert put away", () => {
   });
 });
 
+describe("an alert about divisions", () => {
+  it("names those that are no more too, and leads to the viewer's own that stand", () => {
+    const tiles: TestTile[] = [{ owner: VIEWER, unit: true }, { owner: RIVAL, unit: true }, {}];
+    const attacked = alert("attacked", {
+      level: "critical",
+      rows: [
+        { subject: { type: "division", division: "infantry_division", col: 0, row: 0 }, note: "held", figure: null },
+        { subject: { type: "division", division: "light_tank_division", col: 2, row: 0 }, note: null, figure: null },
+      ],
+      opens: [0, 1, 9].map((unit) => ({ type: "unit", unit })),
+    });
+    const [{ rows, places }] = alertsOf(worldOf(3, { alerts: [attacked] }, tiles), NOTHING_PUT_AWAY);
+    expect(rows).toStrictEqual([
+      { name: "Infantry division", at: { col: 0, row: 0 }, note: "held", figure: null },
+      { name: "Light tank division", at: { col: 2, row: 0 }, note: null, figure: null },
+    ]);
+    expect(places).toStrictEqual([{ type: "unit", unit: 0, tile: 0, name: "Infantry division" }]);
+  });
+});
+
 describe("where a click on an alert goes", () => {
   const at = (settlement: number, name: string): AlertPlaceView => ({
     type: "settlement",
@@ -140,7 +160,7 @@ describe("where a click on an alert goes", () => {
   const landfall = at(LANDFALL, "Landfall");
   const northgate = at(NORTHGATE, "Northgate");
   const grid: AlertPlaceView = { type: "panel", panel: "electricity" };
-  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts" };
+  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null };
 
   it("is the first place, then each of the others, then the first again", () => {
     const places = [landfall, northgate];
@@ -157,6 +177,14 @@ describe("where a click on an alert goes", () => {
 
   it("is the first place when a settlement is open on another of its sides", () => {
     expect(placesAhead([landfall, northgate], { ...closed, settlement: LANDFALL })[0]).toBe(landfall);
+  });
+
+  it("is one division after the other, from the one selected", () => {
+    const division = (unit: number): AlertPlaceView => ({ type: "unit", unit, tile: unit, name: "Infantry division" });
+    const places = [division(3), division(5)];
+    expect(placesAhead(places, closed)[0]).toBe(places[0]);
+    expect(placesAhead(places, { ...closed, unit: 3 })[0]).toBe(places[1]);
+    expect(placesAhead(places, { ...closed, unit: 5 })[0]).toBe(places[0]);
   });
 
   it("is always the same with a single place, and nowhere without any", () => {

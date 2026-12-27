@@ -17,6 +17,7 @@ const meta: ProjectionMeta = {
   unitTemplates: [],
   alerts: [],
   alertsLog: [],
+  combat: null,
 };
 
 const noUnits = () => ({
@@ -29,6 +30,7 @@ const noUnits = () => ({
   kinds: new Uint8Array(),
   movementLeft: new Uint8Array(),
   turnsUnsupplied: new Uint8Array(),
+  states: new Uint8Array(),
 });
 const noSettlements = () => ({
   ids: new Uint32Array(),

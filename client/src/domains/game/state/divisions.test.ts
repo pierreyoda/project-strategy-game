@@ -89,7 +89,7 @@ describe("what divisions cost", () => {
     const resources = [{ resource: "small_arms" as const, quantity: 28, income: 0, depletion: 0, limit: 40 }];
     const { meta, units } = worldOf(3, { payroll, resources }, [unit, unit, unit]);
     expect(payrollOf(meta).paid).toStrictEqual({ credits: 1 });
-    expect([0, 1, 2].map((id) => unitPayOf(meta, units.get(id)!))).toStrictEqual([
+    expect([0, 1, 2].map((id) => unitPayOf(meta, units.get(id)!, { small_arms: 20 }))).toStrictEqual([
       { upkeep: { credits: 1 }, unpaid: false, short: false, returned: { small_arms: 12 } },
       { upkeep: { credits: 1 }, unpaid: true, short: true, returned: { small_arms: 12 } },
       { upkeep: { credits: 1 }, unpaid: false, short: true, returned: { small_arms: 12 } },
