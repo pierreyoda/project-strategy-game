@@ -24,7 +24,7 @@ Run `pnpm roads:build` to also write the 63 nonempty frames to `raw-assets/roads
 
 Set `HexMapData.roadMasks` to one byte per tile. It comes from the rules as `tileRoads`, zero where the viewer has not explored, and holds two kinds of road that look and work the same:
 
-- **Laid roads** are ordered with the road tool or by an AI script, paid for at once and laid tile by tile. `scenario.define_roads` in `scripts/scenarios/default.rhai` sets the price and the pace.
+- **Laid roads** are ordered with the road tool or by an AI script, paid for at once and laid tile by tile. `scenario.define_roads` in `scripts/scenarios/default/roads.rhai` sets the price and the pace.
 - **Streets** come by themselves, for free: one from each completed district to the next site on the shortest way to a settlement of the same owner.
 
 Neither goes over mountains or water. Units and supply go along a linked edge for half a movement point, whatever the ground and whoever laid it. Two roads side by side without a shared edge are not linked, so the drawing always shows which way is fast.

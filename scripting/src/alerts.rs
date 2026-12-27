@@ -7,7 +7,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use rhai::{AST, Dynamic, Scope};
+use rhai::{Dynamic, Scope};
 
 use asterra_core::{
     game::ai::NationView,
@@ -17,6 +17,7 @@ use asterra_core::{
 use crate::{
     api::{Alerts, ScriptView},
     engine::{ALERTS, Runtime, ScriptError},
+    script::Script,
 };
 
 /// How pressing an alert is, the most first.
@@ -115,18 +116,16 @@ pub struct AlertScripts {
 }
 
 pub(crate) struct AlertScript {
-    pub name: String,
-    pub ast: AST,
+    pub script: Script,
     /// Whether it was once taken for an endless loop. Run again, every order would wait for it to be
     /// stopped again.
     runaway: Cell<bool>,
 }
 
 impl AlertScript {
-    pub fn new(name: String, ast: AST) -> Self {
+    pub fn new(script: Script) -> Self {
         Self {
-            name,
-            ast,
+            script,
             runaway: Cell::new(false),
         }
     }
@@ -147,7 +146,10 @@ impl AlertScripts {
             return report;
         }
         let view = ScriptView::without_ground(view);
-        for script in self.scripts.iter().filter(|script| !script.runaway.get()) {
+        for AlertScript { script, runaway } in &self.scripts {
+            if runaway.get() {
+                continue;
+            }
             let raised = Alerts::default();
             let result = self.runtime.engine.call_fn::<Dynamic>(
                 &mut Scope::new(),
@@ -161,10 +163,8 @@ impl AlertScripts {
                 .log
                 .extend(printed.iter().map(|line| format!("{name}: {line}")));
             if let Err(error) = result {
-                let error = self.runtime.describe(name, &error);
-                script
-                    .runaway
-                    .set(matches!(error, ScriptError::Runaway { .. }));
+                let error = self.runtime.describe(script, *error);
+                runaway.set(matches!(error, ScriptError::Runaway { .. }));
                 report.log.push(error.to_string());
             }
             report

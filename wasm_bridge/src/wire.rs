@@ -81,6 +81,14 @@ pub struct NewGameSettings {
 pub struct ScriptSourceWire {
     pub name: String,
     pub kind: ScriptKindWire,
+    /// Put together in this order.
+    pub files: Vec<ScriptFileWire>,
+}
+
+/// One of the files a script is written in.
+#[derive(Clone, Debug, Deserialize)]
+pub struct ScriptFileWire {
+    pub name: String,
     pub source: String,
 }
 
@@ -95,15 +103,13 @@ pub enum ScriptKindWire {
 
 impl From<ScriptSourceWire> for ScriptSource {
     fn from(value: ScriptSourceWire) -> Self {
-        Self {
-            name: value.name,
-            kind: match value.kind {
-                ScriptKindWire::Ai => ScriptKind::Ai,
-                ScriptKindWire::Scenario => ScriptKind::Scenario,
-                ScriptKindWire::Alerts => ScriptKind::Alerts,
-            },
-            source: value.source,
-        }
+        let kind = match value.kind {
+            ScriptKindWire::Ai => ScriptKind::Ai,
+            ScriptKindWire::Scenario => ScriptKind::Scenario,
+            ScriptKindWire::Alerts => ScriptKind::Alerts,
+        };
+        let files = value.files.into_iter().map(|file| (file.name, file.source));
+        Self::new(value.name, kind, files)
     }
 }
 

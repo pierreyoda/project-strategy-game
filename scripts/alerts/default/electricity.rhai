@@ -1,38 +1,4 @@
-// What the player is alerted to, along the top of the screen.
-//
-// Run every time the player is shown the world: after each of their orders, and after each turn. It
-// reads the view an AI script reads, but for the map itself - what is on a tile, supply, land, where
-// units can go - and all it can do is raise alerts:
-//
-//     alerts.raise(#{
-//         id: "population_full",         // tells it from the others, and from one time to the next
-//         level: "warning",              // "critical", something goes wrong now; "warning", it soon
-//                                        // will; "notice", something could be done
-//         icon: "population",            // one of the client's `icons`, in `icons.ts`
-//         title: "Population full",
-//         figure: "2 settlements",       // optional, like all that follows: the gist of it in figures
-//         text: "Nobody more can ...",
-//         rows: [...],                   // its details, a line each
-//         opens: [...]                   // where a click goes: first the one, then the next
-//     });
-//
-// A row is about a `settlement` or a `building`, by its ID - the client names it - or about whatever its
-// `label` says. It may have a `note` after its name, and ends in a `value`, with or without the most it
-// can be, `of`; or in a `change`, more or less of something.
-//
-// A place to open is a panel, #{ panel: "electricity" }, or a side of a settlement,
-// #{ settlement: 3, page: "people" } - or "districts", "balance", "divisions" or "mayor". An alert with several
-// shows how many.
-//
-// The player can put away a warning or a notice. It is back once it is more pressing, leads somewhere it did
-// not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
-
-fn alerts(view, alerts) {
-    electricity(view, alerts);
-    housing(view, alerts);
-}
-
-// ---- electricity -----------------------------------------------------------------------------
+// What there is to say of its electricity.
 
 fn electricity(view, alerts) {
     let power = view.power;
@@ -133,23 +99,4 @@ fn amount(figures, resource) {
 
 fn in_turns(turns) {
     if turns == 1 { "next turn" } else { `in ${turns} turns` }
-}
-
-// ---- people ----------------------------------------------------------------------------------
-
-fn housing(view, alerts) {
-    let full = view.settlements.filter(|settlement| settlement.people > 0 && settlement.people >= settlement.housing);
-    if full.is_empty() {
-        return;
-    }
-    alerts.raise(#{
-        id: "population_full",
-        level: "warning",
-        icon: "population",
-        title: "Population full",
-        figure: if full.len() == 1 { "1 settlement" } else { `${full.len()} settlements` },
-        text: "Nobody more can move in: every home is taken.",
-        rows: full.map(|settlement| #{ settlement: settlement.id, value: settlement.people, of: settlement.housing }),
-        opens: full.map(|settlement| #{ settlement: settlement.id, page: "people" })
-    });
 }

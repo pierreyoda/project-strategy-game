@@ -1,5 +1,7 @@
 //! A scenario script: the templates it defines, and the nation it answers for each slot.
 
+mod common;
+
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
@@ -18,7 +20,8 @@ use asterra_core::simulation::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
-const DEFAULT_SCENARIO: &str = include_str!("../../scripts/scenarios/default.rhai");
+use common::DEFAULT_SCENARIO;
+
 const SCRIPT_NAME: &str = "under_test";
 
 /// Hooks that answer something valid, for scripts that test anything but them.
@@ -28,11 +31,19 @@ const HOOKS: &str = r#"
 "#;
 
 fn scenario(source: &str) -> ScriptSource {
-    ScriptSource {
-        name: SCRIPT_NAME.to_string(),
-        kind: ScriptKind::Scenario,
-        source: source.to_string(),
-    }
+    ScriptSource::new(
+        SCRIPT_NAME,
+        ScriptKind::Scenario,
+        [("scenario.rhai", source)],
+    )
+}
+
+fn default_scenario() -> ScriptSource {
+    ScriptSource::new(
+        SCRIPT_NAME,
+        ScriptKind::Scenario,
+        DEFAULT_SCENARIO.iter().copied(),
+    )
 }
 
 fn load(source: &str) -> Result<ScriptEngine, ScriptError> {
@@ -53,7 +64,7 @@ fn failure<T>(result: Result<T, ScriptError>) -> String {
 
 #[test]
 fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
-    let engine = load(DEFAULT_SCENARIO).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
     let scenario = engine.scenario().expect("a scenario was given");
 
     let units: Vec<String> = scenario
@@ -532,7 +543,7 @@ fn building_art() -> std::collections::BTreeSet<String> {
 
 #[test]
 fn test_every_sprite_the_default_scenario_names_has_its_art() {
-    let engine = load(DEFAULT_SCENARIO).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
     let art = building_art();
     for template in engine.scenario().unwrap().building_templates() {
         for (index, level) in template.levels().iter().enumerate() {
@@ -584,7 +595,7 @@ fn test_a_building_level_names_its_sprite_or_takes_its_types() {
 
 #[test]
 fn test_the_default_scenario_answers_for_every_slot() {
-    let engine = load(DEFAULT_SCENARIO).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
     let scenario = engine.scenario().expect("a scenario was given");
 
     let setup = scenario.nation(2).expect("slot 2");
@@ -675,8 +686,8 @@ fn site(districts: u8) -> DistrictSite {
 }
 
 /// What a scenario's `fn district(settlement)` answers for `site`.
-fn district_terms(source: &str, site: &DistrictSite) -> Result<DistrictTerms, String> {
-    load(source)
+fn district_terms(scenario: ScriptSource, site: &DistrictSite) -> Result<DistrictTerms, String> {
+    ScriptEngine::load(&[scenario])
         .expect("the scenario loads")
         .scenario()
         .unwrap()
@@ -687,7 +698,7 @@ fn district_terms(source: &str, site: &DistrictSite) -> Result<DistrictTerms, St
 
 #[test]
 fn test_the_default_scenario_prices_districts_by_how_many_a_settlement_has() {
-    let terms = |districts| district_terms(DEFAULT_SCENARIO, &site(districts)).unwrap();
+    let terms = |districts| district_terms(default_scenario(), &site(districts)).unwrap();
     assert_eq!(
         terms(0),
         DistrictTerms {
@@ -722,14 +733,14 @@ fn test_a_district_hook_is_handed_the_settlement_and_refuses_by_throwing() {
         }}"
     );
     assert_eq!(
-        district_terms(&hook, &site(1)),
+        district_terms(scenario(&hook), &site(1)),
         Ok(DistrictTerms {
             cost: [(Resource::Credits, 10)].into(),
             turns: 1,
         })
     );
     assert_eq!(
-        district_terms(&hook, &site(2)),
+        district_terms(scenario(&hook), &site(2)),
         Err("town {capital: true} of 6000 has enough".to_string())
     );
 }
@@ -757,14 +768,14 @@ fn test_a_district_hook_answering_wrong_fails_with_why() {
         ("settlement.nothing.at_all", "script `under_test` failed"),
     ] {
         let hook = format!("{HOOKS} fn district(settlement) {{ {body} }}");
-        let message = district_terms(&hook, &site(0)).unwrap_err();
+        let message = district_terms(scenario(&hook), &site(0)).unwrap_err();
         assert!(message.contains(expected), "{body}: {message}");
     }
 }
 
 /// What a scenario's `fn outpost(nation)` adds to the price of the outpost after `owned`.
-fn outpost_surcharge(source: &str, owned: u32) -> Result<ConstructionCosts, String> {
-    load(source)
+fn outpost_surcharge(scenario: ScriptSource, owned: u32) -> Result<ConstructionCosts, String> {
+    ScriptEngine::load(&[scenario])
         .expect("the scenario loads")
         .scenario()
         .unwrap()
@@ -776,11 +787,11 @@ fn outpost_surcharge(source: &str, owned: u32) -> Result<ConstructionCosts, Stri
 #[test]
 fn test_the_default_scenario_makes_each_outpost_dearer_than_the_last() {
     assert_eq!(
-        outpost_surcharge(DEFAULT_SCENARIO, 0),
+        outpost_surcharge(default_scenario(), 0),
         Ok([(Resource::Credits, 0), (Resource::Metals, 0)].into())
     );
     assert_eq!(
-        outpost_surcharge(DEFAULT_SCENARIO, 3),
+        outpost_surcharge(default_scenario(), 3),
         Ok([(Resource::Credits, 150), (Resource::Metals, 60)].into())
     );
 }
@@ -805,7 +816,7 @@ fn test_an_outpost_hook_is_optional_refuses_by_throwing_and_is_checked() {
         ),
     ] {
         let hook = format!("{HOOKS} fn outpost(nation) {{ {body} }}");
-        let message = outpost_surcharge(&hook, 2).unwrap_err();
+        let message = outpost_surcharge(scenario(&hook), 2).unwrap_err();
         assert!(message.contains(expected), "{body}: {message}");
     }
 }
@@ -1214,17 +1225,50 @@ fn test_a_scenario_that_never_ends_is_stopped_at_load() {
 }
 
 #[test]
-fn test_a_game_takes_one_scenario_beside_its_ai_script() {
-    let ai = ScriptSource {
-        name: "ai".to_string(),
-        kind: ScriptKind::Ai,
-        source: "fn plan(view, orders, rng) {}".to_string(),
+fn test_what_goes_wrong_is_told_with_its_file_and_the_line_in_it() {
+    let load = |last: &str| {
+        let files = [("hooks.rhai", HOOKS), ("last.rhai", last)];
+        ScriptEngine::load(&[ScriptSource::new(SCRIPT_NAME, ScriptKind::Scenario, files)])
     };
-    let engine = ScriptEngine::load(&[scenario(DEFAULT_SCENARIO), ai]).expect("one of each");
+    // at the top level of a file
+    let message = failure(load("\nscenario.define_storage(#{ oil: -1 });"));
+    assert!(
+        message.contains("(last.rhai, line 2, position "),
+        "{message}"
+    );
+    // in a function called from another file's
+    let files = [
+        (
+            "a.rhai",
+            "fn starting_units(slot) { [] }\nfn nation(slot) { named(slot) }",
+        ),
+        (
+            "b.rhai",
+            "// who they are\n\nfn named(slot) { slot.nope() }",
+        ),
+        ("c.rhai", "fn unused() {}"),
+    ];
+    let engine =
+        ScriptEngine::load(&[ScriptSource::new(SCRIPT_NAME, ScriptKind::Scenario, files)]).unwrap();
+    let message = failure(engine.scenario().unwrap().nation(0));
+    assert_eq!(
+        message,
+        "Function not found: nope (i64) (b.rhai, line 3, position 23)"
+    );
+}
+
+#[test]
+fn test_a_game_takes_one_scenario_beside_its_ai_script() {
+    let ai = ScriptSource::new(
+        "ai",
+        ScriptKind::Ai,
+        [("ai.rhai", "fn plan(view, orders, rng) {}")],
+    );
+    let engine = ScriptEngine::load(&[default_scenario(), ai]).expect("one of each");
     assert!(engine.scenario().is_some());
 
     assert_eq!(
-        ScriptEngine::load(&[scenario(DEFAULT_SCENARIO), scenario(DEFAULT_SCENARIO)]).err(),
+        ScriptEngine::load(&[default_scenario(), default_scenario()]).err(),
         Some(ScriptError::Duplicate {
             script: SCRIPT_NAME.to_string(),
             kind: ScriptKind::Scenario,
@@ -1326,7 +1370,7 @@ fn test_traits_and_mayors_written_wrong_are_refused_with_why() {
 
 #[test]
 fn test_every_trait_of_the_default_scenario_does_something() {
-    let engine = load(DEFAULT_SCENARIO).unwrap();
+    let engine = ScriptEngine::load(&[default_scenario()]).unwrap();
     let scenario = engine.scenario().unwrap();
     let traits: Vec<&Trait> = scenario.traits().collect();
     assert_eq!(traits.len(), 21);

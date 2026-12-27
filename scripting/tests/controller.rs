@@ -1,5 +1,7 @@
 //! An AI script playing a nation, through the very turn loop a game runs.
 
+mod common;
+
 use asterra_core::{
     game::{
         ai::ControllerSlot,
@@ -40,8 +42,9 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
+use common::DEFAULT_AI;
+
 const SEED: GameSeed = 20_261_031;
-const DEFAULT_AI: &str = include_str!("../../scripts/ai/default.rhai");
 const SCRIPT_NAME: &str = "under_test";
 
 fn at(col: i16, row: i16) -> CubeCoords {
@@ -65,6 +68,15 @@ fn game(script: &str, limits: ScriptLimits) -> Game {
 /// scripted nation's scouts.
 fn game_with(
     script: &str,
+    limits: ScriptLimits,
+    setup: impl FnOnce(&mut World, NationId, [UnitId; 2]),
+) -> Game {
+    game_of(&[("test.rhai", script)], limits, setup)
+}
+
+/// `game_with`, for a script of several files.
+fn game_of(
+    files: &[(&str, &str)],
     limits: ScriptLimits,
     setup: impl FnOnce(&mut World, NationId, [UnitId; 2]),
 ) -> Game {
@@ -115,11 +127,11 @@ fn game_with(
     setup(&mut world, player, scouts);
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &[ScriptSource {
-            name: SCRIPT_NAME.to_string(),
-            kind: ScriptKind::Ai,
-            source: script.to_string(),
-        }],
+        &[ScriptSource::new(
+            SCRIPT_NAME,
+            ScriptKind::Ai,
+            files.iter().copied(),
+        )],
         limits,
     )
     .expect("the script loads");
@@ -185,7 +197,7 @@ fn test_the_default_ai_sends_every_scout_somewhere_new() {
         ai,
         player_scout,
         scouts,
-    } = game(DEFAULT_AI, ScriptLimits::default());
+    } = game_of(DEFAULT_AI, ScriptLimits::default(), |_, _, _| {});
     let before = scouts.map(|scout| position(&session, scout));
     let player_before = position(&session, player_scout);
 

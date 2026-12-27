@@ -1,22 +1,45 @@
 /**
- * The scripts a new game is started with, bundled from the repository's `scripts/` folder.
+ * The scripts a new game is started with, bundled from the repository's `scripts/` folder: a folder to a script,
+ * and every `.rhai` file in it.
  *
  * The Rust tests `include_str!` the very same files. The bridge compiles what it is sent and embeds
  * nothing, so modding and hot reload will change who fills this list, never the bridge.
  */
 
-import defaultAi from "../../../../scripts/ai/default.rhai?raw";
-import defaultAlerts from "../../../../scripts/alerts/default.rhai?raw";
-import defaultScenario from "../../../../scripts/scenarios/default.rhai?raw";
+import type { ScriptFile, ScriptSource } from "./session/protocol";
 
-import type { ScriptSource } from "./session/protocol";
+// Vite reads these calls as it bundles: the options have to be written out in each
+const AI = import.meta.glob<string>("../../../../scripts/ai/default/*.rhai", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const ALERTS = import.meta.glob<string>("../../../../scripts/alerts/default/*.rhai", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const SCENARIO = import.meta.glob<string>("../../../../scripts/scenarios/default/*.rhai", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+/**
+ * The files of a script, by their names, in alphabetical order. The order matters: a game lists the templates of
+ * its scenario as they are defined.
+ */
+const filesOf = (sources: Record<string, string>): readonly ScriptFile[] =>
+  Object.keys(sources)
+    .sort()
+    .map((path) => ({ name: path.slice(path.lastIndexOf("/") + 1), source: sources[path] }));
 
 /**
  * The default scenario, the default AI playing every nation but the player's - an economy, and scouts - and
  * what the player is alerted to.
  */
 export const DEFAULT_SCRIPTS: readonly ScriptSource[] = [
-  { name: "default", kind: "scenario", source: defaultScenario },
-  { name: "default_ai", kind: "ai", source: defaultAi },
-  { name: "default", kind: "alerts", source: defaultAlerts },
+  { name: "default", kind: "scenario", files: filesOf(SCENARIO) },
+  { name: "default_ai", kind: "ai", files: filesOf(AI) },
+  { name: "default", kind: "alerts", files: filesOf(ALERTS) },
 ];

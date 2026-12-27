@@ -1173,6 +1173,11 @@ fn to_js_error(error: serde_json::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
+/// The scripts the client sends, one list of them for both crates' tests.
+#[cfg(test)]
+#[path = "../../scripting/tests/common/mod.rs"]
+mod default_scripts;
+
 #[cfg(test)]
 mod tests {
     use asterra_core::{
@@ -1187,15 +1192,20 @@ mod tests {
     };
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
 
-    use super::{GameSession, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION};
+    use super::{GameSession, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION, default_scripts};
+
+    /// A script, as the client sends it.
+    fn script(name: &str, kind: &str, files: &[(&str, &str)]) -> serde_json::Value {
+        let files: Vec<serde_json::Value> = files
+            .iter()
+            .map(|(name, source)| serde_json::json!({ "name": name, "source": source }))
+            .collect();
+        serde_json::json!({ "name": name, "kind": kind, "files": files })
+    }
 
     /// The default scenario, as the client sends it.
     fn default_scenario() -> serde_json::Value {
-        serde_json::json!({
-            "name": "default",
-            "kind": "scenario",
-            "source": include_str!("../../scripts/scenarios/default.rhai"),
-        })
+        script("default", "scenario", default_scripts::DEFAULT_SCENARIO)
     }
 
     /// A new game's settings: a map small enough to assert over, big enough to have land and
@@ -1233,20 +1243,12 @@ mod tests {
 
     /// The default AI, as the client sends it.
     fn default_ai() -> serde_json::Value {
-        serde_json::json!({
-            "name": "default_ai",
-            "kind": "ai",
-            "source": include_str!("../../scripts/ai/default.rhai"),
-        })
+        script("default_ai", "ai", default_scripts::DEFAULT_AI)
     }
 
     /// The default alerts, as the client sends them.
     fn default_alerts() -> serde_json::Value {
-        serde_json::json!({
-            "name": "default",
-            "kind": "alerts",
-            "source": include_str!("../../scripts/alerts/default.rhai"),
-        })
+        script("default", "alerts", default_scripts::DEFAULT_ALERTS)
     }
 
     /// A game on `seed` with the client's default scripts, played for `turns` turns by its AI
@@ -1333,7 +1335,7 @@ mod tests {
 
     #[test]
     fn test_every_projection_carries_the_viewers_alerts() {
-        let script = r#"
+        let source = r#"
             fn alerts(view, alerts) {
                 let home = view.settlements[0];
                 alerts.raise(#{
@@ -1351,7 +1353,7 @@ mod tests {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "scripts": [
                 default_scenario(),
-                { "name": "probe", "kind": "alerts", "source": script },
+                script("probe", "alerts", &[("probe.rhai", source)]),
             ],
         })))
         .expect("the settings are valid");
@@ -1846,7 +1848,7 @@ mod tests {
             fn starting_units(slot) { [] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [{ "name": "dim", "kind": "scenario", "source": source }],
+            "scripts": [script("dim", "scenario", &[("dim.rhai", source)])],
         }));
         GameSession::new_game(&settings).expect("the settings are valid")
     }
@@ -2038,7 +2040,7 @@ mod tests {
             fn starting_units(slot) { ["guard"] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [{ "name": "guards", "kind": "scenario", "source": source }],
+            "scripts": [script("guards", "scenario", &[("guards.rhai", source)])],
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let of = |session: &GameSession, viewer: usize| {
@@ -2126,7 +2128,7 @@ mod tests {
             fn starting_units(slot) { [] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [{ "name": "forge", "kind": "scenario", "source": source }],
+            "scripts": [script("forge", "scenario", &[("forge.rhai", source)])],
         }));
         let session = GameSession::new_game(&settings).expect("the settings are valid");
         for viewer in 0..2 {
