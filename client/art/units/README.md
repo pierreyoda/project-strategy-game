@@ -25,4 +25,5 @@ Each crop's horizontal center and 57% height point sit at the hex center. The ge
 alpha mask before scaling and adds the ground shadow to the base only.
 
 The renderer draws live companies on the lower left of the hex. In the study's 866 × 1000
-coordinates the first dot is at (172, 743) and subsequent dots are 75 units apart.
+coordinates the first dot is at (172, 743) and subsequent dots are 75 units apart. A division has
+eight companies at most, all on one line: a second line would hang over the next tile.
