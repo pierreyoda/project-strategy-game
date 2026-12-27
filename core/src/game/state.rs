@@ -79,7 +79,8 @@ pub struct World {
     unit_templates: BTreeMap<SimulationID, UnitTemplate>,
     building_templates: BTreeMap<SimulationID, BuildingTemplate>,
     traits: BTreeMap<SimulationID, Trait>,
-    /// What the names of nations' leaders are drawn out of, and the seed they are drawn from.
+    /// What the names of nations' settlements and leaders are drawn out of, and the seed they are drawn
+    /// from.
     cultures: BTreeMap<SimulationID, Culture>,
     names_seed: GameSeed,
     /// How many leaders were named so far, those gone included: each is drawn from a stream of its own.
@@ -306,6 +307,25 @@ impl World {
     /// The culture a nation is of, if the scenario gives it any.
     pub fn culture_of(&self, nation: NationId) -> Option<&Culture> {
         self.cultures.get(self.nations.get(nation)?.culture()?)
+    }
+
+    /// What a settlement of a nation's founded there is called, out of its culture and unlike any other on
+    /// the map or in `reserved`, names given to some that are yet to be founded. `None` without a culture,
+    /// or off the map.
+    pub fn name_for_settlement(
+        &self,
+        nation: NationId,
+        position: CubeCoords,
+        reserved: &[String],
+    ) -> Option<String> {
+        let settlements = self.settlements.iter();
+        let taken = settlements
+            .map(|(_, settlement)| settlement.name())
+            .chain(reserved.iter().map(String::as_str))
+            .collect();
+        let tile = self.tile_index(position)?;
+        self.culture_of(nation)?
+            .name_place(self.names_seed, tile, &taken)
     }
 
     /// Everything that moves the figures of a settlement, added up: for now, what its mayor's traits do.
@@ -1115,6 +1135,7 @@ mod tests {
         let mut world = World::new(shape, HexMap::from_tiles(HexMapStorage::new()));
         let culture = |id: &str, last: [&str; 2]| Culture {
             id: named(id),
+            places: vec!["Landfall".to_string()],
             leaders: LeaderNames {
                 women: vec!["Ada".to_string()],
                 men: vec!["Bo".to_string()],

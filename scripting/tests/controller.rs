@@ -736,6 +736,7 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
         world.set_mayor_rules(rules, SEED);
         let culture = Culture {
             id: SimulationID::new_abstract_id("settlers"),
+            places: vec!["Landfall".to_string()],
             leaders: LeaderNames {
                 women: vec!["Ada".to_string()],
                 men: vec!["Ada".to_string()],

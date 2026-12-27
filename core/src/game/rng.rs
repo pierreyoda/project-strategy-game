@@ -15,7 +15,10 @@ use std::convert::Infallible;
 
 use rand::{SeedableRng, TryRng, rngs::ChaCha8Rng};
 
-use crate::simulation::ids::{EntityIndex, NationId, SettlementId};
+use crate::{
+    game::state::TileIndex,
+    simulation::ids::{EntityIndex, NationId, SettlementId},
+};
 
 /// Seed of a whole playthrough.
 pub type GameSeed = u64;
@@ -43,12 +46,15 @@ pub enum RngPurpose {
     /// name takes shifts nothing else. By their number and not their ID, which another leader takes once
     /// they are gone.
     LeaderName(u32),
+    /// One stream per tile, so that what a settlement founded on one is called never depends on how many
+    /// were before.
+    PlaceName(TileIndex),
 }
 
 impl RngPurpose {
     /// The ChaCha stream this purpose draws from: the purpose's number in the upper 32 bits, and
-    /// the index of the nation, the settlement, the attack or the leader it is for - when there is one
-    /// per each - in the lower 32.
+    /// the index of the nation, the settlement, the attack, the leader or the tile it is for - when there
+    /// is one per each - in the lower 32.
     ///
     /// The numbers **must never change**: renumbering a purpose changes every number it draws, and
     /// with it every replay recorded before.
@@ -65,6 +71,7 @@ impl RngPurpose {
             Self::Mayor(settlement) => (8, settlement.index() as u32),
             Self::Attack(number) => (9, number),
             Self::LeaderName(number) => (10, number),
+            Self::PlaceName(tile) => (11, tile),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }
@@ -168,6 +175,14 @@ mod tests {
         assert_ne!(
             draws(7, RngPurpose::LeaderName(0)),
             draws(7, RngPurpose::Attack(0))
+        );
+        assert_ne!(
+            draws(7, RngPurpose::PlaceName(0)),
+            draws(7, RngPurpose::PlaceName(1))
+        );
+        assert_ne!(
+            draws(7, RngPurpose::PlaceName(0)),
+            draws(7, RngPurpose::LeaderName(0))
         );
     }
 

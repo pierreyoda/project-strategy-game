@@ -201,6 +201,7 @@ impl Town {
             world.set_mayor_rules(rules, SEED);
             let culture = Culture {
                 id: named("settlers"),
+                places: vec!["Landfall".to_string()],
                 leaders: LeaderNames {
                     women: vec!["Ada".to_string()],
                     men: vec!["Ada".to_string()],

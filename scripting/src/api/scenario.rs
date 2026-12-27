@@ -716,14 +716,17 @@ fn read_trait_kind(what: &str, name: &str) -> ScriptResult<TraitKind> {
         })
 }
 
-/// A culture: `leaders`, the names of those of the nations it is given to.
+/// A culture: `places` and `leaders`, what the nations it is given to call their settlements and those who
+/// lead them.
 fn read_culture(definition: &Map) -> ScriptResult<Culture> {
-    let fields = Fields::new("a culture", definition, &["id", "leaders"])?;
+    let fields = Fields::new("a culture", definition, &["id", "places", "leaders"])?;
     let id = fields.text("id")?;
     let what = format!("culture `{id}`");
+    let places = read_names(&what, &fields, "places")?;
     let leaders = fields.map("leaders")?;
     let leaders = Fields::new(&what, &leaders, &["women", "men", "last"])?;
     Ok(Culture {
+        places,
         leaders: LeaderNames {
             women: read_names(&what, &leaders, "women")?,
             men: read_names(&what, &leaders, "men")?,
@@ -780,7 +783,7 @@ pub struct Definitions {
     pub market_rules: Option<MarketRules>,
     /// What fighting comes to; none, and nobody does.
     pub combat_rules: Option<CombatRules>,
-    /// What its nations' leaders are named out of.
+    /// What its nations' settlements and leaders are named out of.
     pub cultures: Vec<Culture>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.

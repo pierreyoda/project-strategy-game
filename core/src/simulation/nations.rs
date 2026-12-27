@@ -13,8 +13,8 @@ pub struct Nation {
     /// Must be a `SimulationID::Abstract`.
     definition: SimulationID,
     name: String,
-    /// The culture its leaders are named out of; none, and it has no leaders. Must be a
-    /// `SimulationID::Abstract`.
+    /// The culture its settlements and its leaders are named out of; none, and it has no leaders. Must be
+    /// a `SimulationID::Abstract`.
     culture: Option<SimulationID>,
     leader: Option<LeaderId>,
     capital: Option<SettlementId>,

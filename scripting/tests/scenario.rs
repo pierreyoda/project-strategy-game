@@ -640,12 +640,11 @@ fn test_the_default_scenario_answers_for_every_slot() {
         setup.nation.definition(),
         &SimulationID::new_abstract_id("nation_2")
     );
+    assert_eq!((setup.capital, setup.population), (None, 800));
     assert_eq!(
-        (setup.capital.as_str(), setup.population),
-        ("Highwater", 800)
+        setup.nation.culture(),
+        Some(&SimulationID::new_abstract_id("settlers"))
     );
-    let crowded = scenario.nation(20).expect("more slots than names");
-    assert_eq!(crowded.capital, "Nation 21 capital");
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
     assert_eq!(resources[&Resource::Food].income(), Some(4));
@@ -703,7 +702,7 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
     assert_eq!(scenario.road_rules(), None, "no roads can be laid");
     let setup = scenario.nation(0).unwrap();
     assert_eq!(setup.nation.power_supply(), 0);
-    assert_eq!(setup.capital, "Lone capital");
+    assert_eq!(setup.capital, None, "it is named as the game starts");
     assert_eq!(setup.population, 0);
     // an income with no stockpile still flows, into an empty one
     assert_eq!(setup.nation.resources()[&Resource::Food].quantity(), 0);
@@ -1461,7 +1460,8 @@ fn test_a_game_takes_one_scenario_beside_its_ai_script() {
 fn culture(id: &str) -> String {
     format!(
         r#"scenario.define_culture(#{{
-            id: "{id}", leaders: #{{ women: ["Ada"], men: ["Bo"], last: ["Reyes"] }}
+            id: "{id}", places: ["Landfall"],
+            leaders: #{{ women: ["Ada"], men: ["Bo"], last: ["Reyes"] }}
         }});"#
     )
 }
@@ -1590,7 +1590,11 @@ fn test_a_nation_is_of_the_culture_it_names_or_of_the_only_one() {
 #[test]
 fn test_cultures_written_wrong_are_refused_with_why() {
     let leaders = |names: &str| {
-        format!(r#"scenario.define_culture(#{{ id: "settlers", leaders: #{{ {names} }} }});"#)
+        format!(
+            r#"scenario.define_culture(#{{
+                id: "settlers", places: ["Landfall"], leaders: #{{ {names} }}
+            }});"#
+        )
     };
     for (source, message) in [
         (
@@ -1598,8 +1602,12 @@ fn test_cultures_written_wrong_are_refused_with_why() {
             "culture `settlers` is defined twice",
         ),
         (
-            r#"scenario.define_culture(#{ id: "settlers" });"#.into(),
+            r#"scenario.define_culture(#{ id: "settlers", places: ["Landfall"] });"#.into(),
             "a culture needs `leaders`",
+        ),
+        (
+            r#"scenario.define_culture(#{ id: "settlers", places: [] });"#.into(),
+            "culture `settlers`'s `places` is empty; it takes at least 1 name",
         ),
         (
             leaders(r#"women: ["Ada"], men: ["Bo"]"#),

@@ -36,8 +36,8 @@ use crate::{
 pub struct NationSetup {
     /// Identity, name, culture, stockpile, income and the electricity it has without a plant.
     pub nation: Nation,
-    /// What its capital is called.
-    pub capital: String,
+    /// What its capital is called, when the scenario says; else it is named like any other settlement.
+    pub capital: Option<String>,
     /// The people its capital starts with.
     pub population: u32,
     /// The templates of the units it starts with, in the order they are to be placed.
@@ -118,7 +118,7 @@ impl Scenario {
         self.definitions.combat_rules.clone()
     }
 
-    /// What its nations' leaders are named out of.
+    /// What its nations' settlements and leaders are named out of.
     pub fn cultures(&self) -> impl Iterator<Item = &Culture> {
         self.definitions.cultures.iter()
     }
@@ -183,9 +183,6 @@ impl Scenario {
             ],
         )?;
         let name = fields.text("name")?;
-        let capital = fields
-            .optional_text("capital")?
-            .unwrap_or_else(|| format!("{name} capital"));
         let mut setup = Nation::new(
             SimulationID::new_abstract_id(&fields.text("definition")?),
             name,
@@ -225,7 +222,7 @@ impl Scenario {
 
         Ok(NationSetup {
             nation: setup,
-            capital,
+            capital: fields.optional_text("capital")?,
             population: fields.optional_number("population")?.unwrap_or(0),
             starting_units,
         })
