@@ -9,7 +9,7 @@ Road paths → roads:build → 63 transparent road overlays
 Terrain art sheets → features:build → 27 transparent overlays
 Building sheets and empty district SVG → 68 base and mark frames
 Outpost generator → SVG → Sharp → 12 base and mark frames
-NATO counters (SVG) and formation sheet → Sharp → 12 base and mark frames
+NATO counters (SVG) and formation sheets → Sharp → 24 base and mark frames
 Deposit sheets → art/deposits/build.mjs → 12 deposits
 Resource lens generator → SVG → rsvg-convert → 24 chips
 Settlement PNGs                                  → 10 base and mark frames
@@ -35,7 +35,7 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 | `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
 | `roads{m}{tps}` · 63 | [Road generator](art/roads/build.mjs) draws every nonempty six-edge mask. | `terrainTextures.ts` loads the roads sheet. `HexMapRenderer.svelte` centers one frame per connected tile over terrain and below entities. `RoadPlanRenderer.svelte` draws roads being planned or laid with the same frames. |
 | `entities/buildings{m}{tps}` · 98 | [Building generators](art/buildings/README.md) produce 34 pairs, the [outpost generator](art/outposts/build.mjs) six, and the [outpost annexes](art/outposts/annexes/README.md) nine. | Building level metadata supplies the sprite key. A null key omits the drawing. |
-| `entities/units{m}{tps}` · 12 | [Unit generator](art/units/README.md) produces three pairs per style. | `USE_NATO_COUNTERS` selects the style. The renderer adds company dots. |
+| `entities/units{m}{tps}` · 24 | [Unit generator](art/units/README.md) produces six pairs per style. | `USE_NATO_COUNTERS` selects the style. The renderer adds company dots. |
 | `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from foothold to capital. |
 | `deposits{m}{tps}` · 36 | [Deposit generator](art/deposits/README.md) produces four resources × three richness levels × three views. | `deposits.ts` selects `<resource>_<level>.png` for DepositRenderer and DepositPortrait. DepositLensRenderer uses `chip_<resource>_<level>[_depleting].png`. |
 
