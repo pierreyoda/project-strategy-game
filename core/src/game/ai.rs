@@ -26,7 +26,7 @@ use crate::{
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
         buildings::{Building, BuildingTemplate},
-        combat::{self, Attacked, Forecast},
+        combat::{self, AttackRefusal, Attacked, Forecast},
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         effects::Effects,
@@ -209,12 +209,10 @@ impl<'a> NationView<'a> {
             .map_or(&[], |nation| nation.attacks_suffered().told())
     }
 
-    /// What would come of one of this nation's units attacking another it sees, by the very figures its order
-    /// will be fought by; `None` when it cannot.
-    pub fn attack_forecast(&self, unit: UnitId, target: UnitId) -> Option<Forecast> {
-        combat::forecast(self.world, self.nation, unit, target)
-            .ok()
-            .flatten()
+    /// The enemies next to one of this nation's units, with what would come of attacking each, by the very
+    /// figures its order will be fought by, or why it cannot.
+    pub fn targets_of(&self, unit: UnitId) -> Vec<(UnitId, Result<Forecast, AttackRefusal>)> {
+        combat::targets_of(self.world, self.nation, unit)
     }
 
     /// What replacing one of the companies a unit of this nation's lost takes, if it can be.

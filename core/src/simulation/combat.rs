@@ -593,6 +593,37 @@ pub fn forecast(
     }))
 }
 
+/// Every enemy next to a unit that the nation commanding it sees, in ID order, with what would come of
+/// attacking it, or why it cannot be: see `forecast`. None for a unit that is not the viewer's.
+pub fn targets_of(
+    world: &World,
+    viewer: NationId,
+    unit: UnitId,
+) -> Vec<(UnitId, Result<Forecast, AttackRefusal>)> {
+    let Some(attacker) = world
+        .units()
+        .get(unit)
+        .filter(|unit| unit.owner() == viewer)
+    else {
+        return Vec::new();
+    };
+    world
+        .units()
+        .iter()
+        .filter(|(_, other)| other.owner() != viewer)
+        .filter(|(_, other)| {
+            world
+                .shape()
+                .distance(other.position(), attacker.position())
+                == 1
+        })
+        .filter_map(|(target, _)| {
+            let told = forecast(world, viewer, unit, target).transpose()?;
+            Some((target, told))
+        })
+        .collect()
+}
+
 /// Have a unit attack another, there and then, and tell of it.
 ///
 /// Drawn from a stream of the attack's own: how one fight goes never depends on what any other drew.

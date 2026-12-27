@@ -155,9 +155,8 @@ impl Ground {
             forecasts: view
                 .own_units()
                 .flat_map(|(unit, _)| {
-                    view.visible_foreign_units().filter_map(move |(target, _)| {
-                        Some(((unit, target), view.attack_forecast(unit, target)?))
-                    })
+                    let told = view.targets_of(unit).into_iter();
+                    told.filter_map(move |(target, told)| Some(((unit, target), told.ok()?)))
                 })
                 .collect(),
             territory: view.territory().collect(),

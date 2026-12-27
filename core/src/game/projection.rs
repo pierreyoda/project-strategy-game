@@ -16,6 +16,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
+        combat::CombatRules,
         districts::{self, DistrictTerms},
         economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast},
         fog::TileVisibility,
@@ -58,12 +59,14 @@ pub struct UnitTemplateMeta {
     pub sight: u8,
     /// Companies a unit is recruited with.
     pub companies: u8,
+    /// What each of them counts for, when it attacks and when it is attacked.
+    pub attack: u8,
+    pub defence: u8,
+    pub armored: bool,
     /// What one takes every turn.
     pub upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     pub recruitment: Option<Recruitment>,
-    /// What disbanding one gives back, as far as there is room.
-    pub returned: ConstructionCosts,
 }
 
 /// What a building template tells the client: what to order it by, what it is called, what it
@@ -322,6 +325,8 @@ pub struct SnapshotMeta {
     /// The registered unit templates, in the fixed order the `unit_kinds` buffers index into. Same
     /// reasoning as `building_templates`.
     pub unit_templates: Vec<UnitTemplateMeta>,
+    /// The scenario's figures for combat, the game's rules likewise; `None` when it has none.
+    pub combat: Option<CombatRules>,
 }
 
 /// Everything the viewer can see, from scratch.
@@ -358,6 +363,8 @@ pub struct WorldSnapshot {
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
+    /// `unit_states` bits.
+    pub unit_states: Vec<u8>,
     pub settlement_ids: Vec<u32>,
     pub settlement_tiles: Vec<u32>,
     pub settlement_owners: Vec<u16>,
@@ -376,6 +383,14 @@ pub struct WorldSnapshot {
     pub building_turns_left: Vec<u16>,
     pub building_turns_total: Vec<u16>,
     pub deposits: DepositsBuffers,
+}
+
+/// What `unit_states` bits mean.
+pub mod unit_states {
+    /// It has made its attack of the turn. Only ever set for its owner.
+    pub const HAS_ATTACKED: u8 = 1 << 0;
+    /// It has dug in where it stands, which shows.
+    pub const DUG_IN: u8 = 1 << 1;
 }
 
 /// The deposits the viewer knows of, as parallel arrays: every deposit on an explored tile.
@@ -442,6 +457,8 @@ pub struct WorldDelta {
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
+    /// `unit_states` bits.
+    pub unit_states: Vec<u8>,
     /// Units the viewer must drop: destroyed, or simply no longer in sight.
     pub units_removed: Vec<u32>,
     pub settlement_ids: Vec<u32>,
@@ -501,6 +518,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
         unit_turns_unsupplied: Vec::new(),
+        unit_states: Vec::new(),
         settlement_ids: Vec::new(),
         settlement_tiles: Vec::new(),
         settlement_owners: Vec::new(),
@@ -556,6 +574,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         snapshot
             .unit_turns_unsupplied
             .push(turns_unsupplied_of(viewer, unit));
+        snapshot.unit_states.push(unit_state(viewer, unit));
     }
 
     for (id, settlement) in world.settlements().iter() {
@@ -624,6 +643,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
         unit_turns_unsupplied: Vec::new(),
+        unit_states: Vec::new(),
         units_removed: Vec::new(),
         settlement_ids: Vec::new(),
         settlement_tiles: Vec::new(),
@@ -749,6 +769,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
                     delta
                         .unit_turns_unsupplied
                         .push(turns_unsupplied_of(viewer, unit));
+                    delta.unit_states.push(unit_state(viewer, unit));
                 } else {
                     delta.units_removed.push(id.raw());
                 }
@@ -938,6 +959,18 @@ fn turns_unsupplied_of(viewer: NationId, unit: &Unit) -> u8 {
     } else {
         0
     }
+}
+
+/// What the viewer is shown of what a unit did: its `unit_states` bits.
+fn unit_state(viewer: NationId, unit: &Unit) -> u8 {
+    let mut state = 0;
+    if unit.owner() == viewer && unit.has_attacked() {
+        state |= unit_states::HAS_ATTACKED;
+    }
+    if unit.is_dug_in() {
+        state |= unit_states::DUG_IN;
+    }
+    state
 }
 
 /// What a nation has out of its settlements, `forecast` being its own.
@@ -1234,10 +1267,13 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 movement: template.movement(),
                 sight: template.sight(),
                 companies: template.companies(),
+                attack: template.attack(),
+                defence: template.defence(),
+                armored: template.is_armored(),
                 upkeep: template.upkeep().clone(),
                 recruitment: template.recruitment().cloned(),
-                returned: template.returned().clone(),
             })
             .collect(),
+        combat: world.combat_rules().cloned(),
     }
 }
