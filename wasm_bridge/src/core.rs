@@ -34,6 +34,7 @@ use asterra_core::{
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
+        storage::Storage,
     },
 };
 use asterra_procgen::{
@@ -996,6 +997,8 @@ struct StartingContent {
     people_rules: PeopleRules,
     /// What laying roads asks; none, and none can be laid.
     road_rules: Option<RoadRules>,
+    /// The most a nation holds of some resources, its buildings aside.
+    storage: Storage,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1018,6 +1021,7 @@ impl StartingContent {
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
+            storage: scenario.storage(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1053,6 +1057,7 @@ fn set_up_world(
     if let Some(rules) = content.road_rules {
         world.set_road_rules(rules);
     }
+    world.set_storage(content.storage);
     for defined in content.traits {
         world.register_trait(defined);
     }
@@ -1667,7 +1672,7 @@ mod tests {
             [
                 serde_json::json!({
                     "surcharge": { "credits": 0, "metals": 0 }, "refusal": null,
-                    "buildings": [], "cutOff": [],
+                    "buildings": [], "hosts": {}, "cutOff": [],
                 }),
                 serde_json::Value::Null,
             ]
@@ -2007,6 +2012,94 @@ mod tests {
             serde_json::to_value(rival).unwrap(),
             serde_json::json!({ "id": 1, "name": "Meridian", "holdings": null })
         );
+    }
+
+    #[test]
+    fn test_a_viewer_is_told_what_its_divisions_ask_and_never_of_a_rivals() {
+        // 800 people in each capital, 100 of which stay; nobody is paid from the second turn on
+        let source = r#"
+            scenario.define_unit_template(#{
+                id: "guard", movement: 2, sight: 1, companies: 3, upkeep: #{ credits: 4 },
+                raised: #{ cost: #{ credits: 30 }, people: 250, turns: 5 }
+            });
+            scenario.define_storage(#{ oil: 100 });
+            scenario.define_settlement_levels(#{
+                foothold: #{ recruits_above: 100 }, colony: #{ people: 5000, turns: 1 },
+                town: #{ people: 6000, turns: 1 }, city: #{ people: 7000, turns: 1 }
+            });
+            fn nation(slot) {
+                #{
+                    definition: `nation_${slot}`, name: `Nation ${slot}`,
+                    population: 800, stockpile: #{ credits: 34 }
+                }
+            }
+            fn starting_units(slot) { ["guard"] }
+        "#;
+        let settings = settings(serde_json::json!({
+            "scripts": [{ "name": "guards", "kind": "scenario", "source": source }],
+        }));
+        let mut session = GameSession::new_game(&settings).expect("the settings are valid");
+        let of = |session: &GameSession, viewer: usize| {
+            let meta = meta_of(&session.snapshot(viewer as u16).meta());
+            let nation = meta["nations"][viewer].clone();
+            let known = meta["settlements"].as_array().unwrap().iter();
+            let mut own = known.map(|known| known["holdings"].clone());
+            let own = own.find(|holdings| !holdings.is_null()).expect("its own");
+            (meta, nation, own)
+        };
+
+        let (meta, nation, own) = of(&session, 0);
+        assert_eq!(meta["unitTemplates"][0]["id"], "guard");
+        assert_eq!(
+            meta["unitTemplates"][0]["upkeep"],
+            serde_json::json!({ "credits": 4 })
+        );
+        assert_eq!(
+            meta["unitTemplates"][0]["recruitment"],
+            serde_json::json!({ "cost": { "credits": 30 }, "people": 250, "turns": 5 })
+        );
+        assert_eq!(
+            nation["payroll"],
+            serde_json::json!({ "paid": { "credits": 4 }, "unpaid": [], "short": [] })
+        );
+        let limit_of = |resource: &str| {
+            let mut stocks = nation["resources"].as_array().unwrap().iter();
+            let stock = stocks.find(|stock| stock["resource"] == resource);
+            stock.map(|stock| stock["limit"].clone())
+        };
+        assert_eq!(limit_of("credits"), Some(serde_json::Value::Null));
+        assert_eq!(limit_of("oil"), Some(serde_json::json!(100)));
+        assert_eq!(own["level"]["recruitsAbove"], 100);
+        assert_eq!(own["recruits"], 700);
+        assert_eq!(own["raising"], serde_json::Value::Null);
+
+        order(
+            &mut session,
+            serde_json::json!({ "type": "raiseUnit", "settlement": 0, "template": "guard" }),
+        );
+        let (_, nation, own) = of(&session, 0);
+        assert_eq!(own["recruits"], 450, "they left it at once");
+        assert_eq!(
+            own["raising"],
+            serde_json::json!({ "kind": 0, "turnsLeft": 5, "turnsTotal": 5 })
+        );
+        assert_eq!(nation["payroll"]["short"], serde_json::json!([]));
+        resolve_turn(&mut session);
+        let (_, nation, _) = of(&session, 0);
+        let guard = nation["payroll"]["short"].clone();
+        assert_eq!(guard.as_array().map(Vec::len), Some(1), "nothing is left");
+        resolve_turn(&mut session);
+        let (_, nation, _) = of(&session, 0);
+        assert_eq!(nation["payroll"]["unpaid"], guard);
+        assert_eq!(nation["payroll"]["paid"], serde_json::json!({}));
+
+        // its rival is told that there is a nation, and nothing of what it raises or pays
+        let (meta, _, own) = of(&session, 1);
+        assert_eq!(meta["nations"][0]["payroll"], serde_json::Value::Null);
+        assert_eq!(own["raising"], serde_json::Value::Null);
+        let text = meta.to_string();
+        assert_eq!(text.matches("\"raising\":").count(), 1, "its own");
+        assert_eq!(text.matches("\"payroll\":{").count(), 1, "its own");
     }
 
     #[test]

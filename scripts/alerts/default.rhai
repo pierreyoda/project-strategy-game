@@ -21,7 +21,8 @@
 // can be, `of`; or in a `change`, more or less of something.
 //
 // A place to open is a panel, #{ panel: "electricity" }, or a side of a settlement,
-// #{ settlement: 3, page: "people" } - or "districts", or "balance". An alert with several shows how many.
+// #{ settlement: 3, page: "people" } - or "districts", "balance", "divisions" or "mayor". An alert with several
+// shows how many.
 //
 // The player can put away a warning or a notice. It is back once it is more pressing, leads somewhere it did
 // not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
@@ -75,7 +76,7 @@ fn runs_low(power) {
 // A line for each building and settlement going without, with what it asks for.
 fn going_without(view) {
     let rows = [];
-    let buildings = view.buildings + view.outposts;
+    let buildings = view.buildings + view.outposts + view.outbuildings;
     for id in view.power.short {
         let building = buildings.find(|building| building.id == id);
         rows.push(#{ building: id, note: "goes without", change: power_at(view, building, building.level) });
@@ -90,7 +91,7 @@ fn going_without(view) {
 // A line for each works under way that will change what electricity there is.
 fn power_coming(view) {
     let rows = [];
-    for building in view.buildings + view.outposts {
+    for building in view.buildings + view.outposts + view.outbuildings {
         if building.works == () || building.switched_off {
             continue;
         }

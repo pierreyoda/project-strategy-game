@@ -5,7 +5,7 @@
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import { type Choice, choiceKey } from "../building/choices";
   import GridEffectText from "../building/GridEffectText.svelte";
-  import { outpostText } from "../building/outpostText";
+  import { doesText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
   import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
 
@@ -22,6 +22,7 @@
 </script>
 
 {#snippet chip(choice: Choice)}
+  {@const does = doesText(choice)}
   <button
     type="button"
     class={[
@@ -47,7 +48,7 @@
           Room for any building <PeopleCount count={choice.housing} prefix="· houses" />
         </span>
       {:else}
-        {#if choice.outpost}<span class="leading-4">{outpostText(choice.outpost)}</span>{/if}
+        {#if does}<span class="leading-4">{does}</span>{/if}
         <!-- what it changes every turn, once built -->
         <span class="flex flex-wrap items-center gap-x-1.5 font-display text-[13px] leading-4 font-semibold">
           <span class="inline-flex gap-1.5 text-success empty:hidden">
@@ -70,10 +71,25 @@
   </button>
 {/snippet}
 
+<!-- one the tile would take but for something: what it is, and what is in the way in place of its figures -->
+{#snippet refused({ name, sprite, refusal }: Choice)}
+  <div
+    class="flex max-w-66 min-w-52 flex-1 items-center gap-2 rounded-tl-cut-md rounded-br-cut-md border border-dashed border-line-strong py-1.5 pr-3 pl-2 chamfer"
+  >
+    <BuildingThumb {sprite} {tint} size={40} ghost />
+    <span class="flex min-w-0 flex-col gap-0.5 text-xs leading-4 text-fg-muted">
+      <b class="font-display text-sm leading-4 font-semibold tracking-wider whitespace-nowrap uppercase">{name}</b>
+      Not here: {refusal}
+    </span>
+  </div>
+{/snippet}
+
 <!-- What the tile can take, each a click away from being ordered. -->
 <div class="flex flex-1 flex-wrap gap-2">
   {#each choices as choice (choiceKey(choice))}
-    {#if unavailable !== null}
+    {#if choice.refusal !== undefined}
+      {@render refused(choice)}
+    {:else if unavailable !== null}
       <Tooltip content={unavailable}>{@render chip(choice)}</Tooltip>
     {:else}
       {@render chip(choice)}

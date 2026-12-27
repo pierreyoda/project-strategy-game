@@ -73,7 +73,9 @@
         if (event.nation !== viewer) {
           return null;
         }
-        return event.settlement === null ? "An outpost was started." : "A construction was started.";
+        return event.settlement === null
+          ? "A construction was started away from the settlements."
+          : "A construction was started.";
       case "upgradeStarted":
         return event.nation === viewer ? `An upgrade to level ${event.level} was started.` : null;
       case "buildingCompleted":
@@ -119,6 +121,14 @@
       case "unitDestroyed":
         // a rival's losses may happen out of sight: the fight that inflicts them is what will tell
         return event.nation === viewer ? "One of our units was destroyed." : null;
+      case "raisingStarted":
+        return event.nation === viewer ? "A settlement is raising a division." : null;
+      case "unitRaised":
+        return event.nation === viewer ? "A division is ready." : null;
+      case "unitUnpaid":
+        return event.nation === viewer ? "A division went unpaid: it no longer recovers, and will slow down." : null;
+      case "unitDisbanded":
+        return event.nation === viewer ? "A division was disbanded." : null;
       case "controllerLog":
         // a controller's own diagnostics: the viewer's to read when it plays for the viewer's nation
         // (their automation, once there is any - a disloyal general will need hiding again), and
@@ -344,6 +354,7 @@
           onSwitch={(on) => switchBuilding(game.inHand, on)}
           onDemolish={() => void game.orderDemolish(index)}
           onRaise={() => void game.orderRaise(settlement.id)}
+          onDivision={(template) => void game.orderDivision(settlement.id, template)}
           onPreview={(range) => void game.previewSupply(index, range)}
           onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
           onClose={() => game.closeSettlement()}
@@ -407,8 +418,10 @@
               viewer={game.viewer}
               hasNext={game.hasNextUnit}
               chain={concepts}
+              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onSkip={() => game.skipUnit()}
               onNext={() => game.nextUnit()}
+              onDisband={() => void game.orderDisband()}
             />
           {/if}
           <div class="tools" class:crowded={game.selected !== null}>
@@ -538,6 +551,7 @@
         stocks={game.stocks}
         grid={game.grid}
         outposts={game.outpostChanges}
+        divisions={game.divisionUpkeep}
       />
     {/if}
   {/snippet}

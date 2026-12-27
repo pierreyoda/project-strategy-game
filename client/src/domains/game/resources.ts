@@ -24,8 +24,10 @@ export type ResourceStock = {
   quantity: number;
   /** Gained next turn: income, and what buildings make. */
   income: number;
-  /** Consumed next turn: depletion, and buildings' maintenance. */
+  /** Consumed next turn: depletion, buildings' maintenance, and divisions' upkeep. */
   depletion: number;
+  /** The most there is room for, `null` without a limit. */
+  limit: number | null;
 };
 
 /** How much the quantity changes each turn. */

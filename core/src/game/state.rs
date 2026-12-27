@@ -41,6 +41,7 @@ use crate::{
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
+        storage::Storage,
         store::EntityStore,
     },
 };
@@ -88,6 +89,8 @@ pub struct World {
     people_rules: PeopleRules,
     /// The scenario's figures for laying roads; none, and none can be laid.
     road_rules: Option<RoadRules>,
+    /// The most a nation holds of some resources, by the scenario, its buildings aside.
+    storage: Storage,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -123,6 +126,7 @@ impl World {
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
+            storage: Storage::new(),
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -421,6 +425,11 @@ impl World {
         self.road_rules.as_ref()
     }
 
+    /// What the scenario caps, and at how much: see `simulation::storage`.
+    pub fn storage(&self) -> &Storage {
+        &self.storage
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, settlement: SettlementId) -> u32 {
@@ -561,6 +570,11 @@ impl World {
     pub fn set_road_rules(&mut self, rules: RoadRules) {
         assert!(rules.tiles_per_turn >= 1, "a road gets on by a tile a turn");
         self.road_rules = Some(rules);
+    }
+
+    /// Set the most a nation holds of some resources, its buildings aside. See `register_unit_template`.
+    pub fn set_storage(&mut self, storage: Storage) {
+        self.storage = storage;
     }
 
     /// Add a nation before the game starts, with its fog record.
@@ -730,14 +744,15 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    /// Take a building off the map: its tile is free again, and so is the land an outpost held.
+    /// Take a building off the map: its tile is free again, and so is the land it held away from any
+    /// settlement.
     pub fn remove_building(&mut self, id: BuildingId) -> Option<Building> {
         let building = self.world.buildings.remove(id)?;
         self.changes.mark_removed(EntityRef::Building(id));
         if let Some(tile) = self.tile_mut(building.position()) {
             tile.artificial_mut().remove_building(id);
         }
-        if building.is_outpost() {
+        if building.settlement().is_none() {
             outposts::release_land(self, id, &building);
         }
         Some(building)

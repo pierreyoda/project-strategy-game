@@ -11,8 +11,9 @@ use rhai::{Array, Engine, INT, Map};
 
 use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
+    economy::MaintenanceCosts,
     ids::SimulationID,
-    military::UnitTemplate,
+    military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
     people::{
         mayors::MayorRules,
@@ -22,6 +23,7 @@ use asterra_core::simulation::{
     resources::Resource,
     roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
+    storage::Storage,
     strength::{MAX_UNIT_COMPANIES, Recovery},
 };
 
@@ -38,11 +40,13 @@ pub struct UnitDefinition {
     sight: u8,
     companies: u8,
     recovery: Recovery,
+    upkeep: MaintenanceCosts,
+    raised: Option<Recruitment>,
 }
 
 impl UnitDefinition {
     pub fn template(&self) -> UnitTemplate {
-        UnitTemplate::new(
+        let template = UnitTemplate::new(
             SimulationID::new_abstract_id(&self.id),
             self.kind.clone(),
             self.movement,
@@ -50,13 +54,27 @@ impl UnitDefinition {
             self.companies,
             self.recovery,
         )
+        .kept_for(self.upkeep.clone());
+        match &self.raised {
+            Some(terms) => template.raised_for(terms.clone()),
+            None => template,
+        }
     }
 
     fn read(definition: &Map) -> ScriptResult<Self> {
         let fields = Fields::new(
             "a unit template",
             definition,
-            &["id", "type", "movement", "sight", "companies", "recovery"],
+            &[
+                "id",
+                "type",
+                "movement",
+                "sight",
+                "companies",
+                "recovery",
+                "upkeep",
+                "raised",
+            ],
         )?;
         let id = fields.text("id")?;
         let companies: u8 = fields.number("companies")?;
@@ -91,9 +109,25 @@ impl UnitDefinition {
             sight: fields.number("sight")?,
             companies,
             recovery,
+            upkeep: fields.stocks("upkeep")?,
+            raised: fields
+                .optional_map("raised")?
+                .map(|raised| read_recruitment(&id, &raised))
+                .transpose()?,
             id,
         })
     }
+}
+
+/// What raising a unit of the template `id` asks: `#{ cost: #{ credits: 150 }, people: 1000, turns: 5 }`.
+fn read_recruitment(id: &str, definition: &Map) -> ScriptResult<Recruitment> {
+    let what = format!("raising `{id}`");
+    let fields = Fields::new(&what, definition, &["cost", "people", "turns"])?;
+    Ok(Recruitment {
+        cost: fields.stocks("cost")?,
+        people: fields.optional_number("people")?.unwrap_or(0),
+        turns: read_turns(&what, &fields)?,
+    })
 }
 
 /// A building template, as a scenario defines it: checked, so that `core`'s asserts never fire.
@@ -102,24 +136,34 @@ pub struct BuildingDefinition {
     id: String,
     kind: String,
     deposit: Option<Resource>,
+    /// The outpost it goes with, by its ID.
+    beside: Option<String>,
     levels: Vec<BuildingLevel>,
 }
 
 impl BuildingDefinition {
     pub fn template(&self) -> BuildingTemplate {
-        BuildingTemplate::new(
+        let template = BuildingTemplate::new(
             SimulationID::new_abstract_id(&self.id),
             self.kind.clone(),
             self.deposit,
             self.levels.clone(),
-        )
+        );
+        match &self.beside {
+            Some(outpost) => template.beside(SimulationID::new_abstract_id(outpost)),
+            None => template,
+        }
+    }
+
+    fn is_outpost(&self) -> bool {
+        self.levels.iter().any(|level| level.outpost.is_some())
     }
 
     fn read(definition: &Map) -> ScriptResult<Self> {
         let fields = Fields::new(
             "a building template",
             definition,
-            &["id", "type", "deposit", "levels"],
+            &["id", "type", "deposit", "beside", "levels"],
         )?;
         let id = fields.text("id")?;
         let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
@@ -133,13 +177,21 @@ impl BuildingDefinition {
             )
             .into());
         }
+        let beside = fields.optional_text("beside")?;
+        if beside.is_some() && deposit.is_some() {
+            return Err(format!(
+                "building template `{id}` stands on a `deposit` or `beside` an outpost, not both"
+            )
+            .into());
+        }
         let levels = read_levels("building", &id, &fields, |number, level| {
-            read_level(&id, &kind, deposit, number, level)
+            read_level(&id, &kind, deposit, beside.is_none(), number, level)
         })?;
         Ok(Self {
             id,
             kind,
             deposit,
+            beside,
             levels,
         })
     }
@@ -156,6 +208,7 @@ impl BuildingDefinition {
             id,
             kind,
             deposit: None,
+            beside: None,
             levels,
         })
     }
@@ -186,7 +239,7 @@ fn read_levels(
 /// The turns reaching a level takes, `what` it is.
 fn read_turns(what: &str, fields: &Fields<'_>) -> ScriptResult<u16> {
     match fields.number("turns")? {
-        0 => Err(format!("{what} takes no turns; reaching a level takes at least one").into()),
+        0 => Err(format!("{what} takes no turns; it takes at least one").into()),
         turns => Ok(turns),
     }
 }
@@ -228,6 +281,7 @@ fn read_outpost_level(
         maintenance: fields.quantities("maintenance")?,
         production: BuildingProduction::new(),
         housing: 0,
+        stores: Storage::new(),
         outpost: Some(OutpostLevel {
             supply: fields.optional_number("supply")?,
             sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
@@ -238,27 +292,29 @@ fn read_outpost_level(
     })
 }
 
-/// Level `number` of the template `id`, of type `kind`, extracting `deposit` if any.
+/// Level `number` of the template `id`, of type `kind`, extracting `deposit` if any. Only one that is
+/// `settled`, in a settlement, houses people.
 fn read_level(
     id: &str,
     kind: &str,
     deposit: Option<Resource>,
+    settled: bool,
     number: usize,
     definition: &Map,
 ) -> ScriptResult<BuildingLevel> {
     let what = format!("level {number} of `{id}`");
-    let fields = Fields::new(
-        &what,
-        definition,
-        &[
-            "cost",
-            "turns",
-            "maintenance",
-            "production",
-            "housing",
-            "sprite",
-        ],
-    )?;
+    let mut known = vec![
+        "cost",
+        "turns",
+        "maintenance",
+        "production",
+        "stores",
+        "sprite",
+    ];
+    if settled {
+        known.push("housing");
+    }
+    let fields = Fields::new(&what, definition, &known)?;
     let turns = read_turns(&what, &fields)?;
     let production = fields.quantities("production")?;
     // an extractor that extracts nothing is a typo, not a design
@@ -276,7 +332,12 @@ fn read_level(
         turns,
         maintenance: fields.quantities("maintenance")?,
         production,
-        housing: fields.optional_number("housing")?.unwrap_or(0),
+        housing: if settled {
+            fields.optional_number("housing")?.unwrap_or(0)
+        } else {
+            0
+        },
+        stores: fields.stocks("stores")?,
         outpost: None,
         sprite: read_sprite(kind, number, &fields)?,
     };
@@ -322,7 +383,13 @@ fn read_settlement_level(
     let what = format!("settlement level `{}`", stage.name());
     // left out, a level houses anyone, takes any number of districts and draws nothing; and without a
     // `supply` at any, the game is played without
-    let given = ["housing", "districts", "electricity", "supply"];
+    let given = [
+        "housing",
+        "districts",
+        "electricity",
+        "supply",
+        "recruits_above",
+    ];
     let reached = ["people", "cost", "turns"];
     let founded = stage == SettlementStage::Foothold;
     // a settlement is founded a foothold: there is nothing to reach, so nothing to say of it
@@ -340,6 +407,7 @@ fn read_settlement_level(
             .optional_number("electricity")?
             .unwrap_or(open.power_demand),
         supply: fields.optional_number("supply")?,
+        recruits_above: fields.optional_number("recruits_above")?,
         ..open
     };
     if !founded {
@@ -431,6 +499,26 @@ fn read_road_rules(definition: &Map) -> ScriptResult<RoadRules> {
     })
 }
 
+/// The most a nation holds of the resources it names, `#{ oil: 100 }`.
+fn read_storage(definition: &Map) -> ScriptResult<Storage> {
+    let mut known = Resource::ALL.to_vec();
+    known.retain(|resource| resource.is_stored());
+    let names: Vec<&str> = known.iter().map(|resource| resource.name()).collect();
+    let what = "the storage";
+    let fields = Fields::new(what, definition, &names)?;
+    let mut storage = Storage::new();
+    for resource in known {
+        if let Some(limit) = fields.optional_number(resource.name())? {
+            storage.insert(resource, limit);
+        }
+    }
+    // taxes come in wherever they fit: credits are no goods to find room for
+    if storage.contains_key(&Resource::Credits) {
+        return Err(format!("{what} limits credits, which take no room").into());
+    }
+    Ok(storage)
+}
+
 /// How often a trait comes up unless it says, against the others it is drawn among.
 const TRAIT_WEIGHT: u16 = 10;
 
@@ -502,6 +590,8 @@ pub struct Definitions {
     pub people_rules: Option<PeopleRules>,
     /// What laying roads asks; none, and none can be laid.
     pub road_rules: Option<RoadRules>,
+    /// The most a nation holds of some resources; none, and there is no limit.
+    pub storage: Option<Storage>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
@@ -517,8 +607,35 @@ impl Definitions {
     }
 
     /// Whether what it defined holds together, once all of it is: a trait may exclude one defined
-    /// further down.
+    /// further down, and a building go with an outpost that is.
     pub fn check(&self) -> ScriptResult<()> {
+        for building in &self.buildings {
+            let limited = |resource: &Resource| {
+                let storage = self.storage.as_ref();
+                storage.is_some_and(|limits| limits.contains_key(resource))
+            };
+            let mut stored = building.levels.iter().flat_map(|level| level.stores.keys());
+            if let Some(resource) = stored.find(|resource| !limited(resource)) {
+                return Err(format!(
+                    "building template `{}` stores {}, which the scenario sets no limit to",
+                    building.id,
+                    resource.name()
+                )
+                .into());
+            }
+            let Some(beside) = &building.beside else {
+                continue;
+            };
+            let known = |other: &&BuildingDefinition| other.id == *beside && other.is_outpost();
+            if !self.buildings.iter().any(|other| known(&other)) {
+                return Err(format!(
+                    "building template `{}` stands beside `{beside}`, which is no outpost the \
+                     scenario defines",
+                    building.id
+                )
+                .into());
+            }
+        }
         for had in &self.traits {
             let known = |id: &SimulationID| self.traits.iter().any(|other| other.id == *id);
             if let Some(unknown) = had.excludes.iter().find(|&id| !known(id)) {
@@ -617,6 +734,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the roads are defined twice".into());
                 }
                 definitions.road_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_storage",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let storage = read_storage(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.storage.is_some() {
+                    return Err("the storage is defined twice".into());
+                }
+                definitions.storage = Some(storage);
                 Ok(())
             },
         )

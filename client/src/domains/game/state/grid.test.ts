@@ -27,7 +27,7 @@ describe("the viewer's electricity", () => {
 
   it("reads as a balance, never as a stock", () => {
     const stocks = Object.fromEntries(
-      RESOURCES.map((resource) => [resource, { quantity: 1240, income: 0, depletion: 0 }]),
+      RESOURCES.map((resource) => [resource, { quantity: 1240, income: 0, depletion: 0, limit: null }]),
     ) as Record<StoredResource, ResourceStock>;
     expect(balanceOf(GRID)).toBe(2);
     expect(balanceText(GRID)).toBe("2 to spare");
@@ -35,6 +35,10 @@ describe("the viewer's electricity", () => {
     expect(balanceText({ ...GRID, demand: 7 })).toBe("none to spare");
     expect(heldText("electricity", stocks, GRID)).toBe("2 to spare");
     expect(heldText("credits", stocks, GRID)).toBe("1,240 stored");
+    const capped = { ...stocks, oil: { quantity: 40, income: 0, depletion: 0, limit: 100 } };
+    expect(heldText("oil", capped, GRID)).toBe("40 of 100 stored");
+    const over = { ...stocks, oil: { ...capped.oil, quantity: 190 } };
+    expect(heldText("oil", over, GRID)).toBe("190 stored, room for 100");
   });
 });
 
@@ -64,6 +68,7 @@ describe("the buildings on the grid", () => {
     maintenance: drawn ? { credits: 1, electricity: drawn } : { credits: 1 },
     production: made ? { electricity: made } : {},
     housing: 0,
+    stores: {},
     outpost: null,
   });
   const template = (id: string, ...levels: BuildingLevelMeta[]) => ({ id, type: id, deposit: null, levels });
@@ -148,7 +153,10 @@ describe("the buildings on the grid", () => {
   it("name those cut off, which are off the grid whatever their switch says", () => {
     const world = worldOf(GRID, building(0, "mine", 1), building(1, "mine", 1));
     const [viewer, rival] = world.meta.nations;
-    world.meta.nations = [{ ...viewer, outposts: { surcharge: {}, refusal: null, buildings: [], cutOff: [1] } }, rival];
+    world.meta.nations = [
+      { ...viewer, outposts: { surcharge: {}, refusal: null, buildings: [], hosts: {}, cutOff: [1] } },
+      rival,
+    ];
     expect(gridBuildingsOf(world).map(({ id, cutOff }) => [id, cutOff])).toStrictEqual([
       [0, false],
       [1, true],

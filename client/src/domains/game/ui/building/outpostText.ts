@@ -1,4 +1,5 @@
-import type { OutpostLevelMeta } from "../../session/protocol";
+import { RESOURCES, RESOURCE_NAMES, formatQuantity } from "../../resources";
+import type { OutpostLevelMeta, ResourceAmounts } from "../../session/protocol";
 
 /** How far an outpost sees that is not there to watch, like `outposts::OUTPOST_SIGHT` in the `core` crate. */
 const PLAIN_SIGHT = 2;
@@ -17,3 +18,21 @@ export const outpostText = ({ supply, sight, opensLand, stopsRivals }: OutpostLe
   const [first, ...rest] = does;
   return [first.charAt(0).toUpperCase() + first.slice(1), ...rest].join(", ");
 };
+
+/** What a building stores: "Room for 150 more oil". */
+export const storesText = (stores: ResourceAmounts): string => {
+  const room = RESOURCES.flatMap((resource) => {
+    const more = stores[resource] ?? 0;
+    return more === 0 ? [] : [`${formatQuantity(more)} more ${RESOURCE_NAMES[resource].toLowerCase()}`];
+  });
+  return `Room for ${room.join(" and ")}`;
+};
+
+/** What a building does besides making and taking, `null` for one that does nothing else. */
+export const doesText = ({
+  outpost,
+  stores,
+}: {
+  outpost?: OutpostLevelMeta;
+  stores?: ResourceAmounts;
+}): string | null => (outpost ? outpostText(outpost) : stores ? storesText(stores) : null);

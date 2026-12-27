@@ -31,10 +31,11 @@ use crate::{
         effects::Effects,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
-        military::Unit,
+        military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         outposts,
         people::leaders::Leader,
+        recruiting,
         resources::{ResourceDataStorage, ResourceDeposit},
         roads::{
             Exits,
@@ -42,6 +43,7 @@ use crate::{
             works::RoadWorks,
         },
         settlements::{Settlement, SettlementLevel, SettlementStage},
+        storage::{self, Storage},
     },
 };
 
@@ -127,6 +129,20 @@ impl<'a> NationView<'a> {
     /// be judged by.
     pub fn takes_outpost(&self, coords: CubeCoords) -> bool {
         outposts::site_refusal(self.world, self.nation, coords).is_none()
+    }
+
+    /// Where this nation can place a building that goes with an outpost, its price aside: next to one of its
+    /// own, by the rule its order will be judged by. Nowhere for any other building.
+    pub fn sites_beside(&self, template: &BuildingTemplate) -> Vec<CubeCoords> {
+        outposts::sites_beside(self.world, self.nation, template)
+            .into_iter()
+            .filter_map(|index| self.world.tile_coords(index))
+            .collect()
+    }
+
+    /// The most this nation can hold of the resources there is only so much room for.
+    pub fn storage(&self) -> Storage {
+        storage::limits_of(self.world, self.nation)
     }
 
     /// What this nation's next outpost costs on top of its template's price, or why it cannot have
@@ -238,6 +254,13 @@ impl<'a> NationView<'a> {
         self.world.district_housing(settlement)
     }
 
+    /// The people one of this nation's settlements can raise units out of; `None` for a rival's, and at a
+    /// level that raises none.
+    pub fn recruits_in(&self, settlement: SettlementId) -> Option<u32> {
+        self.owns(settlement)
+            .then(|| recruiting::recruits_in(self.world, settlement))?
+    }
+
     /// Who runs one of this nation's settlements, if anyone does. A rival's is not its to know.
     pub fn mayor_of(&self, settlement: SettlementId) -> Option<&Leader> {
         self.owns(settlement)
@@ -305,6 +328,11 @@ impl<'a> NationView<'a> {
     /// The game's building templates: its rules, which every nation knows.
     pub fn building_templates(&self) -> impl Iterator<Item = (&SimulationID, &BuildingTemplate)> {
         self.world.building_templates()
+    }
+
+    /// The game's unit templates, likewise.
+    pub fn unit_templates(&self) -> impl Iterator<Item = (&SimulationID, &UnitTemplate)> {
+        self.world.unit_templates()
     }
 
     /// Foreign units standing on a tile this nation is watching right now.

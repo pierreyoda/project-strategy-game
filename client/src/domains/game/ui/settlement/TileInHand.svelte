@@ -18,10 +18,10 @@
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import Changes from "../building/Changes.svelte";
   import { type Choice, choiceKey, choicesOf } from "../building/choices";
-  import DemolishButton from "../building/DemolishButton.svelte";
+  import ConfirmButton from "../building/ConfirmButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
-  import { outpostText } from "../building/outpostText";
+  import { doesText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
   import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
@@ -95,10 +95,17 @@
   const { details, slot, figures } = $derived(tile);
   const place = $derived(`${details.coords.col}, ${details.coords.row}`);
   const at = $derived(`tile ${place}`);
-  /** What the building stands on, before where. */
-  const ground = $derived(
-    `${details.building?.outpost ? "Outpost" : details.district || !details.deposit ? "District" : depositName(details)} · ${at}`,
-  );
+  /** What the building stands on, or what it is out of the settlement's districts, before where. */
+  const ground = $derived.by(() => {
+    const { building } = details;
+    if (building?.outpost) {
+      return `Outpost · ${at}`;
+    }
+    if (building?.beside) {
+      return `Goes with the ${building.beside.toLowerCase()} · ${at}`;
+    }
+    return `${details.district || !details.deposit ? "District" : depositName(details)} · ${at}`;
+  });
 
   const choose = ({ order }: Choice) => (order === "district" ? onDistrict() : onBuild(order.template));
 </script>
@@ -157,7 +164,15 @@
 
 <!-- asked of one building, never of the next one in hand -->
 {#snippet demolish(building: TileBuilding)}
-  {#key building.id}<DemolishButton {unavailable} {onDemolish} />{/key}
+  {#key building.id}
+    <ConfirmButton
+      label="Demolish"
+      icon="demolish"
+      warning="Nothing is paid back"
+      {unavailable}
+      onConfirm={onDemolish}
+    />
+  {/key}
 {/snippet}
 
 <!-- what the tile can take, each with its button -->
@@ -204,8 +219,10 @@
 <section class="flex flex-col gap-3.5 text-sm" aria-label="Tile {details.coords.col}, {details.coords.row}">
   {#if slot.state === "built"}
     {@const { building } = slot}
-    {@const status = buildingStatus(building, figures.short === true)}
+    {@const status = buildingStatus(building, figures)}
     {@const next = figures.upgrade}
+    {@const does = doesText(figures)}
+    {@const nextDoes = next ? doesText(next) : null}
     {@render head(
       building.name,
       ground,
@@ -256,10 +273,8 @@
       </tbody>
     </table>
     {@render deposit()}
-    {#if figures.outpost}
-      <p class={["m-0 text-[13px] leading-[18px]", status.idle ? "idle" : "text-fg-muted"]}>
-        {outpostText(figures.outpost)}
-      </p>
+    {#if does}
+      <p class={["m-0 text-[13px] leading-[18px]", status.idle ? "idle" : "text-fg-muted"]}>{does}</p>
     {/if}
     {#if status.note}{@render note(status.note.text, status.note.alarming)}{/if}
     {#if status.upgrading}
@@ -276,7 +291,7 @@
           {unavailable}
           onclick={onUpgrade}
         />
-        {#if next.outpost}<span class="text-xs leading-4 text-fg-muted">{outpostText(next.outpost)}</span>{/if}
+        {#if nextDoes}<span class="text-xs leading-4 text-fg-muted">{nextDoes}</span>{/if}
         <GridEffectText effect={next.grid} when="once finished" />
       </div>
     {/if}
@@ -300,7 +315,7 @@
       { text: "Being built", tone: "accent" },
     )}
     <WorksBar turnsLeft={slot.turnsLeft} turnsTotal={slot.turnsTotal} endsTurn={figures.endsTurn} />
-    {#if building.cutOff}{@render note(cutOffText(building.outpost, true), true)}{/if}
+    {#if building.cutOff}{@render note(cutOffText(building, true), true)}{/if}
     {#if figures.upgrade}
       {@const { output, upkeep, power, housing } = figures.upgrade}
       {#snippet value()}

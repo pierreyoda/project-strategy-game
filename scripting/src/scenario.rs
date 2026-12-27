@@ -20,6 +20,7 @@ use asterra_core::simulation::{
     resources::{Resource, ResourceDataStore},
     roads::planning::RoadRules,
     settlements::SettlementLevels,
+    storage::Storage,
 };
 
 use crate::{
@@ -103,6 +104,11 @@ impl Scenario {
     /// What laying roads asks: none can be laid, unless it says.
     pub fn road_rules(&self) -> Option<RoadRules> {
         self.definitions.road_rules.clone()
+    }
+
+    /// The most a nation holds of some resources: there is no limit, unless it says.
+    pub fn storage(&self) -> Storage {
+        self.definitions.storage.clone().unwrap_or_default()
     }
 
     /// The traits its leaders may have.

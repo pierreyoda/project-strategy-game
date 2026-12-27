@@ -5,9 +5,10 @@ use crate::hex_map::coordinates::CubeCoords;
 use super::{
     economy::{ConstructionCosts, MaintenanceCosts},
     effects::{Effects, Flow, Project, Stat},
-    ids::{NationId, SettlementId, SimulationID},
+    ids::{BuildingId, NationId, SettlementId, SimulationID},
     outposts::OutpostLevel,
     resources::{Resource, ResourceQuantity, quantity},
+    storage::Storage,
 };
 
 /// Resources output of a building, per turn.
@@ -32,7 +33,9 @@ pub struct BuildingLevel {
     pub production: BuildingProduction,
     /// The people of its settlement it houses while it works at this level.
     pub housing: u32,
-    /// What an outpost does at this level; `None` for a building that belongs to a settlement.
+    /// The room it adds for what its nation holds, while it works at this level: see `simulation::storage`.
+    pub stores: Storage,
+    /// What an outpost does at this level; `None` for any other building.
     pub outpost: Option<OutpostLevel>,
     /// What the client draws the level with: a key into its art, opaque to the simulation.
     pub sprite: String,
@@ -103,6 +106,8 @@ pub struct BuildingTemplate {
     r#type: String,
     /// The resource it extracts, out of a deposit of it on its tile.
     deposit: Option<Resource>,
+    /// The outpost it stands next to, for a building that goes with one.
+    beside: Option<SimulationID>,
     /// Level n is `levels[n - 1]`.
     levels: Vec<BuildingLevel>,
 }
@@ -151,8 +156,21 @@ impl BuildingTemplate {
             id,
             r#type,
             deposit,
+            beside: None,
             levels,
         }
+    }
+
+    /// The same, for a building that stands next to an `outpost` and works with it, away from any
+    /// settlement: see `simulation::outposts`.
+    pub fn beside(mut self, outpost: SimulationID) -> Self {
+        assert!(matches!(outpost, SimulationID::Abstract(_)));
+        assert!(
+            !self.is_outpost() && self.deposit.is_none(),
+            "what stands next to an outpost is none itself, and extracts nothing"
+        );
+        self.beside = Some(outpost);
+        self
     }
 
     pub fn r#type(&self) -> &str {
@@ -166,6 +184,16 @@ impl BuildingTemplate {
     /// Whether it stands on its own, away from any settlement: see `simulation::outposts`.
     pub fn is_outpost(&self) -> bool {
         self.levels[0].outpost.is_some()
+    }
+
+    /// The template of the outpost it stands next to; `None` for a building that needs none.
+    pub fn stands_beside(&self) -> Option<&SimulationID> {
+        self.beside.as_ref()
+    }
+
+    /// Whether it belongs to a settlement, once built.
+    pub fn is_settled(&self) -> bool {
+        !self.is_outpost() && self.beside.is_none()
     }
 
     pub fn levels(&self) -> &[BuildingLevel] {
@@ -236,14 +264,30 @@ pub enum HaltCause {
     Unpowered,
 }
 
+/// What a building belongs with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Seat {
+    /// One of its nation's settlements.
+    Settlement(SettlementId),
+    /// Nothing but its nation: it is an outpost.
+    Alone,
+    /// The outpost next to it, which it works with.
+    Beside(BuildingId),
+}
+
+impl From<SettlementId> for Seat {
+    fn from(settlement: SettlementId) -> Self {
+        Self::Settlement(settlement)
+    }
+}
+
 /// A building somewhere on the world map. Not supposed to be moved.
 #[derive(Debug)]
 pub struct Building {
     /// Template it was built from. Must be a `SimulationID::Abstract`.
     template: SimulationID,
     owner: NationId,
-    /// The settlement it belongs to; an outpost has none.
-    settlement: Option<SettlementId>,
+    seat: Seat,
     position: CubeCoords,
     health_points: u16,
     /// The level it works at, from 1 - or 0 while it is first being built. What the map draws it
@@ -262,34 +306,14 @@ impl Building {
     pub fn order(
         template: SimulationID,
         owner: NationId,
-        settlement: SettlementId,
-        position: CubeCoords,
-        turns: u16,
-    ) -> Self {
-        Self::start(template, owner, Some(settlement), position, turns)
-    }
-
-    /// An outpost just ordered, likewise: it belongs to its nation alone.
-    pub fn order_outpost(
-        template: SimulationID,
-        owner: NationId,
-        position: CubeCoords,
-        turns: u16,
-    ) -> Self {
-        Self::start(template, owner, None, position, turns)
-    }
-
-    fn start(
-        template: SimulationID,
-        owner: NationId,
-        settlement: Option<SettlementId>,
+        seat: impl Into<Seat>,
         position: CubeCoords,
         turns: u16,
     ) -> Self {
         Self {
             template,
             owner,
-            settlement,
+            seat: seat.into(),
             position,
             health_points: u16::MAX,
             level: 0,
@@ -307,12 +331,24 @@ impl Building {
         self.owner
     }
 
+    /// The settlement it belongs to; an outpost has none, nor has what stands next to one.
     pub fn settlement(&self) -> Option<SettlementId> {
-        self.settlement
+        match self.seat {
+            Seat::Settlement(settlement) => Some(settlement),
+            Seat::Alone | Seat::Beside(_) => None,
+        }
     }
 
     pub fn is_outpost(&self) -> bool {
-        self.settlement.is_none()
+        self.seat == Seat::Alone
+    }
+
+    /// The outpost it stands next to and works with, if it needs one.
+    pub fn host(&self) -> Option<BuildingId> {
+        match self.seat {
+            Seat::Beside(outpost) => Some(outpost),
+            Seat::Settlement(_) | Seat::Alone => None,
+        }
     }
 
     pub fn position(&self) -> CubeCoords {
@@ -399,6 +435,7 @@ mod tests {
             maintenance: Default::default(),
             production: [(Resource::Metals, metals)].into(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: "mine".to_string(),
         }

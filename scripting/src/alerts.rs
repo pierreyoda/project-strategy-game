@@ -42,6 +42,7 @@ pub enum SettlementPage {
     Districts,
     Balance,
     People,
+    Divisions,
     Mayor,
 }
 

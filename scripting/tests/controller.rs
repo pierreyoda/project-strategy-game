@@ -19,12 +19,12 @@ use asterra_core::{
         tile::HexMapTile,
     },
     simulation::{
-        buildings::{BuildingLevel, BuildingTemplate},
+        buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         districts::District,
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
         ids::{NationId, SimulationID, UnitId},
-        military::{self, Unit, UnitTemplate},
+        military::{self, Recruitment, Unit, UnitTemplate},
         nations::Nation,
         outposts::{OutpostLevel, OutpostRules},
         people::{
@@ -34,6 +34,7 @@ use asterra_core::{
         resources::{Resource, ResourceDataStore},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels},
+        storage::Storage,
         strength::{Damage, Recovery},
     },
 };
@@ -92,6 +93,7 @@ fn game_with(
             maintenance: Default::default(),
             production: Default::default(),
             housing: 0,
+            stores: Default::default(),
             outpost: None,
             sprite: "hut_1".to_string(),
         }],
@@ -456,6 +458,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
                 maintenance: Default::default(),
                 production: Default::default(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: Some(OutpostLevel {
                     supply: Some(2),
                     ..OutpostLevel::default()
@@ -683,6 +686,7 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
                 maintenance: Default::default(),
                 production: [(Resource::Metals, 5)].into(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             }],
@@ -728,4 +732,116 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
         ]
     );
     assert!(said[4].contains("settlement 99 is none of the nation's"));
+}
+
+/// A building that costs nothing and takes a turn, with `outpost` and `stores` at its only level.
+fn free(id: &str, outpost: Option<OutpostLevel>, stores: Storage) -> BuildingTemplate {
+    let level = BuildingLevel {
+        cost: Default::default(),
+        turns: 1,
+        maintenance: Default::default(),
+        production: Default::default(),
+        housing: 0,
+        stores,
+        outpost,
+        sprite: String::new(),
+    };
+    let id = SimulationID::new_abstract_id(id);
+    let kind = id.to_string();
+    BuildingTemplate::new(id, kind, None, vec![level])
+}
+
+#[test]
+fn test_a_script_raises_divisions_and_builds_beside_its_outposts() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let town = view.settlements[0];
+            print(`${view.storage} ${town.recruits} ${town.raising}`);
+            print(`${view.outposts.len()} ${view.units.map(|unit| unit.template)}`);
+            for silo in view.outbuildings {
+                let depot = view.outposts.find(|outpost| outpost.id == silo.beside);
+                print(`${silo.template} ${view.distance(silo.tile, depot.tile)} ${silo.settlement == ()}`);
+            }
+            if !view.outbuildings.is_empty() {
+                return;
+            }
+            let guard = view.unit_templates.find(|template| template.id == "guard");
+            print(`${guard.upkeep} ${guard.raised}`);
+            let silo = view.outbuilding_templates[0];
+            print(`${silo.id} ${silo.beside} ${silo.levels[0].stores} ${view.templates_of(()).len()}`);
+            let sites = view.outbuilding_sites(silo.id);
+            orders.construct_building(silo.id, sites[0]);
+            orders.raise_unit(town.id, "guard");
+            orders.raise_unit(town.id, "guard");
+            orders.disband_unit(view.units[0].id);
+            view.outbuilding_sites("depot");
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+            supply: Some(4),
+            recruits_above: Some(100),
+            ..SettlementLevel::default()
+        }]));
+        world.set_storage([(Resource::Oil, 10)].into());
+        let guard = SimulationID::new_abstract_id("guard");
+        world.register_unit_template(
+            UnitTemplate::new(guard, "guard".to_string(), 2, 1, 4, Recovery::All)
+                .kept_for([(Resource::Credits, 1)].into())
+                .raised_for(Recruitment {
+                    cost: Default::default(),
+                    people: 50,
+                    turns: 1,
+                }),
+        );
+        let depot = SimulationID::new_abstract_id("depot");
+        let carries = Some(OutpostLevel::default());
+        world.register_building_template(free("depot", carries, Storage::new()));
+        world.register_building_template(
+            free("silo", None, [(Resource::Oil, 20)].into()).beside(depot.clone()),
+        );
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let town = Settlement::found("Camp".to_string(), ai, at(11, 6));
+        let town = gate.insert_settlement(town);
+        gate.set_population(town, 170);
+        let mut standing = Building::order(depot, ai, Seat::Alone, at(8, 6), 1);
+        standing.advance_works();
+        gate.insert_building(standing);
+    });
+
+    let events = end_turn(&mut session);
+    let log = logged_by(ai, &events);
+    assert_eq!(
+        log[..4],
+        [
+            "#{\"oil\": 10} 70 ",
+            "1 [\"scout\", \"scout\"]",
+            "#{\"credits\": 1} #{\"cost\": #{}, \"people\": 50, \"turns\": 1}",
+            "silo depot #{\"oil\": 20} 2",
+        ]
+    );
+    assert!(log[4].contains("`depot` goes with no outpost"), "{log:?}");
+    assert_eq!(
+        rejections(&events),
+        [&GameEvent::CommandRejected {
+            nation: ai,
+            reason: "no division: the settlement is raising one already".to_string(),
+        }],
+        "what it ordered before it stopped goes through"
+    );
+
+    // built and raised by the same turn's Economy phase
+    assert_eq!(
+        logged_by(ai, &end_turn(&mut session)),
+        [
+            "#{\"oil\": 30} 20 ",
+            // which took the ID of the one disbanded
+            "1 [\"guard\", \"scout\"]",
+            "silo 1 true",
+        ]
+    );
 }

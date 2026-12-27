@@ -24,6 +24,7 @@
       onSwitch: fn(),
       onDemolish: fn(),
       onRaise: fn(),
+      onDivision: fn(),
       onLocate: fn(),
       onClose: fn(),
     },
@@ -71,6 +72,16 @@
   template={docked}
   play={async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole("button", { name: "People" }));
+  }}
+/>
+
+<!-- What it raises out of its people. -->
+<Story
+  name="Divisions"
+  args={{ inHand: RING[0] }}
+  template={docked}
+  play={async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole("button", { name: "Divisions" }));
   }}
 />
 

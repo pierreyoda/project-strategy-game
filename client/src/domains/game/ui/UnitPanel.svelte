@@ -3,22 +3,16 @@
   import Button from "../../../shared/ui/Button.svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
   import Panel from "../../../shared/ui/Panel.svelte";
-  import {
-    type CompanyState,
-    UNIT_TYPE_NAMES,
-    UNIT_SPRITES,
-    type UnitType,
-    companyStates,
-    describeStrength,
-  } from "../../map/entities";
-  import EntityPortrait from "../../map/components/EntityPortrait.svelte";
+  import { type CompanyState, companyStates, describeStrength, unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
+  import Amounts from "./building/Amounts.svelte";
+  import ConfirmButton from "./building/ConfirmButton.svelte";
   import type { ConceptChain } from "./concepts/chain.svelte";
   import ConceptTerm from "./concepts/ConceptTerm.svelte";
+  import UnitPortrait from "./UnitPortrait.svelte";
   import { unitSupplyText } from "./unitSupplyText";
 
-  const isUnitType = (type: string | null): type is UnitType => type !== null && type in UNIT_TYPE_NAMES;
   /**
    * A company's circle, like the counter's on the map, on a dark disc: a lit core in a soft glow, a
    * ring in the warning colour, or a faint socket.
@@ -37,17 +31,20 @@
     viewer: number;
     hasNext: boolean;
     chain?: ConceptChain;
+    /** Why no order can be given, as the button's tooltip; `null` lets it be. */
+    unavailable?: string | null;
     onSkip: () => void;
     onNext: () => void;
+    onDisband: () => void;
   };
-  const { selected, viewer, hasNext, chain, onSkip, onNext }: UnitPanelProps = $props();
+  const { selected, viewer, hasNext, chain, unavailable = null, onSkip, onNext, onDisband }: UnitPanelProps = $props();
 
   const unit = $derived(selected.unit);
-  const type = $derived(isUnitType(unit.type) ? unit.type : null);
   const companies = $derived(companyStates(unit.strength));
   const strength = $derived(describeStrength(unit.strength));
   const spent = $derived(unit.movementLeft === 0);
-  const supply = $derived(unitSupplyText(selected.supply));
+  const supply = $derived(unitSupplyText(selected.supply, selected.pay));
+  const paid = $derived(Object.values(selected.pay.upkeep).some((amount) => amount > 0));
 </script>
 
 <Panel title="Unit" variant="glass" padding="sm" class="w-72">
@@ -62,20 +59,10 @@
   {/snippet}
 
   <div class="flex items-center gap-3">
-    <div class="relative h-11 w-16 shrink-0">
-      {#if type}
-        <EntityPortrait
-          sprite={UNIT_SPRITES[type]}
-          tint={nationColor(viewer)}
-          width={86}
-          height={99}
-          class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[46%]"
-        />
-      {/if}
-    </div>
+    <UnitPortrait type={unit.type} tint={nationColor(viewer)} />
     <div class="min-w-0">
       <div class="truncate font-display text-base font-semibold tracking-wide uppercase">
-        {type ? UNIT_TYPE_NAMES[type] : "Unknown unit"}
+        {unitTypeName(unit.type)}
       </div>
       <div class="font-display text-xs text-fg-subtle tabular-nums">Designation {unit.id + 1}</div>
     </div>
@@ -110,10 +97,36 @@
         <span class="font-display font-semibold">{supply.label}</span>
       {/if}
     </dd>
+    {#if paid}
+      <dt class="flex items-center gap-2 text-fg-muted">
+        <Icon name="credits" /><ConceptTerm id="upkeep" {chain} />
+      </dt>
+      <dd class="flex items-center justify-end gap-2">
+        {#if selected.pay.short}<Badge tone="warning" size="sm">Unpaid</Badge>{/if}
+        <span class="inline-flex gap-1.5 font-display font-semibold">
+          <Amounts amounts={selected.pay.upkeep} sign={-1} />
+          <span class="font-sans font-normal text-fg-subtle">/ turn</span>
+        </span>
+      </dd>
+    {/if}
   </dl>
   {#if supply.cost}
-    <p class={["m-0 mt-1.5 text-xs leading-4", supply.alarming ? "text-warning" : "text-fg-subtle"]}>{supply.cost}</p>
+    <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
+      {supply.cost.text}
+    </p>
   {/if}
+  <!-- asked of one unit, never of the next one selected -->
+  {#key unit.id}
+    <div class="mt-2 -ml-2">
+      <ConfirmButton
+        label="Disband"
+        icon="demolish"
+        warning="Nothing is paid back, and its people do not return"
+        {unavailable}
+        onConfirm={onDisband}
+      />
+    </div>
+  {/key}
 
   {#snippet footer()}
     <Button variant="ghost" size="sm" disabled={selected.skipped} onclick={onSkip}>Skip</Button>

@@ -19,6 +19,8 @@
     OUTPOST_OPTIONS,
     PLOT,
     RIVAL,
+    SILO_FIGURES,
+    SILO_OPTION,
     SPARSE,
     YOU,
     building,
@@ -63,12 +65,17 @@
     ...SPARSE,
     visibility: TileVisibility.Visible,
     supplied: true,
-    outpostSite: { refusal: null },
+    outpostSite: { refusal: null, beside: [] },
   };
   const node = (level: number, overrides: Partial<TileBuilding> = {}): TileDetails => ({
     ...OPEN,
     owner: YOU,
     building: building("logistics_node", "Logistics node", level, { outpost: true, ...overrides }),
+  });
+  const silo = (level: number, overrides: Partial<TileBuilding> = {}): TileDetails => ({
+    ...OPEN,
+    owner: YOU,
+    building: building("oil_silo", "Oil silo", level, { beside: "Logistics node", ...overrides }),
   });
 </script>
 
@@ -202,20 +209,44 @@
 <!-- An empty tile takes an outpost: what each does, and what it costs with those the nation has. -->
 <Story name="Room for an outpost" args={tile(OPEN, { outposts: OUTPOST_OPTIONS })} template={docked} />
 
+<!-- Next to a logistics node: what goes with it comes first. -->
+<Story
+  name="Room beside an outpost"
+  args={tile(OPEN, { outposts: [SILO_OPTION, ...OUTPOST_OPTIONS] })}
+  template={docked}
+/>
+
+<!-- What goes with it has to wait, and says so where its figures would be. -->
+<Story
+  name="Beside an outpost being built"
+  args={tile(OPEN, {
+    outposts: [{ ...SILO_OPTION, refusal: "the outpost next to the tile is still being built" }, ...OUTPOST_OPTIONS],
+  })}
+  template={docked}
+/>
+
+<!-- The nation can have no more outposts, which what goes with them is not. -->
+<Story name="Room for a silo alone" args={tile(OPEN, { outposts: [SILO_OPTION] })} template={docked} />
+
+<Story name="Oil silo" args={tile(silo(1), SILO_FIGURES)} template={docked} />
+
+<!-- Its node stopped, and it with it: what it holds is not lost. -->
+<Story name="Oil silo, cut off" args={tile(silo(1, { cutOff: true }), SILO_FIGURES)} template={docked} />
+
 <!-- Two tiles from a settlement: too close for an outpost, and too soon for a district. -->
 <Story
   name="Left to a settlement's districts"
   args={tile({
     ...OPEN,
     districtLater: "Landfall",
-    outpostSite: { refusal: "a settlement is less than three tiles away" },
+    outpostSite: { refusal: "a settlement is less than three tiles away", beside: [] },
   })}
   template={docked}
 />
 
 <Story
   name="No outpost, out of supply"
-  args={tile({ ...OPEN, supplied: false, outpostSite: { refusal: "it is out of supply" } })}
+  args={tile({ ...OPEN, supplied: false, outpostSite: { refusal: "it is out of supply", beside: [] } })}
   template={docked}
 />
 

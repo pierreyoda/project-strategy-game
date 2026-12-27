@@ -21,6 +21,7 @@ const PAGE_NAMES: Record<SettlementPage, string> = {
   districts: "districts",
   balance: "balance",
   people: "people",
+  divisions: "divisions",
   mayor: "mayor",
 };
 

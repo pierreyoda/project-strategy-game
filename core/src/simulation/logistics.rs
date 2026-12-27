@@ -291,14 +291,16 @@ pub fn resupply(world: &mut WorldMut<'_>, events: &mut EventBuffer) {
     }
 }
 
-/// Count the turns every unit has gone without supply, by where it ends this one.
+/// Count the turns every unit has gone without supply, by where it ends this one. One that went unpaid gets
+/// none, wherever it is.
 pub fn count_turns_unsupplied(world: &mut WorldMut<'_>) {
     let counts: Vec<(UnitId, u8)> = world
         .world()
         .units()
         .iter()
         .filter_map(|(id, unit)| {
-            let count = if world.world().supplies(unit.owner(), unit.position()) {
+            let supplied = world.world().supplies(unit.owner(), unit.position());
+            let count = if supplied && !unit.unpaid() {
                 0
             } else {
                 unit.turns_unsupplied().saturating_add(1)

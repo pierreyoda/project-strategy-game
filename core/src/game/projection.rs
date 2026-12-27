@@ -17,18 +17,20 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
         districts::{self, DistrictTerms},
-        economy::{self, ConstructionCosts, NationForecast},
+        economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
-        military::Unit,
+        military::{Recruitment, Unit},
         people::{rules::Need, traits::Trait},
         power::{Consumer, Grid},
+        recruiting,
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
         roads::planning::{self, RoadRules},
         settlements::{Settlement, SettlementLevel, SettlementStage},
+        storage,
     },
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The "no nation" value of the owner buffers: the sentinel `NationId` reserves (see `EntityIndex`).
 pub const NO_NATION: u16 = u16::MAX;
@@ -48,11 +50,17 @@ pub const NO_TURNS_LEFT: u16 = u16::MAX;
 /// What a unit template tells the client: enough to name a unit and to show its figures.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitTemplateMeta {
+    /// What an order to raise one names it by: its ID.
+    pub id: String,
     pub r#type: String,
     pub movement: u8,
     pub sight: u8,
     /// Companies a unit is recruited with.
     pub companies: u8,
+    /// What one takes every turn.
+    pub upkeep: MaintenanceCosts,
+    /// What raising one asks; `None` for one no settlement raises.
+    pub recruitment: Option<Recruitment>,
 }
 
 /// What a building template tells the client: what to order it by, what it is called, what it
@@ -63,6 +71,8 @@ pub struct BuildingTemplateMeta {
     pub id: String,
     pub r#type: String,
     pub deposit: Option<Resource>,
+    /// The ID of the outposts it stands beside, for one that does.
+    pub beside: Option<String>,
     pub levels: Vec<BuildingLevel>,
 }
 
@@ -104,8 +114,10 @@ pub struct ResourceMeta {
     pub quantity: u16,
     /// Gained next turn: the nation's income, and what its buildings make (see `economy::forecast`).
     pub income: u16,
-    /// Lost next turn: the nation's depletion, and its buildings' maintenance.
+    /// Lost next turn: the nation's depletion, its buildings' maintenance and its units' upkeep.
     pub depletion: u16,
+    /// The most of it the nation has room for next turn; `None` without a limit.
+    pub limit: Option<u16>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -120,9 +132,21 @@ pub struct NationMeta {
     pub district_offers: Vec<DistrictOfferMeta>,
     /// Its outposts, and what one more asks. Only for the viewer, likewise.
     pub outposts: Option<OutpostsMeta>,
+    /// What its units take, and those that go without. Only for the viewer, likewise.
+    pub payroll: Option<PayrollMeta>,
     /// What laying a road asks, and those it is laying: none in a scenario without any. Only for the
     /// viewer, likewise.
     pub roads: Option<RoadsMeta>,
+}
+
+/// What a nation's units take of its next turn, all together.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PayrollMeta {
+    pub paid: BTreeMap<Resource, u16>,
+    /// Those that went unpaid the last turn, in ID order.
+    pub unpaid: Vec<u32>,
+    /// Those there will be nothing left for the next one, likewise.
+    pub short: Vec<u32>,
 }
 
 /// The roads a nation can lay, by the scenario's rules, and those it has under way.
@@ -150,8 +174,10 @@ pub struct OutpostsMeta {
     /// What the next one costs on top of its template's price, by the scenario's rules - or why there
     /// cannot be one: the terms its order will be judged by.
     pub surcharge: Result<ConstructionCosts, String>,
-    /// In ID order, those still being built included.
+    /// In ID order, those still being built included, and what stands beside them.
     pub buildings: Vec<BuildingShare>,
+    /// The outpost each building beside one works with.
+    pub hosts: BTreeMap<u32, u32>,
     /// Those cut off, and the buildings on land they opened that stop with them (see
     /// `outposts::cut_off`).
     pub cut_off: Vec<u32>,
@@ -192,6 +218,10 @@ pub struct SettlementHoldings {
     /// Turns the works raising it have left, and take in all; zero without any, as for a building.
     pub turns_left: u16,
     pub turns_total: u16,
+    /// The unit it is raising, if it is.
+    pub raising: Option<RaisingMeta>,
+    /// The people it can raise units out of; `None` at a level that raises none.
+    pub recruits: Option<u32>,
     pub people: PeopleMeta,
     /// The most districts it can have, with its level and its people.
     pub most_districts: u8,
@@ -209,6 +239,15 @@ pub struct SettlementHoldings {
     /// `SnapshotMeta::building_templates` says before anything moves it. An outpost belongs to no
     /// settlement, and is left out.
     pub building_figures: BTreeMap<String, Vec<BuildingFigures>>,
+}
+
+/// A unit a settlement is raising.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RaisingMeta {
+    /// Its rank among the unit templates, as in the `unit_kinds` buffers.
+    pub kind: u8,
+    pub turns_left: u16,
+    pub turns_total: u16,
 }
 
 /// Who runs a settlement.
@@ -917,13 +956,32 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
         buildings: world
             .buildings()
             .iter()
-            .filter(|(_, building)| building.owner() == nation && building.is_outpost())
+            .filter(|(_, building)| building.owner() == nation && building.settlement().is_none())
             .map(|(id, _)| BuildingShare {
                 id: id.raw(),
                 changes: forecast.changes_of(Consumer::Building(id)),
             })
             .collect(),
+        hosts: world
+            .buildings()
+            .iter()
+            .filter(|(_, building)| building.owner() == nation)
+            .filter_map(|(id, building)| Some((id.raw(), building.host()?.raw())))
+            .collect(),
         cut_off: forecast.cut_off.iter().map(|id| id.raw()).collect(),
+    }
+}
+
+/// What a nation's units take, `forecast` being its own.
+fn payroll_of(world: &World, nation: NationId, forecast: &NationForecast) -> PayrollMeta {
+    let unpaid = world
+        .units()
+        .iter()
+        .filter(|(_, unit)| unit.owner() == nation && unit.unpaid());
+    PayrollMeta {
+        paid: forecast.payroll.paid.clone(),
+        unpaid: unpaid.map(|(id, _)| id.raw()).collect(),
+        short: forecast.payroll.unpaid.iter().map(|id| id.raw()).collect(),
     }
 }
 
@@ -1008,7 +1066,7 @@ fn holdings_of(
         }),
         building_figures: world
             .building_templates()
-            .filter(|(_, template)| !template.is_outpost())
+            .filter(|(_, template)| template.is_settled())
             .map(|(template, defined)| {
                 let levels = defined.levels().iter();
                 let figures = levels.map(|level| level.under(&effects)).collect();
@@ -1017,6 +1075,15 @@ fn holdings_of(
             .collect(),
         turns_left: works.map_or(0, |works| works.turns_left()),
         turns_total: works.map_or(0, |works| works.turns_total()),
+        raising: settlement.raising().map(|raising| RaisingMeta {
+            kind: unit_kinds(world)
+                .get(raising.template())
+                .copied()
+                .unwrap_or(UNKNOWN_UNIT_KIND),
+            turns_left: raising.works().turns_left(),
+            turns_total: raising.works().turns_total(),
+        }),
+        recruits: recruiting::recruits_in(world, id),
         people: people_of(world, id, forecast, changes),
         districts: world
             .districts_of(id)
@@ -1117,22 +1184,35 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     grid: None,
                     district_offers: Vec::new(),
                     outposts: None,
+                    payroll: None,
                     roads: None,
                 };
                 if id == viewer {
-                    meta.resources = forecast
+                    let limits = storage::limits_of(world, id);
+                    // one there is only so much room for says so before the nation has any of it
+                    let shown: BTreeSet<Resource> = forecast
                         .stocks
-                        .iter()
-                        .map(|(&resource, forecast)| ResourceMeta {
-                            resource,
-                            quantity: nation.resources().quantity_of(resource),
-                            income: forecast.gained,
-                            depletion: forecast.spent,
+                        .keys()
+                        .chain(limits.keys())
+                        .copied()
+                        .collect();
+                    meta.resources = shown
+                        .into_iter()
+                        .map(|resource| {
+                            let turn = forecast.stocks.get(&resource).copied().unwrap_or_default();
+                            ResourceMeta {
+                                resource,
+                                quantity: nation.resources().quantity_of(resource),
+                                income: turn.gained,
+                                depletion: turn.spent,
+                                limit: limits.get(&resource).copied(),
+                            }
                         })
                         .collect();
                     meta.grid = Some(forecast.grid.clone());
                     meta.district_offers = district_offers(world, id);
                     meta.outposts = Some(outposts_of(world, id, &forecast));
+                    meta.payroll = Some(payroll_of(world, id, &forecast));
                     meta.roads = roads_of(world, id);
                 }
                 meta
@@ -1145,16 +1225,20 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 id: id.name().to_string(),
                 r#type: template.r#type().to_string(),
                 deposit: template.deposit(),
+                beside: template.stands_beside().map(|id| id.name().to_string()),
                 levels: template.levels().to_vec(),
             })
             .collect(),
         unit_templates: world
             .unit_templates()
-            .map(|(_, template)| UnitTemplateMeta {
+            .map(|(id, template)| UnitTemplateMeta {
+                id: id.name().to_string(),
                 r#type: template.r#type().to_string(),
                 movement: template.movement(),
                 sight: template.sight(),
                 companies: template.companies(),
+                upkeep: template.upkeep().clone(),
+                recruitment: template.recruitment().cloned(),
             })
             .collect(),
     }

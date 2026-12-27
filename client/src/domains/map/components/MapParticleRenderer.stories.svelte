@@ -36,7 +36,18 @@
     return { id: tile, tile, ...buildingDrawing(`${type}_${level}`, level)!, tint: TINT, emits: true };
   };
 
-  const TYPES = ["mine", "oil_well", "oil_plant", "uranium_mine", "fission_reactor", "workshop", "recycling_plant"];
+  const TYPES = [
+    "mine",
+    "oil_well",
+    "oil_plant",
+    "uranium_mine",
+    "fission_reactor",
+    "workshop",
+    "recycling_plant",
+    "small_arms_factory",
+    "vehicle_factory",
+    "oil_silo",
+  ];
   const all = patch(LEVELS.length, TYPES.length);
   const buildings = TYPES.flatMap((type, row) =>
     LEVELS.map((level, column) => building(all, type, level, column, row)),

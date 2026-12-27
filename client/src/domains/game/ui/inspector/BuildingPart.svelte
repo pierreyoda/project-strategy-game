@@ -8,10 +8,10 @@
   import { buildingStatus, cutOffText } from "../building/buildingStatus";
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import type { Choice } from "../building/choices";
-  import DemolishButton from "../building/DemolishButton.svelte";
+  import ConfirmButton from "../building/ConfirmButton.svelte";
   import GridEffectText from "../building/GridEffectText.svelte";
   import OrderButton from "../building/OrderButton.svelte";
-  import { outpostText } from "../building/outpostText";
+  import { doesText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
   import Pips from "../building/Pips.svelte";
   import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
@@ -61,8 +61,14 @@
         : null,
   );
   const sprite = $derived(building && (buildingDrawing(building.sprite, building.level)?.sprite ?? null));
-  const status = $derived(slot.state === "built" ? buildingStatus(slot.building, figures.short === true) : null);
+  const status = $derived(slot.state === "built" ? buildingStatus(slot.building, figures) : null);
   const only = $derived(choices.length === 1 ? choices[0] : null);
+  /** What it does besides making and taking, now and at its next level. */
+  const does = $derived(doesText(figures));
+  const nextDoes = $derived(figures.upgrade ? doesText(figures.upgrade) : null);
+  const onlyDoes = $derived(only ? doesText(only) : null);
+  /** Whether what goes with an outpost next to the tile is among the choices. */
+  const goesWithOne = $derived(slot.state === "open" && choices.some(({ outpost, refusal }) => !outpost && !refusal));
 </script>
 
 {#snippet title(text: string)}
@@ -85,7 +91,17 @@
 
 <!-- asked of one building, never of the next one inspected -->
 {#snippet demolish(building: number)}
-  {#if onDemolish}{#key building}<DemolishButton {unavailable} {onDemolish} />{/key}{/if}
+  {#if onDemolish}
+    {#key building}
+      <ConfirmButton
+        label="Demolish"
+        icon="demolish"
+        warning={figures.stores ? "Nothing is paid back, and what no longer fits is lost" : "Nothing is paid back"}
+        {unavailable}
+        onConfirm={onDemolish}
+      />
+    {/key}
+  {/if}
 {/snippet}
 
 {#snippet progress(turnsLeft: number, turnsTotal: number)}
@@ -128,10 +144,8 @@
         <PeopleCount count={figures.housing} prefix="houses" />
       </span>
     </div>
-    {#if figures.outpost}
-      <div class={["max-w-72 text-xs leading-4", status.idle ? "idle" : "text-fg-muted"]}>
-        {outpostText(figures.outpost)}
-      </div>
+    {#if does}
+      <div class={["max-w-72 text-xs leading-4", status.idle ? "idle" : "text-fg-muted"]}>{does}</div>
     {/if}
     {#if status.note}
       <p class={["m-0 max-w-72 text-xs leading-4", status.note.alarming ? "text-danger" : "text-fg-subtle"]}>
@@ -156,9 +170,7 @@
           {unavailable}
           onclick={onUpgrade}
         />
-        {#if figures.upgrade.outpost}
-          <span class="text-xs leading-4 text-fg-muted">{outpostText(figures.upgrade.outpost)}</span>
-        {/if}
+        {#if nextDoes}<span class="text-xs leading-4 text-fg-muted">{nextDoes}</span>{/if}
         <GridEffectText effect={figures.upgrade.grid} when="once finished" />
       </div>
     {/if}
@@ -178,7 +190,7 @@
 {:else if slot.state === "construction"}
   {@render works(slot.building.name, "Level 1 under way", slot.turnsLeft, slot.turnsTotal)}
   {#if slot.building.cutOff}
-    <p class="m-0 max-w-64 text-xs leading-4 text-danger">{cutOffText(slot.building.outpost, true)}</p>
+    <p class="m-0 max-w-64 text-xs leading-4 text-danger">{cutOffText(slot.building, true)}</p>
   {/if}
   <div class="self-center">{@render demolish(slot.building.id)}</div>
 {:else if slot.state === "laying"}
@@ -197,7 +209,7 @@
             ? `, and houses ${formatQuantity(only.housing)} people`
             : ""}.
         {:else}
-          {#if only.outpost}{outpostText(only.outpost)}.{/if}
+          {#if onlyDoes}{onlyDoes}.{/if}
           <span class="inline-flex flex-wrap items-center gap-x-1.5">
             {only.name}:
             <span class="inline-flex gap-1.5 text-success"><Amounts amounts={only.output} sign={1} /></span>
@@ -235,7 +247,9 @@
         {:else if slot.state === "free"}
           One building fits here: pick it above.
         {:else}
-          An <ConceptTerm id="outpost" text="outpost" {chain} /> fits here: pick it above.
+          An <ConceptTerm id="outpost" text="outpost" {chain} /> fits here{goesWithOne
+            ? ", or what goes with the one next to it"
+            : ""}: pick it above.
         {/if}
       </p>
     </div>

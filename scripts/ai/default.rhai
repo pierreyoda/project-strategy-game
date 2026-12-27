@@ -33,7 +33,8 @@
 // It switches off an industry that does, and pulls down a mine that has nothing left to dig.
 //
 // It founds no settlement: what land it builds on is the land it has, and what its outposts open.
-// It builds no fort and no observation post: nothing threatens it yet.
+// It builds no fort and no observation post, nor anything beside an outpost, and raises no division: nothing
+// threatens it yet.
 
 fn plan(view, orders, rng) {
     let templates = #{};
@@ -93,9 +94,17 @@ fn adjusted(upkeep, added, removed) {
     total
 }
 
-// What every building it has pays per turn, at the level it works at, its outposts included.
+// What every building it has pays per turn, at the level it works at, its outposts included; and what its
+// divisions do.
 fn upkeep(view, templates) {
     let total = #{};
+    let divisions = #{};
+    for template in view.unit_templates {
+        divisions[template.id] = template.upkeep;
+    }
+    for unit in view.units {
+        total = adjusted(total, divisions[unit.template], #{});
+    }
     for building in view.buildings + view.outposts {
         if building.level == 0 || building.switched_off {
             continue;

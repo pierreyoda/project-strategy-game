@@ -29,6 +29,16 @@
             now: formatQuantity(level.electricity),
             next: formatQuantity(raise.next.electricity),
           },
+          // said where it changes, a foothold being the only one that raises none
+          ...((level.recruitsAbove === null) === (raise.next.recruitsAbove === null)
+            ? []
+            : [
+                {
+                  name: "Raises divisions",
+                  now: level.recruitsAbove === null ? "No" : "Yes",
+                  next: raise.next.recruitsAbove === null ? "No" : "Yes",
+                },
+              ]),
         ]
       : [],
   );

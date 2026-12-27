@@ -18,7 +18,7 @@ use asterra_core::{
         tile::HexMapTile,
     },
     simulation::{
-        buildings::{Building, BuildingLevel, BuildingTemplate},
+        buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         districts::{District, DistrictRules, DistrictSite, DistrictTerms},
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
@@ -53,6 +53,7 @@ fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> Buildi
         maintenance: [(Resource::Credits, upkeep)].into(),
         production: [made].into(),
         housing: 0,
+        stores: Default::default(),
         outpost: None,
         sprite: String::new(),
     }
@@ -1139,6 +1140,7 @@ fn camp_and_depot() -> Vec<BuildingTemplate> {
                 maintenance: [(Resource::Credits, 1)].into(),
                 production: Default::default(),
                 housing: 0,
+                stores: Default::default(),
                 outpost: Some(does),
                 sprite: String::new(),
             }],
@@ -1301,7 +1303,7 @@ fn test_it_pulls_down_a_camp_with_nothing_left_beside_it() {
         |gate, foothold| {
             let ai = gate.world().settlements().get(foothold).unwrap().owner();
             let template = SimulationID::new_abstract_id("camp");
-            let mut building = Building::order_outpost(template, ai, at(5, 6), 1);
+            let mut building = Building::order(template, ai, Seat::Alone, at(5, 6), 1);
             building.advance_works();
             camp = Some(gate.insert_building(building));
         },

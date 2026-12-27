@@ -151,6 +151,14 @@ impl<'a> Fields<'a> {
             .ok_or_else(|| format!("{}'s `{key}` must be a map, got {value}", self.what).into())
     }
 
+    /// `map`, or none when the key is left out.
+    pub fn optional_map(&self, key: &str) -> ScriptResult<Option<Map>> {
+        self.map
+            .contains_key(key)
+            .then(|| self.map(key))
+            .transpose()
+    }
+
     /// Quantities of resources that are held, to pay or to start with: any but electricity, which is
     /// a balance of each turn. None when the key is left out.
     pub fn stocks(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {

@@ -22,6 +22,7 @@ const level = (sprite: string): BuildingLevelMeta => ({
   maintenance: {},
   production: {},
   housing: 0,
+  stores: {},
   outpost: null,
 });
 
@@ -34,7 +35,13 @@ const meta: ProjectionMeta = {
   nations: [],
   settlements: [],
   buildingTemplates: [
-    { id: "mine", type: "mine", deposit: "metals", levels: [level("mine_1"), level("mine_2"), level("mine_2")] },
+    {
+      id: "mine",
+      type: "mine",
+      deposit: "metals",
+      beside: null,
+      levels: [level("mine_1"), level("mine_2"), level("mine_2")],
+    },
   ],
   unitTemplates: [],
   alerts: [],
@@ -221,7 +228,17 @@ describe("units on the map", () => {
     ...snapshot(),
     meta: {
       ...meta,
-      unitTemplates: [{ type: "infantry_division", movement: 2, sight: 2, companies: 4 }],
+      unitTemplates: [
+        {
+          id: "infantry",
+          type: "infantry_division",
+          movement: 2,
+          sight: 2,
+          companies: 4,
+          upkeep: {},
+          recruitment: null,
+        },
+      ],
     },
     units: {
       ids: new Uint32Array([0, 1]),

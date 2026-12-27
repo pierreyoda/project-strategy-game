@@ -17,8 +17,12 @@ export type Choice = {
   /** The people it houses. */
   housing?: number;
   grid?: GridEffect;
+  /** What the nation has more room for with it. */
+  stores?: ResourceAmounts;
   /** What an outpost does. */
   outpost?: OutpostLevelMeta;
+  /** Why it cannot be ordered here, `undefined` when it can. */
+  refusal?: string;
 };
 
 const ofOption = (option: SlotOption): Choice => ({
@@ -32,12 +36,14 @@ const ofOption = (option: SlotOption): Choice => ({
   upkeep: option.upkeep,
   housing: option.housing,
   grid: option.grid,
+  stores: option.stores,
   outpost: option.outpost,
+  refusal: option.refusal,
 });
 
 /**
  * Everything the tile can take, what suits it best first: the extractor of its deposit, then what a
- * settlement makes of it, and outposts last.
+ * settlement makes of it, and outposts last, after what goes with one next to it.
  */
 export const choicesOf = ({ options = [], district, outposts = [] }: SlotFigures): Choice[] => [
   ...options.filter(({ favoured }) => favoured !== undefined).map(ofOption),

@@ -141,6 +141,9 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   logistics_node: "Logistics node",
   observation_post: "Observation post",
   fort: "Fort",
+  small_arms_factory: "Small arms factory",
+  vehicle_factory: "Vehicle factory",
+  oil_silo: "Oil silo",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */
@@ -193,8 +196,10 @@ export const UNIT_TYPE_NAMES: Record<UnitType, string> = {
   motorized_division: "Motorized division",
   light_tank_division: "Light tank division",
 };
+export const unitTypeName = (type: string | null): string =>
+  type !== null && isUnitType(type) ? UNIT_TYPE_NAMES[type] : "Unknown unit";
 
-const isUnitType = (type: string): type is UnitType => (UNIT_TYPES as readonly string[]).includes(type);
+export const isUnitType = (type: string): type is UnitType => (UNIT_TYPES as readonly string[]).includes(type);
 
 const unitSprite = (type: UnitType): EntitySprite => ({
   entitySet: "units",

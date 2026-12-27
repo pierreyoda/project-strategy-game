@@ -13,7 +13,7 @@ use asterra_core::{
         tile::HexMapTile,
     },
     simulation::{
-        buildings::{Building, BuildingLevel, BuildingTemplate},
+        buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         ids::{BuildingId, NationId, SettlementId, SimulationID},
         nations::Nation,
         people::rules::PeopleRules,
@@ -50,6 +50,7 @@ fn on_the_grid(id: &str, levels: &[(u16, u16)]) -> BuildingTemplate {
                 maintenance: figures(drawn),
                 production: figures(made),
                 housing: 0,
+                stores: Default::default(),
                 outpost: None,
                 sprite: String::new(),
             })
@@ -543,4 +544,31 @@ fn test_alerts_scripts_are_told_apart_by_their_names() {
         panic!("an alerts script must declare its hook");
     };
     assert_eq!(hook, "alerts(view, alerts)");
+}
+
+#[test]
+fn test_what_stands_beside_an_outpost_is_told_like_any_other_building() {
+    let mut lines = 0;
+    for (made, drawn) in [(0, 0), (0, 3)] {
+        let mut world = world(DRAWN, |gate, nation| {
+            settle(gate, nation, 3, 10);
+            let id = SimulationID::new_abstract_id;
+            let mut depot = Building::order(id("depot"), nation, Seat::Alone, at(8, 5), 1);
+            depot.advance_works();
+            let depot = gate.insert_building(depot);
+            let shed = Building::order(id("shed"), nation, Seat::Beside(depot), at(9, 5), 2);
+            gate.insert_building(shed);
+        });
+        let depot = SimulationID::new_abstract_id("depot");
+        world
+            .0
+            .register_building_template(on_the_grid("depot", &[(0, 0)]));
+        world
+            .0
+            .register_building_template(on_the_grid("shed", &[(made, drawn)]).beside(depot));
+        // `alerts` fails on an error of the script's
+        let raised = alerts(&world);
+        lines += raised.iter().map(|alert| alert.rows.len()).sum::<usize>();
+    }
+    assert_eq!(lines, 1, "the electricity the second will draw");
 }

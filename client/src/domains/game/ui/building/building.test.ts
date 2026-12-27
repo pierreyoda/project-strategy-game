@@ -4,13 +4,16 @@ import { BuildingState } from "../../session/protocol";
 import { buildingStatus } from "./buildingStatus";
 import { unitSupplyText } from "../unitSupplyText";
 import { choiceKey, choicesOf } from "./choices";
-import { outpostText } from "./outpostText";
+import { doesText, outpostText, storesText } from "./outpostText";
 
 const { Upgrading, Halted, SwitchedOff } = BuildingState;
 
 describe("how a building fares", () => {
   const status = (state: number, short = false) => {
-    const { badge, note, off, upgrading, idle } = buildingStatus({ state, outpost: false, cutOff: false }, short);
+    const { badge, note, off, upgrading, idle } = buildingStatus(
+      { state, outpost: false, beside: null, cutOff: false },
+      { short },
+    );
     return { badge: badge?.text, alarming: note?.alarming, off, upgrading, idle };
   };
 
@@ -34,17 +37,44 @@ describe("how a building fares", () => {
 });
 
 describe("a building cut off", () => {
-  const cut = (state: number, outpost: boolean) => buildingStatus({ state, outpost, cutOff: true }, false);
+  const cut = (state: number, outpost: boolean, beside: string | null = null) =>
+    buildingStatus({ state, outpost, beside, cutOff: true }, {});
 
   it("does and draws nothing, and says what it waits for", () => {
     expect(cut(0, true)).toMatchObject({ badge: { text: "Cut off" }, idle: true, drawing: false });
     expect(cut(0, true).note?.text).toContain("until supply reaches it again");
     expect(cut(0, false).note?.text, "a mine on land an outpost opened").toContain("The outpost that opened this land");
+    expect(cut(0, false, "Logistics node").note?.text, "a silo beside one").toContain(
+      "The logistics node it goes with stopped",
+    );
     expect(cut(Upgrading, true).note?.text).toContain("Its works wait.");
   });
 
   it("is off first when its owner switched it off", () => {
     expect(cut(SwitchedOff, true)).toMatchObject({ badge: { text: "Off" }, off: true });
+  });
+});
+
+describe("a building that stores something", () => {
+  const note = (state: number, cutOff = false) =>
+    buildingStatus({ state, outpost: false, beside: "Logistics node", cutOff }, { stores: { oil: 150 } }).note?.text;
+
+  it("says that it keeps it whatever stops it", () => {
+    const kept = "What it holds is kept, and nothing more comes in.";
+    expect(note(SwitchedOff)).toContain(kept);
+    expect(note(Halted)).toContain(kept);
+    expect(note(0, true)).toContain(kept);
+    expect(note(0)).toBeUndefined();
+  });
+
+  it("tells how much, as an outpost tells what it does", () => {
+    expect(storesText({ oil: 1500 })).toBe("Room for 1,500 more oil");
+    expect(storesText({ oil: 150, metals: 50 })).toBe("Room for 50 more metals and 150 more oil");
+    expect(doesText({ stores: { oil: 150 } })).toBe("Room for 150 more oil");
+    expect(doesText({ outpost: { supply: 5, sight: 2, opensLand: false, stopsRivals: false } })).toBe(
+      "Carries supply 5 points further",
+    );
+    expect(doesText({})).toBeNull();
   });
 });
 
@@ -61,7 +91,10 @@ describe("what an outpost does", () => {
 });
 
 describe("a unit's supply", () => {
-  const read = (turns: number, supplied: boolean) => unitSupplyText({ turns, supplied });
+  const read = (turns: number, supplied: boolean, pay = { unpaid: false, short: false }) => {
+    const { label, alarming, cost } = unitSupplyText({ turns, supplied }, pay);
+    return { label, alarming, cost: cost?.text ?? null };
+  };
 
   it("says nothing of a unit in supply", () => {
     expect(read(0, true)).toStrictEqual({ label: "In supply", alarming: false, cost: null });
@@ -79,6 +112,20 @@ describe("a unit's supply", () => {
     expect(read(1, true)).toMatchObject({ label: "Back in supply", alarming: false });
     expect(read(1, true).cost).not.toContain("moves");
     expect(read(2, true).cost).toContain("moves as far as it can");
+  });
+
+  it("is as good as gone for one that goes unpaid, wherever it stands", () => {
+    const short = { unpaid: true, short: true };
+    expect(read(0, true, { unpaid: false, short: true })).toMatchObject({ label: "In supply", alarming: false });
+    expect(read(0, true, { unpaid: false, short: true }).cost).toContain("Nothing is left to pay it with.");
+    expect(read(1, true, short).cost).toBe(
+      "Unpaid, it gets by as if out of supply: it recovers no suppressed company. One more turn, and it moves half as far.",
+    );
+    expect(read(3, true, short).cost).toContain("and moves half as far.");
+    expect(unitSupplyText({ turns: 1, supplied: true }, short).cost?.alarming).toBe(true);
+    // its tile is not the trouble, and never was
+    expect(read(2, true, { unpaid: true, short: false })).toMatchObject({ label: "In supply", alarming: false });
+    expect(read(2, false, short).label).toBe("Out for 2 turns");
   });
 });
 
@@ -99,6 +146,12 @@ describe("what a tile is offered", () => {
       outposts: [option("fort"), option("node")],
     });
     expect(choices.map(choiceKey)).toStrictEqual(["district", "fort", "node"]);
+  });
+
+  it("keeps the reason of what cannot be ordered there after all", () => {
+    const refusal = "the outpost next to the tile is still being built";
+    const choices = choicesOf({ outposts: [{ ...option("oil_silo"), refusal }, option("fort")] });
+    expect(choices.map((choice) => choice.refusal)).toStrictEqual([refusal, undefined]);
   });
 
   it("is nothing without either", () => {

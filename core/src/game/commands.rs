@@ -15,12 +15,13 @@ use crate::{
     },
     hex_map::coordinates::CubeCoords,
     simulation::{
-        buildings::Building,
+        buildings::{Building, BuildingTemplate, Seat},
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         movement::{self, Obstacles, StepRefusal},
         outposts,
+        recruiting::{self, RaiseRefusal},
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -28,6 +29,7 @@ use crate::{
             works::RoadWorks,
         },
         settlements::Settlement,
+        storage,
     },
 };
 
@@ -42,7 +44,9 @@ pub enum GameCommand {
     /// Order a building on a tile of the issuer's own land: level 1's cost is paid at once, and its
     /// turns pass before the building works. One that extracts nothing stands on a laid-out
     /// district and belongs to its settlement; an extractor stands on its deposit, and belongs to
-    /// the district's settlement if there is one, to the nearest settlement if not.
+    /// the district's settlement if there is one, to the nearest settlement if not. One that goes with an
+    /// outpost stands next to it instead, on ground another outpost could stand on: see
+    /// `outposts::host_for`.
     ConstructBuilding {
         template: SimulationID,
         tile: CubeCoords,
@@ -70,12 +74,21 @@ pub enum GameCommand {
     LayRoad { path: Vec<CubeCoords> },
     /// Pull down a building of the issuer's, standing or still going up: at once and for free, with
     /// nothing of what it cost coming back. The district under it stays, to build on again. An outpost
-    /// lets go of the land it held, and cannot go while a building stands on land it alone opens.
+    /// lets go of the land it held, and cannot go while a building works with it or stands on land it alone
+    /// opens.
     DemolishBuilding { building: BuildingId },
     /// Raise one of the issuer's settlements to its next level, once it has the people for it: the
     /// scenario's cost is paid at once, then its turns pass, the settlement staying as it is
     /// meanwhile.
     UpgradeSettlement { settlement: SettlementId },
+    /// Raise a unit of `template` in one of the issuer's settlements, out of its people: they leave and its
+    /// price is paid at once, then its turns pass. One at a time to a settlement.
+    RaiseUnit {
+        settlement: SettlementId,
+        template: SimulationID,
+    },
+    /// Disband one of the issuer's units, at once and for nothing back.
+    DisbandUnit { unit: UnitId },
     /// Switch buildings of the issuer's on or off, at once and for free: one switched off neither
     /// costs, makes nor draws anything until it is switched on again, while its works go on. All of
     /// them or, if one cannot be, none.
@@ -116,7 +129,7 @@ pub enum CommandRejection {
     AtMaxLevel,
     /// Works are already under way on the building or the settlement: one level at a time.
     WorksUnderWay,
-    /// The settlement's next level takes more people than it has.
+    /// The settlement's next level, or the unit it was asked to raise, takes more people than it has.
     TooFewPeople {
         missing: u32,
     },
@@ -126,8 +139,10 @@ pub enum CommandRejection {
     DistrictRefused(String),
     /// The scenario's rules give the nation no more outposts.
     OutpostRefused(String),
-    /// A building stands on the land the outpost opened, and has to go first.
-    LandBuiltOn,
+    /// The settlement cannot raise the unit, whatever its price.
+    UnitRefused(&'static str),
+    /// A building works with the outpost, or stands on the land it opened, and has to go first.
+    DependedOn,
     /// Rejected by a rule that has not been written yet.
     NotImplemented(&'static str),
 }
@@ -155,7 +170,8 @@ impl std::fmt::Display for CommandRejection {
             Self::NoDistrict => write!(f, "it needs a district laid out on the tile"),
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::OutpostRefused(reason) => write!(f, "no outpost: {reason}"),
-            Self::LandBuiltOn => write!(f, "a building stands on the land it opened"),
+            Self::UnitRefused(reason) => write!(f, "no division: {reason}"),
+            Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
     }
@@ -198,6 +214,11 @@ pub fn apply(
         GameCommand::UpgradeSettlement { settlement } => {
             upgrade_settlement(*settlement, issuer, world, events)
         }
+        GameCommand::RaiseUnit {
+            settlement,
+            template,
+        } => raise_unit(*settlement, template, issuer, world, events),
+        GameCommand::DisbandUnit { unit } => disband_unit(*unit, issuer, world, events),
         GameCommand::SwitchBuildings { buildings, on } => {
             switch_buildings(buildings, *on, issuer, world)
         }
@@ -368,7 +389,7 @@ fn construct_building(
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
-    let (position, settlement, cost, turns) = {
+    let ordered = {
         let state = world.world();
         let definition = state
             .building_template(template)
@@ -377,6 +398,10 @@ fn construct_building(
             return Err(CommandRejection::IllegalPlacement {
                 reason: "an outpost belongs to no settlement",
             });
+        }
+        if let Some(beside) = definition.stands_beside() {
+            let ordered = construct_beside(definition, beside, tile, issuer, state)?;
+            return Ok(place(template, ordered, issuer, world, events));
         }
         let off_map = CommandRejection::IllegalPlacement {
             reason: "the tile is off the map",
@@ -444,24 +469,73 @@ fn construct_building(
             .building_figures(definition, 1, Some(settlement))
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
         affordable(state, issuer, &level.cost)?;
-        (position, settlement, level.cost, level.turns)
+        Ordered {
+            position,
+            seat: Seat::Settlement(settlement),
+            cost: level.cost,
+            turns: level.turns,
+        }
     };
+    place(template, ordered, issuer, world, events);
+    Ok(())
+}
 
-    pay(world, issuer, &cost);
+/// A building there is nothing against, still to be paid for.
+struct Ordered {
+    position: CubeCoords,
+    seat: Seat,
+    cost: ConstructionCosts,
+    turns: u16,
+}
+
+/// Pay for a building and start its construction.
+fn place(
+    template: &SimulationID,
+    ordered: Ordered,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) {
+    pay(world, issuer, &ordered.cost);
     let building = world.insert_building(Building::order(
         template.clone(),
         issuer,
-        settlement,
-        position,
-        turns,
+        ordered.seat,
+        ordered.position,
+        ordered.turns,
     ));
-
+    let settlement = match ordered.seat {
+        Seat::Settlement(settlement) => Some(settlement),
+        Seat::Alone | Seat::Beside(_) => {
+            outposts::settle_in(world, building);
+            None
+        }
+    };
     events.push(GameEvent::ConstructionStarted {
         nation: issuer,
         building,
-        settlement: Some(settlement),
+        settlement,
     });
-    Ok(())
+}
+
+/// A building of `definition` next to one of the issuer's outposts `beside`.
+fn construct_beside(
+    definition: &BuildingTemplate,
+    beside: &SimulationID,
+    tile: CubeCoords,
+    issuer: NationId,
+    state: &World,
+) -> Result<Ordered, CommandRejection> {
+    let host = outposts::host_for(state, issuer, definition, beside, tile)
+        .map_err(|reason| CommandRejection::IllegalPlacement { reason })?;
+    let level = definition.first_level();
+    affordable(state, issuer, &level.cost)?;
+    Ok(Ordered {
+        position: state.shape().wrap(tile).unwrap_or(tile),
+        seat: Seat::Beside(host),
+        cost: level.cost.clone(),
+        turns: level.turns,
+    })
 }
 
 fn build_outpost(
@@ -471,7 +545,7 @@ fn build_outpost(
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
-    let (position, cost, turns) = {
+    let ordered = {
         let state = world.world();
         let definition = state
             .building_template(template)
@@ -500,23 +574,14 @@ fn build_outpost(
             *price = price.saturating_add(amount);
         }
         affordable(state, issuer, &cost)?;
-        (position, cost, level.turns)
+        Ordered {
+            position,
+            seat: Seat::Alone,
+            cost,
+            turns: level.turns,
+        }
     };
-
-    pay(world, issuer, &cost);
-    let building = world.insert_building(Building::order_outpost(
-        template.clone(),
-        issuer,
-        position,
-        turns,
-    ));
-    outposts::settle_in(world, building);
-
-    events.push(GameEvent::ConstructionStarted {
-        nation: issuer,
-        building,
-        settlement: None,
-    });
+    place(template, ordered, issuer, world, events);
     Ok(())
 }
 
@@ -584,13 +649,22 @@ fn demolish_building(
         return Err(CommandRejection::NotYours(entity));
     }
     if target.is_outpost() && outposts::is_depended_on(state, building, target) {
-        return Err(CommandRejection::LandBuiltOn);
+        return Err(CommandRejection::DependedOn);
     }
-    world.remove_building(building);
+    let lost = world
+        .remove_building(building)
+        .map(|gone| storage::spill(world, &gone));
     events.push(GameEvent::BuildingDemolished {
         nation: issuer,
         building,
     });
+    for (resource, amount) in lost.unwrap_or_default() {
+        let what = resource.name();
+        events.push(GameEvent::Log {
+            nation: Some(issuer),
+            message: format!("{amount} {what} had nowhere left to go, and is lost."),
+        });
+    }
     Ok(())
 }
 
@@ -726,6 +800,81 @@ fn upgrade_settlement(
         nation: issuer,
         settlement,
         stage,
+    });
+    Ok(())
+}
+
+fn raise_unit(
+    settlement: SettlementId,
+    template: &SimulationID,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let (terms, people) = {
+        let state = world.world();
+        let entity = EntityRef::Settlement(settlement);
+        let seat = state
+            .settlements()
+            .get(settlement)
+            .ok_or(CommandRejection::UnknownEntity(entity))?;
+        if seat.owner() != issuer {
+            return Err(CommandRejection::NotYours(entity));
+        }
+        let definition = state
+            .unit_template(template)
+            .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        let terms = recruiting::terms_of(state, settlement, definition)?.clone();
+        affordable(state, issuer, &terms.cost)?;
+        (terms, state.population_of(seat))
+    };
+
+    pay(world, issuer, &terms.cost);
+    world.set_population(settlement, people.saturating_sub(terms.people));
+    if let Some(seat) = world.settlement_mut(settlement) {
+        seat.start_raising(template.clone(), terms.turns);
+    }
+    events.push(GameEvent::RaisingStarted {
+        nation: issuer,
+        settlement,
+    });
+    Ok(())
+}
+
+impl From<RaiseRefusal> for CommandRejection {
+    fn from(refusal: RaiseRefusal) -> Self {
+        match refusal {
+            RaiseRefusal::NeverRaised => Self::UnitRefused("nobody raises any of these"),
+            RaiseRefusal::LevelTooLow => {
+                Self::UnitRefused("the settlement is too small to raise any")
+            }
+            RaiseRefusal::RaisingAlready => {
+                Self::UnitRefused("the settlement is raising one already")
+            }
+            RaiseRefusal::TooFewPeople { missing } => Self::TooFewPeople { missing },
+        }
+    }
+}
+
+fn disband_unit(
+    unit: UnitId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let entity = EntityRef::Unit(unit);
+    let disbanded = world
+        .world()
+        .units()
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if disbanded.owner() != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    world.remove_unit(unit);
+    events.push(GameEvent::UnitDisbanded {
+        nation: issuer,
+        unit,
     });
     Ok(())
 }

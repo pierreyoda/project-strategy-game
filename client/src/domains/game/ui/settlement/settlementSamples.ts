@@ -3,6 +3,7 @@ import { TerrainKind } from "../../../map/terrain";
 import { BuildingState, type MayorMeta } from "../../session/protocol";
 import { ringTilesOf } from "../../state/rings";
 import type { RingTile, SettlementView } from "../../state/settlement";
+import { ABLE } from "./divisionSamples";
 import { GROWING } from "./peopleSamples";
 import { type SlotFigures, type TileDetails, type TileView, slotOf } from "../../state/tileDetails";
 import { DISTRICT_OPTIONS, DISTRICT_TERMS, FIGURES, HILLS, PLOT, YOU, building } from "../tile/tileSamples";
@@ -182,6 +183,7 @@ export const LANDFALL: SettlementView = {
     total: { credits: 4, water: -2, food: -4, electricity: -1, metals: 8 },
   },
   mayor: MAYOR,
+  divisions: ABLE,
 };
 
 const built = (id: number, type: string, name: string, level: number): TileDetails => ({

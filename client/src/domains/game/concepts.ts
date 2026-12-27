@@ -78,6 +78,7 @@ export type GameConceptId =
   | "supply"
   | "road"
   | "outpost"
+  | "division"
   | "upkeep"
   | "research"
   | "settlement"
@@ -102,7 +103,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "People",
     icon: "population",
     summary: conceptText(
-      "Who lives in a [[settlement]]. They pay taxes in [[credits]], eat [[food]] and drink [[water]]. More come each turn while some of both is left over, with free [[housing]] and [[electricity]]; unfed, they leave.",
+      "Who lives in a [[settlement]]. They pay taxes in [[credits]], eat [[food]] and drink [[water]]. More come each turn while some of both is left over, with free [[housing]] and [[electricity]]; unfed, they leave. [[division|Divisions]] are raised out of them.",
     ),
   },
   housing: {
@@ -155,7 +156,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
   metals: resource("metals", "Mined from [[deposit|deposits]]; what buildings and units are made of."),
   oil: resource(
     "oil",
-    "Pumped from [[deposit|deposits]]; fuels vehicles and the plants that burn it for [[electricity]].",
+    "Pumped from [[deposit|deposits]]; fuels vehicles and the plants that burn it for [[electricity]]. There is room for only so much of it: full, wells pump no more than is used. A silo beside a logistics node, an [[outpost]], makes room for more.",
   ),
   uranium: resource(
     "uranium",
@@ -194,7 +195,16 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Building",
     icon: "outpost",
     summary: conceptText(
-      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Each one a [[nation]] has makes the next dearer.",
+      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Some buildings go with one, on a tile next to it. Each outpost a [[nation]] has makes the next dearer.",
+    ),
+  },
+  division: {
+    id: "division",
+    title: "Division",
+    kind: "World",
+    icon: "division",
+    summary: conceptText(
+      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
     ),
   },
   upkeep: {
@@ -202,7 +212,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Upkeep",
     kind: "Mechanic",
     summary: conceptText(
-      "What a building or unit costs every turn to maintain in optimal condition, taken before anything else.",
+      "What a building or a [[division]] costs every turn. The [[population]] comes first, then the buildings, and divisions last. Unpaid, a building stops, and a division gets by as if out of [[supply]].",
     ),
   },
   research: {

@@ -77,6 +77,33 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             "light_tank_division 3 2 3 UpTo(1)"
         ]
     );
+    // what each takes every turn, and what raising one asks
+    let bill = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
+    let paid: Vec<_> = scenario
+        .unit_templates()
+        .map(|template| {
+            let raised = template.recruitment().expect("settlements raise it");
+            (
+                bill(template.upkeep()),
+                bill(&raised.cost),
+                raised.people,
+                raised.turns,
+            )
+        })
+        .collect();
+    let costs = |credits, metals| vec![(Resource::Credits, credits), (Resource::Metals, metals)];
+    let credits = |amount| vec![(Resource::Credits, amount)];
+    assert_eq!(
+        paid,
+        [
+            (credits(1), costs(150, 60), 1_000, 5),
+            (credits(2), costs(250, 150), 800, 6),
+            (credits(3), costs(350, 250), 600, 7),
+        ]
+    );
+    let recruits =
+        SettlementStage::LEVELS.map(|stage| scenario.settlement_levels().of(stage).recruits_above);
+    assert_eq!(recruits, [None, Some(1_000), Some(1_000), Some(1_000)]);
     let buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
     let [
         mine,
@@ -91,9 +118,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         farm,
         habitat,
         outposts @ ..,
+        oil_silo,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings and the outposts, got {buildings:?}");
+        panic!("eleven buildings, the outposts and the silo, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -277,6 +305,49 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                     },
                     0
                 )]
+            ),
+        ]
+    );
+
+    // there is only so much room for oil, and a silo next to a logistics node makes some more
+    assert_eq!(scenario.storage(), [(Resource::Oil, 100)].into());
+    assert_eq!(
+        (oil_silo.r#type(), oil_silo.stands_beside()),
+        (
+            "oil_silo",
+            Some(&SimulationID::new_abstract_id("logistics_node"))
+        )
+    );
+    let figures = oil_silo.levels().iter().map(|level| {
+        let paid = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
+        (
+            paid(&level.cost),
+            level.turns,
+            paid(&level.maintenance),
+            paid(&level.stores),
+        )
+    });
+    let (credits, metals, oil) = (Resource::Credits, Resource::Metals, Resource::Oil);
+    assert_eq!(
+        figures.collect::<Vec<_>>(),
+        [
+            (
+                vec![(credits, 200), (metals, 100)],
+                3,
+                vec![(credits, 2)],
+                vec![(oil, 150)]
+            ),
+            (
+                vec![(credits, 300), (metals, 150)],
+                3,
+                vec![(credits, 3)],
+                vec![(oil, 300)]
+            ),
+            (
+                vec![(credits, 450), (metals, 250)],
+                4,
+                vec![(credits, 4)],
+                vec![(oil, 500)]
             ),
         ]
     );
@@ -699,6 +770,24 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "a unit template has no `speed`",
         ),
         (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, upkeep: #{ electricity: 1 }
+            })"#,
+            "a unit template's `upkeep` holds electricity, which is never stored",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, raised: #{ people: 10 }
+            })"#,
+            "raising `scout` needs `turns`",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, raised: #{ turns: 0 }
+            })"#,
+            "raising `scout` takes no turns; it takes at least one",
+        ),
+        (
             r#"scenario.define_unit_template(#{ movement: 2, sight: 1, companies: 3 })"#,
             "a unit template needs `id`",
         ),
@@ -739,7 +828,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             r#"scenario.define_building_template(#{ id: "farm", production: #{ food: 2 } })"#,
-            "a building template has no `production`; it takes id, type, deposit, levels",
+            "a building template has no `production`; it takes id, type, deposit, beside, levels",
         ),
         (
             r#"scenario.define_building_template(#{ id: "farm" })"#,
@@ -852,6 +941,44 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "building template `fort` is defined twice",
         ),
         (
+            "scenario.define_storage(#{ credits: 100 })",
+            "the storage limits credits, which take no room",
+        ),
+        (
+            "scenario.define_storage(#{ electricity: 100 })",
+            "the storage has no `electricity`",
+        ),
+        (
+            "scenario.define_storage(#{}); scenario.define_storage(#{})",
+            "the storage is defined twice",
+        ),
+        (
+            r#"scenario.define_storage(#{ metals: 100 });
+               scenario.define_building_template(#{
+                   id: "tank", levels: [#{ turns: 1, stores: #{ oil: 50 } }]
+               })"#,
+            "building template `tank` stores oil, which the scenario sets no limit to",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "silo", beside: "node", deposit: "oil",
+                levels: [#{ turns: 1, production: #{ oil: 1 } }]
+            })"#,
+            "building template `silo` stands on a `deposit` or `beside` an outpost, not both",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "silo", beside: "node", levels: [#{ turns: 1, housing: 10 }]
+            })"#,
+            "level 1 of `silo` has no `housing`; it takes cost, turns, maintenance, production, stores, \
+             sprite",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "silo", beside: "farm", levels: [#{ turns: 1 }] });
+               scenario.define_building_template(#{ id: "farm", levels: [#{ turns: 1 }] })"#,
+            "building template `silo` stands beside `farm`, which is no outpost the scenario defines",
+        ),
+        (
             "scenario.define_settlement_levels(#{
                 foothold: #{}, colony: #{ people: 1, turns: 1 }, town: #{ people: 2, turns: 1 }
             })",
@@ -892,7 +1019,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_settlement_levels(#{ foothold: #{}, colony: #{ people: 10, turns: 0 } })",
-            "settlement level `colony` takes no turns; reaching a level takes at least one",
+            "settlement level `colony` takes no turns; it takes at least one",
         ),
         (
             "scenario.define_settlement_levels(#{
