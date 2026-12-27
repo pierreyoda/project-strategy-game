@@ -2,8 +2,9 @@
 //!
 //! It spreads the way a unit moves, by the entry cost of the ground, so hills and forests shorten it
 //! and water stops it, while a road carries it further. A logistics node it reaches carries it on, with a range of its own. Worked out
-//! once a turn, in its logistics phase, and good until the next: what a player reads during a turn is
-//! what the turn is played on.
+//! for all in the turn's logistics phase, and for a rival played by an AI again as its own turn begins,
+//! the others having moved since. It is good until the next time: what a nation reads during its turn is
+//! what that turn is played on.
 
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
 
@@ -246,17 +247,22 @@ fn in_halves(range: u8) -> u16 {
 /// Work out what every nation supplies, until the next time, and tell each of its outposts cut off or
 /// back in supply. Only the tiles whose supply changed are marked.
 pub fn resupply(world: &mut WorldMut<'_>, events: &mut EventBuffer) {
+    let nations: Vec<NationId> = world.world().nations().ids().collect();
+    resupply_nations(world, &nations, events);
+}
+
+/// `resupply`, for some nations only: one about to play, whose rivals moved since.
+pub fn resupply_nations(world: &mut WorldMut<'_>, nations: &[NationId], events: &mut EventBuffer) {
     let state = world.world();
     // all of them before any is replaced: none depends on the order the nations come in
-    let areas: Vec<(NationId, TileBitSet)> = state
-        .nations()
-        .ids()
-        .map(|nation| (nation, supply_area(state, nation)))
+    let areas: Vec<(NationId, TileBitSet)> = nations
+        .iter()
+        .map(|&nation| (nation, supply_area(state, nation)))
         .collect();
     let supplied: Vec<(BuildingId, NationId, bool)> = state
         .buildings()
         .iter()
-        .filter(|(_, building)| building.is_outpost())
+        .filter(|(_, building)| building.is_outpost() && nations.contains(&building.owner()))
         .map(|(id, building)| {
             let supplied = state.supplies(building.owner(), building.position());
             (id, building.owner(), supplied)
@@ -291,13 +297,14 @@ pub fn resupply(world: &mut WorldMut<'_>, events: &mut EventBuffer) {
     }
 }
 
-/// Count the turns every unit has gone without supply, by where it ends this one. One that went unpaid gets
-/// none, wherever it is.
-pub fn count_turns_unsupplied(world: &mut WorldMut<'_>) {
+/// Count the turns each of a nation's units has gone without supply, by where it begins this one. One that
+/// went unpaid gets none, wherever it is.
+pub fn count_turns_unsupplied(world: &mut WorldMut<'_>, nation: NationId) {
     let counts: Vec<(UnitId, u8)> = world
         .world()
         .units()
         .iter()
+        .filter(|(_, unit)| unit.owner() == nation)
         .filter_map(|(id, unit)| {
             let supplied = world.world().supplies(unit.owner(), unit.position());
             let count = if supplied && !unit.unpaid() {

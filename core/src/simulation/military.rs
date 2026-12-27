@@ -9,6 +9,7 @@ use crate::{
 use super::{
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::{HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
+    logistics, movement,
     properties::SimulationPropertyStorage,
     strength::{Damage, MAX_UNIT_COMPANIES, Recovery, Strength, StrengthOutcome},
 };
@@ -41,7 +42,7 @@ pub struct UnitTemplate {
     sight: u8,
     /// Companies a unit of this template is recruited with, from 1 to `MAX_UNIT_COMPANIES`.
     companies: u8,
-    /// How its suppressed companies recover at the end of every turn.
+    /// How its suppressed companies recover at the start of every turn of its nation's.
     recovery: Recovery,
     attributes: SimulationPropertyStorage,
 }
@@ -157,9 +158,9 @@ pub struct Unit {
     owner: NationId,
     position: CubeCoords,
     strength: Strength,
-    /// Movement left this turn, in half points, refilled by `TurnPhase::Finalize`.
+    /// Movement left this turn, in half points, refilled as its nation's turn begins: see `begin_turn`.
     movement_left: u8,
-    /// Turns in a row it has ended out of its nation's supply, or unpaid: see `logistics`.
+    /// Turns in a row it has begun out of its nation's supply, or unpaid: see `logistics`.
     turns_unsupplied: u8,
     /// Whether its upkeep could not be paid the last time the economy ran.
     unpaid: bool,
@@ -216,7 +217,7 @@ impl Unit {
         self.movement_left = half_points;
     }
 
-    /// Turns in a row it has ended out of supply or unpaid, as of the last one: 0 for a unit that wants for
+    /// Turns in a row it has begun out of supply or unpaid, as of the last one: 0 for a unit that wants for
     /// nothing.
     pub fn turns_unsupplied(&self) -> u8 {
         self.turns_unsupplied
@@ -258,23 +259,50 @@ pub fn damage_unit(
     Some(outcome)
 }
 
-/// Bring back the suppressed companies of every unit in supply, as its template says: at the end of a
-/// turn.
-pub fn recover_suppression(world: &mut WorldMut<'_>) {
-    let recoveries = suppressed_units(world.world());
-    for (id, recovery) in recoveries {
+/// Open a nation's turn for its units: count the turns each has gone without supply, give it its movement,
+/// and bring back its suppressed companies.
+///
+/// Each nation's own, right before it plays, and not one time for all: what a rival did to a unit since its
+/// last turn is made good, or not, before it is asked for anything, whichever of the two plays first. The
+/// supply of the nation is taken to have been worked out by then.
+pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId) {
+    logistics::count_turns_unsupplied(world, nation);
+    refill_movement(world, nation);
+    recover_suppression(world, nation);
+}
+
+/// Give a nation's units their movement back: less to one out of supply for a while.
+pub fn refill_movement(world: &mut WorldMut<'_>, nation: NationId) {
+    let state = world.world();
+    let refills: Vec<(UnitId, u8)> = units_of(state, nation)
+        .map(|(id, unit)| {
+            let movement = state
+                .unit_template(unit.template())
+                .map_or(1, UnitTemplate::movement);
+            let points = logistics::movement_supplied(movement, unit.turns_unsupplied());
+            (id, points.saturating_mul(movement::POINT))
+        })
+        .collect();
+    for (id, movement) in refills {
+        if let Some(unit) = world.unit_mut(id) {
+            unit.refill_movement(movement);
+        }
+    }
+}
+
+/// Bring back the suppressed companies of a nation's units in supply, as their templates say.
+fn recover_suppression(world: &mut WorldMut<'_>, nation: NationId) {
+    for (id, recovery) in recovering_units(world.world(), nation) {
         if let Some(unit) = world.unit_mut(id) {
             unit.strength_mut().recover(recovery);
         }
     }
 }
 
-/// The units in supply with suppressed companies, and how each recovers. A unit whose template is
-/// unknown recovers them all.
-fn suppressed_units(world: &World) -> Vec<(UnitId, Recovery)> {
-    world
-        .units()
-        .iter()
+/// The units of a nation in supply with suppressed companies, and how each recovers. A unit whose template
+/// is unknown recovers them all.
+fn recovering_units(world: &World, nation: NationId) -> Vec<(UnitId, Recovery)> {
+    units_of(world, nation)
         .filter(|(_, unit)| unit.strength().suppressed() > 0 && unit.turns_unsupplied() == 0)
         .map(|(id, unit)| {
             let recovery = world
@@ -283,6 +311,13 @@ fn suppressed_units(world: &World) -> Vec<(UnitId, Recovery)> {
             (id, recovery)
         })
         .collect()
+}
+
+fn units_of(world: &World, nation: NationId) -> impl Iterator<Item = (UnitId, &Unit)> {
+    world
+        .units()
+        .iter()
+        .filter(move |(_, unit)| unit.owner() == nation)
 }
 
 /// A HeadQuarters military unit.

@@ -357,13 +357,14 @@ fn test_a_script_reads_the_strength_of_every_unit_in_sight() {
         let mut hit = |unit, lost, suppressed| {
             military::damage_unit(&mut gate, unit, Damage { lost, suppressed }, &mut events);
         };
-        hit(scouts[0], 0, 1);
+        hit(scouts[0], 1, 1);
         hit(watched, 1, 2);
     });
 
-    // the script plans before the end of the turn: nothing has recovered yet
+    // its own turn begins before it plans: what it had suppressed is back, what it lost is not. The player's
+    // recovers once it is the player's turn
     let events = end_turn(&mut session);
-    assert_eq!(logged_by(ai, &events), ["4 3 1 0", "1: 4 1 2 1"]);
+    assert_eq!(logged_by(ai, &events), ["4 3 0 1", "1: 4 1 2 1"]);
 }
 
 #[test]

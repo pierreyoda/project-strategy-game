@@ -21,8 +21,8 @@ use crate::{
     simulation::{
         economy,
         effects::Stat,
-        ids::{BuildingId, EntityIndex, NationId, UnitId},
-        logistics, market, military, movement, outposts,
+        ids::{BuildingId, EntityIndex, NationId},
+        logistics, market, military, outposts,
         people::rules::Outlook,
         recruiting,
         resources::ResourceDataStore,
@@ -107,7 +107,10 @@ impl GameSession {
         let mut world = WorldMut::new(&mut session.world, session.journal.pending_mut());
         roads::pave_streets(&mut world);
         logistics::resupply(&mut world, &mut EventBuffer::new());
-        session.refill_movement();
+        let nations: Vec<NationId> = world.world().nations().ids().collect();
+        for nation in nations {
+            military::refill_movement(&mut world, nation);
+        }
         session.recompute_all_fog();
         session.journal.commit();
         session.events.push(GameEvent::TurnStarted {
@@ -241,6 +244,11 @@ impl GameSession {
                 // the player's orders applied as they were given: there is nothing left to commit
                 TurnPhase::PlayerCommit => state.finish_phase(),
                 TurnPhase::AiPlanning { nation } => {
+                    // once, however many steps its plan takes
+                    if state.cursor() == 0 {
+                        self.begin_turn_of(nation);
+                        state.advance_cursor(1);
+                    }
                     if self.step_ai(nation, budget) {
                         state.finish_phase();
                     }
@@ -253,7 +261,6 @@ impl GameSession {
                 TurnPhase::Logistics => {
                     let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
                     logistics::resupply(&mut world, &mut self.events);
-                    logistics::count_turns_unsupplied(&mut world);
                     state.finish_phase();
                 }
                 // TODO: combat resolution, attrition
@@ -388,37 +395,33 @@ impl GameSession {
         end >= nations.len()
     }
 
-    fn finalize_turn(&mut self) {
-        self.refill_movement();
+    /// Open the turn of a nation an AI plays: its supply is worked out again, for the others have moved since
+    /// the last time, and its units are readied.
+    fn begin_turn_of(&mut self, nation: NationId) {
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
-        military::recover_suppression(&mut world);
+        logistics::resupply_nations(&mut world, &[nation], &mut self.events);
+        military::begin_turn(&mut world, nation);
+    }
+
+    fn finalize_turn(&mut self) {
+        // whoever has no turn of its own among the phases is up next: the player, first of all
+        let next: Vec<NationId> = self
+            .world
+            .nations()
+            .ids()
+            .filter(|nation| {
+                let controller = self.controllers.get(nation);
+                !controller.is_some_and(ControllerSlot::is_ai)
+            })
+            .collect();
+        let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+        for nation in next {
+            military::begin_turn(&mut world, nation);
+        }
         market::end_turn(&mut world);
         let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
-    }
-
-    /// Give every unit its movement points back: fewer to one out of supply for a while.
-    fn refill_movement(&mut self) {
-        let refills: Vec<(UnitId, u8)> = self
-            .world
-            .units()
-            .iter()
-            .map(|(id, unit)| {
-                let movement = self
-                    .world
-                    .unit_template(unit.template())
-                    .map_or(1, |template| template.movement());
-                let points = logistics::movement_supplied(movement, unit.turns_unsupplied());
-                (id, points.saturating_mul(movement::POINT))
-            })
-            .collect();
-        let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
-        for (id, movement) in refills {
-            if let Some(unit) = world.unit_mut(id) {
-                unit.refill_movement(movement);
-            }
-        }
     }
 
     /// Redo every nation's sighting pass.
@@ -499,6 +502,8 @@ pub fn fill_with_stub_ai(session: &mut GameSession) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use crate::{
         game::{
             ai::{ControllerSlot, NationController, NationView},
@@ -1342,7 +1347,7 @@ mod tests {
     }
 
     #[test]
-    fn test_suppressed_companies_recover_at_the_end_of_the_turn() {
+    fn test_suppressed_companies_recover_as_the_turn_of_their_nation_begins() {
         let (mut session, first, _, own, _) = two_nation_session();
         assert_eq!(
             damage(&mut session, own, 1, 2),
@@ -1368,6 +1373,39 @@ mod tests {
 
         resolve_turn(&mut session);
         assert_eq!(strength(&session, own), (3, 0, 1));
+    }
+
+    /// Notes how many active companies the nation's first unit has each time it plans.
+    #[derive(Debug, Default)]
+    struct Watcher(Arc<Mutex<Vec<u8>>>);
+
+    impl NationController for Watcher {
+        fn name(&self) -> &str {
+            "watcher"
+        }
+
+        fn plan(&mut self, view: &NationView<'_>, _: StepBudget) -> Vec<GameCommand> {
+            let active = view
+                .own_units()
+                .next()
+                .map(|(_, unit)| unit.strength().active());
+            self.0.lock().unwrap().extend(active);
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn test_a_rival_plans_with_its_units_recovered_like_the_player() {
+        let (mut session, _, second, own, rival) = two_nation_session();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        session.set_controller(second, ControllerSlot::Ai(Box::new(Watcher(seen.clone()))));
+        // both hit during the player's turn, by the same blow
+        damage(&mut session, own, 0, 2);
+        damage(&mut session, rival, 0, 2);
+        resolve_turn(&mut session);
+        assert_eq!(*seen.lock().unwrap(), vec![3], "one back before it planned");
+        assert_eq!(strength(&session, rival), (3, 1, 0), "and only that once");
+        assert_eq!(strength(&session, own), (3, 1, 0));
     }
 
     #[test]
