@@ -1,5 +1,7 @@
 //! The default AI's economy: what it builds and raises, on the land it has, with what it holds.
 
+mod common;
+
 use asterra_core::{
     game::{
         ai::ControllerSlot,
@@ -35,8 +37,9 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptKind, ScriptLimits, ScriptSource};
 
+use common::DEFAULT_AI;
+
 const SEED: GameSeed = 20_261_103;
-const DEFAULT_AI: &str = include_str!("../../scripts/ai/default.rhai");
 
 fn at(col: i16, row: i16) -> CubeCoords {
     OffsetCoords::new(col, row).into()
@@ -45,6 +48,11 @@ fn at(col: i16, row: i16) -> CubeCoords {
 /// Its settlement stands here; the deposit, when there is one, in the ring it owns around it.
 const SETTLEMENT: (i16, i16) = (8, 6);
 const DEPOSIT: (i16, i16) = (9, 6);
+
+/// An AI script of a single file, to look at a game with.
+fn probe(source: &str) -> ScriptSource {
+    ScriptSource::new("probe", ScriptKind::Ai, [("probe.rhai", source)])
+}
 
 fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> BuildingLevel {
     BuildingLevel {
@@ -273,11 +281,11 @@ fn game_with_roads(
     world.set_district_rules(Box::new(FlatDistricts));
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &[ScriptSource {
-            name: "default_ai".to_string(),
-            kind: ScriptKind::Ai,
-            source: DEFAULT_AI.to_string(),
-        }],
+        &[ScriptSource::new(
+            "default_ai",
+            ScriptKind::Ai,
+            DEFAULT_AI.iter().copied(),
+        )],
         ScriptLimits::default(),
     )
     .expect("the default AI loads");
@@ -564,10 +572,8 @@ fn test_it_reads_its_power_and_switches_its_buildings() {
     } = powered_game(10_000, true, true, 2, 3);
     // the default AI's mine, built over two turns
     assert_eq!(orders_over(&mut session, ai, 2), ["construct mine"]);
-    let engine = ScriptEngine::load(&[ScriptSource {
-        name: "probe".to_string(),
-        kind: ScriptKind::Ai,
-        source: r#"
+    let engine = ScriptEngine::load(&[probe(
+        r#"
             fn plan(view, orders, rng) {
                 let power = view.power;
                 let mine = view.buildings[0];
@@ -581,9 +587,8 @@ fn test_it_reads_its_power_and_switches_its_buildings() {
                     orders.switch_buildings(["the mine"], true);
                 }
             }
-        "#
-        .to_string(),
-    }])
+        "#,
+    )])
     .unwrap();
     session.set_controller(
         ai,
@@ -633,12 +638,7 @@ fn test_it_sees_its_economy_as_its_nation_knows_it() {
     let Game {
         mut session, ai, ..
     } = game(500, true);
-    let engine = ScriptEngine::load(&[ScriptSource {
-        name: "probe".to_string(),
-        kind: ScriptKind::Ai,
-        source: script.to_string(),
-    }])
-    .unwrap();
+    let engine = ScriptEngine::load(&[probe(script)]).unwrap();
     session.set_controller(
         ai,
         ControllerSlot::Ai(Box::new(engine.controller_for(ai, SEED).unwrap())),
@@ -740,17 +740,14 @@ fn test_its_income_is_what_the_turn_does_to_its_stockpile_buildings_and_all() {
     } = game(110, true);
     end_turn(&mut session);
     end_turn(&mut session);
-    let engine = ScriptEngine::load(&[ScriptSource {
-        name: "probe".to_string(),
-        kind: ScriptKind::Ai,
-        source: r#"
+    let engine = ScriptEngine::load(&[probe(
+        r#"
             fn plan(view, orders, rng) {
                 print(`income ${view.income.metals} ${view.income.credits} ${view.income.food}`);
                 print(`stockpile ${view.stockpile.metals} ${view.stockpile.credits}`);
             }
-        "#
-        .to_string(),
-    }])
+        "#,
+    )])
     .unwrap();
     session.set_controller(
         ai,
@@ -1081,12 +1078,7 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
             standing_plant = Some(standing(gate, foothold, "plant"));
         },
     );
-    let engine = ScriptEngine::load(&[ScriptSource {
-        name: "probe".to_string(),
-        kind: ScriptKind::Ai,
-        source: script.to_string(),
-    }])
-    .unwrap();
+    let engine = ScriptEngine::load(&[probe(script)]).unwrap();
     session.set_controller(
         ai,
         ControllerSlot::Ai(Box::new(engine.controller_for(ai, SEED).unwrap())),

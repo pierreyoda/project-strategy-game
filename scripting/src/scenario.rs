@@ -6,7 +6,7 @@
 
 use std::{collections::BTreeSet, fmt, rc::Rc};
 
-use rhai::{AST, Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
+use rhai::{Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
 
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
@@ -25,7 +25,8 @@ use asterra_core::simulation::{
 
 use crate::{
     api::{Definitions, Fields, ScenarioHandle, UnitDefinition},
-    engine::{DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError, declares},
+    engine::{DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
+    script::Script,
 };
 
 /// What one nation starts as, as the scenario decided it for its slot.
@@ -44,35 +45,29 @@ pub struct NationSetup {
 /// A scenario script, its top level run and its definitions collected.
 pub struct Scenario {
     runtime: Rc<Runtime>,
-    script: String,
     /// Shared with the rules it hands the game, which call its hooks long after the setup.
-    ast: Rc<AST>,
+    script: Rc<Script>,
     definitions: Definitions,
 }
 
 impl Scenario {
     /// Run the scenario's top level, which defines the templates.
-    pub(crate) fn load(
-        runtime: Rc<Runtime>,
-        script: String,
-        ast: AST,
-    ) -> Result<Self, ScriptError> {
+    pub(crate) fn load(runtime: Rc<Runtime>, script: Script) -> Result<Self, ScriptError> {
         let handle = ScenarioHandle::default();
         let mut scope = Scope::new();
         // a variable rather than a constant: Rhai refuses a method that takes `&mut` on a constant
         scope.push("scenario", handle.clone());
-        let result = runtime.engine.run_ast_with_scope(&mut scope, &ast);
+        let result = runtime.engine.run_ast_with_scope(&mut scope, &script.ast);
         // printed before a game exists, with no turn log to put it in
         runtime.take_printed();
         let definitions = handle.take();
         result
             .and_then(|()| definitions.check())
-            .map_err(|error| runtime.describe(&script, &error))?;
+            .map_err(|error| runtime.describe(&script, *error))?;
         Ok(Self {
             definitions,
             runtime,
-            script,
-            ast: Rc::new(ast),
+            script: Rc::new(script),
         })
     }
 
@@ -135,10 +130,9 @@ impl Scenario {
 
     /// A hook of the scenario's for the game to ask, if it declares it.
     fn rule(&self, hook: &'static Hook) -> Option<Rule> {
-        declares(&self.ast, hook).then(|| Rule {
+        self.script.declares(hook).then(|| Rule {
             runtime: Rc::clone(&self.runtime),
-            script: self.script.clone(),
-            ast: Rc::clone(&self.ast),
+            script: Rc::clone(&self.script),
             hook,
         })
     }
@@ -148,7 +142,7 @@ impl Scenario {
         let nation = self.call(&NATION, slot, "a map")?;
         let roster = self.call(&STARTING_UNITS, slot, "an array of template IDs")?;
         self.setup(slot, &nation, roster)
-            .map_err(|error| self.runtime.describe(&self.script, &error))
+            .map_err(|error| self.runtime.describe(&self.script, *error))
     }
 
     fn setup(
@@ -230,18 +224,18 @@ impl Scenario {
         let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
             CallFnOptions::new().eval_ast(false),
             &mut Scope::new(),
-            &self.ast,
+            &self.script.ast,
             hook.name,
             (slot as INT,),
         );
         // like at load: there is no turn log yet
         self.runtime.take_printed();
-        let returned = result.map_err(|error| self.runtime.describe(&self.script, &error))?;
+        let returned = result.map_err(|error| self.runtime.describe(&self.script, *error))?;
         let type_name = returned.type_name();
         returned
             .try_cast::<T>()
             .ok_or_else(|| ScriptError::Runtime {
-                script: self.script.clone(),
+                script: self.script.name.clone(),
                 message: format!(
                     "`fn {}` must return {expected}, not {type_name}",
                     hook.signature
@@ -253,8 +247,7 @@ impl Scenario {
 /// A hook of a scenario's that a game asks a rule of, long after it was set up.
 struct Rule {
     runtime: Rc<Runtime>,
-    script: String,
-    ast: Rc<AST>,
+    script: Rc<Script>,
     hook: &'static Hook,
 }
 
@@ -262,7 +255,7 @@ impl fmt::Debug for Rule {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // the engine and the script's AST have nothing worth printing
         f.debug_struct("Rule")
-            .field("script", &self.script)
+            .field("script", &self.script.name)
             .field("hook", &self.hook.name)
             .finish_non_exhaustive()
     }
@@ -279,13 +272,13 @@ impl Rule {
         let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
             CallFnOptions::new().eval_ast(false),
             &mut Scope::new(),
-            &self.ast,
+            &self.script.ast,
             self.hook.name,
             (site,),
         );
         // a rule has no turn log of its own to print to
         self.runtime.take_printed();
-        let returned = result.map_err(|error| self.refusal(&error))?;
+        let returned = result.map_err(|error| self.refusal(error))?;
         let type_name = returned.type_name();
         let terms = returned.try_cast::<Map>().ok_or_else(|| {
             self.failure(format!(
@@ -300,13 +293,13 @@ impl Rule {
 
     /// Why the hook stopped: the reason it threw, when it refused on purpose; what went wrong, when
     /// it failed.
-    fn refusal(&self, error: &EvalAltResult) -> String {
-        thrown(error).unwrap_or_else(|| self.runtime.describe(&self.script, error).to_string())
+    fn refusal(&self, error: Box<EvalAltResult>) -> String {
+        thrown(&error).unwrap_or_else(|| self.runtime.describe(&self.script, *error).to_string())
     }
 
     fn failure(&self, message: String) -> String {
         ScriptError::Runtime {
-            script: self.script.clone(),
+            script: self.script.name.clone(),
             message,
         }
         .to_string()

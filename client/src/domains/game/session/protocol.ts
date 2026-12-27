@@ -39,6 +39,14 @@ export type ScriptSource = {
   name: string;
   /** Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. */
   kind: "ai" | "scenario" | "alerts";
+  /** The files it is written in, put together in this order. */
+  files: readonly ScriptFile[];
+};
+
+/** One of the files a script is written in, like `ScriptFileWire` in the `wasm_bridge` crate. */
+export type ScriptFile = {
+  /** What the file is called in errors: "roads.rhai". */
+  name: string;
   source: string;
 };
 

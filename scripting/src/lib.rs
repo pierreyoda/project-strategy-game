@@ -11,6 +11,7 @@
 //! The pieces:
 //!
 //! - `engine`: the Rhai engine, its limits, and loading a game's scripts;
+//! - `script`: a script, which may be written in several files;
 //! - `api`: what a script sees - coordinates, the view, its orders, its random numbers;
 //! - `controller`: the `NationController` that runs an AI script's `plan`;
 //! - `scenario`: what a new game starts with, as a scenario script says it;
@@ -24,11 +25,13 @@ mod api;
 mod controller;
 mod engine;
 mod scenario;
+mod script;
 
 pub use alerts::{
     Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertScripts, AlertSubject,
     AlertsReport, SettlementPage,
 };
 pub use controller::ScriptedController;
-pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
+pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits};
 pub use scenario::{NationSetup, Scenario, ScriptedDistrictRules, ScriptedOutpostRules};
+pub use script::{ScriptFile, ScriptSource};

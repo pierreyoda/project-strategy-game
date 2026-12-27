@@ -1,5 +1,7 @@
 //! What the player is alerted to: the default alerts script, and what any alerts script may say.
 
+mod common;
+
 use asterra_core::{
     game::{
         ai::NationView,
@@ -26,7 +28,7 @@ use asterra_scripting::{
     ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource, SettlementPage,
 };
 
-const DEFAULT_ALERTS: &str = include_str!("../../scripts/alerts/default.rhai");
+use common::DEFAULT_ALERTS;
 
 /// People a settlement of these tests houses, and the electricity it draws.
 const HOUSED: u32 = 100;
@@ -128,11 +130,15 @@ fn build(
 }
 
 fn script(name: &str, source: &str) -> ScriptSource {
-    ScriptSource {
-        name: name.to_string(),
-        kind: ScriptKind::Alerts,
-        source: source.to_string(),
-    }
+    ScriptSource::new(name, ScriptKind::Alerts, [("alerts.rhai", source)])
+}
+
+fn default_script() -> ScriptSource {
+    ScriptSource::new(
+        "default",
+        ScriptKind::Alerts,
+        DEFAULT_ALERTS.iter().copied(),
+    )
 }
 
 fn raised_by(sources: &[ScriptSource], (world, nation): &(World, NationId)) -> AlertsReport {
@@ -144,7 +150,7 @@ fn raised_by(sources: &[ScriptSource], (world, nation): &(World, NationId)) -> A
 
 /// What the default script raises, which never fails.
 fn alerts(world: &(World, NationId)) -> Vec<Alert> {
-    let report = raised_by(&[script("default", DEFAULT_ALERTS)], world);
+    let report = raised_by(&[default_script()], world);
     assert_eq!(report.log, Vec::<String>::new());
     report.alerts
 }
@@ -467,15 +473,9 @@ fn test_a_script_that_never_ends_is_stopped_once_and_for_all() {
     let limits = ScriptLimits {
         runaway_operations: 10_000,
     };
-    let scripts = ScriptEngine::load_with(
-        &[
-            script("endless", endless),
-            script("default", DEFAULT_ALERTS),
-        ],
-        limits,
-    )
-    .unwrap()
-    .into_alerts();
+    let scripts = ScriptEngine::load_with(&[script("endless", endless), default_script()], limits)
+        .unwrap()
+        .into_alerts();
     let (world, nation) = world(DRAWN, |gate, nation| {
         settle(gate, nation, 3, 10);
     });

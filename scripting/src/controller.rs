@@ -2,7 +2,7 @@
 
 use std::{fmt, rc::Rc};
 
-use rhai::{AST, Dynamic, Scope};
+use rhai::{Dynamic, Scope};
 
 use asterra_core::{
     game::{
@@ -17,6 +17,7 @@ use asterra_core::{
 use crate::{
     api::{Orders, ScriptRng, ScriptView},
     engine::{PLAN, Runtime},
+    script::Script,
 };
 
 /// Plays for a nation with an AI script's `plan`: the whole of an AI nation for now, the part of a
@@ -27,8 +28,7 @@ use crate::{
 /// error it stopped on - is drained into the turn log under its nation.
 pub struct ScriptedController {
     runtime: Rc<Runtime>,
-    script: String,
-    ast: Rc<AST>,
+    script: Rc<Script>,
     nation: NationId,
     rng: ScriptRng,
     log: Vec<String>,
@@ -37,15 +37,13 @@ pub struct ScriptedController {
 impl ScriptedController {
     pub(crate) fn new(
         runtime: Rc<Runtime>,
-        script: String,
-        ast: Rc<AST>,
+        script: Rc<Script>,
         nation: NationId,
         rng: GameRng,
     ) -> Self {
         Self {
             runtime,
             script,
-            ast,
             nation,
             rng: ScriptRng::new(rng),
             log: Vec::new(),
@@ -57,7 +55,7 @@ impl fmt::Debug for ScriptedController {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // the engine and the script's AST have nothing worth printing
         f.debug_struct("ScriptedController")
-            .field("script", &self.script)
+            .field("script", &self.script.name)
             .field("nation", &self.nation)
             .finish_non_exhaustive()
     }
@@ -65,7 +63,7 @@ impl fmt::Debug for ScriptedController {
 
 impl NationController for ScriptedController {
     fn name(&self) -> &str {
-        &self.script
+        &self.script.name
     }
 
     /// Run the script's `plan` to completion.
@@ -77,7 +75,7 @@ impl NationController for ScriptedController {
         let orders = Orders::default();
         let result = self.runtime.engine.call_fn::<Dynamic>(
             &mut Scope::new(),
-            &self.ast,
+            &self.script.ast,
             PLAN.name,
             (ScriptView::new(view), orders.clone(), self.rng.clone()),
         );
@@ -85,7 +83,7 @@ impl NationController for ScriptedController {
         self.log.extend(self.runtime.take_printed());
         if let Err(error) = result {
             self.log
-                .push(self.runtime.describe(&self.script, &error).to_string());
+                .push(self.runtime.describe(&self.script, *error).to_string());
         }
         orders.take()
     }

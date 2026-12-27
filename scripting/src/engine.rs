@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, error::Error, fmt, rc::Rc};
 
-use rhai::{AST, Engine, EvalAltResult, module_resolvers::DummyModuleResolver};
+use rhai::{Engine, EvalAltResult, module_resolvers::DummyModuleResolver};
 
 use asterra_core::{
     game::rng::{GameRng, GameSeed, RngPurpose},
@@ -14,12 +14,13 @@ use crate::{
     api,
     controller::ScriptedController,
     scenario::Scenario,
+    script::{Script, ScriptSource},
 };
 
 /// A function a script of some kind has to declare, for the host to call.
 pub struct Hook {
     pub name: &'static str,
-    params: usize,
+    pub params: usize,
     /// How it is written, for the errors about it.
     pub signature: &'static str,
 }
@@ -90,15 +91,6 @@ impl fmt::Display for ScriptKind {
             Self::Alerts => f.write_str("alerts"),
         }
     }
-}
-
-/// A script, as a game is started with it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ScriptSource {
-    /// What the script is called in errors and logs.
-    pub name: String,
-    pub kind: ScriptKind,
-    pub source: String,
 }
 
 /// How far a script may go before it is stopped.
@@ -227,22 +219,22 @@ impl Runtime {
     }
 
     /// What a script stopping on `error` amounts to, worded once for every kind of script.
-    pub fn describe(&self, script: &str, error: &EvalAltResult) -> ScriptError {
+    pub fn describe(&self, script: &Script, mut error: EvalAltResult) -> ScriptError {
         // an error inside the script's own functions comes wrapped once per call it went through
-        let mut cause = error;
+        let mut cause = &mut error;
         while let EvalAltResult::ErrorInFunctionCall(_, _, inner, _) = cause {
             cause = inner;
         }
-        let script = script.to_string();
-        match cause {
-            EvalAltResult::ErrorTooManyOperations(_) => ScriptError::Runaway {
-                script,
+        if let EvalAltResult::ErrorTooManyOperations(_) = cause {
+            return ScriptError::Runaway {
+                script: script.name.clone(),
                 operations: self.limits.runaway_operations,
-            },
-            _ => ScriptError::Runtime {
-                script,
-                message: cause.to_string(),
-            },
+            };
+        }
+        let position = cause.take_position();
+        ScriptError::Runtime {
+            script: script.name.clone(),
+            message: script.located(cause, position),
         }
     }
 }
@@ -250,14 +242,9 @@ impl Runtime {
 /// A game's scripts, compiled and checked.
 pub struct ScriptEngine {
     runtime: Rc<Runtime>,
-    ai: Option<AiScript>,
+    ai: Option<Rc<Script>>,
     scenario: Option<Scenario>,
     alerts: AlertScripts,
-}
-
-struct AiScript {
-    name: String,
-    ast: Rc<AST>,
 }
 
 impl ScriptEngine {
@@ -276,45 +263,33 @@ impl ScriptEngine {
         let runtime = Rc::new(Runtime::new(limits));
         let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
         for source in sources {
-            let script = || source.name.clone();
-            let mut ast =
-                runtime
-                    .engine
-                    .compile(&source.source)
-                    .map_err(|error| ScriptError::Compile {
-                        script: script(),
-                        message: error.to_string(),
-                    })?;
-            ast.set_source(source.name.as_str());
+            let script = Script::compile(&runtime.engine, source)?;
 
             let taken = match source.kind {
                 ScriptKind::Ai => ai.is_some(),
                 ScriptKind::Scenario => scenario.is_some(),
                 // told apart by their names, which their alerts go by
-                ScriptKind::Alerts => alerts.iter().any(|other| other.name == source.name),
+                ScriptKind::Alerts => alerts.iter().any(|other| other.script.name == script.name),
             };
             if taken {
                 return Err(ScriptError::Duplicate {
-                    script: script(),
+                    script: script.name,
                     kind: source.kind,
                 });
             }
             match source.kind {
                 ScriptKind::Ai => {
-                    require(&ast, &source.name, &PLAN)?;
-                    ai = Some(AiScript {
-                        name: script(),
-                        ast: Rc::new(ast),
-                    });
+                    script.require(&PLAN)?;
+                    ai = Some(Rc::new(script));
                 }
                 ScriptKind::Scenario => {
-                    require(&ast, &source.name, &NATION)?;
-                    require(&ast, &source.name, &STARTING_UNITS)?;
-                    scenario = Some(Scenario::load(Rc::clone(&runtime), script(), ast)?);
+                    script.require(&NATION)?;
+                    script.require(&STARTING_UNITS)?;
+                    scenario = Some(Scenario::load(Rc::clone(&runtime), script)?);
                 }
                 ScriptKind::Alerts => {
-                    require(&ast, &source.name, &ALERTS)?;
-                    alerts.push(AlertScript::new(script(), ast));
+                    script.require(&ALERTS)?;
+                    alerts.push(AlertScript::new(script));
                 }
             }
         }
@@ -345,29 +320,10 @@ impl ScriptEngine {
         let ai = self.ai.as_ref()?;
         Some(ScriptedController::new(
             Rc::clone(&self.runtime),
-            ai.name.clone(),
-            Rc::clone(&ai.ast),
+            Rc::clone(ai),
             nation,
             GameRng::new(seed, RngPurpose::Ai(nation)),
         ))
-    }
-}
-
-/// Whether a script declares `hook`, with its parameters.
-pub fn declares(ast: &AST, hook: &Hook) -> bool {
-    ast.iter_functions()
-        .any(|function| function.name == hook.name && function.params.len() == hook.params)
-}
-
-/// Refuse a script that does not declare `hook`, with its parameters.
-fn require(ast: &AST, script: &str, hook: &Hook) -> Result<(), ScriptError> {
-    if declares(ast, hook) {
-        Ok(())
-    } else {
-        Err(ScriptError::MissingHook {
-            script: script.to_string(),
-            hook: hook.signature,
-        })
     }
 }
 
@@ -376,11 +332,7 @@ mod tests {
     use super::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
 
     fn ai(name: &str, source: &str) -> ScriptSource {
-        ScriptSource {
-            name: name.to_string(),
-            kind: ScriptKind::Ai,
-            source: source.to_string(),
-        }
+        ScriptSource::new(name, ScriptKind::Ai, [("ai.rhai", source)])
     }
 
     fn load(sources: &[ScriptSource]) -> Result<(), ScriptError> {
@@ -402,7 +354,7 @@ mod tests {
             panic!("a syntax error must be refused");
         };
         assert_eq!(script, "broken");
-        assert!(message.contains("line 1"), "{message}");
+        assert!(message.contains("(ai.rhai, line 1, "), "{message}");
     }
 
     #[test]
