@@ -91,8 +91,11 @@ const LOG_LENGTH = 40;
  */
 export const SLOW_TURN = 400;
 
-/** The map a new game starts on. TODO: until there is a new-game screen to choose it. */
-const DEFAULT_MAP = { columns: 60, rows: 40, nations: 2 };
+/**
+ * The map a new game starts on: one against one, on the map made for it. TODO: until there is a new-game
+ * screen to choose it.
+ */
+const DEFAULT_MAP = { columns: 60, rows: 40, nations: 2, layout: "duel" } as const;
 
 /**
  * Something worth a line in the turn log, before anything decides how to word it.

@@ -11,9 +11,11 @@
   import {
     DEFAULT_NATIONS,
     DEFAULT_OCEAN_COVERAGE,
+    DUELISTS,
     MAX_MAP_SIZE,
     MAX_NATIONS,
     MAX_SEED,
+    type DuelReport,
     type PlanetNations,
     type PlanetSettings,
     createPlanetGenerator,
@@ -31,11 +33,13 @@
     rows: 220,
     oceanCoverage: DEFAULT_OCEAN_COVERAGE,
     nations: DEFAULT_NATIONS,
+    layout: "planet",
   });
   const settingsError = $derived(validatePlanetSettings(settings));
 
   let map = $state.raw<HexMapData | null>(null);
   let nations = $state.raw<PlanetNations | null>(null);
+  let duel = $state.raw<DuelReport | null>(null);
   let showNations = $state(true);
   let progress = $state<number | null>(null);
   let duration = $state<number | null>(null);
@@ -71,6 +75,7 @@
       if (id === generation) {
         map = generated.map;
         nations = generated.nations;
+        duel = generated.duel;
         hoveredTile = null;
         duration = performance.now() - start;
       }
@@ -87,6 +92,18 @@
 
   const generateWithRandomSeed = () => {
     settings.seed = Math.floor(Math.random() * (MAX_SEED + 1));
+    void generate();
+  };
+
+  // each layout at the size it is played at, a planet at the one the bench opens with
+  const toggleDuel = () => {
+    const isDuel = settings.layout !== "duel";
+    Object.assign(
+      settings,
+      isDuel
+        ? { layout: "duel", columns: 60, rows: 40, nations: DUELISTS }
+        : { layout: "planet", columns: 140, rows: 220, nations: DEFAULT_NATIONS },
+    );
     void generate();
   };
 
@@ -138,6 +155,7 @@
       <Button type="submit" variant="primary" size="sm" icon="map" disabled={settingsError !== null}>Generate</Button>
       <Button size="sm" onclick={generateWithRandomSeed}>Random seed</Button>
     </form>
+    <Button variant="ghost" size="sm" aria-pressed={settings.layout === "duel"} onclick={toggleDuel}>1v1</Button>
     <Button variant="ghost" size="sm" aria-pressed={flatColors} onclick={() => (flatColors = !flatColors)}>
       Flat colors
     </Button>
@@ -178,7 +196,7 @@
       {:else if duration !== null}
         <span>Generated in {(duration / 1000).toFixed(2)} s</span>
       {/if}
-      {#if nations && progress === null}
+      {#if nations && !duel && progress === null}
         <span>
           Spacing {nations.report.spacingRequested} → {nations.report.spacingFinal}
           {#if nations.report.unplaced > 0}· {nations.report.unplaced} unplaced{/if}
@@ -212,6 +230,24 @@
         {look}
         onTileHover={(tile) => (hoveredTile = tile)}
       />
+    {/if}
+    {#if duel}
+      <Panel title="1v1 · {(duel.score * 100).toFixed(0)}%" variant="glass" class="absolute top-3 left-3 w-80 text-sm">
+        <ul class="flex flex-col gap-2">
+          {#each duel.themes as theme (theme.name)}
+            <li>
+              <div class="flex justify-between capitalize">
+                {theme.name}
+                <span class="tabular-nums">{(theme.score * 100).toFixed(0)}%</span>
+              </div>
+              {#each theme.misses as miss (miss)}
+                <div class="text-xs text-fg-muted">{miss}</div>
+              {/each}
+            </li>
+          {/each}
+        </ul>
+        <p class="mt-2 text-xs text-fg-muted">The best of {duel.drafts} {duel.drafts === 1 ? "draft" : "drafts"}</p>
+      </Panel>
     {/if}
     {#if showLook}
       <Panel title="Look" variant="glass" class="absolute right-3 bottom-3 w-96 text-sm">

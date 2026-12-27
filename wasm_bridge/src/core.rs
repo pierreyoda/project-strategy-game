@@ -22,7 +22,7 @@ use asterra_core::{
         state::{World, WorldMut},
         turn::{StepBudget, TurnProgress},
     },
-    hex_map::shape::RectangularHexMapShape,
+    hex_map::{HexMap, shape::RectangularHexMapShape},
     simulation::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
@@ -42,6 +42,7 @@ use asterra_core::{
 };
 use asterra_procgen::{
     deposits::{self, DepositKind, DepositsGeneratorSettings, GeneratedDeposits},
+    duel::{self, DuelSettings},
     forests::Forests,
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
@@ -52,8 +53,8 @@ use asterra_scripting::{
 };
 
 use crate::wire::{
-    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire, TargetWire,
-    TurnRefusalWire, UnitOrdersWire, named,
+    CommandWire, EventWire, MapLayoutWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire,
+    TargetWire, TurnRefusalWire, UnitOrdersWire, named,
 };
 
 /// Terrain of a tile the viewer has never explored.
@@ -92,6 +93,56 @@ impl Ground {
     }
 }
 
+/// What a game starts from: a planet, the nations on it and what lies in its ground.
+struct GeneratedWorld {
+    map: HexMap,
+    surface: PlanetSurface,
+    nations: GeneratedNations,
+    deposits: GeneratedDeposits,
+    deposit_settings: DepositsGeneratorSettings,
+}
+
+impl GeneratedWorld {
+    /// The world these settings ask for, once they are known to be valid.
+    fn generate(settings: &NewGameSettings) -> Self {
+        let seed = settings.seed;
+        match settings.layout {
+            MapLayoutWire::Planet => {
+                let map_settings = MapGeneratorSettings::new(seed, settings.columns, settings.rows)
+                    .with_ocean_coverage(settings.ocean_coverage);
+                let map = MapGenerator::from_settings(map_settings.clone()).generate(|_| {});
+                let surface = PlanetSurface::classify(&map, &map_settings);
+                let deposit_settings = DepositsGeneratorSettings::new(u64::from(seed));
+                let (nations, deposits) = deposits::settle(
+                    &surface,
+                    &NationsGeneratorSettings::new(u64::from(seed), settings.nations),
+                    &deposit_settings,
+                );
+                Self {
+                    map,
+                    surface,
+                    nations,
+                    deposits,
+                    deposit_settings,
+                }
+            }
+            MapLayoutWire::Duel => {
+                let duel_settings = DuelSettings::new(seed, settings.columns, settings.rows)
+                    .with_ocean_coverage(settings.ocean_coverage);
+                let duel = duel::generate(&duel_settings, |_| {});
+                Self {
+                    map: duel.map,
+                    surface: duel.surface,
+                    nations: duel.settlement.nations,
+                    deposits: duel.settlement.deposits,
+                    // a draft changes their seed, and none of what is read of them from here
+                    deposit_settings: duel_settings.deposits,
+                }
+            }
+        }
+    }
+}
+
 /// One playthrough, driven from the client's worker.
 #[wasm_bindgen]
 pub struct GameSession {
@@ -126,6 +177,9 @@ impl GameSession {
         if settings.nations == 0 {
             return Err(JsError::new("a game needs at least one nation"));
         }
+        if let Some(reason) = settings.layout.refuses(settings.nations) {
+            return Err(JsError::new(&reason));
+        }
         if !(0.0..=1.0).contains(&settings.ocean_coverage) {
             return Err(JsError::new("the ocean coverage must be from 0 to 1"));
         }
@@ -141,24 +195,16 @@ impl GameSession {
         let content = StartingContent::from_scripts(&scripts, settings.nations)
             .map_err(|error| JsError::new(&error))?;
 
-        // the generator takes its settings, which the classification needs in turn
-        let generator_settings = || {
-            MapGeneratorSettings::new(settings.seed, settings.columns, settings.rows)
-                .with_ocean_coverage(settings.ocean_coverage)
-        };
-        let map = MapGenerator::from_settings(generator_settings()).generate(|_| {});
-        let generator_settings = generator_settings();
         let shape = RectangularHexMapShape::new(settings.columns, settings.rows);
-
-        let surface = PlanetSurface::classify(&map, &generator_settings);
+        let GeneratedWorld {
+            map,
+            surface,
+            nations,
+            deposits,
+            deposit_settings,
+        } = GeneratedWorld::generate(&settings);
         let terrain: Vec<u8> = surface.terrain().iter().map(|&kind| kind as u8).collect();
         let vegetation = Forests::grow(&surface).vegetation();
-        let deposit_settings = DepositsGeneratorSettings::new(u64::from(settings.seed));
-        let (nations, deposits) = deposits::settle(
-            &surface,
-            &NationsGeneratorSettings::new(u64::from(settings.seed), settings.nations),
-            &deposit_settings,
-        );
 
         let mut world = World::new(shape, map);
         // the simulation reads the ground for its rules; the client gets the same kinds from `terrain`
@@ -1270,10 +1316,11 @@ mod tests {
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
     use asterra_scripting::{ScriptEngine, ScriptSource};
 
-    use crate::wire::NewGameSettings;
+    use crate::wire::{MapLayoutWire, NewGameSettings};
 
     use super::{
-        GameSession, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION, default_scripts,
+        GameSession, GeneratedWorld, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION,
+        default_scripts,
     };
 
     /// A script, as the client sends it.
@@ -2353,6 +2400,39 @@ mod tests {
             own.expect("its own")["name"].as_str().unwrap().to_string()
         };
         (0..nations).map(own).collect()
+    }
+
+    #[test]
+    fn test_a_duel_is_played_on_its_own_map() {
+        let parse = |json: &str| serde_json::from_str::<NewGameSettings>(json).unwrap();
+        let planet = parse(&settings(serde_json::json!({})));
+        assert_eq!(planet.layout, MapLayoutWire::Planet, "unless asked");
+        let json = settings(serde_json::json!({ "layout": "duel", "columns": 40, "rows": 26 }));
+        let duel = GeneratedWorld::generate(&parse(&json));
+        let [first, second] = duel.nations.nations() else {
+            panic!("two nations");
+        };
+        assert_eq!(first.landmass(), second.landmass());
+
+        // the game itself: its capitals stand where the generator put them
+        let session = GameSession::new_game(&json).expect("the settings are valid");
+        let settlements = session.inner.world().settlements();
+        let mut seats: Vec<CubeCoords> = settlements
+            .iter()
+            .map(|(_, seat)| seat.position())
+            .collect();
+        for nation in [first, second] {
+            seats.retain(|seat| *seat != nation.capital());
+        }
+        assert_eq!((settlements.len(), seats.len()), (2, 0), "off {seats:?}");
+    }
+
+    #[test]
+    fn test_a_duel_takes_two_nations_and_no_other_number() {
+        assert_eq!(MapLayoutWire::Duel.refuses(2), None);
+        assert!(MapLayoutWire::Duel.refuses(1).is_some());
+        assert!(MapLayoutWire::Duel.refuses(3).is_some());
+        assert_eq!(MapLayoutWire::Planet.refuses(3), None);
     }
 
     #[test]

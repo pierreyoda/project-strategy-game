@@ -30,6 +30,7 @@
 mod macros;
 
 pub mod deposits;
+pub mod duel;
 pub mod forests;
 pub mod map;
 pub mod nations;

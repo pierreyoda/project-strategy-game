@@ -1,6 +1,6 @@
 use asterra_core::hex_map::coordinates::CubeCoordsScalar;
 
-use super::coastline::OpenPoles;
+use super::{coastline::OpenPoles, landform::Landform};
 
 pub type MapGeneratorSeedScalar = u32;
 
@@ -18,6 +18,8 @@ pub struct MapGeneratorSettings {
     columns: CubeCoordsScalar,
     /// Number of rows, from the north pole to the south pole.
     rows: CubeCoordsScalar,
+    /// How the land is laid out: as the noise has it, or as one continent.
+    landform: Landform,
     /// Frequency of the planet's continents. Higher frequency produces
     /// smaller, more numerous continents. This value is measured in radians.
     continent_frequency: f64,
@@ -171,6 +173,7 @@ impl Default for MapGeneratorSettings {
             seed: 0,
             columns: 80,
             rows: 52,
+            landform: Landform::Continents,
             // a little under the original example's 1.0 - a few big continents with open ocean
             // in between - for the coastline to fill in
             continent_frequency: 0.95,
@@ -262,6 +265,41 @@ impl MapGeneratorSettings {
     pub fn with_seed(self, seed: MapGeneratorSeedScalar) -> Self {
         assert!(seed <= MAX_SEED, "seed <= MAX_SEED");
         Self { seed, ..self }
+    }
+
+    /// How the land is laid out.
+    pub fn with_landform(self, landform: Landform) -> Self {
+        Self { landform, ..self }
+    }
+
+    /// How small and how many the features of the land are: see `continent_frequency`.
+    pub fn with_continent_frequency(self, continent_frequency: f64) -> Self {
+        assert!(continent_frequency > 0.0, "continent_frequency > 0");
+        Self {
+            continent_frequency,
+            ..self
+        }
+    }
+
+    /// How much of the high ground is mountains, from 0.0 (none) to 1.0 (all of it).
+    pub fn with_mountains_amount(self, mountains_amount: f64) -> Self {
+        assert!(
+            (0.0..=1.0).contains(&mountains_amount),
+            "0 <= mountains_amount <= 1"
+        );
+        Self {
+            mountains_amount,
+            ..self
+        }
+    }
+
+    /// How low rough ground comes: only on high ground under 1.0, at any height over 2.0.
+    pub fn with_terrain_offset(self, terrain_offset: f64) -> Self {
+        assert!(terrain_offset >= 0.0, "terrain_offset >= 0");
+        Self {
+            terrain_offset,
+            ..self
+        }
     }
 
     /// Share of the map that the seas should cover, from 0.0 (no sea) to 1.0 (no land).
@@ -401,8 +439,12 @@ impl MapGeneratorSettings {
             .with_polar_land_chance(1.0)
     }
 
-    /// Which poles land may reach on this planet, drawn from its seed.
+    /// Which poles land may reach on this planet, drawn from its seed. Neither, for a planet of one
+    /// continent, which has the sea all around it.
     pub fn open_poles(&self) -> OpenPoles {
+        if self.landform != Landform::Continents {
+            return OpenPoles::NONE;
+        }
         OpenPoles::draw(u64::from(self.seed), self.polar_land_chance)
     }
 
@@ -410,6 +452,7 @@ impl MapGeneratorSettings {
         get_seed: seed, MapGeneratorSeedScalar,
         get_columns: columns, CubeCoordsScalar,
         get_rows: rows, CubeCoordsScalar,
+        get_landform: landform, Landform,
         get_continent_frequency: continent_frequency, f64,
         get_continent_lacunarity: continent_lacunarity, f64,
         get_mountain_lacunarity: mountain_lacunarity, f64,

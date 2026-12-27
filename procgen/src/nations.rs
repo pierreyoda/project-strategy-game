@@ -7,7 +7,9 @@
 //! write into the world through its own gate, the way the map generator hands over a `HexMap`.
 
 use asterra_core::{
-    game::state::TileIndex, hex_map::coordinates::CubeCoords, simulation::ids::NationId,
+    game::state::TileIndex,
+    hex_map::coordinates::CubeCoords,
+    simulation::ids::{EntityIndex, NationId},
 };
 
 pub use self::{
@@ -16,6 +18,7 @@ pub use self::{
     settings::{NationsGeneratorSettings, PerTerrain},
     territory::Spheres,
 };
+use crate::forests::Forests;
 /// The planet and its landmasses are the map's: re-exported for the callers that settle one.
 pub use crate::map::{LandmassId, Landmasses, PlanetSurface};
 
@@ -145,7 +148,52 @@ impl NationsGenerator {
         }
         let (capitals, siting) =
             capitals::place_capitals(surface, &landmasses, &habitability, settings, &barred);
-        let spheres = Spheres::carve(surface, &capitals, settings);
+        let forests = Forests::grow(surface);
+        self.found(surface, &forests, landmasses, &capitals, siting)
+    }
+
+    /// The nations whose capitals were chosen already, one on each of `sites`, in that order: for a
+    /// map that says where they start. A site off the land is left out.
+    pub(crate) fn generate_on(
+        &self,
+        surface: &PlanetSurface,
+        forests: &Forests,
+        habitability: &Habitability,
+        sites: &[TileIndex],
+    ) -> GeneratedNations {
+        let landmasses = Landmasses::find(surface);
+        let mut capitals = Vec::with_capacity(sites.len());
+        for &tile in sites {
+            if let Some(landmass) = landmasses.of(tile) {
+                capitals.push(Capital {
+                    nation: NationId::from_index(capitals.len()),
+                    tile,
+                    landmass,
+                    site_score: habitability.score(tile),
+                });
+            }
+        }
+        // chosen, not spaced out: there is no spacing to have relaxed
+        let siting = SitingReport {
+            spacing_requested: 0,
+            spacing_final: 0,
+            relaxations: 0,
+            unplaced: (sites.len() - capitals.len()) as u16,
+        };
+        self.found(surface, forests, landmasses, &capitals, siting)
+    }
+
+    /// The nations of these capitals: their spheres of influence, then the territory they start with.
+    fn found(
+        &self,
+        surface: &PlanetSurface,
+        forests: &Forests,
+        landmasses: Landmasses,
+        capitals: &[Capital],
+        siting: SitingReport,
+    ) -> GeneratedNations {
+        let settings = &self.settings;
+        let spheres = Spheres::carve(surface, capitals, settings, forests);
 
         let nations = capitals
             .iter()

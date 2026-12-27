@@ -17,6 +17,7 @@ use asterra_core::game::{
     state::TileIndex,
 };
 
+pub(crate) use self::{balance::overall, geology::distance_field, guarantees::territory_owners};
 pub use self::{
     balance::{Assessor, Endowment, HALF_WORTH_DISTANCE, TOPPED_UP_KINDS, kind_weight},
     geology::Geology,
@@ -147,8 +148,18 @@ impl DepositsGenerator {
         natural: GeneratedDeposits,
         nations: &GeneratedNations,
     ) -> GeneratedDeposits {
+        self.settle_on(surface, &Geology::survey(surface), natural, nations)
+    }
+
+    /// `settle`, with the geology already surveyed: for settling the same planet over and over.
+    pub(crate) fn settle_on(
+        &self,
+        surface: &PlanetSurface,
+        geology: &Geology,
+        natural: GeneratedDeposits,
+        nations: &GeneratedNations,
+    ) -> GeneratedDeposits {
         let settings = &self.settings;
-        let geology = Geology::survey(surface);
         let GeneratedDeposits {
             deposits,
             mut report,
@@ -158,16 +169,20 @@ impl DepositsGenerator {
             ledger.lay(deposit);
         }
         ledger.reserve_capitals(surface, nations);
-        report.guarantees =
-            guarantees::guarantee(surface, &geology, nations, settings, &mut ledger);
-        report.top_ups = balance::top_up(surface, &geology, nations, settings, &mut ledger);
+        report.guarantees = guarantees::guarantee(surface, geology, nations, settings, &mut ledger);
+        report.top_ups = balance::top_up(surface, geology, nations, settings, &mut ledger);
         GeneratedDeposits {
             deposits: ledger.deposits,
             report,
         }
     }
 
-    fn lay_naturally(&self, surface: &PlanetSurface, geology: &Geology) -> GeneratedDeposits {
+    /// `generate_natural`, with the geology already surveyed.
+    pub(crate) fn lay_naturally(
+        &self,
+        surface: &PlanetSurface,
+        geology: &Geology,
+    ) -> GeneratedDeposits {
         let settings = &self.settings;
         let mut rng = GameRng::new(settings.get_seed(), RngPurpose::DepositGeneration);
         let mut ledger = placement::Ledger::new(surface.tiles_count());

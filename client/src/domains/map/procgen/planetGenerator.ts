@@ -1,3 +1,4 @@
+import type { MapLayout } from "../../game/session/protocol";
 import type { HexMapData } from "../hexMap";
 
 /** Highest supported seed, like `MAX_SEED` in the `procgen` crate. */
@@ -8,6 +9,8 @@ export const MAX_MAP_SIZE = 1024;
 export const DEFAULT_OCEAN_COVERAGE = 0.575;
 /** Nations settled on a planet by default, like `nations` in `NationsGeneratorSettings::default`. */
 export const DEFAULT_NATIONS = 8;
+/** Nations in a duel, like `DUELISTS` in the `procgen` crate. */
+export const DUELISTS = 2;
 /** More nations than this is not a planet anyone would want to tune by hand. */
 export const MAX_NATIONS = 64;
 
@@ -17,8 +20,9 @@ export type PlanetSettings = {
   rows: number;
   /** Share of the map covered by the seas, from 0 (no sea) to 1 (no land). */
   oceanCoverage: number;
-  /** How many nations to settle on the planet. */
+  /** How many nations to settle on the planet: `DUELISTS` for a duel. */
   nations: number;
+  layout: MapLayout;
 };
 
 /** How the siting of the nations went, like `NationsReportWire` in the `wasm_bridge` crate. */
@@ -46,10 +50,25 @@ export type PlanetNations = {
   report: NationsReport;
 };
 
+/** How good a duel a map makes, like `DuelReportWire` in the `wasm_bridge` crate. Scores go from 0 to 1. */
+export type DuelReport = {
+  score: number;
+  /** Planets drawn before this one was settled for. */
+  drafts: number;
+  themes: {
+    name: string;
+    score: number;
+    /** The criteria off their target, in words. */
+    misses: string[];
+  }[];
+};
+
 /** A planet with its nations. */
 export type GeneratedPlanetData = {
   map: HexMapData;
   nations: PlanetNations;
+  /** `null` for a planet that is no duel. */
+  duel: DuelReport | null;
 };
 
 /** Message from the main thread to `planet.worker.ts`. */
@@ -70,6 +89,7 @@ export const validatePlanetSettings = ({
   rows,
   oceanCoverage,
   nations,
+  layout,
 }: PlanetSettings): string | null => {
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) {
     return `The seed must be an integer from 0 to ${MAX_SEED}.`;
@@ -83,6 +103,9 @@ export const validatePlanetSettings = ({
   }
   if (!Number.isInteger(nations) || nations < 1 || nations > MAX_NATIONS) {
     return `The nations must be an integer from 1 to ${MAX_NATIONS}.`;
+  }
+  if (layout === "duel" && nations !== DUELISTS) {
+    return `A duel is fought by ${DUELISTS} nations.`;
   }
   return null;
 };

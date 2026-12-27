@@ -16,6 +16,13 @@ export type OffsetCoordsWire = {
   row: number;
 };
 
+/**
+ * The kinds of map there are to generate, like `MapLayoutWire` in the `wasm_bridge` crate: a few continents
+ * for any number of nations, or a duel - one large continent, a nation towards either end of it and small
+ * islands around - for two and no other number.
+ */
+export type MapLayout = "planet" | "duel";
+
 /** How a new game starts, like `NewGameSettings` in the `wasm_bridge` crate. */
 export type NewGameSettings = {
   seed: number;
@@ -25,6 +32,8 @@ export type NewGameSettings = {
   nations?: number;
   /** Share of the map covered by the seas, from 0 to 1. Defaults to 0.575 in the bridge. */
   oceanCoverage?: number;
+  /** What kind of map it is played on. Defaults to a planet in the bridge. */
+  layout?: MapLayout;
   /**
    * The scripts the game runs: one scenario, which a game cannot start without, at most one AI script,
    * and any number of alerts scripts. For now the AI script plays every nation but the local player's -
