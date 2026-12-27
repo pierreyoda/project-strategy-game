@@ -130,6 +130,16 @@ impl Strength {
         self.suppressed -= recovered;
         recovered
     }
+
+    /// Replace a lost company, if there is one: the new one has yet to find its place, and arrives suppressed.
+    pub fn replace(&mut self) -> bool {
+        let replaced = self.lost > 0;
+        if replaced {
+            self.lost -= 1;
+            self.suppressed += 1;
+        }
+        replaced
+    }
 }
 
 #[cfg(test)]

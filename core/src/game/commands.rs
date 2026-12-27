@@ -23,7 +23,7 @@ use crate::{
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, Obstacles, StepRefusal, StoppedBy},
         outposts,
-        recruiting::{self, RaiseRefusal},
+        recruiting::{self, RaiseRefusal, ReplaceRefusal},
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -92,7 +92,12 @@ pub enum GameCommand {
         settlement: SettlementId,
         template: SimulationID,
     },
-    /// Disband one of the issuer's units, at once and for nothing back.
+    /// Replace one of the companies a unit of the issuer's lost, once a turn and while it is in supply: for its
+    /// share of what raising the unit takes, paid at once, its people leaving the nearest settlement that can
+    /// spare them. It arrives suppressed.
+    ReplaceCompany { unit: UnitId },
+    /// Disband one of the issuer's units, at once: what its template says is left of its equipment comes back,
+    /// for the companies it still has.
     DisbandUnit { unit: UnitId },
     /// Switch buildings of the issuer's on or off, at once and for free: one switched off neither
     /// costs, makes nor draws anything until it is switched on again, while its works go on. All of
@@ -149,6 +154,8 @@ pub enum CommandRejection {
     OutpostRefused(String),
     /// The settlement cannot raise the unit, whatever its price.
     UnitRefused(&'static str),
+    /// None of the unit's companies can be replaced, whatever the price.
+    ReplacementRefused(ReplaceRefusal),
     /// The unit cannot attack, or not this one.
     AttackRefused(AttackRefusal),
     /// The market does not make the trade, whatever the issuer holds.
@@ -183,6 +190,9 @@ impl std::fmt::Display for CommandRejection {
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::OutpostRefused(reason) => write!(f, "no outpost: {reason}"),
             Self::UnitRefused(reason) => write!(f, "no division: {reason}"),
+            Self::ReplacementRefused(refusal) => {
+                write!(f, "no replacement: {}", refusal.reason())
+            }
             Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
@@ -235,6 +245,7 @@ pub fn apply(
             settlement,
             template,
         } => raise_unit(*settlement, template, issuer, world, events),
+        GameCommand::ReplaceCompany { unit } => replace_company(*unit, issuer, world, events),
         GameCommand::DisbandUnit { unit } => disband_unit(*unit, issuer, world, events),
         GameCommand::SwitchBuildings { buildings, on } => {
             switch_buildings(buildings, *on, issuer, world)
@@ -893,6 +904,51 @@ impl From<RaiseRefusal> for CommandRejection {
                 Self::UnitRefused("the settlement is raising one already")
             }
             RaiseRefusal::TooFewPeople { missing } => Self::TooFewPeople { missing },
+        }
+    }
+}
+
+fn replace_company(
+    unit: UnitId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let state = world.world();
+    let entity = EntityRef::Unit(unit);
+    let short = state
+        .units()
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if short.owner() != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    let terms = recruiting::replacement_for(state, short)?;
+    affordable(state, issuer, &terms.cost)?;
+    let settlement = terms.from;
+    let people = state
+        .settlements()
+        .get(settlement)
+        .map_or(0, |seat| state.population_of(seat));
+
+    pay(world, issuer, &terms.cost);
+    world.set_population(settlement, people.saturating_sub(terms.people));
+    if let Some(short) = world.unit_mut(unit) {
+        short.replace_company();
+    }
+    events.push(GameEvent::CompanyReplaced {
+        nation: issuer,
+        unit,
+        settlement,
+    });
+    Ok(())
+}
+
+impl From<ReplaceRefusal> for CommandRejection {
+    fn from(refusal: ReplaceRefusal) -> Self {
+        match refusal {
+            ReplaceRefusal::TooFewPeople { missing } => Self::TooFewPeople { missing },
+            refusal => Self::ReplacementRefused(refusal),
         }
     }
 }

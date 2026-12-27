@@ -58,6 +58,12 @@ pub enum GameEvent {
         unit: UnitId,
         settlement: SettlementId,
     },
+    /// One of the companies a unit lost was replaced, out of the people of a settlement.
+    CompanyReplaced {
+        nation: NationId,
+        unit: UnitId,
+        settlement: SettlementId,
+    },
     /// The upkeep of a unit could not be paid: it gets by as one out of supply does. Told the turn it
     /// begins, once.
     UnitUnpaid { nation: NationId, unit: UnitId },

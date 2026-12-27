@@ -188,6 +188,8 @@ pub enum CommandWire {
     #[serde(rename_all = "camelCase")]
     RaiseUnit { settlement: u32, template: String },
     #[serde(rename_all = "camelCase")]
+    ReplaceCompany { unit: u32 },
+    #[serde(rename_all = "camelCase")]
     DisbandUnit { unit: u32 },
     #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
@@ -258,6 +260,9 @@ impl From<CommandWire> for GameCommand {
                 settlement: SettlementId::from_index(settlement as usize),
                 template: SimulationID::new_abstract_id(&template),
             },
+            CommandWire::ReplaceCompany { unit } => Self::ReplaceCompany {
+                unit: UnitId::from_index(unit as usize),
+            },
             CommandWire::DisbandUnit { unit } => Self::DisbandUnit {
                 unit: UnitId::from_index(unit as usize),
             },
@@ -304,6 +309,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
             CommandRejection::AttackRefused(_) => "attackRefused",
+            CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
@@ -400,6 +406,12 @@ pub enum EventWire {
     RaisingStarted { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     UnitRaised {
+        nation: u16,
+        unit: u32,
+        settlement: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    CompanyReplaced {
         nation: u16,
         unit: u32,
         settlement: u32,
@@ -523,6 +535,15 @@ impl From<&GameEvent> for EventWire {
                 unit,
                 settlement,
             } => Self::UnitRaised {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                settlement: settlement.raw(),
+            },
+            GameEvent::CompanyReplaced {
+                nation,
+                unit,
+                settlement,
+            } => Self::CompanyReplaced {
                 nation: nation.raw(),
                 unit: unit.raw(),
                 settlement: settlement.raw(),

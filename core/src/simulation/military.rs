@@ -200,6 +200,8 @@ pub struct Unit {
     unpaid: bool,
     /// Whether it can still attack this turn.
     attack_left: bool,
+    /// Whether one of its companies was replaced this turn.
+    replaced: bool,
     /// Whether it moved or attacked since its nation's turn began, or was driven off since.
     acted: bool,
     /// Whether it spent the whole of a turn where it stands, without attacking.
@@ -222,6 +224,7 @@ impl Unit {
             turns_unsupplied: 0,
             unpaid: false,
             attack_left: false,
+            replaced: false,
             // it has yet to spend a turn there
             acted: true,
             dug_in: false,
@@ -275,6 +278,7 @@ impl Unit {
     pub fn start_turn(&mut self, half_points: u8) {
         self.movement_left = half_points;
         self.attack_left = true;
+        self.replaced = false;
         self.dug_in = !self.acted;
         self.acted = false;
     }
@@ -288,6 +292,16 @@ impl Unit {
     pub fn spend_attack(&mut self, again: bool) {
         self.attack_left = again;
         self.act();
+    }
+
+    /// Whether it has had the company it can have replaced every turn.
+    pub fn had_one_replaced(&self) -> bool {
+        self.replaced
+    }
+
+    /// Replace one of its lost companies.
+    pub fn replace_company(&mut self) {
+        self.replaced = self.strength.replace();
     }
 
     pub fn is_dug_in(&self) -> bool {
