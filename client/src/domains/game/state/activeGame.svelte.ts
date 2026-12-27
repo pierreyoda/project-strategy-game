@@ -6,7 +6,7 @@ import { type MapNote, isOver } from "../../map/mapNotes";
 import type { RoadSketch } from "../../map/roadSketch";
 import { SvelteSet } from "svelte/reactivity";
 
-import { MAX_SEED } from "../../map/procgen/planetGenerator";
+import { DUEL_MAP, MAX_SEED } from "../../map/procgen/planetGenerator";
 import type { ResourceStock, StoredResource } from "../resources";
 import { DEFAULT_SCRIPTS } from "../scripts";
 import { holdSession } from "../session/hotReload";
@@ -90,9 +90,6 @@ const LOG_LENGTH = 40;
  * which anything shown would be a flash.
  */
 export const SLOW_TURN = 400;
-
-/** The map a new game starts on. TODO: until there is a new-game screen to choose it. */
-const DEFAULT_MAP = { columns: 60, rows: 40, nations: 2 };
 
 /**
  * Something worth a line in the turn log, before anything decides how to word it.
@@ -751,7 +748,8 @@ export const createActiveGame = (): ActiveGame => {
     }
   };
 
-  const startNewGame = () => start({ seed: randomSeed(), ...DEFAULT_MAP, scripts: DEFAULT_SCRIPTS });
+  // TODO: one against one, until there is a new-game screen to choose the map
+  const startNewGame = () => start({ seed: randomSeed(), ...DUEL_MAP, scripts: DEFAULT_SCRIPTS });
 
   const open = async () => {
     if (!kept) {

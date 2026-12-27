@@ -28,6 +28,10 @@
 //! below, along `coast_roughness` of the coast and wherever it still runs straight. The
 //! continents, the islands, the straits and the poles stay as they are; the coasts stop looking
 //! drawn with a ruler.
+//!
+//! A planet laid out as one continent (`Landform::LoneContinent`) keeps only its biggest landmass,
+//! with nothing but ponds in it, and has its islands laid last of all, off the coasts as they came
+//! out.
 
 use std::{
     cmp::Ordering,
@@ -42,7 +46,9 @@ use rand::RngExt;
 
 use super::{
     hull::hull_tiles,
+    landform::{IslandPlan, Outline},
     landmasses::CONTINENT_SHARE,
+    projection::CylinderProjection,
     settings::MapGeneratorSettings,
     shores::{Stretch, straight_tiles},
     terrain::polar_rows,
@@ -81,6 +87,15 @@ const STRAIGHT_RUN: Stretch = Stretch {
 
 /// How many times over the roughening looks for straight runs to break.
 const STRAIGHT_RUN_ROUNDS: usize = 8;
+
+/// The biggest body of water a lone continent keeps inside its coasts, in tiles: a pond, not a sea
+/// to march around.
+const POND_MAX: usize = 3;
+
+/// How far off its bearing, in radians, a tile of sea is worth one it lies on that stands an
+/// elevation unit lower: an island keeps to its place around the continent, and only then to the
+/// shoals.
+const BEARING_WEIGHT: f64 = 8.0;
 
 /// Which poles land may reach. Each pole is open with the chance `polar_land_chance`, drawn from
 /// the seed; the coastline keeps the land off the closed ones.
@@ -131,6 +146,9 @@ pub(crate) struct Coastline {
     /// but where the coasts grew to make up the land, and negative over the sea, but where a
     /// closed pole, an isthmus cut or a strait sank it.
     relief: Vec<f64>,
+    /// How high each tile of the islands laid on purpose stands, in planetary elevation units, in
+    /// no order.
+    islands: Vec<(usize, f64)>,
 }
 
 impl Coastline {
@@ -155,6 +173,7 @@ impl Coastline {
             })
             .collect();
 
+        let outline = Outline::of(settings);
         let reshape = Reshape {
             shape,
             grid: &grid,
@@ -165,11 +184,16 @@ impl Coastline {
             continent_min_share: settings.get_continent_min_share(),
             continent_fill: settings.get_continent_fill(),
             bay_depth_lift: settings.get_bay_depth_lift(),
+            alone: outline.is_some(),
         };
         // as many tiles under the sea as `ElevationField::water_line` puts there
         let tiles = values.len();
         let sea = (settings.get_ocean_coverage() * tiles as f64).round() as usize;
-        let (mut land, water_line) = reshape.search(tiles - sea.min(tiles));
+        let planned = outline.as_ref().map_or(0, |outline| {
+            outline.islands.iter().map(|island| island.tiles).sum()
+        });
+        let target = (tiles - sea.min(tiles)).saturating_sub(planned);
+        let (mut land, water_line) = reshape.search(target);
         if settings.get_coast_roughness() > 0.0 && settings.get_coast_smoothing_passes() > 0 {
             // what stands out of the lie of the land, short of the single tile
             let detail: Vec<f64> = grid
@@ -180,8 +204,21 @@ impl Coastline {
                 .collect();
             reshape.roughen(&mut land, &detail, settings.get_coast_roughness());
         }
+        let islands = outline.map_or_else(Vec::new, |outline| {
+            reshape.lay_islands(&mut land, values, &outline)
+        });
         let relief = blended.iter().map(|value| value - water_line).collect();
-        Self { land, relief }
+        Self {
+            land,
+            relief,
+            islands,
+        }
+    }
+
+    /// The tiles of the islands laid on purpose, each with its height above the sea in planetary
+    /// elevation units: the noise has nothing but sea floor there.
+    pub(crate) fn islands(&self) -> &[(usize, f64)] {
+        &self.islands
     }
 
     pub(crate) fn is_land(&self, index: usize) -> bool {
@@ -231,6 +268,8 @@ struct Reshape<'a> {
     continent_min_share: f64,
     continent_fill: f64,
     bay_depth_lift: f64,
+    /// Whether the planet has one continent and no more.
+    alone: bool,
 }
 
 impl Reshape<'_> {
@@ -560,6 +599,90 @@ impl Reshape<'_> {
         trades - left
     }
 
+    /// Lay the islands of a lone continent: each off its coast, the way it bears and as far as it is
+    /// planned to, grown from there over the highest of the sea floor and rather round. None comes
+    /// within `MIN_STRAIT` of other land nor onto a polar row. One with no room anywhere is left out,
+    /// and one hemmed in stops short of its size.
+    fn lay_islands(
+        &self,
+        land: &mut [bool],
+        values: &[f64],
+        outline: &Outline,
+    ) -> Vec<(usize, f64)> {
+        let grid = self.grid;
+        let projection = CylinderProjection::new(&self.shape);
+        let bearings: Vec<f64> = self
+            .shape
+            .coords()
+            .map(|coords| {
+                let (along, across) = outline.place(projection.project(coords.into()));
+                across.atan2(along)
+            })
+            .collect();
+        let farthest = outline.islands.iter().map(|island| island.offset).max();
+        let from_continent = grid.steps_from(land, farthest.unwrap_or(0) + 1);
+        let mut heights = Vec::new();
+        for island in &outline.islands {
+            let clear = grid.steps_from(land, MIN_STRAIT);
+            let open =
+                |index: usize| clear[index] > MIN_STRAIT && !self.closed(index / grid.columns);
+            let seat = (0..grid.len())
+                .filter(|&index| open(index) && from_continent[index] == island.offset + 1)
+                .max_by(|&a, &b| {
+                    let fit = |index: usize| {
+                        values[index] - BEARING_WEIGHT * turn(bearings[index], island.bearing)
+                    };
+                    fit(a).total_cmp(&fit(b)).then(b.cmp(&a))
+                });
+            let Some(seat) = seat else {
+                continue;
+            };
+            let tiles = self.grow_island(seat, island, values, |index| {
+                open(index) && from_continent[index] > island.offset
+            });
+            for (rank, &index) in tiles.iter().enumerate() {
+                land[index] = true;
+                // the first tiles are its heart, and stand the highest
+                let down = rank as f64 / tiles.len() as f64;
+                heights.push((index, island.peak * (1.0 - down).powi(2).max(0.02)));
+            }
+        }
+        heights
+    }
+
+    /// The tiles of one island, from its seat out: at each step the open tile beside it with the most
+    /// of it around, then the highest.
+    fn grow_island(
+        &self,
+        seat: usize,
+        island: &IslandPlan,
+        values: &[f64],
+        open: impl Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        let grid = self.grid;
+        let mut tiles = vec![seat];
+        while tiles.len() < island.tiles {
+            let around = |index: usize| {
+                let beside = grid.neighbors[index].iter();
+                beside.filter(|&tile| tiles.contains(tile)).count() as f64
+            };
+            let next = tiles
+                .iter()
+                .flat_map(|&tile| grid.neighbors[tile].iter().copied())
+                .filter(|&index| !tiles.contains(&index) && open(index))
+                .max_by(|&a, &b| {
+                    // a tenth of an elevation unit for each side of it on the island
+                    let fit = |index: usize| values[index] + 0.1 * around(index);
+                    fit(a).total_cmp(&fit(b)).then(b.cmp(&a))
+                });
+            let Some(next) = next else {
+                break;
+            };
+            tiles.push(next);
+        }
+        tiles
+    }
+
     /// The landmass a sea tile may join, if any: see `roughen`.
     fn may_rise(&self, land: &[bool], landmass: &[Option<usize>], index: usize) -> Option<usize> {
         let grid = self.grid;
@@ -597,6 +720,12 @@ impl Reshape<'_> {
             land[row * grid.columns..(row + 1) * grid.columns].fill(false);
         }
         let mut land = grid.open(&land, self.isthmus_cut);
+        if self.alone {
+            grid.keep_biggest(&mut land);
+            self.fill_in(&mut land);
+            grid.drain(&mut land, POND_MAX);
+            return land;
+        }
         grid.split_giants(
             &mut land,
             self.blended,
@@ -608,6 +737,12 @@ impl Reshape<'_> {
         grid.part_continents(&mut land, self.blended);
         land
     }
+}
+
+/// How far one bearing is off another, in radians, the shorter way around.
+fn turn(a: f64, b: f64) -> f64 {
+    let around = (a - b).rem_euclid(2.0 * std::f64::consts::PI);
+    around.min(2.0 * std::f64::consts::PI - around)
 }
 
 /// The coast as `Reshape::roughen` trades it.
@@ -961,6 +1096,28 @@ impl Grid {
         }
     }
 
+    /// Sink every landmass but the biggest one, the first of two of a size.
+    fn keep_biggest(&self, land: &mut [bool]) {
+        let (landmass, areas) = self.landmasses(land);
+        let biggest = (0..areas.len()).max_by_key(|&id| (areas[id], std::cmp::Reverse(id)));
+        for (index, land) in land.iter_mut().enumerate() {
+            *land = landmass[index].is_some() && landmass[index] == biggest;
+        }
+    }
+
+    /// Turn to land every body of water of more than `most` tiles, but for the biggest one: the
+    /// ocean.
+    fn drain(&self, land: &mut [bool], most: usize) {
+        let sea: Vec<bool> = land.iter().map(|&land| !land).collect();
+        let (water, areas) = self.landmasses(&sea);
+        let ocean = (0..areas.len()).max_by_key(|&id| (areas[id], std::cmp::Reverse(id)));
+        for (index, land) in land.iter_mut().enumerate() {
+            if water[index].is_some_and(|id| areas[id] > most && Some(id) != ocean) {
+                *land = true;
+            }
+        }
+    }
+
     /// The landmass of each tile, numbered from 0, and the area of each landmass.
     fn landmasses(&self, land: &[bool]) -> (Vec<Option<usize>>, Vec<usize>) {
         let mut landmass = vec![None; self.len()];
@@ -1123,6 +1280,31 @@ mod tests {
     }
 
     #[test]
+    fn test_only_the_biggest_landmass_is_kept_alone() {
+        let (grid, mut land) = mask("##...###|##...###|.....###|........");
+        grid.keep_biggest(&mut land);
+        // the west one joins the east one across the seam
+        assert_eq!(draw(&grid, &land), "##...###|##...###|.....###|........");
+        let (grid, mut land) = mask(".##...##.|.##...###|......###|.........");
+        grid.keep_biggest(&mut land);
+        assert_eq!(
+            draw(&grid, &land),
+            "......##.|......###|......###|........."
+        );
+    }
+
+    #[test]
+    fn test_draining_leaves_the_ponds_and_the_ocean() {
+        let (grid, mut land) =
+            mask("...........|.#########.|.#.##...##.|.####...##.|.#########.|...........");
+        grid.drain(&mut land, 3);
+        assert_eq!(
+            draw(&grid, &land),
+            "...........|.#########.|.#.#######.|.#########.|.#########.|..........."
+        );
+    }
+
+    #[test]
     fn test_a_continent_keeps_its_own_coves() {
         // one landmass around a bay: nothing to part
         let (grid, mut land) = mask("#####|#...#|#.#.#|#####");
@@ -1218,6 +1400,7 @@ mod tests {
             continent_min_share: 0.0,
             continent_fill: 0.0,
             bay_depth_lift: 0.0,
+            alone: false,
         };
         reshape.grow_coasts(&mut land, 14);
         assert_eq!(land.iter().filter(|&&land| land).count(), 14);
@@ -1264,6 +1447,7 @@ mod tests {
             continent_min_share: 0.0,
             continent_fill: 0.85,
             bay_depth_lift: 0.0,
+            alone: false,
         };
         reshape.fill_in(&mut land);
         assert!(
@@ -1311,6 +1495,7 @@ mod tests {
                 continent_min_share: 0.0,
                 continent_fill: 0.8,
                 bay_depth_lift,
+                alone: false,
             }
             .fill_in(&mut land);
             land
@@ -1380,6 +1565,7 @@ mod tests {
             continent_min_share: 0.0,
             continent_fill: 0.0,
             bay_depth_lift: 0.0,
+            alone: false,
         };
         reshape.roughen(&mut land, &scatter(grid.len()), 0.1);
 
@@ -1434,6 +1620,7 @@ mod tests {
             continent_min_share: 0.0,
             continent_fill: 0.0,
             bay_depth_lift: 0.0,
+            alone: false,
         };
         reshape.roughen(&mut land, &scatter(grid.len()), 0.1);
         assert!(

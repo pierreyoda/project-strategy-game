@@ -1,3 +1,4 @@
+import type { MapLayout } from "../../game/session/protocol";
 import type { HexMapData } from "../hexMap";
 
 /** Highest supported seed, like `MAX_SEED` in the `procgen` crate. */
@@ -8,6 +9,21 @@ export const MAX_MAP_SIZE = 1024;
 export const DEFAULT_OCEAN_COVERAGE = 0.575;
 /** Nations settled on a planet by default, like `nations` in `NationsGeneratorSettings::default`. */
 export const DEFAULT_NATIONS = 8;
+/** Nations in a duel, like `DUELISTS` in the `procgen` crate. */
+export const DUELISTS = 2;
+/**
+ * The map a duel is played on, at the size that leaves room to grow and still has the two meet early.
+ * Over 200 seeds:
+ * - on the ground that is safely its own, each nation has the water and metals of a full-grown town, and the
+ *   oil or uranium, on 92% of the maps; those of a city on 42%: past a town, the middle is worth fighting for;
+ * - the tanks each starts with can be in the middle on turn 7, its infantry on turn 12: well before a first
+ *   division more, around turn 30.
+ *
+ * At 44 x 28 a city can be fed on 18% of the maps only; at 60 x 40 on 88%, but the infantry meets on turn 17, and
+ * bringing supply up to the rival takes 1,660 credits instead of 1,170. Measure again once settlements can be
+ * founded or taken, or when the divisions, the supply or the deposits change.
+ */
+export const DUEL_MAP = { layout: "duel", columns: 60, rows: 40, nations: DUELISTS } as const;
 /** More nations than this is not a planet anyone would want to tune by hand. */
 export const MAX_NATIONS = 64;
 
@@ -17,8 +33,9 @@ export type PlanetSettings = {
   rows: number;
   /** Share of the map covered by the seas, from 0 (no sea) to 1 (no land). */
   oceanCoverage: number;
-  /** How many nations to settle on the planet. */
+  /** How many nations to settle on the planet: `DUELISTS` for a duel. */
   nations: number;
+  layout: MapLayout;
 };
 
 /** How the siting of the nations went, like `NationsReportWire` in the `wasm_bridge` crate. */
@@ -46,10 +63,25 @@ export type PlanetNations = {
   report: NationsReport;
 };
 
+/** How good a duel a map makes, like `DuelReportWire` in the `wasm_bridge` crate. Scores go from 0 to 1. */
+export type DuelReport = {
+  score: number;
+  /** Planets drawn before this one was settled for. */
+  drafts: number;
+  themes: {
+    name: string;
+    score: number;
+    /** The criteria off their target, in words. */
+    misses: string[];
+  }[];
+};
+
 /** A planet with its nations. */
 export type GeneratedPlanetData = {
   map: HexMapData;
   nations: PlanetNations;
+  /** `null` for a planet that is no duel. */
+  duel: DuelReport | null;
 };
 
 /** Message from the main thread to `planet.worker.ts`. */
@@ -70,6 +102,7 @@ export const validatePlanetSettings = ({
   rows,
   oceanCoverage,
   nations,
+  layout,
 }: PlanetSettings): string | null => {
   if (!Number.isInteger(seed) || seed < 0 || seed > MAX_SEED) {
     return `The seed must be an integer from 0 to ${MAX_SEED}.`;
@@ -83,6 +116,9 @@ export const validatePlanetSettings = ({
   }
   if (!Number.isInteger(nations) || nations < 1 || nations > MAX_NATIONS) {
     return `The nations must be an integer from 1 to ${MAX_NATIONS}.`;
+  }
+  if (layout === "duel" && nations !== DUELISTS) {
+    return `A duel is fought by ${DUELISTS} nations.`;
   }
   return null;
 };

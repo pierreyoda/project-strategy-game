@@ -116,6 +116,10 @@ impl ElevationField {
             });
         }
         self.spread_inland(&mut elevations, &raised);
+        // not flattened: an island is planned at the height it gets
+        for &(index, height) in coastline.islands() {
+            elevations[index] = to_meters(height, 0.0, scale, bias).max(1);
+        }
 
         let mut tiles = HexMapStorage::with_capacity(self.values.len());
         for (coords, elevation) in self.shape.coords().zip(elevations) {

@@ -24,9 +24,9 @@ impl Spheres {
         surface: &PlanetSurface,
         capitals: &[Capital],
         settings: &NationsGeneratorSettings,
+        forests: &Forests,
     ) -> Self {
         let costs = settings.get_movement_costs();
-        let forests = Forests::grow(surface);
         let max_cost = settings.get_max_sphere_cost().unwrap_or(u32::MAX);
         let mut owner = vec![None; surface.tiles_count()];
         let mut cost = vec![u32::MAX; surface.tiles_count()];
@@ -112,6 +112,7 @@ mod tests {
 
     use super::{Spheres, starting_territory};
     use crate::{
+        forests::Forests,
         map::{Landmasses, surface::tests::surface_from_art},
         nations::{capitals::Capital, settings::NationsGeneratorSettings},
     };
@@ -130,7 +131,7 @@ mod tests {
         let surface = surface_from_art(".........|.........|.........");
         let settings = NationsGeneratorSettings::default().with_forest_cost(0);
         let capitals = [capital(0, 9, &surface), capital(1, 17, &surface)];
-        let spheres = Spheres::carve(&surface, &capitals, &settings);
+        let spheres = Spheres::carve(&surface, &capitals, &settings, &Forests::grow(&surface));
         assert_eq!(spheres.owner(9), Some(NationId::from_index(0)));
         assert_eq!(spheres.owner(17), Some(NationId::from_index(1)));
         assert_eq!(spheres.owner(10), Some(NationId::from_index(0)));
@@ -151,7 +152,7 @@ mod tests {
         let surface = surface_from_art("...~..~|...~..~|...~..~");
         let settings = NationsGeneratorSettings::default().with_forest_cost(0);
         let capitals = [capital(0, 8, &surface)];
-        let spheres = Spheres::carve(&surface, &capitals, &settings);
+        let spheres = Spheres::carve(&surface, &capitals, &settings, &Forests::grow(&surface));
         for row in 0..3 {
             for col in 0..7 {
                 let index = row * 7 + col;
@@ -172,7 +173,7 @@ mod tests {
         let surface = surface_from_art(".^.......~|.^.......~|.^.......~");
         let settings = NationsGeneratorSettings::default().with_forest_cost(0);
         let capitals = [capital(0, 10, &surface), capital(1, 17, &surface)];
-        let spheres = Spheres::carve(&surface, &capitals, &settings);
+        let spheres = Spheres::carve(&surface, &capitals, &settings, &Forests::grow(&surface));
         // over the range costs 5 then 1: the second nation reaches the tile past it in 5
         assert_eq!(spheres.owner(12), Some(NationId::from_index(1)));
         assert_eq!(
@@ -189,14 +190,14 @@ mod tests {
             .with_forest_cost(0)
             .with_max_sphere_cost(Some(2));
         let capitals = [capital(0, 0, &surface)];
-        let spheres = Spheres::carve(&surface, &capitals, &settings);
+        let spheres = Spheres::carve(&surface, &capitals, &settings, &Forests::grow(&surface));
         assert_eq!(spheres.tiles_of(NationId::from_index(0)), [0, 1, 2, 7, 8]);
     }
 
     #[test]
     fn test_spheres_pay_more_through_forest() {
         let surface = surface_from_art(&[".........~"; 21].join("|"));
-        let forests = crate::forests::Forests::grow(&surface);
+        let forests = Forests::grow(&surface);
         let wooded = (0..surface.tiles_count() as u32)
             .find(|&index| forests.is_wooded(index) && index % 10 > 0 && index % 10 < 8)
             .expect("some forest on the plain");
@@ -206,11 +207,13 @@ mod tests {
             &surface,
             &capitals,
             &NationsGeneratorSettings::default().with_forest_cost(0),
+            &Forests::grow(&surface),
         );
         let slowed = Spheres::carve(
             &surface,
             &capitals,
             &NationsGeneratorSettings::default().with_forest_cost(2),
+            &Forests::grow(&surface),
         );
         assert_eq!(bare.cost(wooded), Some(1));
         assert_eq!(slowed.cost(wooded), Some(3));
@@ -221,7 +224,7 @@ mod tests {
         let surface = surface_from_art(".....~|.....~|.....~|.....~|.....~");
         let settings = NationsGeneratorSettings::default().with_border_radius(1);
         let capitals = [capital(0, 13, &surface), capital(1, 14, &surface)];
-        let spheres = Spheres::carve(&surface, &capitals, &settings);
+        let spheres = Spheres::carve(&surface, &capitals, &settings, &Forests::grow(&surface));
         let territory = starting_territory(&surface, &spheres, &capitals[0], &settings);
         assert!(territory.contains(&13));
         assert!(!territory.contains(&14), "the other capital");

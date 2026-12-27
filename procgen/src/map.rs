@@ -3,6 +3,7 @@ use asterra_core::hex_map::{HexMap, shape::RectangularHexMapShape};
 pub use self::{
     coastline::{MIN_STRAIT, OpenPoles},
     graph::{PlanetGraph, SubGroupId},
+    landform::{Islands, Landform, LoneContinent},
     landmasses::{LandmassId, Landmasses},
     node::NoiseNode,
     projection::CylinderProjection,
@@ -16,14 +17,15 @@ pub use self::{
 mod coastline;
 mod graph;
 mod groups;
-mod hull;
-mod landmasses;
+pub(crate) mod hull;
+pub(crate) mod landform;
+pub(crate) mod landmasses;
 mod node;
 mod projection;
 pub mod renderers;
 mod sampling;
 mod settings;
-mod shores;
+pub(crate) mod shores;
 pub(crate) mod surface;
 pub(crate) mod survey;
 mod terrain;

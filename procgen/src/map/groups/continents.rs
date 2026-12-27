@@ -2,7 +2,11 @@ use noise::{
     Clamp, Curve, Fbm, Min, MultiFractal, Perlin, ScaleBias, Seedable, Select, Turbulence,
 };
 
-use crate::map::{node::NoiseNode, settings::MapGeneratorSettings};
+use crate::map::{
+    landform::{Outline, Steered},
+    node::NoiseNode,
+    settings::MapGeneratorSettings,
+};
 
 /// Function group: continent definition
 pub struct ContinentGroup {
@@ -45,6 +49,12 @@ fn build_base_continent_def(settings: &MapGeneratorSettings) -> NoiseNode {
         .set_persistence(0.5)
         .set_lacunarity(continent_lacunarity)
         .set_octaves(14);
+    // not in the original example: a planet of one continent has it here, so that all that follows
+    // from the lie of the land follows from it
+    let fb0 = Steered {
+        source: fb0,
+        outline: Outline::of(settings),
+    };
 
     // 2: [Continent-with-ranges module]: Next, a curve module modifies the
     // output value from the continent module so that very high values appear

@@ -1,5 +1,11 @@
 import type { HexMapData } from "../hexMap";
-import type { NationsReport, PlanetGeneratorRequest, PlanetGeneratorResponse, PlanetNations } from "./planetGenerator";
+import type {
+  DuelReport,
+  NationsReport,
+  PlanetGeneratorRequest,
+  PlanetGeneratorResponse,
+  PlanetNations,
+} from "./planetGenerator";
 
 // Imported lazily: instantiating the WASM bridge relies on top-level await, during which a module worker
 // already receives messages, before a static import would let `onmessage` be set.
@@ -10,17 +16,17 @@ const respond = (response: PlanetGeneratorResponse, transfer: Transferable[] = [
 
 onmessage = async ({ data: { settings } }: MessageEvent<PlanetGeneratorRequest>) => {
   try {
-    const { procgen_generate_planet } = await bridge;
-    const planet = procgen_generate_planet(
-      settings.seed,
-      settings.columns,
-      settings.rows,
-      settings.oceanCoverage,
-      (percentage) => respond({ type: "progress", percentage }),
+    const { procgen_generate_duel, procgen_generate_planet } = await bridge;
+    const generate = settings.layout === "duel" ? procgen_generate_duel : procgen_generate_planet;
+    const planet = generate(settings.seed, settings.columns, settings.rows, settings.oceanCoverage, (percentage) =>
+      respond({ type: "progress", percentage }),
     );
     let map: HexMapData;
     let nations: PlanetNations;
+    let duel: DuelReport | null;
     try {
+      const report = planet.duelReport;
+      duel = report === undefined ? null : (JSON.parse(report) as DuelReport);
       map = {
         columns: planet.columns,
         rows: planet.rows,
@@ -44,7 +50,7 @@ onmessage = async ({ data: { settings } }: MessageEvent<PlanetGeneratorRequest>)
       planet.free();
     }
     // moved to the main thread rather than copied
-    respond({ type: "done", planet: { map, nations } }, [
+    respond({ type: "done", planet: { map, nations, duel } }, [
       map.elevations.buffer,
       map.terrain.buffer,
       ...(map.vegetation ? [map.vegetation.buffer] : []),

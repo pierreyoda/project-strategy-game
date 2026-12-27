@@ -37,7 +37,10 @@ use asterra_core::{
         roads::planning::{RoadPlan, RoadRefusal},
     },
 };
-use asterra_procgen::nations::GenerationReport;
+use asterra_procgen::{
+    duel::{DUELISTS, Duel, Theme},
+    nations::GenerationReport,
+};
 use asterra_scripting::{
     Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertSubject, AlertsReport,
     ScriptKind, ScriptSource, SettlementPage,
@@ -71,12 +74,35 @@ pub struct NewGameSettings {
     /// Share of the map covered by the seas, from 0.0 to 1.0.
     #[serde(default = "default_ocean_coverage")]
     pub ocean_coverage: f64,
+    /// What kind of map it is played on.
+    #[serde(default)]
+    pub layout: MapLayoutWire,
     /// The scripts the game runs: one scenario, which a game cannot start without, at most one AI
     /// script, and any number of alerts scripts. For now the AI script plays every nation but the local
     /// player's - the stub does without one - and nothing yet hands part of the player's nation to a
     /// script.
     #[serde(default)]
     pub scripts: Vec<ScriptSourceWire>,
+}
+
+/// The kinds of map there are to generate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MapLayoutWire {
+    /// A few continents, for any number of nations.
+    #[default]
+    Planet,
+    /// One against one: a single large continent, a nation towards either end of it and small islands
+    /// around. For two nations and no other number.
+    Duel,
+}
+
+impl MapLayoutWire {
+    /// Why this many nations cannot play on such a map, if they cannot.
+    pub fn refuses(self, nations: u16) -> Option<String> {
+        (self == Self::Duel && nations != DUELISTS)
+            .then(|| format!("a duel is fought by {DUELISTS} nations, not {nations}"))
+    }
 }
 
 /// A script, sent by the client: the bridge compiles what it is handed and embeds nothing.
@@ -145,6 +171,51 @@ impl From<&GenerationReport> for NationsReportWire {
             unplaced: report.siting.unplaced,
             // a map has at most 1024 * 1024 tiles
             unclaimed_land: report.unclaimed_land as u32,
+        }
+    }
+}
+
+/// How good a map is to fight a duel on, like `DuelSurvey` in the `procgen` crate.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuelReportWire {
+    /// From 0.0 to 1.0.
+    pub score: f64,
+    /// Planets drawn before this one was settled for.
+    pub drafts: u32,
+    pub themes: Vec<DuelThemeWire>,
+}
+
+/// What a duel's criteria say of one side of it.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DuelThemeWire {
+    pub name: String,
+    pub score: f64,
+    /// The criteria off their target, in words, the mandatory ones among them marked.
+    pub misses: Vec<String>,
+}
+
+impl From<&Duel> for DuelReportWire {
+    fn from(duel: &Duel) -> Self {
+        let survey = &duel.settlement.survey;
+        let judged = survey.judged();
+        let themes = Theme::ALL
+            .iter()
+            .map(|&theme| DuelThemeWire {
+                name: theme.name().to_owned(),
+                score: survey.theme_score(theme),
+                misses: judged
+                    .iter()
+                    .filter(|judged| judged.theme == theme && judged.grade() < 1.0)
+                    .map(|judged| judged.criterion.to_string())
+                    .collect(),
+            })
+            .collect();
+        Self {
+            score: survey.score(),
+            drafts: duel.drafts,
+            themes,
         }
     }
 }
