@@ -14,7 +14,7 @@ use asterra_core::{
     simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
 };
 
-use super::{ScriptResult, coords, entity_id};
+use super::{ScriptResult, common::lots_from, coords, entity_id};
 
 /// The orders given during one `plan`.
 ///
@@ -47,6 +47,10 @@ fn path_from(path: &Array) -> ScriptResult<Vec<CubeCoords>> {
 pub fn register(engine: &mut Engine) {
     engine
         .register_type_with_name::<Orders>("Orders")
+        // how many were given so far: a view is taken once, so what they change does not show in it
+        .register_get("count", |orders: &mut Orders| {
+            orders.0.borrow().len() as INT
+        })
         .register_fn(
             "move_unit",
             |orders: &mut Orders, unit: INT, path: Array| -> ScriptResult<()> {
@@ -175,6 +179,15 @@ pub fn register(engine: &mut Engine) {
                     })
                     .collect::<ScriptResult<Vec<_>>>()?;
                 orders.push(GameCommand::SwitchBuildings { buildings, on });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "trade",
+            // `#{ metals: 7, oil: -4 }`: so many lots of each good, bought above zero and sold below
+            |orders: &mut Orders, lots: Map| -> ScriptResult<()> {
+                let lots = lots_from(&lots)?;
+                orders.push(GameCommand::Trade { lots });
                 Ok(())
             },
         );

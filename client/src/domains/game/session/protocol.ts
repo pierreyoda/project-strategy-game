@@ -73,7 +73,12 @@ export type GameCommand =
   /** At once and for nothing back. */
   | { type: "disbandUnit"; unit: number }
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
-  | { type: "switchBuildings"; buildings: readonly number[]; on: boolean };
+  | { type: "switchBuildings"; buildings: readonly number[]; on: boolean }
+  /** At once: so many lots of each good, bought above zero and sold below. All of it or, if it cannot be, none. */
+  | { type: "trade"; lots: Deal };
+
+/** So many lots of each good, bought above zero and sold below, like `Lots` in the `core` crate. */
+export type Deal = Partial<Record<StoredResource, number>>;
 
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
@@ -95,6 +100,7 @@ export type CommandRejection = {
     | "districtRefused"
     | "outpostRefused"
     | "unitRefused"
+    | "tradeRefused"
     | "dependedOn"
     | "notImplemented";
   message: string;
@@ -247,6 +253,33 @@ export type NationMeta = {
    * for the viewer, likewise.
    */
   roads: RoadsMeta | null;
+  /** The market as it has it: `null` in a scenario without one. Only ever there for the viewer, likewise. */
+  market: MarketMeta | null;
+};
+
+/**
+ * The market as a nation has it, like `MarketWire` in the `wasm_bridge` crate. Rates, and how far they go, are in
+ * thousandths of a usual price.
+ */
+export type MarketMeta = {
+  /** How far a lot moves the price of its good: up when it is bought, down when it is sold. */
+  step: number;
+  lowest: number;
+  highest: number;
+  goods: GoodMeta[];
+};
+
+export type GoodMeta = {
+  resource: StoredResource;
+  /** How much of it changes hands at once, and what that usually costs and brings in. */
+  lot: number;
+  buy: number;
+  sell: number;
+  /** Where its price is now, and where each of the last turns left it, the oldest first. */
+  rate: number;
+  past: number[];
+  /** How much more of it the nation can take in. */
+  room: number;
 };
 
 /** What a nation's units take of its next turn, like `PayrollWire` in the `wasm_bridge` crate. */

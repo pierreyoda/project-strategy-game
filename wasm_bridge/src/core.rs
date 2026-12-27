@@ -28,6 +28,7 @@ use asterra_core::{
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
+        market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
@@ -999,6 +1000,8 @@ struct StartingContent {
     road_rules: Option<RoadRules>,
     /// The most a nation holds of some resources, its buildings aside.
     storage: Storage,
+    /// What the market trades; none, and there is no market.
+    market_rules: Option<MarketRules>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1022,6 +1025,7 @@ impl StartingContent {
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
+            market_rules: scenario.market_rules(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1058,6 +1062,9 @@ fn set_up_world(
         world.set_road_rules(rules);
     }
     world.set_storage(content.storage);
+    if let Some(rules) = content.market_rules {
+        world.set_market_rules(rules);
+    }
     for defined in content.traits {
         world.register_trait(defined);
     }
@@ -1777,6 +1784,94 @@ mod tests {
         let laid = session.snapshot(0).tile_roads();
         assert_ne!(laid[steps[1].as_u64().unwrap() as usize], 0);
         assert_eq!(laid[steps[2].as_u64().unwrap() as usize], 0);
+    }
+
+    /// The cases are the client's too, which works a deal out as it is made up: see `state/market.test.ts`.
+    #[test]
+    fn test_a_trade_comes_to_what_the_client_makes_it() {
+        use asterra_core::simulation::market::{Good, Lots, MarketRules, Prices, Rate};
+
+        let shared: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/market_quotes.json")).unwrap();
+        let figure = |of: &serde_json::Value, key: &str| -> u16 {
+            of[key].as_u64().unwrap().try_into().unwrap()
+        };
+        let market = &shared["market"];
+        let goods = market["goods"].as_array().unwrap().iter().map(|good| {
+            let resource = Resource::named(good["resource"].as_str().unwrap()).unwrap();
+            let [lot, buy, sell] = ["lot", "buy", "sell"].map(|key| figure(good, key));
+            (resource, Good { lot, buy, sell })
+        });
+        let rate = |key| Rate::from_thousandths(figure(market, key));
+        let rules = MarketRules {
+            goods: goods.collect(),
+            step: rate("step"),
+            recovery: 5,
+            lowest: rate("lowest"),
+            highest: rate("highest"),
+        };
+        assert_eq!(
+            Some(&rules),
+            start_game().inner.world().market_rules(),
+            "the default scenario's"
+        );
+
+        let by_resource = |figures: &serde_json::Value| -> Lots {
+            let figures = figures.as_object().unwrap().iter();
+            figures
+                .map(|(name, figure)| {
+                    let figure = figure.as_i64().unwrap().try_into().unwrap();
+                    (Resource::named(name).unwrap(), figure)
+                })
+                .collect()
+        };
+        for case in shared["cases"].as_array().unwrap() {
+            let rates = by_resource(&case["rates"]).into_iter();
+            let rates = rates.map(|(good, rate)| (good, Rate::from_thousandths(rate as u16)));
+            let quote = rules
+                .quote(&Prices::at(rates), &by_resource(&case["lots"]))
+                .unwrap();
+            assert_eq!(quote.cost, case["cost"].as_i64().unwrap(), "{case}");
+            let after = quote.rates.into_iter();
+            let after = after.map(|(good, rate)| (good, i32::from(rate.thousandths())));
+            assert_eq!(
+                after.collect::<Lots>(),
+                by_resource(&case["after"]),
+                "{case}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_a_viewer_trades_at_its_own_market_and_is_shown_no_other() {
+        let mut session = start_game();
+        let market = |session: &GameSession, viewer: u16, of: usize| -> serde_json::Value {
+            meta_of(&session.snapshot(viewer).meta())["nations"][of]["market"].clone()
+        };
+        let shown = market(&session, 0, 0);
+        let bounds = ["step", "lowest", "highest"].map(|key| shown[key].as_u64());
+        assert_eq!(bounds, [Some(20), Some(200), Some(3000)]);
+        assert_eq!(
+            shown["goods"][1],
+            serde_json::json!({
+                "resource": "oil", "lot": 5, "buy": 40, "sell": 10, "rate": 1000, "past": [], "room": 100,
+            })
+        );
+        assert!(market(&session, 1, 0).is_null() && market(&session, 0, 1).is_null());
+
+        let trade = |lots: serde_json::Value| serde_json::json!({ "type": "trade", "lots": lots });
+        order(&mut session, trade(serde_json::json!({ "oil": 4 })));
+        let oil = market(&session, 0, 0)["goods"][1].clone();
+        assert_eq!((&oil["rate"], &oil["room"]), (&1080.into(), &80.into()));
+        resolve_turn(&mut session);
+        let oil = market(&session, 0, 0)["goods"][1].clone();
+        assert_eq!(oil["rate"], 1076);
+        assert_eq!(oil["past"], serde_json::json!([1080]));
+
+        let too_much = trade(serde_json::json!({ "oil": 40 })).to_string();
+        let refusal = session.submit(&too_much).ok().flatten().expect("refused");
+        let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
+        assert_eq!(refusal["kind"], "tradeRefused");
     }
 
     #[test]

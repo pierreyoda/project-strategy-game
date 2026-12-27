@@ -5,6 +5,7 @@ mod common;
 use asterra_core::{
     game::{
         ai::ControllerSlot,
+        commands::GameCommand,
         events::GameEvent,
         journal::TurnChanges,
         rng::GameSeed,
@@ -23,6 +24,7 @@ use asterra_core::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         districts::{District, DistrictRules, DistrictSite, DistrictTerms},
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
+        market::{Good, MarketRules, Rate},
         military::{Unit, UnitTemplate},
         nations::Nation,
         outposts::OutpostLevel,
@@ -166,8 +168,8 @@ fn game_set_up(
     levels: SettlementLevels,
     set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
 ) -> Game {
-    game_with_roads(
-        None,
+    game_ruled_by(
+        |_| {},
         credits,
         deposit,
         laid_out,
@@ -179,10 +181,10 @@ fn game_set_up(
     )
 }
 
-/// `game_set_up` in a scenario with roads to lay, or without.
+/// `game_set_up` in a scenario with more `rules`: roads to lay, or a market.
 #[allow(clippy::too_many_arguments)]
-fn game_with_roads(
-    roads: Option<RoadRules>,
+fn game_ruled_by(
+    rules: impl FnOnce(&mut World),
     credits: u16,
     deposit: Option<(i16, i16)>,
     laid_out: bool,
@@ -272,9 +274,7 @@ fn game_with_roads(
     }
     set_up(&mut gate, foothold);
 
-    if let Some(roads) = roads {
-        world.set_road_rules(roads);
-    }
+    rules(&mut world);
     world.set_settlement_levels(levels);
     world.set_people_rules(PEOPLE);
     world.register_unit_template(scout);
@@ -1358,8 +1358,8 @@ fn test_with_nothing_else_to_build_it_links_its_camp_and_its_mine_around_the_mou
     };
     let Game {
         mut session, ai, ..
-    } = game_with_roads(
-        Some(cheap_roads()),
+    } = game_ruled_by(
+        |world| world.set_road_rules(cheap_roads()),
         10_000,
         Some(deposit),
         false,
@@ -1405,11 +1405,13 @@ fn test_it_lays_no_road_that_would_keep_its_settlement_waiting_long() {
         }
         let Game {
             mut session, ai, ..
-        } = game_with_roads(
-            Some(RoadRules {
-                cost: [(Resource::Credits, price)].into(),
-                ..cheap_roads()
-            }),
+        } = game_ruled_by(
+            |world| {
+                world.set_road_rules(RoadRules {
+                    cost: [(Resource::Credits, price)].into(),
+                    ..cheap_roads()
+                });
+            },
             80,
             Some(DEPOSIT),
             false,
@@ -1428,4 +1430,96 @@ fn test_it_lays_no_road_that_would_keep_its_settlement_waiting_long() {
             .count();
         assert_eq!(begun, laid, "to raise: {to_raise}, for {price} credits");
     }
+}
+
+/// Metals by 10 at 52 and 28, and vehicles at 110 and 15.
+fn open_market(world: &mut World) {
+    let good = |lot, buy, sell| Good { lot, buy, sell };
+    world.set_market_rules(MarketRules {
+        goods: [
+            (Resource::Metals, good(10, 52, 28)),
+            (Resource::Vehicles, good(1, 110, 15)),
+        ]
+        .into(),
+        step: Rate::percent(2),
+        recovery: 5,
+        lowest: Rate::percent(20),
+        highest: Rate::percent(300),
+    });
+}
+
+/// What the scripted nation traded, and whether it raised its settlement, over two turns: it has nothing to
+/// build, `credits` and the 100 of a resource an `income` comes with, and as many people as the colony takes,
+/// which costs 300 credits and `metals`.
+fn trades(credits: u16, metals: u16, income: (Resource, u16), market: bool) -> Vec<String> {
+    let colony = SettlementLevel {
+        people: 200,
+        cost: [(Resource::Credits, 300), (Resource::Metals, metals)].into(),
+        turns: 2,
+        ..SettlementLevel::default()
+    };
+    let nowhere = SettlementLevel {
+        districts: DistrictCap::flat(0),
+        ..SettlementLevel::default()
+    };
+    let Game {
+        mut session, ai, ..
+    } = game_ruled_by(
+        |world| {
+            if market {
+                open_market(world);
+            }
+        },
+        credits,
+        None,
+        false,
+        (0, 0),
+        vec![],
+        Some(income),
+        SettlementLevels::new(vec![nowhere, colony]),
+        |gate, foothold| {
+            enough_people(gate, foothold);
+            let nation = gate.nation_mut(ai_of(gate, foothold)).unwrap();
+            nation.resources_mut().replenish(Resource::Metals, 100);
+            nation.resources_mut().replenish(Resource::Vehicles, 20);
+        },
+    );
+    for _ in 0..2 {
+        let events = end_turn(&mut session);
+        let refused = |event: &GameEvent| matches!(event, GameEvent::CommandRejected { .. });
+        assert!(!events.iter().any(refused), "{events:?}");
+    }
+    session
+        .command_log()
+        .iter()
+        .filter(|logged| logged.nation == ai)
+        .filter_map(|logged| match &logged.command {
+            GameCommand::Trade { lots } => Some(format!("{lots:?}")),
+            GameCommand::UpgradeSettlement { .. } => Some("raised".to_string()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn ai_of(gate: &WorldMut<'_>, foothold: SettlementId) -> NationId {
+    gate.world().settlements().get(foothold).unwrap().owner()
+}
+
+#[test]
+fn test_it_buys_the_metals_its_next_level_waits_for() {
+    // 100 metals short at 2 a turn: 50 turns to wait, or 565 credits
+    let income = (Resource::Metals, 2);
+    assert_eq!(trades(1_000, 300, income, true), ["{Metals: 10}", "raised"]);
+    assert!(trades(1_000, 300, income, false).is_empty());
+    // 159 credits for 30 of them: 35 turns to wait still, for a mine it might have had instead
+    assert!(trades(460, 300, income, true).is_empty());
+}
+
+#[test]
+fn test_it_sells_the_metals_it_has_to_spare_for_its_next_level() {
+    // 100 credits short at 1 a turn, and 4 lots of metals bring in 108 of them
+    let income = (Resource::Credits, 1);
+    assert_eq!(trades(100, 50, income, true), ["{Metals: -4}", "raised"]);
+    // it needs all of them, and has nothing else it would sell
+    assert!(trades(100, 100, income, true).is_empty());
 }

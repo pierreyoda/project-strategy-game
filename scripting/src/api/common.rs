@@ -1,15 +1,28 @@
 use std::collections::BTreeMap;
 
-use asterra_core::simulation::resources::{Resource, ResourceQuantity};
+use asterra_core::simulation::{
+    market::Lots,
+    resources::{Resource, ResourceQuantity},
+};
 use rhai::{Array, Dynamic, INT, ImmutableString, Map};
 
 use crate::api::ScriptResult;
 
-/// A resource by the name scripts know it by: see `Resource::name`.
-fn resource_named(name: &str) -> Option<Resource> {
-    Resource::ALL
-        .into_iter()
-        .find(|resource| resource.name() == name)
+/// What a script trades at the market, `#{ metals: 7, oil: -4 }`: so many lots of each good, bought above zero
+/// and sold below.
+pub fn lots_from(map: &Map) -> ScriptResult<Lots> {
+    map.iter()
+        .map(|(name, count)| {
+            let resource = Resource::named(name)
+                .ok_or_else(|| format!("a trade names `{name}`, which is no resource"))?;
+            let lots = count
+                .as_int()
+                .ok()
+                .and_then(|count| i32::try_from(count).ok())
+                .ok_or_else(|| format!("a trade's `{name}` is no count of lots: {count}"))?;
+            Ok((resource, lots))
+        })
+        .collect()
 }
 
 /// A definition map, read strictly: a key it does not know is a typo, not something to ignore.
@@ -52,7 +65,7 @@ impl<'a> Fields<'a> {
         let Some(name) = self.optional_text(key)? else {
             return Ok(None);
         };
-        resource_named(&name).map(Some).ok_or_else(|| {
+        Resource::named(&name).map(Some).ok_or_else(|| {
             format!(
                 "{}'s `{key}` names `{name}`, which is no resource",
                 self.what
@@ -188,7 +201,7 @@ impl<'a> Fields<'a> {
         quantities
             .iter()
             .map(|(name, quantity)| {
-                let resource = resource_named(name).ok_or_else(|| {
+                let resource = Resource::named(name).ok_or_else(|| {
                     format!(
                         "{}'s `{key}` names `{name}`, which is no resource",
                         self.what
@@ -497,7 +510,7 @@ mod tests {
     #[test]
     fn test_resource_names_go_both_ways() {
         for resource in Resource::ALL {
-            assert_eq!(super::resource_named(resource.name()), Some(resource));
+            assert_eq!(super::Resource::named(resource.name()), Some(resource));
         }
     }
 

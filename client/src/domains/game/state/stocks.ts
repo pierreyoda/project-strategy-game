@@ -1,6 +1,7 @@
 import {
   RESOURCES,
   RESOURCE_NAMES,
+  type Resource,
   type ResourceStock,
   type StoredResource,
   formatQuantity,
@@ -25,11 +26,19 @@ export const stocksOf = (meta: ProjectionMeta | null, viewer: number): Record<St
   return stocks;
 };
 
-/** Quantities in words, one by one: "7 small arms". */
+/** What so much of a resource is called: the vehicles alone are counted one by one. */
+const nounOf = (resource: Resource, amount: number): string =>
+  resource === "vehicles" && amount === 1 ? "vehicle" : RESOURCE_NAMES[resource].toLowerCase();
+
+/** A quantity in words: "7 small arms". */
+export const amountText = (resource: Resource, amount: number): string =>
+  `${formatQuantity(amount)} ${nounOf(resource, amount)}`;
+
+/** Quantities in words, one by one. */
 export const amountTexts = (amounts: ResourceAmounts): string[] =>
   RESOURCES.flatMap((resource) => {
     const amount = amounts[resource] ?? 0;
-    return amount > 0 ? [`${formatQuantity(amount)} ${RESOURCE_NAMES[resource].toLowerCase()}`] : [];
+    return amount > 0 ? [amountText(resource, amount)] : [];
   });
 
 /** What the stocks lack of a resource to pay for something. */
@@ -69,7 +78,7 @@ export const turnsToPay = (lacking: readonly Shortfall[]): number | null =>
 
 /** What is lacking of a resource, in words: "5 more small arms". */
 export const shortfallText = ({ resource, missing }: Shortfall): string =>
-  `${formatQuantity(missing)} more ${RESOURCE_NAMES[resource].toLowerCase()}`;
+  `${formatQuantity(missing)} more ${nounOf(resource, missing)}`;
 
 /** What of some goods the stocks have room for now, like `storage::take_in` in the `core` crate. */
 export const fittingOf = (

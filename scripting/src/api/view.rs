@@ -22,6 +22,7 @@ use asterra_core::{
         effects::{Effects, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        market::{Market, Quote},
         military::Recruitment,
         movement::{self, Reachable},
         outposts::OutpostLevel,
@@ -38,7 +39,7 @@ use asterra_core::{
     },
 };
 
-use super::{ScriptResult, coords, entity_id};
+use super::{ScriptResult, common::lots_from, coords, entity_id};
 
 /// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
@@ -83,6 +84,8 @@ struct Knowledge {
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// The most it can hold, of those there is only so much room for.
     storage: Storage,
+    /// The market as it has it, if there is one.
+    market: Option<Market>,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
     /// figure its player is shown. Only those that change.
     income: BTreeMap<Resource, i32>,
@@ -511,6 +514,7 @@ impl ScriptView {
                 .collect(),
             stockpile,
             storage: view.storage(),
+            market: view.market(),
             income,
             power: forecast.grid,
         }))
@@ -907,6 +911,23 @@ pub fn register(engine: &mut Engine) {
         .register_get("storage", |view: &mut ScriptView| -> Dynamic {
             amounts(&view.0.storage)
         })
+        // each good its market trades, or `()` without one: what a `lot` holds, what the next one costs to
+        // `buy` and brings in to `sell`, and how much more of it there is `room` for
+        .register_get("market", |view: &mut ScriptView| -> Dynamic {
+            view.0.market.as_ref().map_or(Dynamic::UNIT, goods)
+        })
+        // what a trade of so many lots of each good, as `orders.trade` takes them, would take from its
+        // stockpile, and below zero what it would bring: `#{ credits: 385, metals: -70 }`. `()` for one it
+        // cannot have
+        .register_fn(
+            "quote",
+            |view: &mut ScriptView, lots: Map| -> ScriptResult<Dynamic> {
+                let lots = lots_from(&lots)?;
+                let market = view.0.market.as_ref();
+                let quote = market.and_then(|market| market.offer(&lots).ok());
+                Ok(quote.as_ref().map_or(Dynamic::UNIT, taken))
+            },
+        )
         .register_get("income", |view: &mut ScriptView| -> Map {
             view.0
                 .income
@@ -1063,6 +1084,40 @@ fn outpost_figures(level: &OutpostLevel) -> Dynamic {
     figures.insert("opens_land".into(), level.opens.into());
     figures.insert("stops_rivals".into(), level.stops_rivals.into());
     Dynamic::from_map(figures)
+}
+
+/// What a market trades each of its goods at, by name.
+fn goods(market: &Market) -> Dynamic {
+    let goods = market.rules().goods.iter().map(|(&resource, good)| {
+        let rate = market.prices().rate_of(resource);
+        let mut figures = Map::new();
+        figures.insert("lot".into(), INT::from(good.lot).into());
+        figures.insert("buy".into(), INT::from(rate.of(good.buy)).into());
+        figures.insert("sell".into(), INT::from(rate.of(good.sell)).into());
+        let room = market.room_for(resource);
+        figures.insert("room".into(), INT::from(room).into());
+        (resource.name().into(), Dynamic::from_map(figures))
+    });
+    Dynamic::from_map(goods.collect())
+}
+
+/// What a trade takes from a stockpile, and below zero what it brings, by resource.
+fn taken(quote: &Quote) -> Dynamic {
+    let sold = quote
+        .sold
+        .iter()
+        .map(|(&good, &amount)| (good, INT::from(amount)));
+    let bought = quote
+        .bought
+        .iter()
+        .map(|(&good, &amount)| (good, -INT::from(amount)));
+    let paid = [(Resource::Credits, quote.cost)];
+    Dynamic::from_map(
+        sold.chain(bought)
+            .chain(paid)
+            .map(|(resource, amount)| (resource.name().into(), amount.into()))
+            .collect(),
+    )
 }
 
 /// Quantities by resource, as scripts read them: `#{credits: 200, metals: 100}`.

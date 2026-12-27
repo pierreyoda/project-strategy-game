@@ -70,7 +70,19 @@
   const concepts = createConceptChain();
 </script>
 
-<Story name="Mid game" args={{ turn: 42, resources: midGame, grid: midGameGrid, people: midGamePeople }} />
+<Story
+  name="Mid game"
+  args={{
+    turn: 42,
+    resources: midGame,
+    grid: midGameGrid,
+    people: midGamePeople,
+    market: { open: false, onToggle: () => {} },
+  }}
+/>
+
+<!-- In a scenario without a market. -->
+<Story name="No market" args={{ turn: 42, resources: midGame, grid: midGameGrid, people: midGamePeople }} />
 
 <!-- As the game wires it: rest on a figure for its card, its stock as of this turn under the summary. -->
 <!-- `asChild`: the story is the markup below, not the toolbar given it as children -->
@@ -95,4 +107,13 @@
   </ConceptChain>
 </Story>
 
-<Story name="Extremes" args={{ turn: 1337, resources: extremes, grid: extremesGrid, people: extremesPeople }} />
+<Story
+  name="Extremes"
+  args={{
+    turn: 1337,
+    resources: extremes,
+    grid: extremesGrid,
+    people: extremesPeople,
+    market: { open: true, onToggle: () => {} },
+  }}
+/>

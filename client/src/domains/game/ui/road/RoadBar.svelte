@@ -1,10 +1,9 @@
 <script lang="ts">
   import Button from "../../../../shared/ui/Button.svelte";
   import Icon from "../../../../shared/ui/Icon.svelte";
-  import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import type { RoadDraft } from "../../state/roads";
   import Amounts from "../building/Amounts.svelte";
-  import Shortfalls from "../building/Shortfalls.svelte";
+  import OrderTooltip from "../building/OrderTooltip.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
 
@@ -21,10 +20,6 @@
 
   const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 </script>
-
-{#snippet lay(disabled: boolean)}
-  <Button variant="primary" icon="road" {disabled} onclick={onLay}>Lay the road</Button>
-{/snippet}
 
 <!--
   The road being planned, in the place of the inspected tile: what it asks, what it is worth, and the order.
@@ -64,16 +59,11 @@
       </div>
     </dl>
     <div class="part">
-      {#if unavailable !== null}
-        <Tooltip content={unavailable}>{@render lay(true)}</Tooltip>
-      {:else if lacking.length > 0}
-        <Tooltip>
-          {#snippet content()}<Shortfalls {lacking} />{/snippet}
-          {@render lay(true)}
-        </Tooltip>
-      {:else}
-        {@render lay(false)}
-      {/if}
+      <OrderTooltip {unavailable} {lacking} {cost}>
+        {#snippet children(greyed)}
+          <Button variant="primary" icon="road" disabled={greyed} onclick={onLay}>Lay the road</Button>
+        {/snippet}
+      </OrderTooltip>
       <Button variant="ghost" icon="close" aria-label="Drop this road" onclick={onDrop} />
     </div>
   {:else}

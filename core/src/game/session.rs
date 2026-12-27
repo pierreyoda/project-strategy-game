@@ -22,7 +22,7 @@ use crate::{
         economy,
         effects::Stat,
         ids::{BuildingId, EntityIndex, NationId, UnitId},
-        logistics, military, movement, outposts,
+        logistics, market, military, movement, outposts,
         people::rules::Outlook,
         recruiting,
         resources::ResourceDataStore,
@@ -392,6 +392,7 @@ impl GameSession {
         self.refill_movement();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         military::recover_suppression(&mut world);
+        market::end_turn(&mut world);
         let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });

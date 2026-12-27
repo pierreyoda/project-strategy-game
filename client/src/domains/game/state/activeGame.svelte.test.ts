@@ -8,10 +8,11 @@ import {
   RoadGround,
   type RoadRoute,
   type SettlementMeta,
+  type TurnRefusal,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
-import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, snapshotOf } from "./testWorld";
+import { NO_OUTPOSTS, type TestTile, VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
@@ -20,7 +21,9 @@ const submitted: GameCommand[] = [];
 let supplyBrought: (tile: number, range: number) => Promise<Uint32Array>;
 /** What the turn being ended waits for. */
 let turnResolved: Promise<void> = Promise.resolve();
-/** Why it refuses them, `null` while it does not. */
+/** Why it does not begin one, `null` while it does. */
+let turnRefusal: TurnRefusal | null = null;
+/** Why it refuses the orders, `null` while it does not. */
 let rejection: CommandRejection | null = null;
 
 vi.mock("../session/gameSession", () => ({
@@ -30,7 +33,10 @@ vi.mock("../session/gameSession", () => ({
       submitted.push(command);
       return Promise.resolve(rejection);
     },
-    endTurn: () => turnResolved.then(() => ({ type: "complete", turn: 2, version: 2 })),
+    endTurn: () =>
+      turnResolved.then(() =>
+        turnRefusal ? { type: "refused", refusal: turnRefusal } : { type: "complete", turn: 2, version: 2 },
+      ),
     cancelTurn: () => {},
     snapshot: () => Promise.resolve({ kind: "full", snapshot }),
     project: () => Promise.resolve({ kind: "full", snapshot }),
@@ -461,6 +467,127 @@ describe("the road tool", () => {
   });
 });
 
+describe("the trading desk", () => {
+  let game: ActiveGame;
+  const stock = (resource: "credits" | "metals" | "oil", quantity: number, limit: number | null = null) => ({
+    resource,
+    quantity,
+    income: 0,
+    depletion: 0,
+    limit,
+  });
+  /** What the viewer holds, and the room there is for more oil out of 100. */
+  const holding = (metals: number, oil: number) => {
+    snapshot = snapshotOf(
+      COLUMNS,
+      {
+        settlements: [LANDFALL],
+        resources: [stock("credits", 1000), stock("metals", metals), stock("oil", oil, 100)],
+        market: marketWith({ oil: { room: 100 - oil } }),
+      },
+      ROW,
+    );
+  };
+
+  beforeEach(async () => {
+    holding(60, 88);
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+  afterEach(() => {
+    rejection = null;
+    turnRefusal = null;
+  });
+
+  it("makes a deal up within what is held and what there is room for", () => {
+    game.putInDeal("metals", -4);
+    game.putInDeal("oil", 9);
+    expect(game.deal).toStrictEqual({ metals: -4, oil: 2 });
+    game.putInDeal("metals", -90);
+    game.putInDeal("oil", 0);
+    expect(game.deal).toStrictEqual({ metals: -6 });
+    game.putInDeal("food", 3);
+    expect(game.deal, "the market does not trade it").toStrictEqual({ metals: -6 });
+  });
+
+  it("makes the deal as one, and starts another", async () => {
+    await game.makeDeal();
+    expect(submitted, "nothing in it").toStrictEqual([]);
+    game.toggleMarket();
+    game.putInDeal("metals", 7);
+    game.putInDeal("oil", -4);
+    await game.makeDeal();
+    expect(submitted).toStrictEqual([{ type: "trade", lots: { metals: 7, oil: -4 } }]);
+    expect(game.deal).toStrictEqual({});
+    expect(game.marketOpen, "for another").toBe(true);
+  });
+
+  it("leaves the deal as it was when it is refused", async () => {
+    rejection = { kind: "tradeRefused", message: "no trade" };
+    game.putInDeal("metals", 7);
+    await game.makeDeal();
+    expect(game.deal).toStrictEqual({ metals: 7 });
+    expect(game.log.at(-1)).toStrictEqual({ kind: "rejected", rejection });
+  });
+
+  it("trades what an order lacks without a word on the deal being made up", async () => {
+    game.putInDeal("oil", -4);
+    await game.orderTrade({ metals: 7 });
+    expect(submitted).toStrictEqual([{ type: "trade", lots: { metals: 7 } }]);
+    expect(game.deal).toStrictEqual({ oil: -4 });
+  });
+
+  it("only keeps in the deal what can still be sold and bought after a turn", async () => {
+    game.putInDeal("metals", -6);
+    game.putInDeal("oil", 2);
+    holding(20, 100);
+    await game.endTurn();
+    expect(game.deal).toStrictEqual({ metals: -2 });
+  });
+
+  it("closes first on Escape, keeping the deal for the next time", () => {
+    game.showTile(PLAIN);
+    game.toggleGrid();
+    game.toggleMarket();
+    game.putInDeal("metals", 7);
+
+    game.escape();
+    expect([game.marketOpen, game.gridOpen, game.deal]).toStrictEqual([false, true, { metals: 7 }]);
+    game.escape();
+    expect([game.gridOpen, game.inspected?.details.index]).toStrictEqual([false, PLAIN]);
+  });
+
+  it("makes way for the grid panel, open already or not", async () => {
+    game.toggleMarket();
+    game.toggleGrid();
+    expect([game.marketOpen, game.gridOpen]).toStrictEqual([false, true]);
+    game.toggleMarket();
+    game.toggleGrid();
+    expect([game.marketOpen, game.gridOpen], "it was behind the desk").toStrictEqual([false, true]);
+
+    game.closeGrid();
+    turnRefusal = { kind: "gridShort", buildings: [], message: "not enough electricity" };
+    game.toggleMarket();
+    await game.endTurn();
+    expect([game.marketOpen, game.gridOpen], "what keeps the turn from ending").toStrictEqual([false, true]);
+  });
+
+  it("does not follow into another game", async () => {
+    game.toggleMarket();
+    game.putInDeal("metals", 7);
+    await game.startNewGame();
+    expect([game.marketOpen, game.deal]).toStrictEqual([false, {}]);
+  });
+
+  it("is nowhere in a scenario without a market", async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    await game.startNewGame();
+    game.toggleMarket();
+    expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
 describe("a turn being resolved", () => {
   let game: ActiveGame;
   let resolve: () => void;
@@ -501,6 +628,7 @@ describe("a turn being resolved", () => {
   it("takes no order from its very start, nor a new game", async () => {
     const turn = game.endTurn();
     await game.orderRaise(CAPITAL);
+    await game.orderTrade({ metals: 7 });
     await game.startNewGame();
     expect(submitted).toStrictEqual([]);
     expect(game.world).not.toBeNull();

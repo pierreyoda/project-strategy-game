@@ -2,20 +2,14 @@
   import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
 
   import Button from "../../../shared/ui/Button.svelte";
-  import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
   import { formatQuantity } from "../resources";
-  import {
-    type GameEvent,
-    NO_NATION,
-    type SettlementPage,
-    TURN_PHASE_NAMES,
-    TileVisibility,
-  } from "../session/protocol";
-  import { type GameLogEntry, createActiveGame } from "../state/activeGame.svelte";
+  import { NO_NATION, type SettlementPage, TURN_PHASE_NAMES, TileVisibility } from "../session/protocol";
+  import { createActiveGame } from "../state/activeGame.svelte";
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
+  import { isMarketKey } from "../state/market";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -28,6 +22,8 @@
   import GridPanel from "./grid/GridPanel.svelte";
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
+  import { giveMarketAccess } from "./market/access";
+  import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import RoadBar from "./road/RoadBar.svelte";
@@ -35,6 +31,7 @@
   import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
+  import { logLineOf } from "./turnLog";
   import UnitPanel from "./UnitPanel.svelte";
 
   /** How many lines of the turn log are shown at once. */
@@ -55,106 +52,6 @@
       target.tagName === "INPUT" ||
       target.tagName === "TEXTAREA" ||
       target.tagName === "SELECT");
-
-  /**
-   * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
-   * viewer's to read.
-   */
-  const describeEvent = (event: GameEvent, viewer: number): string | null => {
-    switch (event.type) {
-      case "turnStarted":
-        return `— Turn ${event.turn} —`;
-      case "log":
-        return event.message;
-      case "settlementFounded":
-        return `Nation ${event.nation + 1} founded a settlement.`;
-      // how a nation's buildings fare is its own to know: a rival's are not told
-      case "constructionStarted":
-        if (event.nation !== viewer) {
-          return null;
-        }
-        return event.settlement === null
-          ? "A construction was started away from the settlements."
-          : "A construction was started.";
-      case "upgradeStarted":
-        return event.nation === viewer ? `An upgrade to level ${event.level} was started.` : null;
-      case "buildingCompleted":
-        if (event.nation !== viewer) {
-          return null;
-        }
-        return event.level === 1 ? "A building was completed." : `A building reached level ${event.level}.`;
-      case "buildingHalted":
-        if (event.nation !== viewer) {
-          return null;
-        }
-        return event.cause === "unpaid"
-          ? "A building halted: its upkeep could not be paid."
-          : "A building halted: there was no electricity left for it.";
-      case "outpostCutOff":
-        return event.nation === viewer ? "An outpost was cut off: out of supply, it no longer works." : null;
-      case "outpostResupplied":
-        return event.nation === viewer ? "An outpost is back in supply." : null;
-      case "buildingDemolished":
-        return event.nation === viewer ? "A building was demolished." : null;
-      case "settlementUpgradeStarted":
-        return event.nation === viewer
-          ? `A settlement is being raised to a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
-          : null;
-      case "settlementUpgraded":
-        return event.nation === viewer
-          ? `A settlement is now a ${SETTLEMENT_STAGE_NAMES[event.stage].toLowerCase()}.`
-          : null;
-      case "settlementDark":
-        return event.nation === viewer ? "A settlement went dark: its works wait." : null;
-      case "famineStarted":
-        return event.nation === viewer ? "Famine: people leave a settlement that cannot feed them all." : null;
-      case "depositExhausted":
-        return event.nation === viewer ? "A deposit ran dry." : null;
-      case "resourceShortage":
-        return `Nation ${event.nation + 1} has run out of ${event.resource}.`;
-      case "commandRejected":
-        // an AI order the simulation refused: a bug report, not gameplay
-        return `Nation ${event.nation + 1} was refused an order: ${event.reason}`;
-      case "unitMoved":
-        // every step of every unit would drown everything else
-        return null;
-      case "unitDestroyed":
-        // a rival's losses may happen out of sight: the fight that inflicts them is what will tell
-        return event.nation === viewer ? "One of our units was destroyed." : null;
-      case "raisingStarted":
-        return event.nation === viewer ? "A settlement is raising a division." : null;
-      case "unitRaised":
-        return event.nation === viewer ? "A division is ready." : null;
-      case "unitUnpaid":
-        return event.nation === viewer ? "A division went unpaid: it no longer recovers, and will slow down." : null;
-      case "unitDisbanded":
-        return event.nation === viewer ? "A division was disbanded." : null;
-      case "controllerLog":
-        // a controller's own diagnostics: the viewer's to read when it plays for the viewer's nation
-        // (their automation, once there is any - a disloyal general will need hiding again), and
-        // otherwise a look into a rival's planning, shown only to whoever is writing the scripts
-        if (event.nation !== viewer && !import.meta.env.DEV) {
-          return null;
-        }
-        return `Nation ${event.nation + 1} (${event.controller}): ${event.message}`;
-    }
-  };
-
-  /** Every word the player reads of the turn log is decided here, not in `activeGame`. */
-  const describe = (entry: GameLogEntry, viewer: number): string | null => {
-    switch (entry.kind) {
-      case "event":
-        return describeEvent(entry.event, viewer);
-      case "rejected":
-        return entry.rejection.message;
-      case "turnRefused":
-        return `The turn cannot end: ${entry.refusal.message}.`;
-      case "turnCancelled":
-        return "The turn was interrupted.";
-      case "alertsScript":
-        return entry.message;
-    }
-  };
 </script>
 
 <script lang="ts">
@@ -167,6 +64,15 @@
   const game = createActiveGame();
   /** The concept cards of the whole view: one chain, whatever opened it. */
   const concepts = createConceptChain();
+  giveMarketAccess({
+    get market() {
+      return game.market;
+    },
+    get stocks() {
+      return game.stocks;
+    },
+    trade: (deal) => game.orderTrade(deal),
+  });
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -242,8 +148,8 @@
 
   /**
    * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
-   * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so has the
-   * road tool.
+   * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so have the
+   * road tool and the trading desk, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -253,11 +159,16 @@
     if (event.repeat || isTyping(event.target) || !game.world) {
       return;
     }
-    const lens = lensForKey(event);
+    if (isMarketKey(event)) {
+      event.preventDefault();
+      game.toggleMarket();
+      return;
+    }
+    const lens = game.marketOpen ? null : lensForKey(event);
     if (lens) {
       event.preventDefault();
       game.toggleLens(lens);
-    } else if (isRoadKey(event)) {
+    } else if (isRoadKey(event) && !game.marketOpen) {
       event.preventDefault();
       game.toggleRoadTool();
     }
@@ -293,7 +204,7 @@
 
   const lines = $derived(
     game.log
-      .map((entry) => describe(entry, game.viewer))
+      .map((entry) => logLineOf(entry, game.viewer))
       // filtered before it is cut, so that the lines nobody reads do not crowd out the others
       .filter((line) => line !== null)
       .slice(-LOG_SHOWN),
@@ -305,7 +216,7 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-<div class="flex h-screen flex-col">
+<div class="relative flex h-screen flex-col">
   {#if game.world}
     <GameToolbar
       turn={game.turn}
@@ -314,10 +225,12 @@
       people={game.people}
       {concepts}
       onGrid={() => game.toggleGrid()}
+      market={game.market ? { open: game.marketOpen, onToggle: () => game.toggleMarket() } : undefined}
     />
   {/if}
 
-  <div class="relative min-h-0 flex-1">
+  <!-- out of reach, keyboard included, while the trading desk is over it -->
+  <div class="relative min-h-0 flex-1" inert={game.marketOpen}>
     {#if game.map && game.world}
       <GameView
         map={game.map}
@@ -339,8 +252,9 @@
         viewer={game.viewer}
         lens={game.lens}
         onTileHover={(tile) => {
-          hoveredTile = tile;
-          game.hoverTile(tile);
+          // the map follows the pointer over whatever is on it, the trading desk included
+          hoveredTile = game.marketOpen ? null : tile;
+          game.hoverTile(hoveredTile);
         }}
         onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
         onTileDoubleClick={openSettlementAt}
@@ -559,6 +473,21 @@
       </div>
     </div>
   </div>
+
+  {#if game.market && game.marketOpen}
+    <div class="market">
+      <MarketDesk
+        market={game.market}
+        stocks={game.stocks}
+        deal={game.deal}
+        chain={concepts}
+        unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+        onLots={(resource, lots) => game.putInDeal(resource, lots)}
+        onDeal={() => void game.makeDeal()}
+        onClose={() => game.closeMarket()}
+      />
+    </div>
+  {/if}
 </div>
 
 <!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn, the population's how many they are. -->
@@ -691,6 +620,11 @@
 
   .dock {
     @apply absolute inset-y-0 left-0 z-5 max-w-full;
+  }
+
+  /* over everything but the toolbar, which is as tall as this leaves */
+  .market {
+    @apply absolute inset-x-0 top-12 bottom-0 z-20;
   }
 
   .top {

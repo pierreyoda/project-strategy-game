@@ -1,13 +1,12 @@
 <script lang="ts">
   import Badge from "../../../../shared/ui/Badge.svelte";
-  import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import Amounts from "../building/Amounts.svelte";
   import BuildingThumb from "../building/BuildingThumb.svelte";
   import { type Choice, choiceKey } from "../building/choices";
   import GridEffectText from "../building/GridEffectText.svelte";
   import { doesText } from "../building/outpostText";
+  import OrderTooltip from "../building/OrderTooltip.svelte";
   import PeopleCount from "../building/PeopleCount.svelte";
-  import Shortfalls from "../building/Shortfalls.svelte";
   import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
 
   type BuildingChoicesProps = {
@@ -25,7 +24,7 @@
   const PLACE = "max-w-66 min-w-52 flex-1";
 </script>
 
-{#snippet chip(choice: Choice)}
+{#snippet chip(choice: Choice, greyed: boolean)}
   {@const does = doesText(choice)}
   <button
     type="button"
@@ -35,7 +34,7 @@
       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
       choice.favoured ? "border-accent/60" : "border-line-strong",
     ]}
-    disabled={unavailable !== null || choice.lacking !== undefined}
+    disabled={greyed}
     onclick={() => onChoose(choice)}
   >
     <BuildingThumb sprite={choice.sprite} {tint} size={40} />
@@ -98,17 +97,9 @@
     {:else}
       <!-- a greyed button hears nothing of the pointer: what is around it still shows how far a node would reach -->
       <div class={["flex", PLACE]} {@attach previewsSupply(choice.outpost?.supply, onPreview)}>
-        {#if unavailable !== null}
-          <Tooltip class="grow" content={unavailable}>{@render chip(choice)}</Tooltip>
-        {:else if choice.lacking}
-          {@const { lacking } = choice}
-          <Tooltip class="grow">
-            {#snippet content()}<Shortfalls {lacking} />{/snippet}
-            {@render chip(choice)}
-          </Tooltip>
-        {:else}
-          {@render chip(choice)}
-        {/if}
+        <OrderTooltip class="grow" {unavailable} lacking={choice.lacking} cost={choice.cost}>
+          {#snippet children(greyed)}{@render chip(choice, greyed)}{/snippet}
+        </OrderTooltip>
       </div>
     {/if}
   {/each}

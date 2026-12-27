@@ -56,6 +56,13 @@ impl Resource {
         }
     }
 
+    /// The one of that `name`, if any is.
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|resource| resource.name() == name)
+    }
+
     /// What a sentence calls it.
     pub fn label(self) -> String {
         self.name().replace('_', " ")
@@ -68,7 +75,7 @@ impl Resource {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceData {
     quantity: ResourceQuantity,
     /// Per-turn income.
