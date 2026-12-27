@@ -56,6 +56,11 @@ impl Resource {
         }
     }
 
+    /// What a sentence calls it.
+    pub fn label(self) -> String {
+        self.name().replace('_', " ")
+    }
+
     /// Whether what is not used is kept for the next turn. Electricity is not: it is a balance,
     /// struck every turn (see `power`).
     pub fn is_stored(self) -> bool {

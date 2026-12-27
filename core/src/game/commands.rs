@@ -157,7 +157,7 @@ impl std::fmt::Display for CommandRejection {
             Self::IllegalMove { reason } => write!(f, "illegal move: {reason}"),
             Self::TileOccupied => write!(f, "the tile is already occupied"),
             Self::InsufficientResources { resource, missing } => {
-                write!(f, "{missing} more {resource:?} needed")
+                write!(f, "{missing} more {} needed", resource.label())
             }
             Self::IllegalPlacement { reason } => write!(f, "cannot build here: {reason}"),
             Self::MissingDeposit { resource } => {
@@ -659,10 +659,10 @@ fn demolish_building(
         building,
     });
     for (resource, amount) in lost.unwrap_or_default() {
-        let what = resource.name();
+        let what = resource.label();
         events.push(GameEvent::Log {
             nation: Some(issuer),
-            message: format!("{amount} {what} had nowhere left to go, and is lost."),
+            message: format!("{amount} {what} lost with it, for want of room."),
         });
     }
     Ok(())
@@ -871,11 +871,21 @@ fn disband_unit(
     if disbanded.owner() != issuer {
         return Err(CommandRejection::NotYours(entity));
     }
-    world.remove_unit(unit);
+    let kept = recruiting::disband(world, unit);
     events.push(GameEvent::UnitDisbanded {
         nation: issuer,
         unit,
     });
+    if !kept.is_empty() {
+        let kept: Vec<String> = kept
+            .iter()
+            .map(|(resource, amount)| format!("{amount} {}", resource.label()))
+            .collect();
+        events.push(GameEvent::Log {
+            nation: Some(issuer),
+            message: format!("Back in stock: {}.", kept.join(", ")),
+        });
+    }
     Ok(())
 }
 

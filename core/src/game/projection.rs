@@ -61,6 +61,8 @@ pub struct UnitTemplateMeta {
     pub upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     pub recruitment: Option<Recruitment>,
+    /// What disbanding one gives back, as far as there is room.
+    pub returned: ConstructionCosts,
 }
 
 /// What a building template tells the client: what to order it by, what it is called, what it
@@ -1239,6 +1241,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 companies: template.companies(),
                 upkeep: template.upkeep().clone(),
                 recruitment: template.recruitment().cloned(),
+                returned: template.returned().clone(),
             })
             .collect(),
     }

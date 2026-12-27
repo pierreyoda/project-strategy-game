@@ -75,6 +75,27 @@ pub fn room_for(
     }
 }
 
+/// Hand a nation goods that no turn made, as far as there is room for them. Returns what it took in.
+pub fn take_in(world: &mut WorldMut<'_>, nation: NationId, goods: &Storage) -> Storage {
+    let limits = limits_of(world.world(), nation);
+    let Some(taker) = world.nation_mut(nation).filter(|_| !goods.is_empty()) else {
+        return Storage::new();
+    };
+    let stockpile = taker.resources_mut();
+    let taken: Storage = goods
+        .iter()
+        .map(|(&resource, &amount)| {
+            let room = room_for(&limits, stockpile, resource, 0);
+            (resource, amount.min(room))
+        })
+        .filter(|&(_, amount)| amount > 0)
+        .collect();
+    for (&resource, &amount) in &taken {
+        stockpile.replenish(resource, amount);
+    }
+    taken
+}
+
 /// Lose what no longer fits once a building that stored it is gone, whether or not those left are at work:
 /// what they hold is theirs. Returns what was lost.
 pub fn spill(world: &mut WorldMut<'_>, removed: &Building) -> Storage {

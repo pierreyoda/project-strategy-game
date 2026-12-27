@@ -33,6 +33,8 @@ pub struct UnitTemplate {
     recruitment: Option<Recruitment>,
     /// What one takes every turn: see `recruiting`.
     upkeep: MaintenanceCosts,
+    /// What a nation has back of one it disbands.
+    returned: ConstructionCosts,
     /// Movement points a unit of this template gets at the start of every turn.
     movement: u8,
     /// How far a unit of this template sees, in tiles.
@@ -60,6 +62,7 @@ impl UnitTemplate {
             r#type,
             recruitment: None,
             upkeep: MaintenanceCosts::new(),
+            returned: ConstructionCosts::new(),
             movement,
             sight,
             companies,
@@ -92,6 +95,16 @@ impl UnitTemplate {
         self
     }
 
+    /// The same, for a unit that leaves `returned` behind when it is disbanded.
+    pub fn giving_back(mut self, returned: ConstructionCosts) -> Self {
+        assert!(
+            returned.keys().all(|resource| resource.is_stored()),
+            "electricity is not kept"
+        );
+        self.returned = returned;
+        self
+    }
+
     pub fn r#type(&self) -> &str {
         &self.r#type
     }
@@ -102,6 +115,10 @@ impl UnitTemplate {
 
     pub fn upkeep(&self) -> &MaintenanceCosts {
         &self.upkeep
+    }
+
+    pub fn returned(&self) -> &ConstructionCosts {
+        &self.returned
     }
 
     /// Movement points per turn, whole ones.

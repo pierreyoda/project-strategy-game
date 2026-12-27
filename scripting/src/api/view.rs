@@ -244,6 +244,8 @@ struct UnitTemplateData {
     upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     raised: Option<Recruitment>,
+    /// What its nation has back of one it disbands.
+    disbanded: ConstructionCosts,
 }
 
 #[derive(Debug)]
@@ -504,6 +506,7 @@ impl ScriptView {
                     companies: template.companies(),
                     upkeep: template.upkeep().clone(),
                     raised: template.recruitment().cloned(),
+                    disbanded: template.returned().clone(),
                 })
                 .collect(),
             stockpile,
@@ -1042,6 +1045,7 @@ impl UnitTemplateData {
             Dynamic::from_map(raised)
         });
         template.insert("raised".into(), raised);
+        template.insert("disbanded".into(), amounts(&self.disbanded));
         Dynamic::from_map(template)
     }
 }
