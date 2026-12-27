@@ -80,6 +80,7 @@ export type GameConceptId =
   | "outpost"
   | "division"
   | "upkeep"
+  | "market"
   | "research"
   | "settlement"
   | "fission-reactor"
@@ -155,23 +156,23 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
   ),
   metals: resource(
     "metals",
-    "Mined from [[deposit|deposits]]; what buildings are made of, and what factories turn into [[small_arms]] and [[vehicles]].",
+    "Mined from [[deposit|deposits]]; what buildings are made of, and what factories turn into [[small_arms]] and [[vehicles]]. The [[market]] trades them too.",
   ),
   oil: resource(
     "oil",
-    "Pumped from [[deposit|deposits]]; fuels the plants that burn it for [[electricity]]. There is room for only so much of it: full, wells pump no more than is used. A silo beside a logistics node, an [[outpost]], makes room for more.",
+    "Pumped from [[deposit|deposits]]; fuels the plants that burn it for [[electricity]]. There is room for only so much of it: full, wells pump no more than is used. A silo beside a logistics node, an [[outpost]], makes room for more. The [[market]] trades it, at a price.",
   ),
   uranium: resource(
     "uranium",
-    "Mined from [[deposit|deposits]]; the only fuel a [[fission-reactor]] takes. Run dry and every reactor goes dark the turn after.",
+    "Mined from [[deposit|deposits]]; the only fuel a [[fission-reactor]] takes. Run dry and every reactor goes dark the turn after. The [[market]] trades it, at a price.",
   ),
   small_arms: resource(
     "small_arms",
-    "What [[division|divisions]] are raised with, three for each of their people. Made out of [[metals]] by a small arms factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
+    "What [[division|divisions]] are raised with, three for each of their people. Made out of [[metals]] by a small arms factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more. The [[market]] trades them, at a price.",
   ),
   vehicles: resource(
     "vehicles",
-    "What motorized and light tank [[division|divisions]] are raised with. Made out of [[metals]] by a vehicle factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
+    "What motorized and light tank [[division|divisions]] are raised with. Made out of [[metals]] by a vehicle factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more. The [[market]] trades them, at a price.",
   ),
   shortage: {
     id: "shortage",
@@ -224,6 +225,15 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     summary: conceptText(
       "What a building or a [[division]] costs every turn. The [[population]] comes first, then the buildings, and divisions last. Unpaid, a building stops, and a division gets by as if out of [[supply]].",
+    ),
+  },
+  market: {
+    id: "market",
+    title: "Market",
+    kind: "Mechanic",
+    icon: "balance",
+    summary: conceptText(
+      "Trades [[metals]], [[oil]], [[uranium]], [[small_arms]] and [[vehicles]] for [[credits]], at once. Buying raises a price and selling lowers it, for your [[nation]] alone, and each eases back a little every turn. Selling brings in far less than buying costs.",
     ),
   },
   research: {

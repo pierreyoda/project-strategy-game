@@ -11,9 +11,11 @@ import { DEFAULT_SCRIPTS } from "../scripts";
 import { holdSession } from "../session/hotReload";
 import type {
   CommandRejection,
+  Deal,
   GameCommand,
   GameEvent,
   GridMeta,
+  MarketMeta,
   NationMeta,
   NewGameSettings,
   ProjectionMeta,
@@ -48,6 +50,7 @@ import {
 } from "./lens";
 import { mapDepositsOf } from "./mapDeposits";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
+import { boundedLots, dealWithin, marketOf, withLots } from "./market";
 import {
   type SupplyMark,
   type UnitSupply,
@@ -208,8 +211,23 @@ export type ActiveGame = {
    * one that is going wrong now: it stays.
    */
   putAway: (alert: string) => void;
+  /** Open the grid panel or close it: the trading desk, which would hide it, makes way for it. */
   toggleGrid: () => void;
   closeGrid: () => void;
+  /** The market as the viewer has it, `null` in a scenario without one. */
+  readonly market: MarketMeta | null;
+  /** Whether the trading desk is open, over the map. */
+  readonly marketOpen: boolean;
+  toggleMarket: () => void;
+  closeMarket: () => void;
+  /** The deal being made up at the desk, no more of it than can be bought and sold now. Closing the desk keeps it. */
+  readonly deal: Deal;
+  /** Have so many lots of a good in that deal, or as many as can be: bought above zero, sold below. */
+  putInDeal: (resource: StoredResource, lots: number) => void;
+  /** Make that deal, for another to be made up. A refusal lands in the turn log, and leaves it as it was. */
+  makeDeal: () => Promise<void>;
+  /** Make a deal at once, whatever is being made up at the desk. A refusal lands in the turn log. */
+  orderTrade: (deal: Deal) => Promise<void>;
   readonly selected: SelectedUnit | null;
   /**
    * Where the selected unit can get to this turn, as the simulation answered, or `null` while
@@ -303,7 +321,7 @@ export type ActiveGame = {
   closeInspection: () => void;
   deselectUnit: () => void;
   /**
-   * What Escape does, the last thing opened first: close the grid panel, else drop the road being planned, else
+   * What Escape does, the last thing opened first: close the trading desk, else the grid panel, else drop the road being planned, else
    * put the road tool away, else close the inspected tile, else the settlement, else deselect the unit, else the
    * lens.
    */
@@ -348,6 +366,8 @@ type KeptView = {
   putAway: readonly PutAwayEntry[];
   alertsLog: readonly string[];
   gridOpen: boolean;
+  marketOpen: boolean;
+  deal: Deal;
   lens: Lens;
   skipped: readonly number[];
   justExhausted: readonly number[];
@@ -369,6 +389,8 @@ export const createActiveGame = (): ActiveGame => {
     putAway: putAwayEntries(putAway),
     alertsLog,
     gridOpen,
+    marketOpen,
+    deal: madeUp,
     lens,
     skipped: [...skipped],
     justExhausted: [...justExhausted],
@@ -406,6 +428,9 @@ export const createActiveGame = (): ActiveGame => {
   /** What the alerts scripts said last: they run on every projection, and say the same thing for a while. */
   let alertsLog: readonly string[] = kept?.alertsLog ?? [];
   let gridOpen = $state(kept?.gridOpen ?? false);
+  let marketOpen = $state(kept?.marketOpen ?? false);
+  /** The deal as it was made up: a turn may leave less to sell since, or less room. */
+  let madeUp = $state.raw<Deal>(kept?.deal ?? {});
   let focusTile = $state<number | null>(null);
   let reach = $state.raw<ReachableData | null>(null);
   let hoveredIndex = $state<number | null>(null);
@@ -419,6 +444,8 @@ export const createActiveGame = (): ActiveGame => {
   const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
+  const market = $derived(marketOf(meta));
+  const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
   const roadTool = createRoadTool({
     ground: () => session.roadGround(viewer),
     route: (stops) => session.roadRoute(viewer, stops),
@@ -620,6 +647,8 @@ export const createActiveGame = (): ActiveGame => {
     putAway = NOTHING_PUT_AWAY;
     alertsLog = [];
     gridOpen = false;
+    marketOpen = false;
+    madeUp = {};
     lens = NO_LENS;
     try {
       const ready = await session.start(settings);
@@ -724,6 +753,15 @@ export const createActiveGame = (): ActiveGame => {
     },
     get gridOpen() {
       return gridOpen;
+    },
+    get market() {
+      return market;
+    },
+    get marketOpen() {
+      return marketOpen && market !== null;
+    },
+    get deal() {
+      return deal;
     },
     get alerts() {
       return alerts;
@@ -835,6 +873,7 @@ export const createActiveGame = (): ActiveGame => {
           exhausted.forEach((deposit) => justExhausted.add(deposit));
           record([{ kind: "turnRefused", refusal: outcome.refusal }]);
           gridOpen = true;
+          marketOpen = false;
           return;
         }
         // whatever kept the turn from ending is settled
@@ -1008,15 +1047,39 @@ export const createActiveGame = (): ActiveGame => {
         putAway = withPutAway(putAway, meta.alerts, alert);
       }
     },
-    toggleGrid: () => (gridOpen = !gridOpen),
+    toggleGrid: () => {
+      // open behind the desk, it could not be seen
+      gridOpen = marketOpen || !gridOpen;
+      marketOpen = false;
+    },
     closeGrid: () => (gridOpen = false),
+    toggleMarket: () => (marketOpen = !marketOpen && market !== null),
+    closeMarket: () => (marketOpen = false),
+    putInDeal: (resource: StoredResource, lots: number) => {
+      const good = market?.goods.find((traded) => traded.resource === resource);
+      if (good) {
+        madeUp = withLots(deal, resource, boundedLots(good, stocksOf(meta, viewer)[resource].quantity, lots));
+      }
+    },
+    makeDeal: async () => {
+      if (!resolving && Object.keys(deal).length > 0) {
+        await order({ type: "trade", lots: deal }, () => (madeUp = {}));
+      }
+    },
+    orderTrade: async (lots: Deal) => {
+      if (!resolving) {
+        await order({ type: "trade", lots });
+      }
+    },
     closeInspection: () => (inspectedTile = null),
     deselectUnit: () => {
       selectedUnit = null;
       reach = null;
     },
     escape: () => {
-      if (gridOpen) {
+      if (marketOpen) {
+        marketOpen = false;
+      } else if (gridOpen) {
         gridOpen = false;
       } else if (roadTool.on) {
         roadTool.back();

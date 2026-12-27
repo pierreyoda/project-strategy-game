@@ -9,6 +9,7 @@
   import { createActiveGame } from "../state/activeGame.svelte";
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
+  import { isMarketKey } from "../state/market";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -21,6 +22,7 @@
   import GridPanel from "./grid/GridPanel.svelte";
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
+  import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import RoadBar from "./road/RoadBar.svelte";
@@ -136,8 +138,8 @@
 
   /**
    * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
-   * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so has the
-   * road tool.
+   * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so have the
+   * road tool and the trading desk, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -147,11 +149,16 @@
     if (event.repeat || isTyping(event.target) || !game.world) {
       return;
     }
-    const lens = lensForKey(event);
+    if (isMarketKey(event)) {
+      event.preventDefault();
+      game.toggleMarket();
+      return;
+    }
+    const lens = game.marketOpen ? null : lensForKey(event);
     if (lens) {
       event.preventDefault();
       game.toggleLens(lens);
-    } else if (isRoadKey(event)) {
+    } else if (isRoadKey(event) && !game.marketOpen) {
       event.preventDefault();
       game.toggleRoadTool();
     }
@@ -199,7 +206,7 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-<div class="flex h-screen flex-col">
+<div class="relative flex h-screen flex-col">
   {#if game.world}
     <GameToolbar
       turn={game.turn}
@@ -208,10 +215,12 @@
       people={game.people}
       {concepts}
       onGrid={() => game.toggleGrid()}
+      market={game.market ? { open: game.marketOpen, onToggle: () => game.toggleMarket() } : undefined}
     />
   {/if}
 
-  <div class="relative min-h-0 flex-1">
+  <!-- out of reach, keyboard included, while the trading desk is over it -->
+  <div class="relative min-h-0 flex-1" inert={game.marketOpen}>
     {#if game.map && game.world}
       <GameView
         map={game.map}
@@ -233,8 +242,9 @@
         viewer={game.viewer}
         lens={game.lens}
         onTileHover={(tile) => {
-          hoveredTile = tile;
-          game.hoverTile(tile);
+          // the map follows the pointer over whatever is on it, the trading desk included
+          hoveredTile = game.marketOpen ? null : tile;
+          game.hoverTile(hoveredTile);
         }}
         onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
         onTileDoubleClick={openSettlementAt}
@@ -453,6 +463,21 @@
       </div>
     </div>
   </div>
+
+  {#if game.market && game.marketOpen}
+    <div class="market">
+      <MarketDesk
+        market={game.market}
+        stocks={game.stocks}
+        deal={game.deal}
+        chain={concepts}
+        unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+        onLots={(resource, lots) => game.putInDeal(resource, lots)}
+        onDeal={() => void game.makeDeal()}
+        onClose={() => game.closeMarket()}
+      />
+    </div>
+  {/if}
 </div>
 
 <!-- The viewer's own figures, which the concepts cannot know: a resource's card shows its stock as of this turn, the population's how many they are. -->
@@ -585,6 +610,11 @@
 
   .dock {
     @apply absolute inset-y-0 left-0 z-5 max-w-full;
+  }
+
+  /* over everything but the toolbar, which is as tall as this leaves */
+  .market {
+    @apply absolute inset-x-0 top-12 bottom-0 z-20;
   }
 
   .top {

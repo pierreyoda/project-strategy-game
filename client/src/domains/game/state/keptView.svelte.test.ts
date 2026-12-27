@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameSessionHandle } from "../session/gameSession";
 import type { SettlementMeta } from "../session/protocol";
 import { type ActiveGame, createActiveGame } from "./activeGame.svelte";
-import { VIEWER, holdingsOf, snapshotOf } from "./testWorld";
+import { VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
 
 const COLUMNS = 8;
 const CAPITAL = 0;
@@ -11,7 +11,7 @@ const PLAIN = 5;
 const LANDFALL: SettlementMeta = { id: CAPITAL, name: "Landfall", holdings: holdingsOf() };
 const snapshot = snapshotOf(
   COLUMNS,
-  { settlements: [LANDFALL] },
+  { settlements: [LANDFALL], market: marketWith() },
   Array.from({ length: COLUMNS }, (_, index) => ({
     owner: VIEWER,
     settlement: index === CAPITAL,
@@ -47,13 +47,15 @@ vi.mock("../session/hotReload", async (original) => {
 describe("a hot reload leaves the view as it was", () => {
   let game: ActiveGame;
   const place = { x: 120, y: 80, zoom: 2 };
-  const shown = ({ selected, inspected, settlement, lens, gridOpen, camera }: ActiveGame) => ({
+  const shown = ({ selected, inspected, settlement, lens, gridOpen, marketOpen, deal, camera }: ActiveGame) => ({
     selected: selected?.tile,
     skipped: selected?.skipped,
     inspected: inspected?.details.index,
     settlement: settlement?.name,
     lens: lens.kind,
     gridOpen,
+    marketOpen,
+    deal,
     camera,
   });
 
@@ -66,6 +68,8 @@ describe("a hot reload leaves the view as it was", () => {
     game.showTile(PLAIN);
     game.toggleLens("political");
     game.toggleGrid();
+    game.toggleMarket();
+    game.putInDeal("metals", 7);
     game.placeCamera(place);
   });
 
@@ -76,6 +80,8 @@ describe("a hot reload leaves the view as it was", () => {
     settlement: "Landfall",
     lens: "political",
     gridOpen: true,
+    marketOpen: true,
+    deal: { metals: 7 },
     camera: place,
   };
 

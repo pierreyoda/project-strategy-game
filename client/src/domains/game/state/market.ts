@@ -7,9 +7,21 @@ import { lackingOf, turnsToPay } from "./stocks";
  * makes the very same of it: see `simulation/market.rs` in the `core` crate, and the cases both are tested with.
  */
 
+type Stocks = Record<StoredResource, ResourceStock>;
+
 /** The market as the viewer has it; `null` when the scenario has none. */
 export const marketOf = (meta: ProjectionMeta | null): MarketMeta | null =>
   meta?.nations.find(({ id }) => id === meta.viewer)?.market ?? null;
+
+/** The key opening the trading desk and closing it, as its tooltip shows it. */
+export const MARKET_HOTKEY = "M";
+
+/** Whether a key press is the desk's: read as `isRoadKey` reads the road tool's. */
+export const isMarketKey = (event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean =>
+  !event.ctrlKey && !event.metaKey && !event.altKey && event.key.toUpperCase() === MARKET_HOTKEY;
+
+/** How many turns of a price there are to look at, like `TURNS_KEPT` in the `core` crate: this one is the last. */
+export const PRICE_TURNS = 30;
 
 /** Where a price usually is, in thousandths of itself. */
 export const USUAL_RATE = 1000;
@@ -72,6 +84,14 @@ export const withLots = (deal: Deal, resource: StoredResource, lots: number): De
   return changed;
 };
 
+/** What of a deal made up earlier can still be made, with what is held and the room there is now. */
+export const dealWithin = (market: MarketMeta | null, deal: Deal, stocks: Stocks): Deal =>
+  (market?.goods ?? []).reduce<Deal>(
+    (kept, good) =>
+      withLots(kept, good.resource, boundedLots(good, stocks[good.resource].quantity, deal[good.resource] ?? 0)),
+    {},
+  );
+
 /** A deal as it stands, for the desk to show: what it comes to, and what it leaves. */
 export type DealSummary = {
   lines: DealLine[];
@@ -100,8 +120,6 @@ export type MarketOffer = {
    */
   turns: number | null;
 };
-
-type Stocks = Record<StoredResource, ResourceStock>;
 
 /** How far ahead an offer looks: anything later is as good as never. */
 const FARTHEST = 200;
