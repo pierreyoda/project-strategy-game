@@ -11,7 +11,7 @@
   import {
     DEFAULT_NATIONS,
     DEFAULT_OCEAN_COVERAGE,
-    DUELISTS,
+    DUEL_MAP,
     MAX_MAP_SIZE,
     MAX_NATIONS,
     MAX_SEED,
@@ -100,9 +100,7 @@
     const isDuel = settings.layout !== "duel";
     Object.assign(
       settings,
-      isDuel
-        ? { layout: "duel", columns: 60, rows: 40, nations: DUELISTS }
-        : { layout: "planet", columns: 140, rows: 220, nations: DEFAULT_NATIONS },
+      isDuel ? DUEL_MAP : { layout: "planet", columns: 140, rows: 220, nations: DEFAULT_NATIONS },
     );
     void generate();
   };

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { DUELISTS, MAX_SEED, type PlanetSettings, validatePlanetSettings } from "./planetGenerator";
+import { DUELISTS, DUEL_MAP, MAX_SEED, type PlanetSettings, validatePlanetSettings } from "./planetGenerator";
 
 const PLANET: PlanetSettings = {
   seed: 3,
@@ -22,6 +22,10 @@ describe("validatePlanetSettings", () => {
     expect(validatePlanetSettings({ ...duel, nations: DUELISTS })).toBeNull();
     expect(validatePlanetSettings({ ...duel, nations: 1 })).toBe("A duel is fought by 2 nations.");
     expect(validatePlanetSettings({ ...duel, nations: 3 })).toBe("A duel is fought by 2 nations.");
+  });
+
+  test("takes the map a new game is played on", () => {
+    expect(validatePlanetSettings({ ...PLANET, ...DUEL_MAP })).toBeNull();
   });
 
   test("refuses what the generator would", () => {
