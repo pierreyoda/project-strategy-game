@@ -199,11 +199,13 @@ export const unitTypeName = (type: string | null): string =>
 
 export const isUnitType = (type: string): type is UnitType => (UNIT_TYPES as readonly string[]).includes(type);
 
-const unitSprite = (type: UnitType): EntitySprite => ({
-  entitySet: "units",
-  base: `${type}.png`,
-  mark: `${type}_mark.png`,
-});
+/** Switch both map units and UI portraits. Set to false for the painted formations. */
+export const USE_NATO_COUNTERS = false;
+
+const unitSprite = (type: UnitType): EntitySprite => {
+  const name = USE_NATO_COUNTERS ? type : `${type}_formation`;
+  return { entitySet: "units", base: `${name}.png`, mark: `${name}_mark.png` };
+};
 
 export const UNIT_SPRITES: Record<UnitType, EntitySprite> = {
   infantry_division: unitSprite("infantry_division"),

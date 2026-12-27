@@ -1,6 +1,6 @@
 # Client asset map
 
-Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its 329 PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
+Run commands from `client/`. The boundary between art production and the app build is **`raw-assets/`**. Its PNGs are checked in. Vite packs them automatically, but does not regenerate them from SVGs or original tiles.
 
 ```text
 Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
@@ -9,7 +9,7 @@ Road paths → roads:build → 63 transparent road overlays
 Terrain art sheets → features:build → 27 transparent overlays
 Building sheets and empty district SVG → 68 base and mark frames
 Outpost generator → SVG → Sharp → 12 base and mark frames
-Unit generator → SVG → Sharp → 6 base and mark frames
+NATO counters (SVG) and formation sheet → Sharp → 12 base and mark frames
 Deposit sheets → art/deposits/build.mjs → 12 deposits
 Resource lens generator → SVG → rsvg-convert → 24 chips
 Settlement PNGs                                  → 10 base and mark frames
@@ -35,7 +35,7 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 | `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
 | `roads{m}{tps}` · 63 | [Road generator](art/roads/build.mjs) draws every nonempty six-edge mask. | `terrainTextures.ts` loads the roads sheet. `HexMapRenderer.svelte` centers one frame per connected tile over terrain and below entities. `RoadPlanRenderer.svelte` draws roads being planned or laid with the same frames. |
 | `entities/buildings{m}{tps}` · 98 | [Building generators](art/buildings/README.md) produce 34 pairs, the [outpost generator](art/outposts/build.mjs) six, and the [outpost annexes](art/outposts/annexes/README.md) nine. | Building level metadata supplies the sprite key. A null key omits the drawing. |
-| `entities/units{m}{tps}` · 6 | [Unit generator](art/units/README.md) produces three pairs. | Unit type selects the counter. The renderer adds company dots. |
+| `entities/units{m}{tps}` · 12 | [Unit generator](art/units/README.md) produces three pairs per style. | `USE_NATO_COUNTERS` selects the style. The renderer adds company dots. |
 | `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from foothold to capital. |
 | `deposits{m}{tps}` · 36 | [Deposit generator](art/deposits/README.md) produces four resources × three richness levels × three views. | `deposits.ts` selects `<resource>_<level>.png` for DepositRenderer and DepositPortrait. DepositLensRenderer uses `chip_<resource>_<level>[_depleting].png`. |
 
@@ -63,10 +63,11 @@ For settlements, run `node art/settlements/build.mjs` from `client/`. The builde
 node art/buildings/gen.mjs art/buildings/svg
 node art/buildings/kit/gen.mjs art/buildings/svg
 node art/units/counters.mjs
+node art/units/formations.mjs
 node art/deposits/deposits.mjs art/deposits/svg
 ```
 
-The unit generator also rasterizes its PNGs automatically. The other commands write SVGs. Rasterize the changed frames separately with `rsvg-convert` from librsvg. For example, for a building pair run
+Both unit generators write their PNGs automatically. The other commands write SVGs. Rasterize the changed frames separately with `rsvg-convert` from librsvg. For example, for a building pair run
 
 ```sh
 rsvg-convert art/buildings/svg/farm_1_base.svg -o 'raw-assets/entities/buildings{m}{tps}/farm_1.png'

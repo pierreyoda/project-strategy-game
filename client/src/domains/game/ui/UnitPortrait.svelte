@@ -1,6 +1,6 @@
 <script lang="ts">
   import EntityPortrait from "../../map/components/EntityPortrait.svelte";
-  import { UNIT_SPRITES, isUnitType } from "../../map/entities";
+  import { UNIT_SPRITES, USE_NATO_COUNTERS, isUnitType } from "../../map/entities";
 
   type UnitPortraitProps = {
     /** Its template's type, `null` for one the simulation could not name: nothing is drawn of it. */
@@ -19,8 +19,8 @@
       sprite={UNIT_SPRITES[type]}
       {tint}
       {ghost}
-      width={86}
-      height={99}
+      width={USE_NATO_COUNTERS ? 86 : 64}
+      height={USE_NATO_COUNTERS ? 99 : 74}
       class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-[46%]"
     />
   {/if}

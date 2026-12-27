@@ -8,6 +8,7 @@
     type EntityStrength,
     type MapEntity,
     SPRITE_FRAME,
+    USE_NATO_COUNTERS,
     companyRows,
     companyStates,
     entityCoords,
@@ -30,12 +31,11 @@
   const ENTITIES_Z_INDEX = 5;
   /** Corner radius of a token, as a share of its side. */
   const TOKEN_CORNER = 0.2;
-  /**
-   * A counter's companies, in the sprites' frame: circles of `radius` centred on the card's bottom
-   * edge - y 835, see the Units artboard - half on the card and half over the ground, `gap` apart, the
-   * lines wrapping `lineGap` apart.
-   */
-  const COMPANY_ROW = { y: 835, radius: 46, gap: 12, lineGap: 8 };
+  // NATO pips straddle the lower edge of the card. The formation study uses
+  // a 866 × 1000 hex with a compact, left-aligned strip at the unit's feet.
+  const COMPANY_ROW = USE_NATO_COUNTERS
+    ? { width: SPRITE_FRAME.width, height: SPRITE_FRAME.height, y: 835, radius: 46, pitch: 104, lineHeight: 100 }
+    : { width: 866, height: 1000, y: 743, radius: 38, pitch: 75, lineHeight: 100 };
   /** The design system's tokens a company is drawn with - `--color-ground`, `--color-line-strong`, `--color-warning` - and its light. */
   const COMPANY_COLORS = { disc: 0x090e14, rim: 0x405670, warning: 0xf0b43c, light: 0xf6fbff, glow: 0xbfe9ff };
 
@@ -50,6 +50,13 @@
   const COMPANY_SHAPES: Record<CompanyState, () => GraphicsContext> = {
     active: () => {
       const shape = new GraphicsContext();
+      if (!USE_NATO_COUNTERS) {
+        return shape
+          .circle(0, 0, 1)
+          .fill(0x081625)
+          .circle(0, 0, 24 / 38)
+          .fill(0xfffbed);
+      }
       // the glow, as rings fading out rather than a filter on every counter
       for (const [radius, alpha] of [
         [1.3, 0.08],
@@ -88,6 +95,7 @@
     tokenShapes: Map<number, GraphicsContext>;
     /** Geometry of a company, by state, shared by every counter. */
     companyShapes: Record<CompanyState, GraphicsContext>;
+    strips: Map<number, GraphicsContext>;
   };
 
   /** The token geometry for this side, centered on the origin, built once and reused. */
@@ -120,19 +128,26 @@
    * frame fitted to the hex, so a frame coordinate maps to the hex the same way for both.
    */
   const strengthRow = (drawn: DrawnEntities, layout: HexLayout, strength: EntityStrength): Container => {
-    const sx = layout.width / SPRITE_FRAME.width;
-    const sy = (2 * layout.size) / SPRITE_FRAME.height;
-    const pitch = 2 * COMPANY_ROW.radius + COMPANY_ROW.gap;
-    const row = new Container();
+    const { width, height, y, radius, pitch, lineHeight } = COMPANY_ROW;
+    const row = new Container({ scale: { x: layout.width / width, y: (2 * layout.size) / height } });
     companyRows(companyStates(strength)).forEach((line, index) => {
-      const left = -((line.length - 1) * pitch) / 2;
-      const y = COMPANY_ROW.y + index * (2 * COMPANY_ROW.radius + COMPANY_ROW.lineGap) - SPRITE_FRAME.height / 2;
+      const span = (line.length - 1) * pitch;
+      const left = USE_NATO_COUNTERS ? -span / 2 : 172 - width / 2;
+      const center = y + index * lineHeight - height / 2;
+      if (!USE_NATO_COUNTERS) {
+        let strip = drawn.strips.get(line.length);
+        if (!strip) {
+          strip = new GraphicsContext().roundRect(-50, -48, span + 100, 96, 28).fill({ color: 0x0c1a2c, alpha: 0.88 });
+          drawn.strips.set(line.length, strip);
+        }
+        row.addChild(new Graphics({ context: strip, x: left, y: center }));
+      }
       line.forEach((state, company) => {
         row.addChild(
           new Graphics({
             context: drawn.companyShapes[state],
-            position: { x: (left + company * pitch) * sx, y: y * sy },
-            scale: COMPANY_ROW.radius * sx,
+            position: { x: left + company * pitch, y: center },
+            scale: radius,
           }),
         );
       });
@@ -155,6 +170,7 @@
       tokens,
       sprites,
       tokenShapes: new Map(),
+      strips: new Map(),
       companyShapes: {
         active: COMPANY_SHAPES.active(),
         suppressed: COMPANY_SHAPES.suppressed(),
@@ -259,7 +275,11 @@
       layer = null;
       // the textures are shared, cached by PixiJS's `Assets`
       drawn.layer.destroy({ children: true });
-      for (const shape of [...drawn.tokenShapes.values(), ...Object.values(drawn.companyShapes)]) {
+      for (const shape of [
+        ...drawn.tokenShapes.values(),
+        ...drawn.strips.values(),
+        ...Object.values(drawn.companyShapes),
+      ]) {
         shape.destroy();
       }
     };

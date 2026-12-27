@@ -9,3 +9,18 @@ The infantry cross, motorized cross with two hollow wheels and light tank track 
 chamfered plate. The base holds the outline and light ink. The white mark takes the owner's color.
 The map and unit panel share these frames. Company dots in the comparison illustrate the default
 scenario counts. The game draws live strength at y=835 in the 1110×1280 frame.
+
+## Painted formations
+
+Set `USE_NATO_COUNTERS` in [entities.ts](../../src/domains/map/entities.ts) to `false` for the
+three-soldier squad, transport truck and light tank. The default `true` keeps the NATO cards.
+Map sprites and panel portraits share this choice.
+
+Run `node art/units/formations.mjs` from `client/` to rebuild the six `_formation` frames from
+[formation.png](formation.png). The source crops include placement margins. Infantry height
+is 56% of hex height, truck width 60%, tank width 66%. Each crop's horizontal center and
+57% height point sit at the hex center. The generator extracts the cobalt paint as a white
+alpha mask before scaling and adds the ground shadow to the base only.
+
+The renderer draws live companies on the lower left of the hex. In the study's 866 × 1000
+coordinates the first dot is at (172, 743) and subsequent dots are 75 units apart.
