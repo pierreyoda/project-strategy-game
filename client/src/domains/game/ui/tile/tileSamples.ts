@@ -235,10 +235,10 @@ export const FACTORY_OPTIONS: SlotOption[] = [
   option("small_arms_factory", {
     cost: { credits: 250, metals: 150 },
     turns: 3,
-    output: { small_arms: 4 },
+    output: { small_arms: 300 },
     upkeep: { credits: 3, metals: 3 },
     grid: { from: 2, to: 1 },
-    stores: { small_arms: 40 },
+    stores: { small_arms: 3000 },
   }),
   option("vehicle_factory", {
     cost: { credits: 400, metals: 250 },

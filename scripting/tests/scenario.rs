@@ -98,13 +98,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         [
             (
                 credits(1),
-                vec![(Resource::Credits, 120), (arms, 40)],
+                vec![(Resource::Credits, 120), (arms, 3_000)],
                 1_000,
                 5
             ),
             (
                 credits(2),
-                vec![(Resource::Credits, 165), (arms, 15), (vehicles, 15)],
+                vec![(Resource::Credits, 165), (arms, 2_400), (vehicles, 15)],
                 800,
                 6
             ),
@@ -116,6 +116,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
         ]
     );
+    // small arms go by the people who carry them, three each
+    for template in scenario.unit_templates() {
+        let raised = template.recruitment().unwrap();
+        if let Some(&taken) = raised.cost.get(&arms) {
+            assert_eq!(u32::from(taken), 3 * raised.people, "{}", template.r#type());
+        }
+    }
     // disbanded, each gives back half of its equipment, and nothing else
     for template in scenario.unit_templates() {
         let mut equipment = template.recruitment().unwrap().cost.clone();
@@ -338,7 +345,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     // there is only so much room for oil, and a silo next to a logistics node makes some more
     assert_eq!(
         scenario.storage(),
-        [(Resource::Oil, 100), (arms, 40), (vehicles, 30)].into()
+        [(Resource::Oil, 100), (arms, 3_000), (vehicles, 30)].into()
     );
     assert_eq!(
         (oil_silo.r#type(), oil_silo.stands_beside()),
@@ -388,7 +395,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             small_arms_factory,
             "small_arms_factory",
             arms,
-            [(4, 3, 40), (7, 5, 80), (10, 7, 120)],
+            [(300, 3, 3_000), (525, 5, 6_000), (750, 7, 9_000)],
         ),
         (
             vehicle_factory,
@@ -596,7 +603,7 @@ fn test_the_default_scenario_answers_for_every_slot() {
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
     assert_eq!(resources[&Resource::Food].income(), Some(4));
-    assert_eq!(resources.quantity_of(Resource::SmallArms), 40);
+    assert_eq!(resources.quantity_of(Resource::SmallArms), 3_000);
     assert_eq!(setup.nation.power_supply(), 4);
     assert!(
         !resources.contains_key(&Resource::Electricity),

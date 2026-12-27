@@ -10,7 +10,7 @@ const TERMS = [
     movement: 2,
     sight: 2,
     credits: [1, 120],
-    equipment: { small_arms: 40 },
+    equipment: { small_arms: 3000 },
     people: 1000,
     turns: 5,
   },
@@ -20,7 +20,7 @@ const TERMS = [
     movement: 4,
     sight: 3,
     credits: [2, 165],
-    equipment: { small_arms: 15, vehicles: 15 },
+    equipment: { small_arms: 2400, vehicles: 15 },
     people: 800,
     turns: 6,
   },
@@ -37,7 +37,7 @@ const TERMS = [
 ];
 
 /** What each asks of a settlement that can spare `count` people, its nation having so much equipment. */
-const choices = (count: number, smallArms = 80, vehicles = 60): DivisionChoice[] =>
+const choices = (count: number, smallArms = 6000, vehicles = 60): DivisionChoice[] =>
   TERMS.map(({ type, credits: [upkeep, price], equipment, people, ...figures }) => ({
     ...figures,
     template: type,
@@ -62,9 +62,9 @@ export const ABLE: SettlementDivisions = {
 /** One too small for some of them. */
 export const FEW: SettlementDivisions = { ...ABLE, recruits: { count: 640, kept: 1000 }, choices: choices(640) };
 /** One whose nation has only the small arms it starts with. */
-export const UNARMED: SettlementDivisions = { ...ABLE, choices: choices(2796, 40, 0) };
+export const UNARMED: SettlementDivisions = { ...ABLE, choices: choices(2796, 3000, 0) };
 /** One short of everything at once. */
-export const SHORT_OF_ALL: SettlementDivisions = { ...FEW, choices: choices(640, 12, 4) };
+export const SHORT_OF_ALL: SettlementDivisions = { ...FEW, choices: choices(640, 900, 4) };
 export const RAISING: SettlementDivisions = {
   raising: { type: "motorized_division", turnsLeft: 4, turnsTotal: 6, endsTurn: 45 },
   recruits: { count: 1996, kept: 1000 },

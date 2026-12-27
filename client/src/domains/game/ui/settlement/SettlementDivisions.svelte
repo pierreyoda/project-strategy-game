@@ -49,7 +49,7 @@
 
 {#snippet choiceOf(choice: DivisionChoice)}
   {@const refusal = raiseRefusal(divisions, choice)}
-  <li class="flex items-center gap-2.5 border-t border-line py-2.5 first:border-t-0 first:pt-0">
+  <li class="flex items-center gap-2 border-t border-line py-2.5 first:border-t-0 first:pt-0">
     <UnitPortrait type={choice.type} {tint} />
     <div class="flex min-w-0 grow flex-col gap-0.5">
       {@render title(choice.type)}
@@ -124,7 +124,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px 10px;
+    /* small arms by the thousand and four other figures fit on a line */
+    gap: 2px 6px;
     font: 600 13px/16px var(--font-display);
     font-variant-numeric: tabular-nums;
     color: var(--color-fg-muted);

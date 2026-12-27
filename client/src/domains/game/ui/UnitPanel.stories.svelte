@@ -16,7 +16,7 @@
     parameters: { layout: "fullscreen" },
   });
 
-  const PAID: UnitPay = { upkeep: { credits: 1 }, unpaid: false, short: false, returned: { small_arms: 20 } };
+  const PAID: UnitPay = { upkeep: { credits: 1 }, unpaid: false, short: false, returned: { small_arms: 1500 } };
 
   const unit = (supply: UnitSupply, movementLeft: number, suppressed = 0, pay = PAID): SelectedUnit => ({
     id: 0,
@@ -80,7 +80,7 @@
     await userEvent.click(canvas.getByRole("button", { name: "Disband" }));
     await expect(args.onDisband).not.toHaveBeenCalled();
     await expect(canvas.getByRole("button", { name: "Confirm" })).toHaveAccessibleDescription(
-      "Only 20 small arms come back: its people do not return",
+      "Only 1,500 small arms come back: its people do not return",
     );
   }}
 />

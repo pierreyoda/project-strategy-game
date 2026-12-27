@@ -12,19 +12,20 @@
 // people and the buildings; unpaid, a division gets by as one out of supply does. `raised` is what raising
 // one asks of a settlement: its `people` leave and its `cost` is paid when it is ordered, then come its
 // `turns`. A division without it is never raised. Its equipment comes out of the stock, and only the factories
-// by a fort make some; `disbanded` is what its nation has back of it, half of that here.
+// by a fort make some; `disbanded` is what its nation has back of it, half of that here. A division that takes
+// small arms takes three for each of its people.
 // TODO: placeholder strengths, to tune with combat.
 scenario.define_unit_template(#{
     id: "infantry_division", movement: 2, sight: 2, companies: 4, recovery: "all",
     upkeep: #{ credits: 1 },
-    raised: #{ cost: #{ credits: 120, small_arms: 40 }, people: 1000, turns: 5 },
-    disbanded: #{ small_arms: 20 }
+    raised: #{ cost: #{ credits: 120, small_arms: 3000 }, people: 1000, turns: 5 },
+    disbanded: #{ small_arms: 1500 }
 });
 scenario.define_unit_template(#{
     id: "motorized_division", movement: 4, sight: 3, companies: 3, recovery: 2,
     upkeep: #{ credits: 2 },
-    raised: #{ cost: #{ credits: 165, small_arms: 15, vehicles: 15 }, people: 800, turns: 6 },
-    disbanded: #{ small_arms: 7, vehicles: 7 }
+    raised: #{ cost: #{ credits: 165, small_arms: 2400, vehicles: 15 }, people: 800, turns: 6 },
+    disbanded: #{ small_arms: 1200, vehicles: 7 }
 });
 scenario.define_unit_template(#{
     id: "light_tank_division", movement: 3, sight: 2, companies: 3, recovery: 1,
@@ -235,7 +236,7 @@ scenario.define_outpost_template(#{
 // off keeps what it holds, and takes no more in; pulled down, what no longer fits is lost.
 //
 // The equipment there is room for without a factory is one infantry division's and one light tank division's.
-scenario.define_storage(#{ oil: 100, small_arms: 40, vehicles: 30 });
+scenario.define_storage(#{ oil: 100, small_arms: 3000, vehicles: 30 });
 scenario.define_building_template(#{
     id: "oil_silo",
     beside: "logistics_node",
@@ -257,13 +258,13 @@ scenario.define_building_template(#{
     levels: [
         #{ cost: #{ credits: 250, metals: 150 }, turns: 3,
            maintenance: #{ credits: 3, metals: 3, electricity: 1 },
-           production: #{ small_arms: 4 }, stores: #{ small_arms: 40 } },
+           production: #{ small_arms: 300 }, stores: #{ small_arms: 3000 } },
         #{ cost: #{ credits: 400, metals: 250 }, turns: 4,
            maintenance: #{ credits: 5, metals: 5, electricity: 2 },
-           production: #{ small_arms: 7 }, stores: #{ small_arms: 80 } },
+           production: #{ small_arms: 525 }, stores: #{ small_arms: 6000 } },
         #{ cost: #{ credits: 600, metals: 400 }, turns: 5,
            maintenance: #{ credits: 7, metals: 7, electricity: 3 },
-           production: #{ small_arms: 10 }, stores: #{ small_arms: 120 } }
+           production: #{ small_arms: 750 }, stores: #{ small_arms: 9000 } }
     ]
 });
 scenario.define_building_template(#{
@@ -509,7 +510,7 @@ fn nation(slot) {
         // TODO: placeholder: a few turns short of what a colony takes
         population: 800,
         // the small arms: enough for a first infantry division, before any factory
-        stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000, small_arms: 40 },
+        stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000, small_arms: 3000 },
         // the credits: 6 of them go to the divisions it starts with
         income: #{ credits: 16, water: 4, food: 4, electricity: 4, metals: 2 }
     }
