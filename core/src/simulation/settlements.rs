@@ -10,12 +10,10 @@ use super::{
     resources::{ResourceQuantity, quantity},
 };
 
-/// How far a settlement has been raised, which is what the client draws it as.
+/// How far a settlement has been raised, a level its nation orders: what the client draws it as.
 ///
-/// A level its nation orders, with one exception: `Capital` is a role. A nation's first settlement
-/// is its capital however small it is (see `Nation::add_settlement`), because what the map has to
-/// show there is "this is where they rule from", not "this is where most of them live". The
-/// settlement itself is never at it: see `Settlement::stage`.
+/// A capital has one like any other. Being one is a role, which says nothing of how far it was
+/// raised: see `Nation::capital`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum SettlementStage {
@@ -23,7 +21,6 @@ pub enum SettlementStage {
     Colony = 1,
     Town = 2,
     City = 3,
-    Capital = 4,
 }
 
 impl SettlementStage {
@@ -36,7 +33,6 @@ impl SettlementStage {
             Self::Colony => "colony",
             Self::Town => "town",
             Self::City => "city",
-            Self::Capital => "capital",
         }
     }
 }
@@ -170,8 +166,7 @@ impl SettlementLevels {
         Self { levels }
     }
 
-    /// What a settlement of `stage` has. One past the table's last - a capital, which is a role
-    /// rather than a level - has what the last one does.
+    /// What a settlement of `stage` has. One past the table's last has what the last one does.
     pub fn of(&self, stage: SettlementStage) -> &SettlementLevel {
         self.levels
             .get(stage as usize)
@@ -357,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn test_a_settlement_is_raised_through_every_stage_but_the_capital() {
+    fn test_a_settlement_is_raised_through_every_stage() {
         let mut settlement = Settlement::found(
             "Landfall".to_string(),
             NationId::from_index(0),
@@ -386,7 +381,6 @@ mod tests {
             Some((SettlementStage::City, &drawing(8)))
         );
         assert_eq!(table.after(SettlementStage::City), None);
-        assert_eq!(table.after(SettlementStage::Capital), None);
     }
 
     #[test]

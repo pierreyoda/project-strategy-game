@@ -292,7 +292,7 @@ describe("the settlement a tile goes with", () => {
     expect(settlementGroundOf(world, 0)).toBeNull();
     expect(settlementGroundOf(world, 1)).toBeNull();
     const details = tileDetailsOf(world, 0);
-    expect(details.settlement).toStrictEqual({ id: 0, name: "Meridian", stage: 0 });
+    expect(details.settlement).toStrictEqual({ id: 0, name: "Meridian", stage: 0, capital: false });
     expect(slotFiguresOf(world, details, slotOf(details, VIEWER))).toStrictEqual({});
   });
 

@@ -795,6 +795,8 @@ pub struct RecruitmentWire {
 pub struct NationWire {
     pub id: u16,
     pub name: String,
+    /// The settlement it rules from: `null` until the viewer knows of it.
+    pub capital: Option<u32>,
     pub resources: Vec<ResourceWire>,
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
@@ -1165,6 +1167,7 @@ impl From<&NationMeta> for NationWire {
         Self {
             id: value.id,
             name: value.name.clone(),
+            capital: value.capital,
             resources: value.resources.iter().map(ResourceWire::from).collect(),
             grid: value.grid.as_ref().map(GridWire::from),
             district_offers: value

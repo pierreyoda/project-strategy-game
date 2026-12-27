@@ -382,7 +382,7 @@
     {@const holding = figures.holding}
     {@render head(
       settlement.name,
-      `${SETTLEMENT_STAGE_NAMES[settlement.stage]} · ${at}`,
+      `${settlement.capital ? "Capital · " : ""}${SETTLEMENT_STAGE_NAMES[settlement.stage]} · ${at}`,
       { sprite: SETTLEMENT_SPRITES[settlement.stage], tint: details.owner?.color, zoom: 0.92 },
       holding?.dark ? { text: "No power", tone: "danger" } : null,
     )}

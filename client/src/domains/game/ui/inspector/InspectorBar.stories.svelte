@@ -180,7 +180,7 @@
   args={tile(
     {
       ...PLOT,
-      settlement: { id: 0, name: "Landfall", stage: SettlementStage.Capital },
+      settlement: { id: 0, name: "Landfall", stage: SettlementStage.Colony, capital: true },
       ground: { settlement: 0, name: "Landfall", as: "seat" },
     },
     { holding: { ...GROWING, own: { electricity: -2 }, dark: false, nextDistrict: null } },
@@ -201,7 +201,7 @@
 <Story
   name="Settlement without electricity"
   args={tile(
-    { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } },
+    { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town, capital: true } },
     { holding: { ...DARK, own: { electricity: -4 }, dark: true, nextDistrict: null } },
   )}
   template={docked}

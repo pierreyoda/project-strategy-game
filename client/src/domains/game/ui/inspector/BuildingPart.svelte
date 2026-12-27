@@ -291,7 +291,8 @@
   <div class="flex min-w-0 flex-col gap-0.5">
     <div class="flex items-center gap-2">
       {@render title(slot.settlement.name)}
-      <Badge size="sm">{SETTLEMENT_STAGE_NAMES[slot.settlement.stage]}</Badge>
+      <Badge tone="accent" size="sm">{SETTLEMENT_STAGE_NAMES[slot.settlement.stage]}</Badge>
+      {#if slot.settlement.capital}<Badge size="sm">Capital</Badge>{/if}
       {#if figures.holding?.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
     </div>
     {#if figures.holding}

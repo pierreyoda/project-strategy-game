@@ -197,7 +197,6 @@ export const SettlementStage = {
   Colony: 1,
   Town: 2,
   City: 3,
-  Capital: 4,
 } as const;
 export type SettlementStage = (typeof SettlementStage)[keyof typeof SettlementStage];
 
@@ -223,6 +222,8 @@ export type ResourceMeta = {
 export type NationMeta = {
   id: number;
   name: string;
+  /** The settlement it rules from, by its ID: `null` until the viewer knows of it. */
+  capital: number | null;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
   /** Its electricity. Only ever there for the viewer, likewise. */
@@ -373,7 +374,7 @@ export type SettlementMeta = {
  * nothing for a building that is off or halts, but for the electricity one going without still asks for.
  */
 export type SettlementHoldings = {
-  /** The level it was raised to: a capital has one too, whatever its stage says. */
+  /** The level it was raised to. */
   level: SettlementLevelMeta;
   /** What it can be raised to next, whether or not it can be yet: `null` at the last level. */
   nextLevel: SettlementLevelMeta | null;

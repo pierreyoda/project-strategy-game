@@ -68,7 +68,13 @@ export type TileBuilding = {
 };
 
 /** The settlement standing on a tile. */
-export type TileSettlement = { id: number; name: string; stage: SettlementStage };
+export type TileSettlement = {
+  id: number;
+  name: string;
+  stage: SettlementStage;
+  /** Whether its nation rules from it, however far it was raised. */
+  capital: boolean;
+};
 
 /**
  * The settlement of the viewer's a tile goes with, being one of those it shows: the one it stands on, the one
@@ -241,6 +247,10 @@ const nationOf = (world: WorldState, nation: number): TileNation | null =>
         color: nationColor(nation),
       };
 
+/** Whether a nation rules from a settlement, as far as the viewer knows. */
+export const isCapital = (world: WorldState, settlement: number): boolean =>
+  world.meta.nations.some(({ capital }) => capital === settlement);
+
 export const buildingName = (type: string | null): string =>
   type === null ? "Unknown building" : (BUILDING_TYPE_NAMES[type] ?? type);
 
@@ -332,6 +342,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
           id: settlement.id,
           name: world.meta.settlements.find(({ id }) => id === settlement.id)?.name ?? "Settlement",
           stage: settlement.stage as SettlementStage,
+          capital: isCapital(world, settlement.id),
         }
       : null,
     ground: settlementGroundOf(world, index),

@@ -248,6 +248,7 @@ export const offerOf = (
 
 /** What the viewer is told of its own nation and settlements. */
 export type TestViewer = {
+  capital?: number | null;
   districtOffers?: DistrictOffer[];
   grid?: GridMeta;
   settlements?: SettlementMeta[];
@@ -268,6 +269,7 @@ export type TestViewer = {
 export const snapshotOf = (
   columns: number,
   {
+    capital = null,
     districtOffers = [],
     grid = NO_GRID,
     settlements = [],
@@ -291,6 +293,7 @@ export const snapshotOf = (
         {
           id: VIEWER,
           name: "Viewer",
+          capital,
           resources,
           districtOffers,
           grid,
