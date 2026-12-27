@@ -2,7 +2,7 @@
 //!
 //! The scenario caps what a nation holds of some resources, wherever it holds them; the buildings that
 //! `store` one raise that cap while they work. What a turn would add beyond it is not made: a well at a
-//! full stock leaves its oil in the ground.
+//! full stock leaves its oil in the ground, and a factory at one leaves alone the metals it makes it of.
 //!
 //! A cap that comes down takes nothing away: a stock above it is kept, and takes nothing in until there is
 //! room again. Only pulling down the building it is kept in loses what no longer fits.

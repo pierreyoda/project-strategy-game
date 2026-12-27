@@ -458,6 +458,7 @@ mod tests {
     const SILO: &str = "silo";
     const SHED: &str = "shed";
     const VAT: &str = "vat";
+    const WORKS: &str = "works";
 
     fn at(col: i16, row: i16) -> CubeCoords {
         OffsetCoords::new(col, row).into()
@@ -622,6 +623,19 @@ mod tests {
             world.register_building_template(
                 template(VAT, None, levels.into()).beside(named(DEPOT)),
             );
+            // and one that turns 3 metals into 2 vehicles
+            let works = BuildingLevel {
+                maintenance: [
+                    (Resource::Credits, 1),
+                    (Resource::Metals, 3),
+                    (Resource::Electricity, 1),
+                ]
+                .into(),
+                production: [(Resource::Vehicles, 2)].into(),
+                ..level(None, 0, 0)
+            };
+            world
+                .register_building_template(template(WORKS, None, vec![works]).beside(named(FORT)));
             world.set_storage(storage);
             world.set_outpost_rules(Box::new(Rising));
             world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
@@ -1762,6 +1776,51 @@ mod tests {
         }
         let mine = field.on_tile(4, 4);
         assert!(!field.world().buildings().get(mine).unwrap().halted());
+    }
+
+    #[test]
+    fn test_with_no_room_for_what_it_makes_a_factory_leaves_its_metals_alone() {
+        let limits = [(Resource::Vehicles, 5)].into();
+        let mut field = Field::storing(limits, |_, _| TerrainKind::Flat, &[]);
+        let first = field.first;
+        field.set_up(|world| {
+            let nation = world.nation_mut(first).unwrap().resources_mut();
+            nation.replenish(Resource::Metals, 12);
+        });
+        field.build(FORT, 6, 4);
+        field.add(WORKS, 7, 4).expect("next to the fort");
+        field.play_turn();
+        let works = field.on_tile(7, 4);
+
+        // the last turn it has room for some of what it makes, it works in full
+        let turn = |field: &mut Field| {
+            let credits = field.held(Resource::Credits);
+            let metals = metals_after(field);
+            let spent = credits - field.held(Resource::Credits);
+            (metals, field.held(Resource::Vehicles), spent)
+        };
+        let made: Vec<_> = (0..5).map(|_| turn(&mut field)).collect();
+        assert_eq!(
+            made,
+            [(9, 2, 2), (6, 4, 2), (3, 5, 2), (3, 5, 2), (3, 5, 2)]
+        );
+        let grid = economy::forecast(field.world(), field.first).grid;
+        assert_eq!(grid.demand, 1, "it stays open, and lit");
+
+        // nor does it want for what it does not take
+        field.set_up(|world| {
+            let nation = world.nation_mut(first).unwrap().resources_mut();
+            nation.consume(Resource::Metals, 3);
+        });
+        turn(&mut field);
+        let halted = |field: &Field| field.world().buildings().get(works).unwrap().halted();
+        assert!(!halted(&field));
+        field.set_up(|world| {
+            let nation = world.nation_mut(first).unwrap().resources_mut();
+            nation.consume(Resource::Vehicles, 1);
+        });
+        turn(&mut field);
+        assert!(halted(&field), "there is room again, and no metals");
     }
 
     #[test]
