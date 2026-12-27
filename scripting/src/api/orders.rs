@@ -87,7 +87,18 @@ pub fn register(engine: &mut Engine) {
             |orders: &mut Orders, founder: INT, name: ImmutableString| -> ScriptResult<()> {
                 orders.push(GameCommand::FoundSettlement {
                     founder: entity_id::<UnitId>(founder, "unit")?,
-                    name: name.to_string(),
+                    name: Some(name.to_string()),
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "found_settlement",
+            // named out of the nation's culture
+            |orders: &mut Orders, founder: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::FoundSettlement {
+                    founder: entity_id::<UnitId>(founder, "unit")?,
+                    name: None,
                 });
                 Ok(())
             },

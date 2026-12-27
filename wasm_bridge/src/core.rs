@@ -32,7 +32,7 @@ use asterra_core::{
         market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
-        people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
+        people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
         recruiting,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
@@ -1042,6 +1042,8 @@ struct StartingContent {
     market_rules: Option<MarketRules>,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
+    /// What the nations' settlements and leaders are named out of.
+    cultures: Vec<Culture>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1067,6 +1069,7 @@ impl StartingContent {
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
             combat_rules: scenario.combat_rules(),
+            cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1077,8 +1080,8 @@ impl StartingContent {
 }
 
 /// Write the starting content into the world, where the nations generator placed each nation: its
-/// capital, its turn-1 territory, and its starting units around the capital. Who runs a settlement is
-/// drawn from `seed`, the playthrough's.
+/// capital, its turn-1 territory, and its starting units around the capital. What a settlement is called,
+/// who runs it and what they are called in turn is drawn from `seed`, the playthrough's.
 fn set_up_world(
     world: &mut World,
     generated: &GeneratedNations,
@@ -1106,6 +1109,7 @@ fn set_up_world(
     if let Some(rules) = content.market_rules {
         world.set_market_rules(rules);
     }
+    world.set_cultures(content.cultures, seed);
     for defined in content.traits {
         world.register_trait(defined);
     }
@@ -1129,7 +1133,11 @@ fn set_up_world(
     // the setup writes through the mutation gate like everything else, into changes nobody will
     // read: nothing has a version to catch up from yet
     let mut changes = TurnChanges::new();
+    // the capitals the scenario names itself: no other is called the same, those founded before included
+    let setups = content.nations.iter();
+    let reserved: Vec<String> = setups.filter_map(|setup| setup.capital.clone()).collect();
     for (index, setup) in content.nations.into_iter().enumerate() {
+        let nation_name = setup.nation.name().to_string();
         let nation = world.register_nation(setup.nation);
 
         // the generator places the nations in this very order; one it found no room for starts
@@ -1138,9 +1146,12 @@ fn set_up_world(
             continue;
         };
         debug_assert_eq!(start.id(), nation);
+        let name = setup
+            .capital
+            .or_else(|| world.name_for_settlement(nation, start.capital(), &reserved))
+            .unwrap_or_else(|| format!("{nation_name} capital"));
         let mut gate = WorldMut::new(world, &mut changes);
-        let capital =
-            gate.insert_settlement(Settlement::found(setup.capital, nation, start.capital()));
+        let capital = gate.insert_settlement(Settlement::found(name, nation, start.capital()));
         gate.set_population(capital, setup.population);
         for &tile in start.territory() {
             if let Some(coords) = gate.world().tile_coords(tile)
@@ -2276,9 +2287,11 @@ mod tests {
                 id: "smith", name: "Smith", kind: "ability",
                 effects: #{ production: #{ metals: percent(10) }, cost: #{ buildings: -5 }, growth: 1 }
             });
-            scenario.define_mayors(#{
-                traits: [["ability"]], first_names: ["Ada"], last_names: ["Reyes"]
+            scenario.define_culture(#{
+                id: "settlers", places: ["Landfall"],
+                leaders: #{ women: ["Ada"], men: ["Ada"], last: ["Reyes"] }
             });
+            scenario.define_mayors(#{ traits: [["ability"]] });
             fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
             fn starting_units(slot) { [] }
         "#;
@@ -2294,10 +2307,19 @@ mod tests {
             let settlements = meta["settlements"].as_array().unwrap().iter();
             let mut own = settlements.map(|known| &known["holdings"]);
             let own = own.find(|holdings| !holdings.is_null()).expect("its own");
+            let gender = own["mayor"]["gender"].clone();
+            assert!(
+                ["woman", "man"]
+                    .map(serde_json::Value::from)
+                    .contains(&gender)
+            );
             assert_eq!(
                 own["mayor"],
                 serde_json::json!({
+                    // the capitals are founded in the order of the nations
+                    "number": viewer,
                     "name": "Ada Reyes",
+                    "gender": gender,
                     "traits": [{
                         "id": "smith", "name": "Smith", "kind": "ability",
                         "effects": [
@@ -2320,11 +2342,85 @@ mod tests {
         }
     }
 
+    /// What each nation's capital is called, as its own player is told.
+    fn capitals(settings: &str, nations: u16) -> Vec<String> {
+        let session = GameSession::new_game(settings).expect("the settings are valid");
+        let own = |viewer| {
+            let meta = session.snapshot(viewer).meta();
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            let mut settlements = meta["settlements"].as_array().unwrap().iter();
+            let own = settlements.find(|known| !known["holdings"].is_null());
+            own.expect("its own")["name"].as_str().unwrap().to_string()
+        };
+        (0..nations).map(own).collect()
+    }
+
     #[test]
-    fn test_the_default_scenario_names_the_players_capital() {
-        let meta: serde_json::Value =
-            serde_json::from_str(&start_game().snapshot(0).meta()).unwrap();
-        assert_eq!(meta["settlements"][0]["name"], "Landfall");
+    fn test_the_seed_names_the_capitals_of_the_default_scenario() {
+        let of = |seed: u64| capitals(&settings(serde_json::json!({ "seed": seed })), 2);
+        let first = of(7);
+        assert_ne!(first[0], first[1]);
+        assert_eq!(of(7), first, "the same seed, the same names");
+        assert!(
+            (8..14).any(|seed| of(seed)[0] != first[0]),
+            "always {}",
+            first[0]
+        );
+    }
+
+    #[test]
+    fn test_a_settlement_founded_mid_game_has_a_name_and_a_mayor_of_its_own() {
+        let mut session = start_game();
+        // the second of the player's divisions, which starts next to the capital
+        order(
+            &mut session,
+            serde_json::json!({ "type": "foundSettlement", "founder": 1, "name": null }),
+        );
+        let meta = session.snapshot(0).meta();
+        let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+        let settlements = meta["settlements"].as_array().unwrap().iter();
+        let own: Vec<_> = settlements
+            .filter(|known| !known["holdings"].is_null())
+            .collect();
+        assert_eq!(own.len(), 2);
+        assert_ne!(own[0]["name"], own[1]["name"]);
+        let mayor = |index: usize| &own[index]["holdings"]["mayor"];
+        assert_ne!(mayor(0)["number"], mayor(1)["number"]);
+        let last_name = |index: usize| {
+            let name = mayor(index)["name"].as_str().unwrap();
+            name.split_once(' ').unwrap().1.to_string()
+        };
+        assert_ne!(last_name(0), last_name(1));
+    }
+
+    #[test]
+    fn test_a_capital_goes_by_the_name_the_scenario_gives_it_and_no_other_does() {
+        let named = |culture: &str| {
+            let source = format!(
+                r#"
+                {culture}
+                fn nation(slot) {{
+                    let nation = #{{ definition: `nation_${{slot}}`, name: `Nation ${{slot}}` }};
+                    // the last, for the first to be named before it
+                    if slot == 1 {{ nation.capital = "Landfall"; }}
+                    nation
+                }}
+                fn starting_units(slot) {{ [] }}
+                "#
+            );
+            let scenario = script("named", "scenario", &[("named.rhai", &source)]);
+            capitals(&settings(serde_json::json!({ "scripts": [scenario] })), 2)
+        };
+        let settlers = r#"scenario.define_culture(#{
+            id: "settlers", places: ["Landfall"],
+            leaders: #{ women: ["Ada"], men: ["Bo"], last: ["Reyes"] }
+        });"#;
+        assert_eq!(named(settlers), ["New Landfall", "Landfall"]);
+        assert_eq!(
+            named(""),
+            ["Nation 0 capital", "Landfall"],
+            "of no culture, it goes by its nation"
+        );
     }
 
     #[test]

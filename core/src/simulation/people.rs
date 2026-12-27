@@ -3,6 +3,7 @@
 
 pub mod leaders;
 pub mod mayors;
+pub mod names;
 pub mod population;
 pub mod rules;
 pub mod traits;

@@ -23,7 +23,11 @@ use crate::{
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::Market,
         military::{Recruitment, Unit},
-        people::{rules::Need, traits::Trait},
+        people::{
+            leaders::{Gender, Leader},
+            rules::Need,
+            traits::Trait,
+        },
         power::{Consumer, Grid},
         recruiting,
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
@@ -244,7 +248,7 @@ pub struct SettlementHoldings {
     /// Its buildings in ID order, those still being built included.
     pub buildings: Vec<BuildingShare>,
     /// Who runs it; none in a scenario without any mayors.
-    pub mayor: Option<MayorMeta>,
+    pub mayor: Option<LeaderMeta>,
     /// What each level of each building template comes to in it, by the template's name: what
     /// `SnapshotMeta::building_templates` says before anything moves it. An outpost belongs to no
     /// settlement, and is left out.
@@ -260,10 +264,13 @@ pub struct RaisingMeta {
     pub turns_total: u16,
 }
 
-/// Who runs a settlement.
+/// Who leads something: a settlement, for now.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MayorMeta {
+pub struct LeaderMeta {
+    /// What their portrait goes by, with their gender: see `IndividualIDCard::number`.
+    pub number: u32,
     pub name: String,
+    pub gender: Gender,
     pub traits: Vec<Trait>,
 }
 
@@ -1079,15 +1086,7 @@ fn holdings_of(
         next_level: world
             .next_settlement_level(id)
             .map(|(stage, rules)| SettlementLevelMeta { stage, rules }),
-        mayor: world.mayor_of(id).map(|mayor| MayorMeta {
-            name: mayor.id_card().name().to_string(),
-            traits: mayor
-                .traits()
-                .iter()
-                .filter_map(|had| world.trait_named(had))
-                .cloned()
-                .collect(),
-        }),
+        mayor: world.mayor_of(id).map(|mayor| leader(world, mayor)),
         building_figures: world
             .building_templates()
             .filter(|(_, template)| template.is_settled())
@@ -1130,6 +1129,21 @@ fn holdings_of(
                 id: id.raw(),
                 changes: forecast.changes_of(Consumer::Building(id)),
             })
+            .collect(),
+    }
+}
+
+/// Someone who leads something of the viewer's: nobody else is told who they are.
+fn leader(world: &World, leader: &Leader) -> LeaderMeta {
+    let id_card = leader.id_card();
+    let traits = leader.traits().iter();
+    LeaderMeta {
+        number: id_card.number(),
+        name: id_card.name().to_string(),
+        gender: id_card.gender(),
+        traits: traits
+            .filter_map(|had| world.trait_named(had))
+            .cloned()
             .collect(),
     }
 }

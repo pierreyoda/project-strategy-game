@@ -1058,7 +1058,7 @@ mod tests {
             .session
             .submit(GameCommand::FoundSettlement {
                 founder,
-                name: "Next door".to_string(),
+                name: Some("Next door".to_string()),
             })
             .expect("the nation's own land");
         field
@@ -1080,7 +1080,7 @@ mod tests {
         assert_eq!(
             field.session.submit(GameCommand::FoundSettlement {
                 founder,
-                name: "On top".to_string(),
+                name: Some("On top".to_string()),
             }),
             refused("the tile is already built on")
         );

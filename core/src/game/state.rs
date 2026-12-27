@@ -42,8 +42,8 @@ use crate::{
         nations::Nation,
         outposts::{self, OutpostRules},
         people::{
-            leaders::Leader, mayors::MayorRules, population::PopulationGroup, rules::PeopleRules,
-            traits::Trait,
+            leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
+            rules::PeopleRules, traits::Trait,
         },
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
@@ -79,6 +79,12 @@ pub struct World {
     unit_templates: BTreeMap<SimulationID, UnitTemplate>,
     building_templates: BTreeMap<SimulationID, BuildingTemplate>,
     traits: BTreeMap<SimulationID, Trait>,
+    /// What the names of nations' settlements and leaders are drawn out of, and the seed they are drawn
+    /// from.
+    cultures: BTreeMap<SimulationID, Culture>,
+    names_seed: GameSeed,
+    /// How many leaders were named so far, those gone included: each is drawn from a stream of its own.
+    leaders_named: u32,
     /// What the scenario makes mayors out of, and the seed they are drawn from; none, and settlements
     /// run themselves.
     mayor_rules: Option<(MayorRules, GameSeed)>,
@@ -134,6 +140,9 @@ impl World {
             unit_templates: BTreeMap::new(),
             building_templates: BTreeMap::new(),
             traits: BTreeMap::new(),
+            cultures: BTreeMap::new(),
+            names_seed: 0,
+            leaders_named: 0,
             mayor_rules: None,
             district_rules: None,
             outpost_rules: None,
@@ -293,6 +302,30 @@ impl World {
 
     pub fn trait_named(&self, id: &SimulationID) -> Option<&Trait> {
         self.traits.get(id)
+    }
+
+    /// The culture a nation is of, if the scenario gives it any.
+    pub fn culture_of(&self, nation: NationId) -> Option<&Culture> {
+        self.cultures.get(self.nations.get(nation)?.culture()?)
+    }
+
+    /// What a settlement of a nation's founded there is called, out of its culture and unlike any other on
+    /// the map or in `reserved`, names given to some that are yet to be founded. `None` without a culture,
+    /// or off the map.
+    pub fn name_for_settlement(
+        &self,
+        nation: NationId,
+        position: CubeCoords,
+        reserved: &[String],
+    ) -> Option<String> {
+        let settlements = self.settlements.iter();
+        let taken = settlements
+            .map(|(_, settlement)| settlement.name())
+            .chain(reserved.iter().map(String::as_str))
+            .collect();
+        let tile = self.tile_index(position)?;
+        self.culture_of(nation)?
+            .name_place(self.names_seed, tile, &taken)
     }
 
     /// Everything that moves the figures of a settlement, added up: for now, what its mayor's traits do.
@@ -570,6 +603,16 @@ impl World {
         self.traits.insert(defined.id.clone(), defined);
     }
 
+    /// Set the cultures of the scenario's, which nations are of, and the seed of the playthrough, which
+    /// names are drawn from. See `register_unit_template`.
+    pub fn set_cultures(&mut self, cultures: impl IntoIterator<Item = Culture>, seed: GameSeed) {
+        let cultures = cultures.into_iter();
+        self.cultures = cultures
+            .map(|culture| (culture.id.clone(), culture))
+            .collect();
+        self.names_seed = seed;
+    }
+
     /// Set what the scenario makes mayors out of, for every settlement founded from then on, and the seed
     /// of the playthrough, which they are drawn from. See `register_unit_template`.
     pub fn set_mayor_rules(&mut self, rules: MayorRules, seed: GameSeed) {
@@ -739,12 +782,30 @@ impl<'a> WorldMut<'a> {
         Some(unit)
     }
 
+    /// Add someone to a nation's leaders, with these traits and a name out of its culture. Nobody, if it
+    /// is of none.
+    ///
+    /// Everyone who leads anything comes through here: what they are put in charge of is up to the caller.
+    pub fn insert_leader(
+        &mut self,
+        nation: NationId,
+        traits: Vec<SimulationID>,
+    ) -> Option<LeaderId> {
+        let world = &mut *self.world;
+        let others = world.leaders.iter();
+        let others: Vec<_> = others.map(|(_, other)| other.id_card().name()).collect();
+        let names = &world.culture_of(nation)?.leaders;
+        let id_card = names.draw(world.names_seed, world.leaders_named, &others)?;
+        world.leaders_named += 1;
+        Some(world.leaders.insert(Leader::new(id_card, traits)))
+    }
+
     /// Put a settlement on the map, with a mayor to run it if the scenario has any.
     pub fn insert_settlement(&mut self, settlement: Settlement) -> SettlementId {
         let (position, owner) = (settlement.position(), settlement.owner());
         let id = self.world.settlements.insert(settlement);
         self.changes.mark_settlement(id);
-        self.appoint_mayor(id);
+        self.appoint_mayor(id, owner);
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
@@ -757,14 +818,14 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    fn appoint_mayor(&mut self, id: SettlementId) {
+    fn appoint_mayor(&mut self, id: SettlementId, owner: NationId) {
         let Some((rules, seed)) = &self.world.mayor_rules else {
             return;
         };
-        let mayor = rules.appoint(*seed, id, self.world.traits.values());
-        let mayor = self.world.leaders.insert(mayor);
+        let traits = rules.draw_traits(*seed, id, self.world.traits.values());
+        let mayor = self.insert_leader(owner, traits);
         if let Some(settlement) = self.world.settlements.get_mut(id) {
-            settlement.set_leader(Some(mayor));
+            settlement.set_leader(mayor);
         }
     }
 
@@ -868,6 +929,7 @@ mod tests {
             ids::{EntityIndex, NationId, SimulationID},
             military::{Unit, UnitTemplate},
             nations::Nation,
+            people::names::{Culture, LeaderNames},
             resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
             strength::Recovery,
         },
@@ -1064,6 +1126,56 @@ mod tests {
         );
         // but there is nothing beyond the poles
         assert_eq!(world.tile_index(OffsetCoords::new(0, 4).into()), None);
+    }
+
+    #[test]
+    fn test_a_leader_is_named_out_of_their_nations_culture_whatever_they_lead() {
+        let named = SimulationID::new_abstract_id;
+        let shape = RectangularHexMapShape::new(2, 2);
+        let mut world = World::new(shape, HexMap::from_tiles(HexMapStorage::new()));
+        let culture = |id: &str, last: [&str; 2]| Culture {
+            id: named(id),
+            places: vec!["Landfall".to_string()],
+            leaders: LeaderNames {
+                women: vec!["Ada".to_string()],
+                men: vec!["Bo".to_string()],
+                last: last.map(str::to_string).to_vec(),
+            },
+        };
+        world.set_cultures(
+            [
+                culture("settlers", ["Reyes", "Sato"]),
+                culture("islanders", ["Kealoha", "Mahoe"]),
+            ],
+            7,
+        );
+        let [settlers, islanders, nobodys] =
+            [Some("settlers"), Some("islanders"), None].map(|culture| {
+                let mut nation = Nation::new(named("nation"), "Nation".to_string());
+                nation.set_culture(culture.map(named));
+                world.register_nation(nation)
+            });
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(&mut world, &mut changes);
+
+        // in charge of nothing yet, as a general would be before a headquarters is found for them
+        let trait_of_theirs = vec![named("bold")];
+        let first = gate
+            .insert_leader(settlers, trait_of_theirs.clone())
+            .expect("named");
+        let second = gate.insert_leader(settlers, Vec::new()).expect("named");
+        let abroad = gate.insert_leader(islanders, Vec::new()).expect("named");
+        assert_eq!(gate.insert_leader(nobodys, Vec::new()), None);
+
+        let leaders = world.leaders();
+        assert_eq!(leaders.get(first).unwrap().traits(), trait_of_theirs);
+        let numbers = [first, second, abroad].map(|id| leaders.get(id).unwrap().id_card().number());
+        assert_eq!(numbers, [0, 1, 2], "whichever nation they are of");
+        let last = |id| leaders.get(id).unwrap().id_card().name().last();
+        let mut own = [last(first), last(second)];
+        own.sort_unstable();
+        assert_eq!(own, ["Reyes", "Sato"], "one each");
+        assert!(["Kealoha", "Mahoe"].contains(&last(abroad)));
     }
 
     #[test]

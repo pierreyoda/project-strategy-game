@@ -1,3 +1,12 @@
+import type { NationMeta } from "./session/protocol";
+
+/** What the nations of a world are called, by `NationId`. */
+export type NationNames = readonly Pick<NationMeta, "id" | "name">[];
+
+/** What a nation is called: by its number, only while there is no world to tell. */
+export const nationName = (nations: NationNames, nation: number): string =>
+  nations.find(({ id }) => id === nation)?.name ?? `Nation ${nation + 1}`;
+
 /**
  * Colors the nations are drawn in, assigned by `NationId`.
  *

@@ -26,7 +26,7 @@
   import LensPanel from "./LensPanel.svelte";
   import { giveMarketAccess } from "./market/access";
   import MarketDesk from "./market/MarketDesk.svelte";
-  import { nationColor } from "../nations";
+  import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import RoadBar from "./road/RoadBar.svelte";
   import { ringSizeOf } from "./settlement/ringSize";
@@ -215,9 +215,11 @@
     };
   });
 
+  const nations = $derived(game.world?.meta.nations ?? []);
+
   const lines = $derived(
     game.log
-      .map((entry) => logLineOf(entry, game.viewer))
+      .map((entry) => logLineOf(entry, game.viewer, nations))
       // filtered before it is cut, so that the lines nobody reads do not crowd out the others
       .filter((line) => line !== null)
       .slice(-LOG_SHOWN),
@@ -434,9 +436,9 @@
                 ({hovered.coords.col}, {hovered.coords.row}) · {hovered.terrain} · {hovered.elevation} m ·
                 {hovered.visibility}
                 {#if hovered.owner !== NO_NATION}
-                  · Nation {hovered.owner + 1}
+                  · {nationName(nations, hovered.owner)}
                 {:else if hovered.sphere !== NO_NATION}
-                  · sphere of Nation {hovered.sphere + 1}
+                  · sphere of {nationName(nations, hovered.sphere)}
                 {/if}
                 {#if hovered.opens}
                   · Double-click to open it

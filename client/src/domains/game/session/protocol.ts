@@ -55,7 +55,8 @@ export type GameCommand =
   | { type: "moveUnit"; unit: number; path: readonly OffsetCoordsWire[] }
   /** Another nation's unit next to it, once a turn: settled at once. */
   | { type: "attackUnit"; unit: number; target: number }
-  | { type: "foundSettlement"; founder: number; name: string }
+  /** Where the unit stands, which is spent. Without a name, it is named out of its nation's culture. */
+  | { type: "foundSettlement"; founder: number; name: string | null }
   /** On a tile of the nation's own land; the building belongs to its nearest settlement. */
   | { type: "constructBuilding"; template: string; tile: OffsetCoordsWire }
   /** On a free land tile in sight and in supply, whoever's but a rival's. */
@@ -93,6 +94,7 @@ export type CommandRejection = {
     | "notYours"
     | "illegalMove"
     | "tileOccupied"
+    | "nameRefused"
     | "insufficientResources"
     | "illegalPlacement"
     | "missingDeposit"
@@ -474,7 +476,7 @@ export type SettlementHoldings = {
   /** Its buildings, those still being built included. */
   buildings: BuildingShare[];
   /** Who runs it: `null` in a scenario without any mayors. */
-  mayor: MayorMeta | null;
+  mayor: LeaderMeta | null;
   /**
    * What each level of each building template comes to in it, by the template's `id`, level n at `[n - 1]`: what
    * `ProjectionMeta.buildingTemplates` says before anything moves it. Read through `state/figures.ts`.
@@ -490,8 +492,17 @@ export type RaisingMeta = {
   turnsTotal: number;
 };
 
-/** Who runs a settlement, like `MayorWire` in the `wasm_bridge` crate. */
-export type MayorMeta = { name: string; traits: TraitMeta[] };
+/** Who leads something - a settlement, for now - like `LeaderWire` in the `wasm_bridge` crate. */
+export type LeaderMeta = {
+  /** What their portrait goes by, with their gender: nobody else in the game ever has the same. */
+  number: number;
+  name: string;
+  gender: Gender;
+  traits: TraitMeta[];
+};
+
+/** Like `people::leaders::Gender` in the `core` crate. */
+export type Gender = "woman" | "man";
 
 /** What a leader is good at or like, as the scenario defines it. */
 export type TraitMeta = {

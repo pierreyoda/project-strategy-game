@@ -1,11 +1,22 @@
+import type { Gender, LeaderMeta } from "../../session/protocol";
+
 export const WIDTH = 180;
 export const HEIGHT = 207;
-const FACES = 48;
 const COLUMNS = 8;
+
+/** Whose the busts of a cast of 24 are, in the order of the sheet: `man` in `art/mayors/models/cast.py`. */
+const CAST = "wmwmwmwmmwmwmwmwmwmwwmwm";
+const slotsOf = (letter: string) => [...(CAST + CAST)].flatMap((of, slot) => (of === letter ? [slot] : []));
+/** The slots of each gender's sculpts, over the two casts the sheet has. */
+export const SCULPTS: Record<Gender, readonly number[]> = { woman: slotsOf("w"), man: slotsOf("m") };
+
+/** What sets a leader's looks: their number, which nobody else ever has, and their gender. */
+type Sitter = Pick<LeaderMeta, "number" | "gender">;
+
 const MASK = (1 << 27) - 1;
 
 // A permutation on 27 bits. Multiplication by odd numbers and xor shifts
-// are reversible, so different blocks of settlements never lose their identity.
+// are reversible, so different blocks of leaders never lose their identity.
 function scramble(value: number) {
   let n = value & MASK;
   n = Math.imul(n ^ (n >>> 13), 0x45d9f3b) & MASK;
@@ -30,13 +41,14 @@ function hairColor(key: number) {
   return [r, g, b];
 }
 
-/** Cycle through every sculpt before reusing one. For each sculpt the remaining
- * 27 bits cover every possible block of uint32 settlement IDs. */
-export function appearance(seed: number, id: number) {
-  const slot = id % FACES;
+/** Cycle through every sculpt of a gender's before reusing one. For each sculpt the remaining
+ * 27 bits tell billions of leaders apart, far more than a game ever names. */
+export function appearance(seed: number, { number, gender }: Sitter) {
+  const sculpts = SCULPTS[gender];
+  const slot = number % sculpts.length;
   const world = scramble(seed ^ (seed >>> 23));
-  const face = (slot * 17 + world) % FACES;
-  const variant = scramble(Math.floor(id / FACES) ^ world ^ Math.imul(slot + 1, 0x5bd1e995));
+  const face = sculpts[(slot * 17 + world) % sculpts.length];
+  const variant = scramble(Math.floor(number / sculpts.length) ^ world ^ Math.imul(slot + 1, 0x5bd1e995));
   return {
     face,
     mirror: Boolean(variant & 1),
@@ -70,8 +82,8 @@ export function colorize(
   }
 }
 
-export function paint(canvas: HTMLCanvasElement, sheet: HTMLImageElement, seed: number, id: number, tint: number) {
-  const look = appearance(seed, id);
+export function paint(canvas: HTMLCanvasElement, sheet: HTMLImageElement, seed: number, leader: Sitter, tint: number) {
+  const look = appearance(seed, leader);
   const x = (look.face % COLUMNS) * WIDTH;
   const y = Math.floor(look.face / COLUMNS) * HEIGHT;
   const context = canvas.getContext("2d", { willReadFrequently: true });

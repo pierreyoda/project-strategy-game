@@ -30,7 +30,7 @@ use crate::{
             planning::{GroundRefusal, RoadSurvey},
             works::RoadWorks,
         },
-        settlements::Settlement,
+        settlements::{NameRefusal, Settlement, checked_name},
         storage,
     },
 };
@@ -44,8 +44,12 @@ pub enum GameCommand {
     /// Have a unit attack an enemy next to it, once a turn and at no cost in movement: it is settled at once,
     /// by the odds `combat::forecast` tells of.
     AttackUnit { unit: UnitId, target: UnitId },
-    /// Found a settlement where the founding unit stands. The unit is spent.
-    FoundSettlement { founder: UnitId, name: String },
+    /// Found a settlement where the founding unit stands. The unit is spent. Without a `name`, it is named
+    /// out of its nation's culture.
+    FoundSettlement {
+        founder: UnitId,
+        name: Option<String>,
+    },
     /// Order a building on a tile of the issuer's own land: level 1's cost is paid at once, and its
     /// turns pass before the building works. One that extracts nothing stands on a laid-out
     /// district and belongs to its settlement; an extractor stands on its deposit, and belongs to
@@ -125,6 +129,8 @@ pub enum CommandRejection {
         reason: &'static str,
     },
     TileOccupied,
+    /// The settlement cannot be called that.
+    NameRefused(NameRefusal),
     InsufficientResources {
         resource: Resource,
         missing: ResourceQuantity,
@@ -175,6 +181,7 @@ impl std::fmt::Display for CommandRejection {
             Self::NotYours(entity) => write!(f, "{entity} belongs to another nation"),
             Self::IllegalMove { reason } => write!(f, "illegal move: {reason}"),
             Self::TileOccupied => write!(f, "the tile is already occupied"),
+            Self::NameRefused(refusal) => write!(f, "no name: {refusal}"),
             Self::InsufficientResources { resource, missing } => {
                 write!(f, "{missing} more {} needed", resource.label())
             }
@@ -220,7 +227,7 @@ pub fn apply(
             attack_unit(*unit, *target, issuer, world, events)
         }
         GameCommand::FoundSettlement { founder, name } => {
-            found_settlement(*founder, name, issuer, world, events)
+            found_settlement(*founder, name.as_deref(), issuer, world, events)
         }
         GameCommand::ConstructBuilding { template, tile } => {
             construct_building(template, *tile, issuer, world, events)
@@ -358,12 +365,12 @@ fn attack_unit(
 
 fn found_settlement(
     founder: UnitId,
-    name: &str,
+    name: Option<&str>,
     issuer: NationId,
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
-    let position = {
+    let (position, name) = {
         let state = world.world();
         let unit = state
             .units()
@@ -384,11 +391,12 @@ fn found_settlement(
                 reason: "the tile is already built on",
             });
         }
-        position
+        let name = name_to_found(state, issuer, position, name);
+        (position, name.map_err(CommandRejection::NameRefused)?)
     };
 
     let tile_index = world.world().tile_index(position).unwrap_or_default();
-    let settlement = world.insert_settlement(Settlement::found(name.to_string(), issuer, position));
+    let settlement = world.insert_settlement(Settlement::found(name.clone(), issuer, position));
     let founders = world.world().people_rules().founders;
     if founders > 0 {
         world.set_population(settlement, founders);
@@ -432,6 +440,26 @@ fn found_settlement(
         },
     });
     Ok(())
+}
+
+/// What a settlement about to be founded is called: as it was `asked`, or out of its nation's culture.
+fn name_to_found(
+    world: &World,
+    nation: NationId,
+    position: CubeCoords,
+    asked: Option<&str>,
+) -> Result<String, NameRefusal> {
+    let Some(asked) = asked else {
+        let named = world.name_for_settlement(nation, position, &[]);
+        return named.ok_or(NameRefusal::NoneToGive);
+    };
+    let name = checked_name(asked)?;
+    // among its own only: that a rival has one of the name is not for an order to tell
+    let mut settlements = world.settlements().iter();
+    if settlements.any(|(_, other)| other.owner() == nation && other.name() == name) {
+        return Err(NameRefusal::Taken);
+    }
+    Ok(name.to_string())
 }
 
 fn construct_building(

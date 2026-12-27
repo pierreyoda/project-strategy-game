@@ -1,5 +1,5 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, what their people live by and who runs them, what laying roads asks, and what fighting
+//! settlements, what their people live by, who runs them and what they are called, what laying roads asks, and what fighting
 //! comes to.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
@@ -20,6 +20,7 @@ use asterra_core::simulation::{
     outposts::OutpostLevel,
     people::{
         mayors::MayorRules,
+        names::{Culture, LeaderNames},
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
@@ -715,17 +716,41 @@ fn read_trait_kind(what: &str, name: &str) -> ScriptResult<TraitKind> {
         })
 }
 
-/// What mayors are made out of: `traits`, the kinds each of theirs is drawn among, and their names.
+/// A culture: `places` and `leaders`, what the nations it is given to call their settlements and those who
+/// lead them.
+fn read_culture(definition: &Map) -> ScriptResult<Culture> {
+    let fields = Fields::new("a culture", definition, &["id", "places", "leaders"])?;
+    let id = fields.text("id")?;
+    let what = format!("culture `{id}`");
+    let places = read_names(&what, &fields, "places")?;
+    let leaders = fields.map("leaders")?;
+    let leaders = Fields::new(&what, &leaders, &["women", "men", "last"])?;
+    Ok(Culture {
+        places,
+        leaders: LeaderNames {
+            women: read_names(&what, &leaders, "women")?,
+            men: read_names(&what, &leaders, "men")?,
+            last: read_names(&what, &leaders, "last")?,
+        },
+        id: SimulationID::new_abstract_id(&id),
+    })
+}
+
+/// Names to draw from: at least one, and none that would show as nothing.
+fn read_names(what: &str, fields: &Fields<'_>, key: &str) -> ScriptResult<Vec<String>> {
+    let names = fields.texts(key)?;
+    if names.is_empty() {
+        return Err(format!("{what}'s `{key}` is empty; it takes at least 1 name").into());
+    }
+    if names.iter().any(|name| name.trim().is_empty()) {
+        return Err(format!("{what}'s `{key}` has a blank name").into());
+    }
+    Ok(names)
+}
+
+/// What mayors are made out of: `traits`, the kinds each of theirs is drawn among.
 fn read_mayor_rules(definition: &Map) -> ScriptResult<MayorRules> {
-    let what = "a mayor";
-    let fields = Fields::new(what, definition, &["traits", "first_names", "last_names"])?;
-    let names = |key: &str| -> ScriptResult<Vec<String>> {
-        let names = fields.texts(key)?;
-        if names.is_empty() {
-            return Err(format!("{what}'s `{key}` is empty; it takes at least 1").into());
-        }
-        Ok(names)
-    };
+    let fields = Fields::new("a mayor", definition, &["traits"])?;
     let traits: Vec<Array> = fields.list("traits", "lists of trait kinds", "list")?;
     Ok(MayorRules {
         traits: traits
@@ -737,8 +762,6 @@ fn read_mayor_rules(definition: &Map) -> ScriptResult<MayorRules> {
                     .collect()
             })
             .collect::<ScriptResult<_>>()?,
-        first_names: names("first_names")?,
-        last_names: names("last_names")?,
     })
 }
 
@@ -760,6 +783,8 @@ pub struct Definitions {
     pub market_rules: Option<MarketRules>,
     /// What fighting comes to; none, and nobody does.
     pub combat_rules: Option<CombatRules>,
+    /// What its nations' settlements and leaders are named out of.
+    pub cultures: Vec<Culture>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
@@ -814,6 +839,9 @@ impl Definitions {
                 )
                 .into());
             }
+        }
+        if self.mayor_rules.is_some() && self.cultures.is_empty() {
+            return Err("the scenario defines mayors, and no culture to name them out of".into());
         }
         for kinds in self.mayor_rules.iter().flat_map(|rules| &rules.traits) {
             if !self.traits.iter().any(|had| kinds.contains(&had.kind)) {
@@ -954,6 +982,19 @@ pub fn register(engine: &mut Engine) {
                     return Err(format!("trait `{}` is defined twice", defined.id.name()).into());
                 }
                 definitions.traits.push(defined);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_culture",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let culture = read_culture(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                let known = |known: &Culture| known.id == culture.id;
+                if definitions.cultures.iter().any(known) {
+                    return Err(format!("culture `{}` is defined twice", culture.id.name()).into());
+                }
+                definitions.cultures.push(culture);
                 Ok(())
             },
         )

@@ -18,10 +18,10 @@ use asterra_core::simulation::{
     military::UnitTemplate,
     nations::Nation,
     outposts::OutpostRules,
-    people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
+    people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
     resources::{Resource, ResourceDataStore},
     roads::planning::RoadRules,
-    settlements::SettlementLevels,
+    settlements::{SettlementLevels, checked_name},
     storage::Storage,
 };
 
@@ -34,10 +34,10 @@ use crate::{
 /// What one nation starts as, as the scenario decided it for its slot.
 #[derive(Debug)]
 pub struct NationSetup {
-    /// Identity, name, stockpile, income and the electricity it has without a plant.
+    /// Identity, name, culture, stockpile, income and the electricity it has without a plant.
     pub nation: Nation,
-    /// What its capital is called.
-    pub capital: String,
+    /// What its capital is called, when the scenario says; else it is named like any other settlement.
+    pub capital: Option<String>,
     /// The people its capital starts with.
     pub population: u32,
     /// The templates of the units it starts with, in the order they are to be placed.
@@ -118,6 +118,11 @@ impl Scenario {
         self.definitions.combat_rules.clone()
     }
 
+    /// What its nations' settlements and leaders are named out of.
+    pub fn cultures(&self) -> impl Iterator<Item = &Culture> {
+        self.definitions.cultures.iter()
+    }
+
     /// The traits its leaders may have.
     pub fn traits(&self) -> impl Iterator<Item = &Trait> {
         self.definitions.traits.iter()
@@ -170,6 +175,7 @@ impl Scenario {
             &[
                 "definition",
                 "name",
+                "culture",
                 "capital",
                 "population",
                 "stockpile",
@@ -177,13 +183,11 @@ impl Scenario {
             ],
         )?;
         let name = fields.text("name")?;
-        let capital = fields
-            .optional_text("capital")?
-            .unwrap_or_else(|| format!("{name} capital"));
         let mut setup = Nation::new(
             SimulationID::new_abstract_id(&fields.text("definition")?),
             name,
         );
+        setup.set_culture(self.culture(&what, fields.optional_text("culture")?)?);
         let stockpile = fields.stocks("stockpile")?;
         let mut income = fields.quantities("income")?;
         // the one income that does not flow into a stockpile: it is there every turn, and gone
@@ -200,6 +204,12 @@ impl Scenario {
                 resources.set_income(*resource, income);
             }
         }
+
+        let capital = fields.optional_text("capital")?;
+        let capital = capital.as_deref().map(checked_name).transpose();
+        let capital = capital.map_err(|refusal| {
+            format!("{what}'s `capital` is no name for a settlement: {refusal}")
+        })?;
 
         let starting_units = roster
             .into_iter()
@@ -218,10 +228,36 @@ impl Scenario {
 
         Ok(NationSetup {
             nation: setup,
-            capital,
+            capital: capital.map(str::to_string),
             population: fields.optional_number("population")?.unwrap_or(0),
             starting_units,
         })
+    }
+
+    /// The culture a nation is of: the one it names, or the only one there is. None, in a scenario that
+    /// defines none.
+    fn culture(
+        &self,
+        what: &str,
+        named: Option<String>,
+    ) -> Result<Option<SimulationID>, Box<EvalAltResult>> {
+        let cultures = &self.definitions.cultures;
+        let Some(named) = named else {
+            return match cultures.as_slice() {
+                [] => Ok(None),
+                [only] => Ok(Some(only.id.clone())),
+                _ => Err(format!("{what} needs `culture`: the scenario defines several").into()),
+            };
+        };
+        let named = SimulationID::new_abstract_id(&named);
+        if !cultures.iter().any(|culture| culture.id == named) {
+            let named = named.name();
+            return Err(format!(
+                "{what} is of culture `{named}`, which is none the scenario defines"
+            )
+            .into());
+        }
+        Ok(Some(named))
     }
 
     /// Call a hook with a slot, and check it returned a `T`, described as `expected`.

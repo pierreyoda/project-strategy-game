@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::{
     hex_map::coordinates::CubeCoords,
     simulation::ids::{LeaderId, NationId, PopulationGroupId, SimulationID},
@@ -222,6 +224,48 @@ pub struct Settlement {
     starving: bool,
 }
 
+/// The longest a settlement's name gets, in characters.
+pub const MAX_NAME_LENGTH: usize = 32;
+
+/// Why a settlement cannot be called something.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameRefusal {
+    Blank,
+    TooLong,
+    /// It has a line break, or another character that shows as nothing.
+    Unreadable,
+    /// Another settlement of the nation's has it.
+    Taken,
+    /// None was given, and the nation is of no culture to have one from.
+    NoneToGive,
+}
+
+impl fmt::Display for NameRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Blank => f.write_str("it is blank"),
+            Self::TooLong => write!(f, "it takes {MAX_NAME_LENGTH} characters at most"),
+            Self::Unreadable => f.write_str("it has characters that cannot be read"),
+            Self::Taken => f.write_str("another settlement has it"),
+            Self::NoneToGive => f.write_str("its nation has none to give it"),
+        }
+    }
+}
+
+/// What a settlement is called when it is asked to be called `name`: that, without the spaces around it.
+pub fn checked_name(name: &str) -> Result<&str, NameRefusal> {
+    let name = name.trim();
+    if name.is_empty() {
+        Err(NameRefusal::Blank)
+    } else if name.chars().any(char::is_control) {
+        Err(NameRefusal::Unreadable)
+    } else if name.chars().count() > MAX_NAME_LENGTH {
+        Err(NameRefusal::TooLong)
+    } else {
+        Ok(name)
+    }
+}
+
 impl Settlement {
     /// A foothold, with no one in it yet.
     pub fn found(name: String, owner: NationId, position: CubeCoords) -> Self {
@@ -342,12 +386,31 @@ mod tests {
         simulation::ids::{EntityIndex, NationId},
     };
 
-    use super::{DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage};
+    use super::{
+        DistrictCap, MAX_NAME_LENGTH, NameRefusal, Settlement, SettlementLevel, SettlementLevels,
+        SettlementStage, checked_name,
+    };
 
     fn drawing(power_demand: u16) -> SettlementLevel {
         SettlementLevel {
             power_demand,
             ..SettlementLevel::default()
+        }
+    }
+
+    #[test]
+    fn test_what_a_settlement_can_be_called() {
+        assert_eq!(checked_name("  Cinder Reach "), Ok("Cinder Reach"));
+        // characters, and not bytes
+        let longest = "é".repeat(MAX_NAME_LENGTH);
+        assert_eq!(checked_name(&longest), Ok(longest.as_str()));
+        for (name, refusal) in [
+            ("", NameRefusal::Blank),
+            (" \n ", NameRefusal::Blank),
+            ("Cinder\nReach", NameRefusal::Unreadable),
+            (&format!("{longest}s"), NameRefusal::TooLong),
+        ] {
+            assert_eq!(checked_name(name), Err(refusal), "{name:?}");
         }
     }
 

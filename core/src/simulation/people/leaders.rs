@@ -22,10 +22,40 @@ pub enum IndividualName {
     HumanLike(String, String),
 }
 
+impl IndividualName {
+    pub fn first(&self) -> &str {
+        match self {
+            Self::HumanLike(first, _) => first,
+        }
+    }
+
+    pub fn last(&self) -> &str {
+        match self {
+            Self::HumanLike(_, last) => last,
+        }
+    }
+}
+
 impl fmt::Display for IndividualName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::HumanLike(first, last) => write!(f, "{first} {last}"),
+        }
+    }
+}
+
+/// What the first name of an individual goes by, and their portrait with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gender {
+    Woman,
+    Man,
+}
+
+impl Gender {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Woman => "woman",
+            Self::Man => "man",
         }
     }
 }
@@ -35,19 +65,36 @@ impl fmt::Display for IndividualName {
 /// All information contained here is publicly accessible in the game's world.
 ///
 /// It carries no ID: a leader is a runtime instance, so it is identified by the `LeaderId` of the
-/// store it lives in, and an ancestor only ever exists inside the `Lineage` that owns it.
+/// store it lives in, and an ancestor only ever exists inside the `Lineage` that owns it. The number is
+/// for what must stay theirs alone, like their portrait: once a leader is gone another takes their
+/// `LeaderId`, while nobody ever takes their number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndividualIDCard {
+    /// How many individuals the game had named before.
+    number: u32,
     name: IndividualName,
+    gender: Gender,
 }
 
 impl IndividualIDCard {
-    pub fn new(name: IndividualName) -> Self {
-        Self { name }
+    pub fn new(number: u32, name: IndividualName, gender: Gender) -> Self {
+        Self {
+            number,
+            name,
+            gender,
+        }
+    }
+
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn name(&self) -> &IndividualName {
         &self.name
+    }
+
+    pub fn gender(&self) -> Gender {
+        self.gender
     }
 }
 

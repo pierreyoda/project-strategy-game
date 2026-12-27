@@ -1,7 +1,7 @@
 import { SettlementStage } from "../../../map/entities";
 import { TerrainKind } from "../../../map/terrain";
 import { RESOURCES, isStored } from "../../resources";
-import { BuildingState, type MayorMeta } from "../../session/protocol";
+import { BuildingState, type LeaderMeta } from "../../session/protocol";
 import { ringTilesOf } from "../../state/rings";
 import type { RingTile, SettlementView } from "../../state/settlement";
 import { ABLE } from "./divisionSamples";
@@ -47,8 +47,10 @@ export const DISTRICT: TileDetails = {
 export const LAND: TileDetails = { ...PLOT, districtOffer: NEXT_DISTRICT };
 
 /** Good at something, and easy-going: two of the default scenario's traits. */
-export const MAYOR: MayorMeta = {
+export const MAYOR: LeaderMeta = {
+  number: 0,
   name: "Amara Okafor",
+  gender: "woman",
   traits: [
     {
       id: "industrialist",
@@ -69,8 +71,10 @@ export const MAYOR: MayorMeta = {
   ],
 };
 /** One with a flaw, and a trait that moves nearly everything. */
-export const TASKMASTER: MayorMeta = {
+export const TASKMASTER: LeaderMeta = {
+  number: 1,
   name: "Dimitri Vasquez",
+  gender: "man",
   traits: [
     {
       id: "taskmaster",

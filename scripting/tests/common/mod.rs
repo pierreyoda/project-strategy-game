@@ -49,6 +49,7 @@ pub const DEFAULT_SCENARIO: Files = files!(
     "scenarios/default",
     "buildings.rhai",
     "combat.rhai",
+    "cultures.rhai",
     "divisions.rhai",
     "leaders.rhai",
     "market.rhai",

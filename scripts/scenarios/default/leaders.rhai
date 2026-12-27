@@ -117,22 +117,6 @@ scenario.define_trait(#{
     effects: #{ growth: -1 }
 });
 
-// Who runs a settlement, from the day it is founded: a name out of these, and a trait out of each list of
-// kinds in `traits`. The same seed gives the same settlements the same mayors.
-scenario.define_mayors(#{
-    traits: [["ability"], ["physical", "personality", "lifestyle", "custom"]],
-    first_names: [
-        "Adaeze", "Aiko", "Amara", "Anders", "Anouk", "Bashir", "Beatriz", "Callum", "Chidi", "Dalia",
-        "Dimitri", "Elif", "Emeka", "Esther", "Farid", "Freya", "Gael", "Hana", "Hugo", "Imani",
-        "Ingrid", "Isandro", "Jae", "Jovana", "Kamal", "Katya", "Leila", "Lennart", "Mei", "Milan",
-        "Nadia", "Niko", "Oksana", "Omar", "Priya", "Quentin", "Rosa", "Samir", "Sana", "Tomas",
-        "Uma", "Viktor", "Wren", "Yara", "Yusuf", "Zora"
-    ],
-    last_names: [
-        "Abara", "Achterberg", "Banerjee", "Bellweather", "Castellan", "Cho", "Darzi", "Dufresne", "Eklund",
-        "Fairchild", "Farouk", "Galanis", "Haddad", "Halvorsen", "Ibarra", "Ishida", "Jankovic", "Kessler",
-        "Kovacs", "Laurent", "Lindqvist", "Maseko", "Moreau", "Nakagawa", "Nwosu", "Okonjo", "Orlov",
-        "Pereira", "Petrosyan", "Quispe", "Rahman", "Reyes", "Rousseau", "Sandoval", "Sato", "Szabo",
-        "Tanaka", "Thorne", "Toure", "Ueda", "Valdez", "Varga", "Whitlock", "Xu", "Yilmaz", "Zielinski"
-    ]
-});
+// Who runs a settlement, from the day it is founded: a trait out of each list of kinds in `traits`, and a name
+// out of its nation's culture. The same seed gives the same settlements mayors with the same traits.
+scenario.define_mayors(#{ traits: [["ability"], ["physical", "personality", "lifestyle", "custom"]] });
