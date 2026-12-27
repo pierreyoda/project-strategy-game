@@ -31,6 +31,7 @@ use crate::{
         effects::Effects,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        market::Market,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         outposts,
@@ -143,6 +144,11 @@ impl<'a> NationView<'a> {
     /// The most this nation can hold of the resources there is only so much room for.
     pub fn storage(&self) -> Storage {
         storage::limits_of(self.world, self.nation)
+    }
+
+    /// The market as this nation has it, if there is one: its own prices, and nobody else's.
+    pub fn market(&self) -> Option<Market> {
+        Market::of(self.world, self.nation)
     }
 
     /// What this nation's next outpost costs on top of its template's price, or why it cannot have

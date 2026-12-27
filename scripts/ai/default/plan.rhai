@@ -18,6 +18,8 @@
 // - roads: with nothing else to build, it links the closest of its outposts and mines without one to its
 //   settlement, one road at a time. Units and supply go twice as far along them. A road earns nothing
 //   back, so it may keep a settlement waiting for its next level, but only by `road_delay()` turns.
+// - the market: when none of that had it order anything, it buys or sells metals if its settlement's next
+//   level comes sooner for it, and soon. It uses them the turn after.
 // - scouting: every unit walks to the reachable tile bordering the most ground its nation has never
 //   seen, ties drawn at random. No two units head for - or through - the same tile in a turn: the
 //   second order would be refused, since the first unit stands there by the time it is judged.
@@ -33,6 +35,7 @@
 // It switches off an industry that does, and pulls down a mine that has nothing left to dig.
 //
 // It founds no settlement: what land it builds on is the land it has, and what its outposts open.
+// It trades no other good: what else it needs, it digs for or does without.
 // It builds no fort and no observation post, nor anything beside an outpost, and raises no division: nothing
 // threatens it yet.
 
@@ -43,6 +46,9 @@ fn plan(view, orders, rng) {
     }
     let upkeep = upkeep(view, templates);
     economy(view, orders, rng, templates, upkeep);
+    if orders.count == 0 {
+        trade(view, orders, upkeep);
+    }
     scout(view, orders, rng, place_to_see(view, templates, upkeep));
 }
 

@@ -26,6 +26,7 @@ use asterra_core::{
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
         ids::{NationId, SimulationID, UnitId},
+        market::{Good, MarketRules, Rate},
         military::{self, Recruitment, Unit, UnitTemplate},
         nations::Nation,
         outposts::{OutpostLevel, OutpostRules},
@@ -554,6 +555,14 @@ fn test_numbers_a_script_makes_up_are_errors_not_panics() {
             "view.path_to(0, #{ r: 3 })",
             "coordinates need an integer `q`",
         ),
+        (
+            "orders.trade(#{ gold: 1 })",
+            "a trade names `gold`, which is no resource",
+        ),
+        (
+            "view.quote(#{ metals: 1.5 })",
+            "a trade's `metals` is no count of lots: 1.5",
+        ),
         ("rng.range(5, 5)", "cannot draw from the empty range 5..5"),
     ] {
         let script = format!("fn plan(view, orders, rng) {{ {call}; }}");
@@ -857,4 +866,70 @@ fn test_a_script_raises_divisions_and_builds_beside_its_outposts() {
             "silo 1 true",
         ]
     );
+}
+
+#[test]
+fn test_a_script_reads_the_market_and_trades_at_it() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            print(`${view.market}`);
+            print(`${view.quote(#{ metals: 7, oil: -2 })}`);
+            // more than it can pay for, more than it has room for, and nothing the market trades
+            print(`${view.quote(#{ metals: 30 })}|${view.quote(#{ oil: 3 })}|${view.quote(#{ food: 1 })}|`);
+            if view.turn < 3 {
+                orders.trade(#{ metals: 7, oil: -2 });
+            }
+            print(orders.count);
+        }
+    "#;
+    let logged_with = |rules: Option<MarketRules>| {
+        let Game {
+            mut session, ai, ..
+        } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+            let ai = world.units().get(scouts[0]).unwrap().owner();
+            let mut changes = TurnChanges::new();
+            let mut gate = WorldMut::new(world, &mut changes);
+            let purse = gate.nation_mut(ai).unwrap().resources_mut();
+            purse.replenish(Resource::Credits, 1_000);
+            purse.replenish(Resource::Oil, 90);
+            world.set_storage([(Resource::Oil, 100)].into());
+            if let Some(rules) = rules {
+                world.set_market_rules(rules);
+            }
+        });
+        let events = end_turn(&mut session);
+        let told = logged_by(ai, &events);
+        (told, rejections(&events).len(), session, ai)
+    };
+
+    let good = |lot, buy, sell| Good { lot, buy, sell };
+    let (told, refused, session, ai) = logged_with(Some(MarketRules {
+        goods: [
+            (Resource::Metals, good(10, 52, 28)),
+            (Resource::Oil, good(5, 40, 10)),
+        ]
+        .into(),
+        step: 2,
+        recovery: 5,
+        lowest: Rate::percent(20),
+        highest: Rate::percent(300),
+    }));
+    assert_eq!(
+        told,
+        [
+            r#"#{"metals": #{"buy": 52, "lot": 10, "room": 65535, "sell": 28}, "oil": #{"buy": 40, "lot": 5, "room": 10, "sell": 10}}"#,
+            r#"#{"credits": 365, "metals": -70, "oil": 10}"#,
+            "|||",
+            "1",
+        ]
+    );
+    assert_eq!(refused, 0);
+    let held = session.world().nations().get(ai).unwrap().resources();
+    let held =
+        [Resource::Credits, Resource::Metals, Resource::Oil].map(|good| held.quantity_of(good));
+    assert_eq!(held, [635, 70, 80], "what the quote said");
+
+    let (told, refused, ..) = logged_with(None);
+    assert_eq!(told, ["", "", "|||", "1"], "no market");
+    assert_eq!(refused, 1, "and nothing to trade at");
 }

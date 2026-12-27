@@ -19,7 +19,7 @@ use crate::{
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
-        market::{self, Lots, TradeRefusal},
+        market::{self, Lots, Market, TradeRefusal},
         movement::{self, Obstacles, StepRefusal},
         outposts,
         recruiting::{self, RaiseRefusal},
@@ -928,7 +928,8 @@ fn trade(
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
-    let quote = market::offer(world.world(), issuer, lots)?;
+    let market = Market::of(world.world(), issuer).ok_or(TradeRefusal::NoMarket)?;
+    let quote = market.offer(lots)?;
     market::trade(world, issuer, &quote);
     events.push(GameEvent::Log {
         nation: Some(issuer),

@@ -18,8 +18,8 @@ use crate::game::state::{World, WorldMut};
 
 use super::{
     ids::NationId,
-    resources::{Resource, ResourceDataStore, ResourceQuantity, quantity},
-    storage,
+    resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceQuantity, quantity},
+    storage::{self, Storage},
 };
 
 /// So many lots of each good: bought above zero, sold below.
@@ -295,42 +295,71 @@ impl Prices {
     }
 }
 
-/// What a trade comes to for a nation, or why it cannot have it: it has to hold what it sells, to have room
-/// for what it buys, and to be able to pay for the whole.
-pub fn offer(world: &World, nation: NationId, lots: &Lots) -> Result<Quote, TradeRefusal> {
-    let (rules, trader) = world
-        .market_rules()
-        .zip(world.nations().get(nation))
-        .ok_or(TradeRefusal::NoMarket)?;
-    let quote = rules.quote(trader.prices(), lots)?;
-    let stockpile = trader.resources();
-    for (&resource, &amount) in &quote.sold {
-        let held = stockpile.quantity_of(resource);
-        if held < amount {
-            let missing = amount - held;
-            return Err(TradeRefusal::Short { resource, missing });
-        }
-    }
-    let limits = storage::limits_of(world, nation);
-    for (&resource, &amount) in &quote.bought {
-        let room = storage::room_for(&limits, stockpile, resource, 0);
-        // no pile grows past what a quantity holds, limit or not
-        let room = room.min(ResourceQuantity::MAX - stockpile.quantity_of(resource));
-        if room < amount {
-            return Err(TradeRefusal::NoRoom { resource, room });
-        }
-    }
-    let missing = quote.cost - i64::from(stockpile.quantity_of(Resource::Credits));
-    if missing > 0 {
-        return Err(TradeRefusal::Short {
-            resource: Resource::Credits,
-            missing: ResourceQuantity::try_from(missing).unwrap_or(ResourceQuantity::MAX),
-        });
-    }
-    Ok(quote)
+/// The market as one nation has it: the rules, its own prices, and what it has to trade with.
+#[derive(Clone, Debug)]
+pub struct Market {
+    rules: MarketRules,
+    prices: Prices,
+    stockpile: ResourceDataStorage,
+    limits: Storage,
 }
 
-/// Make a trade `offer` came to for a nation.
+impl Market {
+    /// None in a world where nothing is traded.
+    pub fn of(world: &World, nation: NationId) -> Option<Self> {
+        let trader = world.nations().get(nation)?;
+        Some(Self {
+            rules: world.market_rules()?.clone(),
+            prices: trader.prices().clone(),
+            stockpile: trader.resources().clone(),
+            limits: storage::limits_of(world, nation),
+        })
+    }
+
+    pub fn rules(&self) -> &MarketRules {
+        &self.rules
+    }
+
+    pub fn prices(&self) -> &Prices {
+        &self.prices
+    }
+
+    /// How much more of a resource the nation can take in.
+    pub fn room_for(&self, resource: Resource) -> ResourceQuantity {
+        // no pile grows past what a quantity holds, limit or not
+        storage::room_for(&self.limits, &self.stockpile, resource, 0)
+            .min(ResourceQuantity::MAX - self.stockpile.quantity_of(resource))
+    }
+
+    /// What a trade comes to, or why the nation cannot have it: it has to hold what it sells, to have room for
+    /// what it buys, and to be able to pay for the whole.
+    pub fn offer(&self, lots: &Lots) -> Result<Quote, TradeRefusal> {
+        let quote = self.rules.quote(&self.prices, lots)?;
+        for (&resource, &amount) in &quote.sold {
+            let held = self.stockpile.quantity_of(resource);
+            if held < amount {
+                let missing = amount - held;
+                return Err(TradeRefusal::Short { resource, missing });
+            }
+        }
+        for (&resource, &amount) in &quote.bought {
+            let room = self.room_for(resource);
+            if room < amount {
+                return Err(TradeRefusal::NoRoom { resource, room });
+            }
+        }
+        let missing = quote.cost - i64::from(self.stockpile.quantity_of(Resource::Credits));
+        if missing > 0 {
+            return Err(TradeRefusal::Short {
+                resource: Resource::Credits,
+                missing: ResourceQuantity::try_from(missing).unwrap_or(ResourceQuantity::MAX),
+            });
+        }
+        Ok(quote)
+    }
+}
+
+/// Make a trade a nation was offered.
 pub fn trade(world: &mut WorldMut<'_>, nation: NationId, quote: &Quote) {
     let Some(trader) = world.nation_mut(nation) else {
         return;

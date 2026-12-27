@@ -25,6 +25,7 @@ pub const DEFAULT_AI: Files = files!(
     "buildings.rhai",
     "economy.rhai",
     "land.rhai",
+    "market.rhai",
     "means.rhai",
     "needs.rhai",
     "plan.rhai",
