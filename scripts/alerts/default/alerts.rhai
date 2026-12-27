@@ -16,11 +16,11 @@
 //         opens: [...]                   // where a click goes: first the one, then the next
 //     });
 //
-// A row is about a `settlement` or a `building`, by its ID - the client names it - or about whatever its
-// `label` says. It may have a `note` after its name, and ends in a `value`, with or without the most it
+// A row is about a `settlement` or a `building`, by its ID, or about a `division`, by its type and the `tile`
+// it is on - the client names them - or about whatever its `label` says. It may have a `note` after its name, and ends in a `value`, with or without the most it
 // can be, `of`; or in a `change`, more or less of something.
 //
-// A place to open is a panel, #{ panel: "electricity" }, or a side of a settlement,
+// A place to open is a panel, #{ panel: "electricity" }, a unit, #{ unit: 7 }, or a side of a settlement,
 // #{ settlement: 3, page: "people" } - or "districts", "balance", "divisions" or "mayor". An alert with several
 // shows how many.
 //
@@ -28,6 +28,7 @@
 // not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
 
 fn alerts(view, alerts) {
+    attacked(view, alerts);
     electricity(view, alerts);
     housing(view, alerts);
 }

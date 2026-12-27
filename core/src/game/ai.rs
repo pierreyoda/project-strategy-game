@@ -26,6 +26,7 @@ use crate::{
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
         buildings::{Building, BuildingTemplate},
+        combat::{self, Attacked, Forecast},
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         effects::Effects,
@@ -36,7 +37,7 @@ use crate::{
         movement::{self, Reachable},
         outposts,
         people::leaders::Leader,
-        recruiting,
+        recruiting::{self, Replacement},
         resources::{ResourceDataStorage, ResourceDeposit},
         roads::{
             Exits,
@@ -198,6 +199,30 @@ impl<'a> NationView<'a> {
             .units()
             .iter()
             .filter(move |(_, unit)| unit.owner() == self.nation)
+    }
+
+    /// What came of the attacks on this nation's units since its last turn, a unit after the other.
+    pub fn units_attacked(&self) -> &[Attacked] {
+        self.world
+            .nations()
+            .get(self.nation)
+            .map_or(&[], |nation| nation.attacks_suffered().told())
+    }
+
+    /// What would come of one of this nation's units attacking another it sees, by the very figures its order
+    /// will be fought by; `None` when it cannot.
+    pub fn attack_forecast(&self, unit: UnitId, target: UnitId) -> Option<Forecast> {
+        combat::forecast(self.world, self.nation, unit, target)
+            .ok()
+            .flatten()
+    }
+
+    /// What replacing one of the companies a unit of this nation's lost takes, if it can be.
+    pub fn replacement_for(&self, unit: UnitId) -> Option<Replacement> {
+        let unit = self.world.units().get(unit)?;
+        (unit.owner() == self.nation)
+            .then(|| recruiting::replacement_for(self.world, unit).ok())
+            .flatten()
     }
 
     /// This nation's own settlements.

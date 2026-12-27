@@ -4,7 +4,9 @@
 //   - carry `supply` on, as far as so many movement points around it, once supply reaches it;
 //   - see `sight` tiles around it, 2 unless it says;
 //   - open the land next to it to extractors, with `opens_land`;
-//   - stop the units of rivals next to it, and their supply, with `stops_rivals`.
+//   - stop the units of rivals next to it, and their supply, with `stops_rivals`;
+//   - make a division of its nation's that stands on it harder to attack: it `shelters` it, by how much it
+//     lowers the odds (see `combat.rhai`).
 // TODO: placeholder figures, to tune with the economy and with combat.
 scenario.define_outpost_template(#{
     id: "extraction_node",
@@ -32,12 +34,11 @@ scenario.define_outpost_template(#{
     ]
 });
 // No electricity: a shortage never weakens a defence.
-// TODO: what it does for the units defending it comes with combat.
 scenario.define_outpost_template(#{
     id: "fort",
     levels: [
         #{ cost: #{ credits: 300, metals: 200 }, turns: 4,
-           maintenance: #{ credits: 3 }, sight: 3, stops_rivals: true }
+           maintenance: #{ credits: 3 }, sight: 3, stops_rivals: true, shelters: 2 }
     ]
 });
 

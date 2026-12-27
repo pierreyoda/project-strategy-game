@@ -383,6 +383,9 @@ pub fn damage_unit(
 /// supply of the nation is taken to have been worked out by then.
 pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
     regroup(world);
+    if let Some(nation) = world.nation_mut(nation) {
+        nation.attacks_suffered_mut().turn_begins();
+    }
     logistics::count_turns_unsupplied(world, nation);
     combat::wear_unsupplied(world, nation, events);
     ready(world, nation);

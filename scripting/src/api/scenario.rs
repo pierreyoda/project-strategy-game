@@ -1,5 +1,6 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, what their people live by and who runs them, and what laying roads asks.
+//! settlements, what their people live by and who runs them, what laying roads asks, and what fighting
+//! comes to.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -11,6 +12,7 @@ use rhai::{Array, Engine, INT, Map};
 
 use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
+    combat::{Armor, BEST_ODDS, ByOdds, CombatRules, Cover, Shortage, WORST_ODDS},
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::SimulationID,
     market::{Good, MarketRules, Rate},
@@ -40,6 +42,9 @@ pub struct UnitDefinition {
     movement: u8,
     sight: u8,
     companies: u8,
+    attack: u8,
+    defence: u8,
+    armored: bool,
     recovery: Recovery,
     upkeep: MaintenanceCosts,
     raised: Option<Recruitment>,
@@ -56,8 +61,14 @@ impl UnitDefinition {
             self.companies,
             self.recovery,
         )
+        .fighting(self.attack, self.defence)
         .kept_for(self.upkeep.clone())
         .giving_back(self.disbanded.clone());
+        let template = if self.armored {
+            template.with_armor()
+        } else {
+            template
+        };
         match &self.raised {
             Some(terms) => template.raised_for(terms.clone()),
             None => template,
@@ -74,6 +85,9 @@ impl UnitDefinition {
                 "movement",
                 "sight",
                 "companies",
+                "attack",
+                "defence",
+                "armored",
                 "recovery",
                 "upkeep",
                 "raised",
@@ -112,6 +126,9 @@ impl UnitDefinition {
             movement: fields.number("movement")?,
             sight: fields.number("sight")?,
             companies,
+            attack: fields.optional_number("attack")?.unwrap_or(0),
+            defence: fields.optional_number("defence")?.unwrap_or(0),
+            armored: fields.optional_flag("armored")?.unwrap_or(false),
             recovery,
             upkeep: fields.stocks("upkeep")?,
             raised: fields
@@ -506,6 +523,103 @@ fn read_road_rules(definition: &Map) -> ScriptResult<RoadRules> {
     })
 }
 
+/// What fighting comes to: every figure of it is the scenario's to say, so none can be left out.
+fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
+    let what = "combat";
+    let fields = Fields::new(
+        what,
+        definition,
+        &[
+            "swing",
+            "attacker_loses",
+            "defender_loses",
+            "defender_suppressed",
+            "falls_back",
+            "overruns",
+            "cover",
+            "armor",
+            "zone_companies",
+            "shortage",
+        ],
+    )?;
+    let by_odds = |key: &str| -> ScriptResult<ByOdds> {
+        let odds = format!("one for each of the odds from {WORST_ODDS} to {BEST_ODDS}");
+        read_figures(&fields, what, key, &odds).map(ByOdds)
+    };
+
+    let cover = fields.map("cover")?;
+    let cover = Fields::new(
+        "combat's `cover`",
+        &cover,
+        &[
+            "forest",
+            "hills",
+            "mountains",
+            "rough_ice",
+            "settlement",
+            "dug_in",
+        ],
+    )?;
+    let armor = fields.map("armor")?;
+    let armor = Fields::new("combat's `armor`", &armor, &["open", "rough"])?;
+    let shortage = fields.map("shortage")?;
+    let shortage = Fields::new(
+        "combat's `shortage`",
+        &shortage,
+        &["no_attack", "suppressed", "losing", "loses"],
+    )?;
+    let rules = CombatRules {
+        swing: read_figures(&fields, what, "swing", "one for each swing from -2 to 2")?,
+        attacker_loses: by_odds("attacker_loses")?,
+        defender_loses: by_odds("defender_loses")?,
+        defender_suppressed: by_odds("defender_suppressed")?,
+        falls_back: by_odds("falls_back")?,
+        overruns: by_odds("overruns")?,
+        cover: Cover {
+            forest: cover.number("forest")?,
+            hills: cover.number("hills")?,
+            mountains: cover.number("mountains")?,
+            rough_ice: cover.number("rough_ice")?,
+            settlement: cover.number("settlement")?,
+            dug_in: cover.number("dug_in")?,
+        },
+        armor: Armor {
+            open: armor.number("open")?,
+            rough: armor.number("rough")?,
+        },
+        zone_companies: fields.number("zone_companies")?,
+        shortage: Shortage {
+            no_attack: shortage.number("no_attack")?,
+            suppressed: shortage.number("suppressed")?,
+            losing: shortage.number("losing")?,
+            loses: shortage.number("loses")?,
+        },
+    };
+    rules.check()?;
+    Ok(rules)
+}
+
+/// A list of exactly `N` small figures, `expected` saying which.
+fn read_figures<const N: usize>(
+    fields: &Fields<'_>,
+    what: &str,
+    key: &str,
+    expected: &str,
+) -> ScriptResult<[u8; N]> {
+    let listed: Vec<INT> = fields.list(key, "numbers", "number")?;
+    let figures = listed
+        .iter()
+        .map(|&figure| {
+            u8::try_from(figure)
+                .map_err(|_| format!("{what}'s `{key}` holds {figure}, which is out of range"))
+        })
+        .collect::<Result<Vec<u8>, _>>()?;
+    let count = figures.len();
+    figures.try_into().map_err(|_| {
+        format!("{what}'s `{key}` holds {count} figures; it takes {N}, {expected}").into()
+    })
+}
+
 /// The most a nation holds of the resources it names, `#{ oil: 100 }`.
 fn read_storage(definition: &Map) -> ScriptResult<Storage> {
     let mut known = Resource::ALL.to_vec();
@@ -644,6 +758,8 @@ pub struct Definitions {
     pub storage: Option<Storage>,
     /// What it makes of the market; none, and nothing is traded.
     pub market_rules: Option<MarketRules>,
+    /// What fighting comes to; none, and nobody does.
+    pub combat_rules: Option<CombatRules>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
@@ -810,6 +926,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the market is defined twice".into());
                 }
                 definitions.market_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_combat",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_combat_rules(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.combat_rules.is_some() {
+                    return Err("combat is defined twice".into());
+                }
+                definitions.combat_rules = Some(rules);
                 Ok(())
             },
         )

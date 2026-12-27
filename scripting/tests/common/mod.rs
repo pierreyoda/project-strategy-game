@@ -39,6 +39,7 @@ pub const DEFAULT_AI: Files = files!(
 pub const DEFAULT_ALERTS: Files = files!(
     "alerts/default",
     "alerts.rhai",
+    "divisions.rhai",
     "electricity.rhai",
     "people.rhai",
 );
@@ -47,6 +48,7 @@ pub const DEFAULT_ALERTS: Files = files!(
 pub const DEFAULT_SCENARIO: Files = files!(
     "scenarios/default",
     "buildings.rhai",
+    "combat.rhai",
     "divisions.rhai",
     "leaders.rhai",
     "market.rhai",

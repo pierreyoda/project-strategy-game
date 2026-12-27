@@ -25,6 +25,7 @@ use asterra_core::{
     hex_map::shape::RectangularHexMapShape,
     simulation::{
         buildings::BuildingTemplate,
+        combat::CombatRules,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
@@ -1002,6 +1003,8 @@ struct StartingContent {
     storage: Storage,
     /// What the market trades; none, and there is no market.
     market_rules: Option<MarketRules>,
+    /// What fighting comes to; none, and nobody does.
+    combat_rules: Option<CombatRules>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1026,6 +1029,7 @@ impl StartingContent {
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
+            combat_rules: scenario.combat_rules(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1067,6 +1071,9 @@ fn set_up_world(
     }
     for defined in content.traits {
         world.register_trait(defined);
+    }
+    if let Some(rules) = content.combat_rules {
+        world.set_combat_rules(rules, seed);
     }
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
@@ -2385,7 +2392,7 @@ mod tests {
             assert_eq!((suppressed[index], lost[index]), (0, 0));
         }
         let infantry = templates[0]["companies"].as_u64();
-        assert_eq!(infantry, Some(4), "the default scenario's infantry");
+        assert_eq!(infantry, Some(8), "the default scenario's infantry");
     }
 
     #[test]

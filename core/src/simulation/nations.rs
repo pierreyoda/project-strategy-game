@@ -1,6 +1,7 @@
 use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
 use super::{
+    combat::AttacksSuffered,
     ids::{LeaderId, SettlementId, SimulationID},
     market::Prices,
     roads::works::RoadWorks,
@@ -22,6 +23,8 @@ pub struct Nation {
     road_works: Vec<RoadWorks>,
     /// What it has made of the market's prices.
     prices: Prices,
+    /// What its units came under.
+    attacks_suffered: AttacksSuffered,
 }
 
 impl Nation {
@@ -37,6 +40,7 @@ impl Nation {
             power_supply: 0,
             road_works: Vec::new(),
             prices: Prices::default(),
+            attacks_suffered: AttacksSuffered::default(),
         }
     }
 
@@ -90,6 +94,14 @@ impl Nation {
 
     pub fn prices_mut(&mut self) -> &mut Prices {
         &mut self.prices
+    }
+
+    pub fn attacks_suffered(&self) -> &AttacksSuffered {
+        &self.attacks_suffered
+    }
+
+    pub fn attacks_suffered_mut(&mut self) -> &mut AttacksSuffered {
+        &mut self.attacks_suffered
     }
 
     pub fn road_works(&self) -> &[RoadWorks] {

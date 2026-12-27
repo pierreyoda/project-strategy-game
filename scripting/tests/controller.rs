@@ -22,6 +22,7 @@ use asterra_core::{
     },
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
+        combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
         districts::District,
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
@@ -933,4 +934,119 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
     let (told, refused, ..) = logged_with(None);
     assert_eq!(told, ["", "", "|||", "1"], "no market");
     assert_eq!(refused, 1, "and nothing to trade at");
+}
+
+#[test]
+fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            for attacked in view.units_attacked {
+                print(`${attacked.id} ${attacked.type} ${attacked.attacks} ${attacked.lost} ${attacked.fell_back}`);
+            }
+            for unit in view.units {
+                print(`${unit.id} ${unit.strength.lost} ${unit.has_attacked} ${unit.dug_in} ${unit.turns_unsupplied} ${unit.replacement}`);
+                if unit.replacement != () {
+                    orders.replace_company(unit.id);
+                }
+                for enemy in view.foreign_units {
+                    let forecast = view.forecast(unit.id, enemy.id);
+                    if forecast != () {
+                        print(`${enemy.template} ${forecast}`);
+                        orders.attack(unit.id, enemy.id);
+                        // once a turn, and no more
+                        orders.attack(unit.id, enemy.id);
+                    }
+                }
+            }
+            let guard = view.unit_templates.find(|template| template.id == "guard");
+            print(`${guard.attack} ${guard.defence} ${guard.armored}`);
+        }
+    "#;
+    let guard = || {
+        UnitTemplate::new(
+            SimulationID::new_abstract_id("guard"),
+            "guard_division".to_string(),
+            2,
+            1,
+            4,
+            Recovery::All,
+        )
+        .fighting(6, 2)
+        .with_armor()
+        .raised_for(Recruitment {
+            cost: [(Resource::Credits, 10)].into(),
+            people: 40,
+            turns: 1,
+        })
+    };
+    let mut target = None;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.register_unit_template(guard());
+        // no swing: three to one always costs the defender a company, and never makes it leave
+        world.set_combat_rules(
+            CombatRules {
+                swing: [0, 0, 100, 0, 0],
+                attacker_loses: ByOdds::default(),
+                defender_loses: ByOdds([1; 13]),
+                defender_suppressed: ByOdds::default(),
+                falls_back: ByOdds::default(),
+                overruns: ByOdds::default(),
+                cover: Cover::default(),
+                armor: Armor::default(),
+                zone_companies: 3,
+                shortage: Shortage {
+                    no_attack: 9,
+                    suppressed: 9,
+                    losing: 9,
+                    loses: 1,
+                },
+            },
+            SEED,
+        );
+        world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+            supply: Some(4),
+            recruits_above: Some(100),
+            ..SettlementLevel::default()
+        }]));
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        for scout in scouts {
+            gate.remove_unit(scout);
+        }
+        let town = gate.insert_settlement(Settlement::found("Camp".to_string(), ai, at(7, 6)));
+        gate.set_population(town, 170);
+        let stock = gate.nation_mut(ai).unwrap().resources_mut();
+        stock.replenish(Resource::Credits, 50);
+        let mut worn = Unit::recruit(&guard(), ai, at(8, 6));
+        worn.strength_mut().take(Damage {
+            lost: 1,
+            suppressed: 0,
+        });
+        gate.insert_unit(worn);
+        target = Some(gate.insert_unit(Unit::recruit(&guard(), player, at(9, 6))));
+    });
+    let target = target.unwrap();
+
+    let events = end_turn(&mut session);
+    let id = 2;
+    assert_eq!(
+        logged_by(ai, &events),
+        [
+            format!(
+                "{id} 1 false true 0 #{{\"cost\": #{{\"credits\": 3}}, \"people\": 10, \"settlement\": 0}}"
+            ),
+            // three companies of 6 against four of 2
+            "guard #{\"attacker_loses\": [#{\"companies\": 0, \"percent\": 100}], \"cornered\": false, \
+             \"defender_loses\": [#{\"companies\": 1, \"percent\": 100}], \"destroyed\": 0, \
+             \"falls_back\": 0, \"odds\": 2, \"overruns\": 0}"
+                .to_string(),
+            "6 2 true".to_string(),
+        ]
+    );
+    assert_eq!(rejections(&events).len(), 1, "{events:?}");
+    let left = session.world().units().get(target).unwrap().strength();
+    assert_eq!(left.lost(), 1);
 }

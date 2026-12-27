@@ -10,6 +10,7 @@ use rhai::{Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
 
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
+    combat::CombatRules,
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
     ids::SimulationID,
@@ -110,6 +111,11 @@ impl Scenario {
     /// What it makes of the market: nothing is traded, unless it says.
     pub fn market_rules(&self) -> Option<MarketRules> {
         self.definitions.market_rules.clone()
+    }
+
+    /// What fighting comes to: nobody does, unless it says.
+    pub fn combat_rules(&self) -> Option<CombatRules> {
+        self.definitions.combat_rules.clone()
     }
 
     /// The traits its leaders may have.

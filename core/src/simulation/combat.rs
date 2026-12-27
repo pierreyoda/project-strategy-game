@@ -28,7 +28,7 @@ use crate::{
 
 use super::{
     fog::TileVisibility,
-    ids::{NationId, UnitId},
+    ids::{NationId, SimulationID, UnitId},
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
     outposts,
@@ -260,6 +260,65 @@ pub struct Side {
     pub lost: u8,
     pub suppressed: u8,
     pub destroyed: bool,
+}
+
+/// What enemies' attacks came to for one of a nation's units, all together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attacked {
+    pub unit: UnitId,
+    pub template: SimulationID,
+    /// Where it stood for the last of them.
+    pub tile: TileIndex,
+    pub attacks: u8,
+    /// The companies they cost it.
+    pub lost: u8,
+    pub suppressed: u8,
+    pub fell_back: bool,
+    pub destroyed: bool,
+}
+
+/// The attacks a nation's units come under: those since its turn began, and those from the turn before it to
+/// that point, which are what its player - or its script - is told of all through the turn.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AttacksSuffered {
+    told: Vec<Attacked>,
+    since: Vec<Attacked>,
+}
+
+impl AttacksSuffered {
+    pub fn told(&self) -> &[Attacked] {
+        &self.told
+    }
+
+    fn count(&mut self, fight: &Fight, template: SimulationID) {
+        let side = fight.defender;
+        let known = self.since.iter().position(|told| told.unit == side.unit);
+        let index = known.unwrap_or_else(|| {
+            self.since.push(Attacked {
+                unit: side.unit,
+                template,
+                tile: side.tile,
+                attacks: 0,
+                lost: 0,
+                suppressed: 0,
+                fell_back: false,
+                destroyed: false,
+            });
+            self.since.len() - 1
+        });
+        let attacked = &mut self.since[index];
+        attacked.tile = side.tile;
+        attacked.attacks = attacked.attacks.saturating_add(1);
+        attacked.lost = attacked.lost.saturating_add(side.lost);
+        attacked.suppressed = attacked.suppressed.saturating_add(side.suppressed);
+        attacked.fell_back |= fight.fell_back.is_some();
+        attacked.destroyed |= side.destroyed;
+    }
+
+    /// Its turn begins: what happened since the last one is what there is to tell.
+    pub fn turn_begins(&mut self) {
+        self.told = std::mem::take(&mut self.since);
+    }
 }
 
 /// Why a unit cannot attack another.
@@ -597,7 +656,11 @@ pub fn attack(
         again,
     };
 
+    let attacked = defender.template().clone();
     world.count_attack();
+    if let Some(suffering) = world.nation_mut(fight.defender.nation) {
+        suffering.attacks_suffered_mut().count(&fight, attacked);
+    }
     if let Some(attacker) = world.unit_mut(unit) {
         attacker.spend_attack(again);
     }

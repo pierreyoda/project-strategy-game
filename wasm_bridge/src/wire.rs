@@ -717,9 +717,21 @@ pub struct AlertRowWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AlertSubjectWire {
-    Settlement { settlement: u32 },
-    Building { building: u32 },
-    Text { text: String },
+    Settlement {
+        settlement: u32,
+    },
+    Building {
+        building: u32,
+    },
+    /// By its template's type, and where it was.
+    Division {
+        division: String,
+        col: i16,
+        row: i16,
+    },
+    Text {
+        text: String,
+    },
 }
 
 /// Exact below 2^53, like `MetaWire::version`: past any figure of the game's.
@@ -736,6 +748,7 @@ pub enum AlertFigureWire {
 pub enum AlertPlaceWire {
     Panel { panel: &'static str },
     Settlement { settlement: u32, page: &'static str },
+    Unit { unit: u32 },
 }
 
 impl From<&Alert> for AlertWire {
@@ -765,6 +778,14 @@ impl From<&AlertRow> for AlertRowWire {
                     settlement: id.raw(),
                 },
                 AlertSubject::Building(id) => AlertSubjectWire::Building { building: id.raw() },
+                AlertSubject::Division { kind, tile } => {
+                    let tile = OffsetCoords::from(*tile);
+                    AlertSubjectWire::Division {
+                        division: kind.clone(),
+                        col: tile.col(),
+                        row: tile.row(),
+                    }
+                }
                 AlertSubject::Text(text) => AlertSubjectWire::Text { text: text.clone() },
             },
             note: value.note.clone(),
@@ -784,6 +805,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
                     AlertPanel::Electricity => "electricity",
                 },
             },
+            AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },
             AlertPlace::Settlement { settlement, page } => Self::Settlement {
                 settlement: settlement.raw(),
                 page: match page {

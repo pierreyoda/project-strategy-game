@@ -5,6 +5,7 @@ mod common;
 use asterra_core::{
     game::{
         ai::NationView,
+        events::EventBuffer,
         journal::TurnChanges,
         state::{World, WorldMut},
     },
@@ -16,11 +17,14 @@ use asterra_core::{
     },
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
-        ids::{BuildingId, NationId, SettlementId, SimulationID},
+        combat::{self, Armor, ByOdds, CombatRules, Cover, Shortage},
+        ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
+        military::{self, Unit, UnitTemplate},
         nations::Nation,
         people::rules::PeopleRules,
         resources::Resource,
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
+        strength::Recovery,
     },
 };
 use asterra_scripting::{
@@ -352,6 +356,124 @@ fn test_population_is_full_once_every_home_is_taken() {
     );
 }
 
+/// The combat of these tests: an attack at even odds takes what `lost` says off the defender, and nothing
+/// off the attacker, which always clears the tile when `falls_back`.
+fn fighting(lost: u8, falls_back: bool) -> CombatRules {
+    CombatRules {
+        swing: [0, 0, 100, 0, 0],
+        attacker_loses: ByOdds::default(),
+        defender_loses: ByOdds([lost; 13]),
+        defender_suppressed: ByOdds([2; 13]),
+        falls_back: ByOdds([if falls_back { 100 } else { 0 }; 13]),
+        overruns: ByOdds::default(),
+        cover: Cover::default(),
+        armor: Armor::default(),
+        zone_companies: 3,
+        shortage: Shortage {
+            no_attack: 9,
+            suppressed: 9,
+            losing: 9,
+            loses: 1,
+        },
+    }
+}
+
+/// A world where a rival attacked, in turn, each of the player's divisions, of `companies`, and the player's
+/// turn has begun.
+fn attacked(rules: CombatRules, companies: u8, divisions: i16) -> ((World, NationId), Vec<UnitId>) {
+    let mut ours = Vec::new();
+    let mut world = world(5, |_, _| {});
+    let (state, nation) = (&mut world.0, world.1);
+    let template = || {
+        UnitTemplate::new(
+            SimulationID::new_abstract_id("infantry"),
+            "infantry_division".to_string(),
+            2,
+            2,
+            companies,
+            Recovery::All,
+        )
+        .fighting(1, 1)
+    };
+    state.register_unit_template(template());
+    state.set_combat_rules(rules, 1);
+    let rival = state.register_nation(Nation::new(
+        SimulationID::new_abstract_id("rival"),
+        "Rival".to_string(),
+    ));
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(state, &mut changes);
+    let mut events = EventBuffer::new();
+    for row in 0..divisions {
+        let mut unit = Unit::recruit(&template(), rival, at(5, 3 * row + 1));
+        unit.start_turn(4);
+        let rival = gate.insert_unit(unit);
+        let ours_here = gate.insert_unit(Unit::recruit(&template(), nation, at(4, 3 * row + 1)));
+        combat::attack(&mut gate, rival, ours_here, &mut events).expect("nothing keeps it from it");
+        ours.push(ours_here);
+    }
+    military::begin_turn(&mut gate, nation, &mut events);
+    (world, ours)
+}
+
+#[test]
+fn test_divisions_attacked_since_the_last_turn_are_told_of_one_by_one() {
+    let (world, ours) = attacked(fighting(1, false), 4, 2);
+    let row = |row| AlertRow {
+        subject: AlertSubject::Division {
+            kind: "infantry_division".to_string(),
+            tile: at(4, row),
+        },
+        note: Some("1 company lost, held".to_string()),
+        figure: None,
+    };
+    assert_eq!(
+        alerts(&world),
+        [Alert {
+            id: "default/attacked".to_string(),
+            level: AlertLevel::Critical,
+            icon: "attack".to_string(),
+            title: "Divisions attacked".to_string(),
+            figure: Some("2".to_string()),
+            text: None,
+            rows: vec![row(1), row(4)],
+            opens: ours.iter().map(|&unit| AlertPlace::Unit(unit)).collect(),
+        }]
+    );
+
+    // and no longer, once another turn began without any
+    let (mut world, nation) = world;
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(&mut world, &mut changes);
+    military::begin_turn(&mut gate, nation, &mut EventBuffer::new());
+    assert_eq!(alerts(&(world, nation)), []);
+}
+
+#[test]
+fn test_what_an_attack_came_to_is_told_in_a_few_words() {
+    let told = |rules, companies| {
+        let (world, _) = attacked(rules, companies, 1);
+        let [alert] = alerts(&world).try_into().expect("one alert");
+        let [row] = alert.rows.try_into().expect("one division");
+        (alert.title, alert.figure, row.note, alert.opens.len())
+    };
+    let one = || "Division attacked".to_string();
+    let note = |note: &str| Some(note.to_string());
+    assert_eq!(
+        told(fighting(0, false), 4),
+        (one(), note("1"), note("2 suppressed, held"), 1)
+    );
+    assert_eq!(
+        told(fighting(2, true), 4),
+        (one(), note("1"), note("2 companies lost, fell back"), 1)
+    );
+    // there is nowhere to go for one that is no more
+    assert_eq!(
+        told(fighting(4, true), 4),
+        (one(), note("1 destroyed"), note("destroyed"), 0)
+    );
+}
+
 #[test]
 fn test_an_alert_may_say_no_more_than_what_it_is() {
     let report = raise(r#"#{ id: "idle", level: "notice", icon: "movement", title: "Idle" }"#);
@@ -390,15 +512,27 @@ fn test_an_alert_written_wrong_is_refused_with_why() {
         (with("rows: 3"), "alert `odd`'s `rows` must be a list"),
         (
             with("rows: [#{ value: 3 }]"),
-            "a row of alert `odd` takes one of `settlement`, `building` and `label`",
+            "a row of alert `odd` takes one of `settlement`, `building`, `division` and `label`",
         ),
         (
             with(r#"rows: [#{ label: "A", building: 1 }]"#),
-            "a row of alert `odd` takes one of `settlement`, `building` and `label`",
+            "a row of alert `odd` takes one of `settlement`, `building`, `division` and `label`",
         ),
         (
             with(r#"rows: [#{ label: "A", value: 3, change: 1 }]"#),
             "a row of alert `odd` takes a `value`",
+        ),
+        (
+            with(r#"rows: [#{ division: "infantry_division" }]"#),
+            "a row of alert `odd` needs `tile`",
+        ),
+        (
+            with(r#"rows: [#{ label: "A", tile: axial(1, 1) }]"#),
+            "a row of alert `odd` takes a `tile` for a `division` only",
+        ),
+        (
+            with("opens: [#{ unit: 1, page: \"people\" }]"),
+            "a place alert `odd` opens is a `panel`, a `unit`, or a `settlement` and its `page`",
         ),
         (
             with("rows: [#{ settlement: -1 }]"),
@@ -414,7 +548,7 @@ fn test_an_alert_written_wrong_is_refused_with_why() {
         ),
         (
             with("opens: [#{ settlement: 1 }]"),
-            "a place alert `odd` opens is a `panel`, or a `settlement` and its `page`",
+            "a place alert `odd` opens is a `panel`, a `unit`, or a `settlement` and its `page`",
         ),
     ] {
         let report = raise(&alert);
