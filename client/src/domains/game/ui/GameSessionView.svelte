@@ -22,6 +22,7 @@
   import GridPanel from "./grid/GridPanel.svelte";
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
+  import { giveMarketAccess } from "./market/access";
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
@@ -63,6 +64,15 @@
   const game = createActiveGame();
   /** The concept cards of the whole view: one chain, whatever opened it. */
   const concepts = createConceptChain();
+  giveMarketAccess({
+    get market() {
+      return game.market;
+    },
+    get stocks() {
+      return game.stocks;
+    },
+    trade: (deal) => game.orderTrade(deal),
+  });
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 

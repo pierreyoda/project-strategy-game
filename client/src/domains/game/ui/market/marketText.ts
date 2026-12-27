@@ -1,7 +1,7 @@
 import type { ChartPoint } from "../../../../shared/ui/chart/frame";
 import { formatChange, formatQuantity } from "../../resources";
 import type { GoodMeta } from "../../session/protocol";
-import { type DealLine, PRICE_TURNS, USUAL_RATE, priceAt } from "../../state/market";
+import { type DealLine, type MarketOffer, PRICE_TURNS, USUAL_RATE, priceAt } from "../../state/market";
 import { amountText } from "../../state/stocks";
 
 /** What the trading desk says, and what its charts are drawn from. */
@@ -26,6 +26,22 @@ export const priceText = ({ lot, buy, rate }: GoodMeta, after: number | null): s
 /** Why a deal cannot be made for want of credits. */
 export const shortText = (missing: number): string =>
   `You are ${formatQuantity(missing)} ${missing === 1 ? "credit" : "credits"} short. Sell something in the same deal, or buy less.`;
+
+/** What an order that lacks something is offered: "Buy 70 metals". */
+export const offerText = ({ lines }: MarketOffer): string =>
+  lines.length === 1 ? lineText(lines[0]) : "Buy what is missing";
+
+/** What taking an offer does for the order, or why it cannot be taken. */
+export const offerNote = ({ cost, ready, turns }: MarketOffer, credits: number): string => {
+  if (ready) {
+    return cost > 0
+      ? `Leaves ${formatQuantity(credits - cost)} credits, enough for this order.`
+      : "Brings in enough credits for this order.";
+  }
+  return turns === null
+    ? "There are not enough credits for that and for this order."
+    : `The market brings it down to ${turns} ${turns === 1 ? "turn" : "turns"}.`;
+};
 
 /**
  * How many lots an amount typed in comes to, to the nearest one: above zero to buy, below to sell. None for

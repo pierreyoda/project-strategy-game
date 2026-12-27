@@ -1,8 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { linesOf } from "../../state/market";
+import { type MarketOffer, linesOf } from "../../state/market";
 import { marketWith } from "../../state/testWorld";
-import { changeText, lineText, lotsTyped, priceText, priceTicks, ratesOf, shortText, whenText } from "./marketText";
+import {
+  changeText,
+  lineText,
+  lotsTyped,
+  offerNote,
+  offerText,
+  priceText,
+  priceTicks,
+  ratesOf,
+  shortText,
+  whenText,
+} from "./marketText";
 
 const goodOf = (resource: string, market = marketWith()) => market.goods.find((good) => good.resource === resource)!;
 
@@ -32,6 +43,31 @@ describe("what the trading desk says", () => {
 
   it("tells when a turn was", () => {
     expect([-29, -1, 0, 3].map(whenText)).toStrictEqual(["29 turns ago", "1 turn ago", "Now", "After this deal"]);
+  });
+});
+
+describe("what an order that lacks something is offered", () => {
+  const offerOf = (deal: MarketOffer["deal"], rest: Partial<MarketOffer> = {}): MarketOffer => {
+    const lines = linesOf(marketWith(), deal);
+    return { deal, lines, cost: lines.reduce((sum, { cost }) => sum + cost, 0), ready: true, turns: null, ...rest };
+  };
+
+  it("is named by what is bought or sold, when that is a single good", () => {
+    expect(offerText(offerOf({ metals: 7 }))).toBe("Buy 70 metals");
+    expect(offerText(offerOf({ metals: -3 }))).toBe("Sell 30 metals");
+    expect(offerText(offerOf({ small_arms: 24, vehicles: 15 }))).toBe("Buy what is missing");
+  });
+
+  it("says what buying leaves, and that selling is enough", () => {
+    expect(offerNote(offerOf({ metals: 7 }), 1585)).toBe("Leaves 1,200 credits, enough for this order.");
+    expect(offerNote(offerOf({ metals: -3 }), 20)).toBe("Brings in enough credits for this order.");
+  });
+
+  it("says how much sooner the market makes one that is too dear, when it does", () => {
+    const dear = (turns: number | null) => offerNote(offerOf({ metals: 7 }, { ready: false, turns }), 300);
+    expect(dear(17)).toBe("The market brings it down to 17 turns.");
+    expect(dear(1)).toBe("The market brings it down to 1 turn.");
+    expect(dear(null)).toBe("There are not enough credits for that and for this order.");
   });
 });
 

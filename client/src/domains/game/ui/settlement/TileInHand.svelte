@@ -213,6 +213,7 @@
         </div>
         <OrderButton
           label={choice.order === "district" ? "Lay out" : "Build"}
+          cost={choice.cost}
           lacking={choice.lacking}
           {unavailable}
           onclick={() => choose(choice)}

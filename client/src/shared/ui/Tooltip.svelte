@@ -12,9 +12,13 @@
     /** Hovering delay before showing up, in milliseconds. Keyboard focus shows it right away. */
     delay?: number;
     open?: boolean;
+    /** Whether there is something to act on in it: it stays while the pointer or the focus is on it. */
+    interactive?: boolean;
+    /** Whether the wrapper takes the keyboard's focus, for a described control that is disabled and cannot. */
+    focusable?: boolean;
     /** Of the wrapper, which stands for the element in the layout around it. */
     class?: string;
-    /** The element described by the tooltip. */
+    /** The element described by the tooltip, which never shows with nothing to say of it. */
     children: Snippet;
   };
   let {
@@ -24,36 +28,68 @@
     placement = "top",
     delay = 400,
     open = $bindable(false),
+    interactive = false,
+    focusable = false,
     class: className,
     children,
   }: TooltipProps = $props();
 
+  /** How long an interactive tooltip waits for the pointer on its way over, in milliseconds. */
+  const GRACE = 200;
+
   const id = $props.id();
   let anchor: HTMLSpanElement;
   let tooltip: HTMLDivElement;
-  let showTimeout: ReturnType<typeof setTimeout> | undefined;
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const telling = $derived(Boolean(title || hotkey || content));
 
   function show(after: number) {
-    clearTimeout(showTimeout);
-    showTimeout = setTimeout(() => (open = true), after);
+    clearTimeout(timeout);
+    timeout = setTimeout(() => (open = true), after);
   }
 
   function hide() {
-    clearTimeout(showTimeout);
+    clearTimeout(timeout);
     open = false;
   }
 
-  $effect(() => () => clearTimeout(showTimeout));
+  function leave() {
+    if (interactive) {
+      clearTimeout(timeout);
+      timeout = setTimeout(hide, GRACE);
+    } else {
+      hide();
+    }
+  }
+
+  function blurred({ relatedTarget }: FocusEvent) {
+    const within = relatedTarget instanceof Node && [anchor, tooltip].some((part) => part.contains(relatedTarget));
+    if (!interactive || !(within || tooltip.matches(":hover"))) {
+      hide();
+    }
+  }
+
+  /** Give the focus to the described element: where to go once done with an interactive tooltip. */
+  export const focusDescribed = () => {
+    if (anchor.firstElementChild instanceof HTMLElement) {
+      anchor.firstElementChild.focus();
+    }
+  };
+
+  $effect(() => () => clearTimeout(timeout));
 
   $effect(() => {
-    const described = anchor.firstElementChild;
-    described?.setAttribute("aria-describedby", id);
-    return () => described?.removeAttribute("aria-describedby");
+    const described = focusable ? anchor : anchor.firstElementChild;
+    if (!telling || !described) {
+      return;
+    }
+    described.setAttribute("aria-describedby", id);
+    return () => described.removeAttribute("aria-describedby");
   });
 
   // a popover renders in the top layer, out of reach of any parent's overflow clipping and stacking context
   $effect(() => {
-    if (!open) {
+    if (!open || !telling) {
       return;
     }
     tooltip.showPopover();
@@ -79,14 +115,20 @@
   Listening on a wrapper also catches hovering disabled controls, to explain why they are.
   It only reacts to hovering and focus: the described element stays the interactive one.
 -->
-<!-- svelte-ignore a11y_no_static_element_interactions -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <span
   bind:this={anchor}
-  class={["inline-flex", className]}
+  role={focusable ? "group" : undefined}
+  tabindex={focusable ? 0 : undefined}
+  class={[
+    "inline-flex",
+    focusable && "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
+    className,
+  ]}
   onpointerenter={() => show(delay)}
-  onpointerleave={hide}
+  onpointerleave={leave}
   onfocusin={() => show(0)}
-  onfocusout={hide}
+  onfocusout={blurred}
 >
   {@render children()}
 </span>
@@ -95,7 +137,11 @@
   bind:this={tooltip}
   {id}
   popover="manual"
-  role="tooltip"
+  role={interactive ? "group" : "tooltip"}
+  onpointerenter={interactive ? () => show(0) : undefined}
+  onpointerleave={interactive ? leave : undefined}
+  onfocusin={interactive ? () => show(0) : undefined}
+  onfocusout={interactive ? blurred : undefined}
   class={[
     "fixed top-0 left-0 m-0 w-max max-w-72 rounded-tl-cut-md rounded-br-cut-md border border-line-strong chamfer",
     "bg-surface-overlay px-3 py-2 text-sm text-fg-muted shadow-overlay",

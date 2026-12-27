@@ -41,16 +41,24 @@ export type DealLine = {
   rate: number;
 };
 
-/** What so many lots of a good come to, each moving the price of the next. */
-const lineOf = ({ step, lowest, highest }: MarketMeta, good: GoodMeta, lots: number): DealLine => {
-  const way = Math.sign(lots);
+/** What a good comes to lot after lot, each moving the price of the next: bought with a `way` of 1, sold with -1. */
+function* lotByLot({ step, lowest, highest }: MarketMeta, good: GoodMeta, way: number): Generator<DealLine, never> {
   let { rate } = good;
   let cost = 0;
-  for (let lot = 0; lot < Math.abs(lots); lot++) {
+  for (let lots = way; ; lots += way) {
     cost += way > 0 ? priceAt(good.buy, rate) : -priceAt(good.sell, rate);
     rate = Math.min(Math.max(rate + way * step, lowest), highest);
+    yield { resource: good.resource, lots, amount: lots * good.lot, cost, rate };
   }
-  return { resource: good.resource, lots, amount: lots * good.lot, cost, rate };
+}
+
+/** What so many lots of a good come to: at least one. */
+const lineOf = (market: MarketMeta, good: GoodMeta, lots: number): DealLine => {
+  const line = lotByLot(market, good, Math.sign(lots));
+  for (let lot = 1; lot < Math.abs(lots); lot++) {
+    line.next();
+  }
+  return line.next().value;
 };
 
 /** What a deal comes to, good by good. */
@@ -173,10 +181,9 @@ const saleFor = (market: MarketMeta, cost: ResourceAmounts, stocks: Stocks, cred
   let best: { line: DealLine; share: number } | null = null;
   for (const good of market.goods) {
     const spare = stocks[good.resource].quantity - (cost[good.resource] ?? 0);
-    for (let lots = 1; lots * good.lot <= spare; lots++) {
-      const line = lineOf(market, good, -lots);
-      const share = (lots * good.lot) / spare;
-      if (best && share >= best.share) {
+    for (const line of lotByLot(market, good, -1)) {
+      const share = -line.amount / spare;
+      if (-line.amount > spare || (best && share >= best.share)) {
         break;
       }
       if (-line.cost >= credits) {

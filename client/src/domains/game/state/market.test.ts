@@ -106,6 +106,13 @@ describe("what the market does for an order the stocks cannot pay", () => {
     expect(offer(road, stocksWith({ credits: 20, metals: 60 }))).toBeNull();
   });
 
+  it("looks through a whole pile of goods at once, and gives up when it is not worth enough", () => {
+    const pile = stocksWith({ metals: 65_535 });
+    // 40 lots down to a fifth of the price, then 6 credits for each of the others
+    expect(offer({ credits: 3000 }, pile)).toMatchObject({ deal: { metals: -427 } });
+    expect(offer({ credits: 1_000_000 }, pile)).toBeNull();
+  });
+
   it("has no part in what it does not trade, has no room for, or is not there for", () => {
     const stocks = stocksWith({ credits: 5000, oil: 97 }, { oil: 100 });
     expect(offer({ metals: 10 }, stocks)).not.toBeNull();

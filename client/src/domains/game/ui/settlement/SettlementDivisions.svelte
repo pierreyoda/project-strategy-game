@@ -71,6 +71,7 @@
     <OrderButton
       label="Raise"
       unavailable={unavailable ?? refusal}
+      cost={choice.cost}
       lacking={choice.lacking}
       onclick={() => onRaise(choice.template)}
     />
