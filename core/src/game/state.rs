@@ -21,6 +21,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingFigures, BuildingTemplate},
+        combat::CombatRules,
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         effects::{Effects, Stat},
@@ -94,6 +95,8 @@ pub struct World {
     storage: Storage,
     /// What the scenario makes of the market; none, and nothing is traded.
     market_rules: Option<MarketRules>,
+    /// The scenario's figures for combat; none, and units neither fight nor hold any ground.
+    combat_rules: Option<CombatRules>,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -131,6 +134,7 @@ impl World {
             road_rules: None,
             storage: Storage::new(),
             market_rules: None,
+            combat_rules: None,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -438,6 +442,10 @@ impl World {
         self.market_rules.as_ref()
     }
 
+    pub fn combat_rules(&self) -> Option<&CombatRules> {
+        self.combat_rules.as_ref()
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, settlement: SettlementId) -> u32 {
@@ -591,6 +599,11 @@ impl World {
             panic!("{reason}");
         }
         self.market_rules = Some(rules);
+    }
+
+    /// Set the scenario's figures for combat. See `register_unit_template`.
+    pub fn set_combat_rules(&mut self, rules: CombatRules) {
+        self.combat_rules = Some(rules);
     }
 
     /// Add a nation before the game starts, with its fog record.

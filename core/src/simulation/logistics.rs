@@ -14,6 +14,7 @@ use crate::{
         state::{TileIndex, World, WorldMut},
     },
     simulation::{
+        combat,
         fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
         movement::{IMPASSABLE, POINT, crossing_cost},
@@ -76,8 +77,13 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
         return area;
     }
 
-    // supply does not cross a tile a rival's unit stands on or a rival's fort watches, nor leave one
+    // supply does not cross a tile a rival's unit stands on or holds, or a rival's fort watches, nor leave one
     let mut blocked = outposts::strongholds_against(world, nation);
+    blocked.extend(combat::stopping_supply(
+        world,
+        nation,
+        combat::zones_against(world, nation),
+    ));
     blocked.extend(
         world
             .units()
@@ -135,6 +141,11 @@ pub fn supply_brought(
             .map_or(TileVisibility::Unexplored, |fog| fog.visibility(index))
     };
     let mut blocked = outposts::known_strongholds(world, viewer);
+    blocked.extend(combat::stopping_supply(
+        world,
+        viewer,
+        combat::known_zones(world, viewer),
+    ));
     blocked.extend(
         (0..world.tiles_count())
             .filter(|&index| visibility(index) == TileVisibility::Unexplored)

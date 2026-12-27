@@ -20,7 +20,7 @@ use crate::{
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::{self, Lots, Market, TradeRefusal},
-        movement::{self, Obstacles, StepRefusal},
+        movement::{self, Obstacles, StepRefusal, StoppedBy},
         outposts,
         recruiting::{self, RaiseRefusal},
         resources::{Resource, ResourceQuantity},
@@ -37,8 +37,8 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameCommand {
     /// Walk a unit along a path of adjacent tiles, each step costing what its road or its ground takes
-    /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort on the way is no
-    /// refusal, but the unit stops next to it.
+    /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort or division on the
+    /// way is no refusal, but the unit stops next to it.
     MoveUnit { unit: UnitId, path: Vec<CubeCoords> },
     /// Found a settlement where the founding unit stands. The unit is spent.
     FoundSettlement { founder: UnitId, name: String },
@@ -264,19 +264,17 @@ fn move_unit(
     let mut current = origin;
     let mut left = movement_left;
     let mut spent = 0u8;
-    let mut stopped = false;
+    let mut stopped = None;
     for (taken, step) in path.iter().enumerate() {
         match movement::step_cost(state, &obstacles, current, *step, left) {
             Ok((cost, entered)) => {
                 left -= cost;
                 spent += cost;
                 current = entered;
-                // no refusal, which would tell of a fort before the unit is anywhere near it
-                if state
-                    .tile_index(entered)
-                    .is_some_and(|at| obstacles.stop(at))
-                {
-                    stopped = taken + 1 < path.len();
+                // no refusal, which would tell of an enemy before the unit is anywhere near it
+                let stop = state.tile_index(entered).and_then(|at| obstacles.stop(at));
+                if stop.is_some() {
+                    stopped = stop.filter(|_| taken + 1 < path.len());
                     break;
                 }
             }
@@ -303,10 +301,14 @@ fn move_unit(
     moved.spend_movement(steps);
 
     events.push(GameEvent::UnitMoved { unit, from, to });
-    if stopped {
+    if let Some(stopped) = stopped {
+        let who = match stopped {
+            StoppedBy::Fort => "A rival's fort",
+            StoppedBy::Unit => "A rival's division",
+        };
         events.push(GameEvent::Log {
             nation: Some(issuer),
-            message: "A rival's fort stops the unit on its way.".to_string(),
+            message: format!("{who} stops the unit on its way."),
         });
     }
     Ok(())

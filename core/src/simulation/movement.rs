@@ -18,6 +18,7 @@ use crate::{
         coordinates::CubeCoords, terrain::TerrainKind, tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
+        combat,
         fog::TileVisibility,
         ids::{NationId, UnitId},
         outposts,
@@ -106,33 +107,52 @@ pub struct Obstacles {
     occupied: HashSet<TileIndex>,
     /// The tiles where a rival's fort stops it: they are entered, and it goes no further this turn.
     strongholds: BTreeSet<TileIndex>,
+    /// Those where an enemy's zone of control does, likewise.
+    zones: BTreeSet<TileIndex>,
 }
 
 impl Obstacles {
     /// As things stand: what the unit's orders are judged by.
     pub fn facing(world: &World, unit: UnitId) -> Self {
         let owner = world.units().get(unit).map(|unit| unit.owner());
+        let against = |tiles: fn(&World, NationId) -> BTreeSet<TileIndex>| {
+            owner.map_or_else(BTreeSet::new, |owner| tiles(world, owner))
+        };
         Self {
             occupied: occupied_tiles(world, unit),
-            strongholds: owner.map_or_else(BTreeSet::new, |owner| {
-                outposts::strongholds_against(world, owner)
-            }),
+            strongholds: against(outposts::strongholds_against),
+            zones: against(combat::zones_against),
         }
     }
 
     /// As its nation knows them: a fort on ground it never explored is not in, and any other is, for
-    /// whether a rival's fort works is not its to know.
+    /// whether a rival's fort works is not its to know; and neither is the zone of a unit out of its sight.
     fn known(world: &World, viewer: NationId, unit: UnitId) -> Self {
         Self {
             occupied: occupied_tiles(world, unit),
             strongholds: outposts::known_strongholds(world, viewer),
+            zones: combat::known_zones(world, viewer),
         }
     }
 
-    /// Whether a unit entering a tile has to stop there for the turn.
-    pub fn stop(&self, tile: TileIndex) -> bool {
-        self.strongholds.contains(&tile)
+    /// What makes a unit entering a tile stop there for the turn, if anything does.
+    pub fn stop(&self, tile: TileIndex) -> Option<StoppedBy> {
+        if self.strongholds.contains(&tile) {
+            Some(StoppedBy::Fort)
+        } else if self.zones.contains(&tile) {
+            Some(StoppedBy::Unit)
+        } else {
+            None
+        }
     }
+}
+
+/// What stops a unit on its way without barring it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StoppedBy {
+    Fort,
+    /// An enemy whose zone of control it entered.
+    Unit,
 }
 
 /// The tiles some unit stands on, leaving out `except`: the unit about to move, whose own tile is no
@@ -151,7 +171,7 @@ fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
 ///
 /// A step needs something left and costs what the road or the ground takes, capped by what is: a unit
 /// can always finish on the hill it reached rather than stand one point short of it. Next to a rival's
-/// fort, it costs all of it.
+/// fort, or to an enemy that holds the ground around it, it costs all of it.
 pub fn step_cost(
     world: &World,
     obstacles: &Obstacles,
@@ -177,7 +197,7 @@ pub fn step_cost(
     if obstacles.occupied.contains(&index) {
         return Err(StepRefusal::Occupied);
     }
-    if obstacles.stop(index) {
+    if obstacles.stop(index).is_some() {
         return Ok((left, to));
     }
     Ok((cost.min(left), to))
