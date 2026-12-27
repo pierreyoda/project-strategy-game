@@ -91,16 +91,47 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             )
         })
         .collect();
-    let costs = |credits, metals| vec![(Resource::Credits, credits), (Resource::Metals, metals)];
+    let (arms, vehicles) = (Resource::SmallArms, Resource::Vehicles);
     let credits = |amount| vec![(Resource::Credits, amount)];
     assert_eq!(
         paid,
         [
-            (credits(1), costs(150, 60), 1_000, 5),
-            (credits(2), costs(250, 150), 800, 6),
-            (credits(3), costs(350, 250), 600, 7),
+            (
+                credits(1),
+                vec![(Resource::Credits, 120), (arms, 3_000)],
+                1_000,
+                5
+            ),
+            (
+                credits(2),
+                vec![(Resource::Credits, 165), (arms, 2_400), (vehicles, 15)],
+                800,
+                6
+            ),
+            (
+                credits(3),
+                vec![(Resource::Credits, 200), (vehicles, 30)],
+                600,
+                7
+            ),
         ]
     );
+    // small arms go by the people who carry them, three each
+    for template in scenario.unit_templates() {
+        let raised = template.recruitment().unwrap();
+        if let Some(&taken) = raised.cost.get(&arms) {
+            assert_eq!(u32::from(taken), 3 * raised.people, "{}", template.r#type());
+        }
+    }
+    // disbanded, each gives back half of its equipment, and nothing else
+    for template in scenario.unit_templates() {
+        let mut equipment = template.recruitment().unwrap().cost.clone();
+        equipment.retain(|resource, amount| {
+            *amount /= 2;
+            *resource == arms || *resource == vehicles
+        });
+        assert_eq!(*template.returned(), equipment, "{}", template.r#type());
+    }
     let recruits =
         SettlementStage::LEVELS.map(|stage| scenario.settlement_levels().of(stage).recruits_above);
     assert_eq!(recruits, [None, Some(1_000), Some(1_000), Some(1_000)]);
@@ -119,9 +150,11 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         habitat,
         outposts @ ..,
         oil_silo,
+        small_arms_factory,
+        vehicle_factory,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings, the outposts and the silo, got {buildings:?}");
+        panic!("eleven buildings, the outposts and what goes with them, got {buildings:?}");
     };
 
     assert_eq!(mine.r#type(), "mine");
@@ -310,7 +343,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     );
 
     // there is only so much room for oil, and a silo next to a logistics node makes some more
-    assert_eq!(scenario.storage(), [(Resource::Oil, 100)].into());
+    assert_eq!(
+        scenario.storage(),
+        [(Resource::Oil, 100), (arms, 3_000), (vehicles, 30)].into()
+    );
     assert_eq!(
         (oil_silo.r#type(), oil_silo.stands_beside()),
         (
@@ -351,6 +387,37 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
         ]
     );
+
+    // and by a fort, the factories turn metals into equipment, and keep some more of it: what one makes,
+    // of how many metals, and how much more there is room for
+    for (factory, id, made, levels) in [
+        (
+            small_arms_factory,
+            "small_arms_factory",
+            arms,
+            [(300, 3, 3_000), (525, 5, 6_000), (750, 7, 9_000)],
+        ),
+        (
+            vehicle_factory,
+            "vehicle_factory",
+            vehicles,
+            [(1, 5, 30), (2, 9, 60), (3, 13, 90)],
+        ),
+    ] {
+        assert_eq!(factory.r#type(), id);
+        let fort = SimulationID::new_abstract_id("fort");
+        assert_eq!(factory.stands_beside(), Some(&fort));
+        let figures: Vec<_> = factory
+            .levels()
+            .iter()
+            .map(|level| {
+                assert!(level.power_demand() > 0 && level.maintenance.contains_key(&credits));
+                let made = [&level.production, &level.stores].map(|goods| goods[&made]);
+                (made[0], level.maintenance[&metals], made[1])
+            })
+            .collect();
+        assert_eq!(figures, levels);
+    }
 
     assert_eq!(solar_plant.deposit(), None, "it extracts nothing");
     assert_eq!(solar_plant.max_level(), 3);
@@ -536,6 +603,7 @@ fn test_the_default_scenario_answers_for_every_slot() {
     let resources = setup.nation.resources();
     assert_eq!(resources.quantity_of(Resource::Credits), 1000);
     assert_eq!(resources[&Resource::Food].income(), Some(4));
+    assert_eq!(resources.quantity_of(Resource::SmallArms), 3_000);
     assert_eq!(setup.nation.power_supply(), 4);
     assert!(
         !resources.contains_key(&Resource::Electricity),
@@ -774,6 +842,12 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
                 id: "scout", movement: 2, sight: 1, companies: 3, upkeep: #{ electricity: 1 }
             })"#,
             "a unit template's `upkeep` holds electricity, which is never stored",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, disbanded: #{ rifles: 1 }
+            })"#,
+            "a unit template's `disbanded` names `rifles`, which is no resource",
         ),
         (
             r#"scenario.define_unit_template(#{

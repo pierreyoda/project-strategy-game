@@ -11,23 +11,27 @@
 // `upkeep` is what one takes every turn, those a nation starts with included. It is paid last, after the
 // people and the buildings; unpaid, a division gets by as one out of supply does. `raised` is what raising
 // one asks of a settlement: its `people` leave and its `cost` is paid when it is ordered, then come its
-// `turns`. A division without it is never raised.
-// TODO: placeholder strengths, to tune with combat. Credits and metals stand for the equipment that the
-// factories by a fort will make.
+// `turns`. A division without it is never raised. Its equipment comes out of the stock, and only the factories
+// by a fort make some; `disbanded` is what its nation has back of it, half of that here. A division that takes
+// small arms takes three for each of its people.
+// TODO: placeholder strengths, to tune with combat.
 scenario.define_unit_template(#{
     id: "infantry_division", movement: 2, sight: 2, companies: 4, recovery: "all",
     upkeep: #{ credits: 1 },
-    raised: #{ cost: #{ credits: 150, metals: 60 }, people: 1000, turns: 5 }
+    raised: #{ cost: #{ credits: 120, small_arms: 3000 }, people: 1000, turns: 5 },
+    disbanded: #{ small_arms: 1500 }
 });
 scenario.define_unit_template(#{
     id: "motorized_division", movement: 4, sight: 3, companies: 3, recovery: 2,
     upkeep: #{ credits: 2 },
-    raised: #{ cost: #{ credits: 250, metals: 150 }, people: 800, turns: 6 }
+    raised: #{ cost: #{ credits: 165, small_arms: 2400, vehicles: 15 }, people: 800, turns: 6 },
+    disbanded: #{ small_arms: 1200, vehicles: 7 }
 });
 scenario.define_unit_template(#{
     id: "light_tank_division", movement: 3, sight: 2, companies: 3, recovery: 1,
     upkeep: #{ credits: 3 },
-    raised: #{ cost: #{ credits: 350, metals: 250 }, people: 600, turns: 7 }
+    raised: #{ cost: #{ credits: 200, vehicles: 30 }, people: 600, turns: 7 },
+    disbanded: #{ vehicles: 15 }
 });
 
 // The buildings, named after the client's sprites, by level: a level's cost and turns are what
@@ -227,10 +231,12 @@ scenario.define_outpost_template(#{
 // does, which cannot be pulled down before it.
 
 // The most a nation holds of a resource, wherever it holds it; those left out have no limit. It fills with
-// what a turn makes beyond its use, and once it is full the wells bring up no more than fits. A building
-// that `stores` some raises it while it works. One switched off or cut off keeps what it holds, and takes
-// no more in; pulled down, what no longer fits is lost.
-scenario.define_storage(#{ oil: 100 });
+// what a turn makes beyond its use, and once it is full the wells bring up no more than fits, and a factory
+// leaves its metals alone. A building that `stores` some raises it while it works. One switched off or cut
+// off keeps what it holds, and takes no more in; pulled down, what no longer fits is lost.
+//
+// The equipment there is room for without a factory is one infantry division's and one light tank division's.
+scenario.define_storage(#{ oil: 100, small_arms: 3000, vehicles: 30 });
 scenario.define_building_template(#{
     id: "oil_silo",
     beside: "logistics_node",
@@ -241,6 +247,39 @@ scenario.define_building_template(#{
            maintenance: #{ credits: 3 }, stores: #{ oil: 300 } },
         #{ cost: #{ credits: 450, metals: 250 }, turns: 4,
            maintenance: #{ credits: 4 }, stores: #{ oil: 500 } }
+    ]
+});
+// The factories turn metals into the equipment divisions are raised with, and keep one, two then three
+// divisions' worth of it. At level 1, an infantry division's takes 10 turns, a light tank division's 30.
+// TODO: placeholder figures, to tune with combat.
+scenario.define_building_template(#{
+    id: "small_arms_factory",
+    beside: "fort",
+    levels: [
+        #{ cost: #{ credits: 250, metals: 150 }, turns: 3,
+           maintenance: #{ credits: 3, metals: 3, electricity: 1 },
+           production: #{ small_arms: 300 }, stores: #{ small_arms: 3000 } },
+        #{ cost: #{ credits: 400, metals: 250 }, turns: 4,
+           maintenance: #{ credits: 5, metals: 5, electricity: 2 },
+           production: #{ small_arms: 525 }, stores: #{ small_arms: 6000 } },
+        #{ cost: #{ credits: 600, metals: 400 }, turns: 5,
+           maintenance: #{ credits: 7, metals: 7, electricity: 3 },
+           production: #{ small_arms: 750 }, stores: #{ small_arms: 9000 } }
+    ]
+});
+scenario.define_building_template(#{
+    id: "vehicle_factory",
+    beside: "fort",
+    levels: [
+        #{ cost: #{ credits: 400, metals: 250 }, turns: 4,
+           maintenance: #{ credits: 5, metals: 5, electricity: 2 },
+           production: #{ vehicles: 1 }, stores: #{ vehicles: 30 } },
+        #{ cost: #{ credits: 600, metals: 400 }, turns: 5,
+           maintenance: #{ credits: 7, metals: 9, electricity: 3 },
+           production: #{ vehicles: 2 }, stores: #{ vehicles: 60 } },
+        #{ cost: #{ credits: 900, metals: 600 }, turns: 6,
+           maintenance: #{ credits: 10, metals: 13, electricity: 4 },
+           production: #{ vehicles: 3 }, stores: #{ vehicles: 90 } }
     ]
 });
 
@@ -367,7 +406,8 @@ scenario.define_trait(#{
     effects: #{
         production: #{
             credits: percent(15), metals: percent(15), food: percent(15),
-            water: percent(15), oil: percent(15), uranium: percent(15)
+            water: percent(15), oil: percent(15), uranium: percent(15),
+            small_arms: percent(15), vehicles: percent(15)
         },
         growth: -1
     }
@@ -469,7 +509,8 @@ fn nation(slot) {
         capital: capital_name(slot),
         // TODO: placeholder: a few turns short of what a colony takes
         population: 800,
-        stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000 },
+        // the small arms: enough for a first infantry division, before any factory
+        stockpile: #{ credits: 1000, water: 1000, food: 1000, metals: 1000, small_arms: 3000 },
         // the credits: 6 of them go to the divisions it starts with
         income: #{ credits: 16, water: 4, food: 4, electricity: 4, metals: 2 }
     }

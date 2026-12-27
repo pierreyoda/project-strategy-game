@@ -27,10 +27,11 @@ describe("the divisions of a settlement", () => {
         sight: 2,
         companies: 4,
         upkeep: { credits: 1 },
-        cost: { credits: 150 },
+        cost: { credits: 150, small_arms: 40 },
         people: 1000,
         turns: 5,
         missing: 0,
+        lacking: { credits: 150, small_arms: 40 },
       },
     ]);
     expect(divisions({ level: COLONY, recruits: 250 })?.choices[0].missing).toBe(750);
@@ -77,15 +78,17 @@ describe("the divisions of a settlement", () => {
 });
 
 describe("what divisions cost", () => {
-  it("is each one's upkeep, and whether it gets it", () => {
+  it("is each one's upkeep, whether it gets it, and what disbanding it gives back", () => {
     const payroll = { paid: { credits: 1 }, unpaid: [1], short: [1, 2] };
     const unit = { owner: VIEWER, unit: true };
-    const { meta, units } = worldOf(3, { payroll }, [unit, unit, unit]);
+    // room for 12 of the 20 small arms one leaves behind
+    const resources = [{ resource: "small_arms" as const, quantity: 28, income: 0, depletion: 0, limit: 40 }];
+    const { meta, units } = worldOf(3, { payroll, resources }, [unit, unit, unit]);
     expect(payrollOf(meta).paid).toStrictEqual({ credits: 1 });
     expect([0, 1, 2].map((id) => unitPayOf(meta, units.get(id)!))).toStrictEqual([
-      { upkeep: { credits: 1 }, unpaid: false, short: false },
-      { upkeep: { credits: 1 }, unpaid: true, short: true },
-      { upkeep: { credits: 1 }, unpaid: false, short: true },
+      { upkeep: { credits: 1 }, unpaid: false, short: false, returned: { small_arms: 12 } },
+      { upkeep: { credits: 1 }, unpaid: true, short: true, returned: { small_arms: 12 } },
+      { upkeep: { credits: 1 }, unpaid: false, short: true, returned: { small_arms: 12 } },
     ]);
   });
 

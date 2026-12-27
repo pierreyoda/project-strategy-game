@@ -47,6 +47,8 @@
   --color-resource-metals: #a9b6c4;
   --color-resource-oil: #e08a4a;
   --color-resource-uranium: #cde34a;
+  --color-resource-small_arms: #e79ab4;
+  --color-resource-vehicles: #57c7b8;
 
   /* Chamfered corners, cut by the `chamfer` utility. */
   --radius-cut-sm: 3px;

@@ -127,13 +127,18 @@
     </div>
     <!-- struck through while it stands idle: what it would, were it running -->
     <div class="flex flex-wrap items-center gap-x-1.5 font-display text-sm leading-[18px] font-semibold text-fg-muted">
-      <span class={["inline-flex gap-1.5 empty:hidden", status.idle ? "idle" : "text-success"]}>
+      <span class={["inline-flex gap-1.5 empty:hidden", status.idle || status.full ? "idle" : "text-success"]}>
         <Amounts amounts={figures.output} sign={1} />
         {#if (figures.power ?? 0) > 0}<Amounts amounts={{ electricity: figures.power }} sign={1} />{/if}
       </span>
       <span class={["inline-flex gap-1.5 empty:hidden", status.idle ? "idle" : "text-danger"]}>
-        <Amounts amounts={figures.upkeep} sign={-1} />
+        <Amounts amounts={status.full ? { credits: figures.upkeep?.credits } : figures.upkeep} sign={-1} />
       </span>
+      {#if status.full}
+        <span class="idle inline-flex gap-1.5 empty:hidden">
+          <Amounts amounts={{ ...figures.upkeep, credits: 0 }} sign={-1} />
+        </span>
+      {/if}
       {#if (figures.power ?? 0) < 0}
         <span class={["inline-flex", status.drawing ? "text-danger" : "idle"]}>
           <Amounts amounts={{ electricity: -figures.power! }} sign={-1} />
@@ -144,7 +149,8 @@
         <PeopleCount count={figures.housing} prefix="houses" />
       </span>
     </div>
-    {#if does}
+    <!-- the room it makes is not what is left of it, which is none -->
+    {#if does && !status.full}
       <div class={["max-w-72 text-xs leading-4", status.idle ? "idle" : "text-fg-muted"]}>{does}</div>
     {/if}
     {#if status.note}

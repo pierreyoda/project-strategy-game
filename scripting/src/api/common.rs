@@ -402,6 +402,8 @@ mod tests {
             ("metals", 5_i64.into()),
             ("oil", 6_i64.into()),
             ("uranium", 7_i64.into()),
+            ("small_arms", 8_i64.into()),
+            ("vehicles", 9_i64.into()),
         ]);
         assert_eq!(
             cost_of(&definition).unwrap(),
@@ -413,6 +415,8 @@ mod tests {
                 (Resource::Metals, 5),
                 (Resource::Oil, 6),
                 (Resource::Uranium, 7),
+                (Resource::SmallArms, 8),
+                (Resource::Vehicles, 9),
             ])
         );
     }

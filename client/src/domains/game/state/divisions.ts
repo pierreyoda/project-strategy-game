@@ -1,5 +1,6 @@
 import type { SettlementStage } from "../../map/entities";
 import type { PayrollMeta, ProjectionMeta, ResourceAmounts, UnitTemplateMeta } from "../session/protocol";
+import { fittingOf, lackingOf, stocksOf } from "./stocks";
 import type { TileWorks } from "./tileDetails";
 import type { UnitView } from "./worldState";
 
@@ -17,11 +18,21 @@ export type UnitPay = {
   unpaid: boolean;
   /** Whether there is nothing left for it the next one. */
   short: boolean;
+  /** What disbanding it gives back, as far as there is room now. */
+  returned: ResourceAmounts;
 };
 
-export const unitPayOf = (meta: ProjectionMeta, { id, upkeep }: Pick<UnitView, "id" | "upkeep">): UnitPay => {
+export const unitPayOf = (
+  meta: ProjectionMeta,
+  { id, upkeep, returned }: Pick<UnitView, "id" | "upkeep" | "returned">,
+): UnitPay => {
   const { unpaid, short } = payrollOf(meta);
-  return { upkeep, unpaid: unpaid.includes(id), short: short.includes(id) };
+  return {
+    upkeep,
+    unpaid: unpaid.includes(id),
+    short: short.includes(id),
+    returned: fittingOf(returned, stocksOf(meta, meta.viewer)),
+  };
 };
 
 /** A division a settlement can raise, as its template defines it. */
@@ -34,6 +45,8 @@ export type DivisionChoice = Pick<UnitTemplateMeta, "type" | "movement" | "sight
   turns: number;
   /** How many more people than the settlement can spare it takes, 0 once there are enough. */
   missing: number;
+  /** What the nation's stocks lack to pay for it, nothing when they can. */
+  lacking: ResourceAmounts;
 };
 
 /** The divisions of a settlement of the viewer's: the one it raises, and those it could. */
@@ -55,6 +68,7 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
     return null;
   }
   const { level, nextLevel, raising, recruits } = holdings;
+  const stocks = stocksOf(meta, meta.viewer);
   return {
     raising: raising && {
       type: meta.unitTemplates[raising.kind]?.type ?? null,
@@ -77,6 +91,7 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
                 upkeep,
                 ...recruitment,
                 missing: Math.max(recruitment.people - (recruits ?? 0), 0),
+                lacking: lackingOf(recruitment.cost, stocks),
               },
             ]
           : [],

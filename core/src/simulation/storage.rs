@@ -2,7 +2,7 @@
 //!
 //! The scenario caps what a nation holds of some resources, wherever it holds them; the buildings that
 //! `store` one raise that cap while they work. What a turn would add beyond it is not made: a well at a
-//! full stock leaves its oil in the ground.
+//! full stock leaves its oil in the ground, and a factory at one leaves alone the metals it makes it of.
 //!
 //! A cap that comes down takes nothing away: a stock above it is kept, and takes nothing in until there is
 //! room again. Only pulling down the building it is kept in loses what no longer fits.
@@ -73,6 +73,27 @@ pub fn room_for(
         Some(limit) => limit.saturating_sub(stockpile.quantity_of(resource).saturating_sub(spent)),
         None => ResourceQuantity::MAX,
     }
+}
+
+/// Hand a nation goods that no turn made, as far as there is room for them. Returns what it took in.
+pub fn take_in(world: &mut WorldMut<'_>, nation: NationId, goods: &Storage) -> Storage {
+    let limits = limits_of(world.world(), nation);
+    let Some(taker) = world.nation_mut(nation).filter(|_| !goods.is_empty()) else {
+        return Storage::new();
+    };
+    let stockpile = taker.resources_mut();
+    let taken: Storage = goods
+        .iter()
+        .map(|(&resource, &amount)| {
+            let room = room_for(&limits, stockpile, resource, 0);
+            (resource, amount.min(room))
+        })
+        .filter(|&(_, amount)| amount > 0)
+        .collect();
+    for (&resource, &amount) in &taken {
+        stockpile.replenish(resource, amount);
+    }
+    taken
 }
 
 /// Lose what no longer fits once a building that stored it is gone, whether or not those left are at work:

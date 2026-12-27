@@ -41,7 +41,8 @@
 
   button {
     @apply flex h-full cursor-default items-center gap-1.5 px-2.5 font-display text-lg font-semibold tabular-nums;
-    @apply transition-colors duration-150 outline-none;
+    /* ten of them have to fit in a small window */
+    @apply transition-colors duration-150 outline-none max-xl:gap-1 max-xl:px-1.5;
     &.opens {
       @apply cursor-pointer;
     }

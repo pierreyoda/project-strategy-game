@@ -2020,7 +2020,8 @@ mod tests {
         let source = r#"
             scenario.define_unit_template(#{
                 id: "guard", movement: 2, sight: 1, companies: 3, upkeep: #{ credits: 4 },
-                raised: #{ cost: #{ credits: 30 }, people: 250, turns: 5 }
+                raised: #{ cost: #{ credits: 30 }, people: 250, turns: 5 },
+                disbanded: #{ small_arms: 20 }
             });
             scenario.define_storage(#{ oil: 100 });
             scenario.define_settlement_levels(#{
@@ -2057,6 +2058,10 @@ mod tests {
         assert_eq!(
             meta["unitTemplates"][0]["recruitment"],
             serde_json::json!({ "cost": { "credits": 30 }, "people": 250, "turns": 5 })
+        );
+        assert_eq!(
+            meta["unitTemplates"][0]["returned"],
+            serde_json::json!({ "small_arms": 20 })
         );
         assert_eq!(
             nation["payroll"],

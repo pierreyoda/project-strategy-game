@@ -237,6 +237,7 @@ describe("units on the map", () => {
           companies: 4,
           upkeep: {},
           recruitment: null,
+          returned: {},
         },
       ],
     },

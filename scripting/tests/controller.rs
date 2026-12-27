@@ -766,7 +766,7 @@ fn test_a_script_raises_divisions_and_builds_beside_its_outposts() {
                 return;
             }
             let guard = view.unit_templates.find(|template| template.id == "guard");
-            print(`${guard.upkeep} ${guard.raised}`);
+            print(`${guard.upkeep} ${guard.raised} ${guard.disbanded}`);
             let silo = view.outbuilding_templates[0];
             print(`${silo.id} ${silo.beside} ${silo.levels[0].stores} ${view.templates_of(()).len()}`);
             let sites = view.outbuilding_sites(silo.id);
@@ -791,6 +791,7 @@ fn test_a_script_raises_divisions_and_builds_beside_its_outposts() {
         world.register_unit_template(
             UnitTemplate::new(guard, "guard".to_string(), 2, 1, 4, Recovery::All)
                 .kept_for([(Resource::Credits, 1)].into())
+                .giving_back([(Resource::SmallArms, 5)].into())
                 .raised_for(Recruitment {
                     cost: Default::default(),
                     people: 50,
@@ -820,7 +821,7 @@ fn test_a_script_raises_divisions_and_builds_beside_its_outposts() {
         [
             "#{\"oil\": 10} 70 ",
             "1 [\"scout\", \"scout\"]",
-            "#{\"credits\": 1} #{\"cost\": #{}, \"people\": 50, \"turns\": 1}",
+            "#{\"credits\": 1} #{\"cost\": #{}, \"people\": 50, \"turns\": 1} #{\"small_arms\": 5}",
             "silo depot #{\"oil\": 20} 2",
         ]
     );

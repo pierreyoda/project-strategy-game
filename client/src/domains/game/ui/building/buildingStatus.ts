@@ -1,4 +1,5 @@
-import { BuildingState } from "../../session/protocol";
+import { RESOURCES, RESOURCE_NAMES, type Resource, type StoredResource } from "../../resources";
+import { BuildingState, type ResourceAmounts } from "../../session/protocol";
 import type { SlotFigures, TileBuilding } from "../../state/tileDetails";
 
 /** How a building stands, in the words the panels share. */
@@ -11,6 +12,8 @@ export type BuildingStatus = {
   upgrading: boolean;
   /** Whether it makes nothing next turn, as things stand, and takes none of its upkeep either. */
   idle: boolean;
+  /** Whether it makes nothing for want of room, and takes no more of its upkeep than credits and electricity. */
+  full: boolean;
   /** Whether it still asks for its electricity: not when it is off, nor when its upkeep cannot be paid. */
   drawing: boolean;
 };
@@ -25,6 +28,14 @@ export const cutOffText = ({ outpost, beside }: Pick<TileBuilding, "outpost" | "
   return `The ${stopped} stopped: it does nothing and costs nothing until that one works.${waits}`;
 };
 
+/** Why a building makes nothing for want of room: `full` is what it makes, `materials` what it makes it of. */
+const fullText = (full: readonly StoredResource[], upkeep: ResourceAmounts | undefined): string => {
+  const names = (resources: readonly Resource[]) => resources.map((resource) => RESOURCE_NAMES[resource].toLowerCase());
+  const alone = RESOURCES.filter((resource) => resource !== "credits" && (upkeep?.[resource] ?? 0) > 0);
+  const leaves = alone.length > 0 ? `, and leaves its ${names(alone).join(" and ")} alone,` : "";
+  return `No room for more ${names(full).join(" and ")}: it makes none${leaves} until there is.`;
+};
+
 /** What becomes of what a building stores while it does nothing: it is only lost with the building. */
 const KEPT = " What it holds is kept, and nothing more comes in.";
 
@@ -34,7 +45,7 @@ const KEPT = " What it holds is kept, and nothing more comes in.";
  */
 export const buildingStatus = (
   { state, outpost, beside, cutOff }: Pick<TileBuilding, "state" | "outpost" | "beside" | "cutOff">,
-  { short = false, stores }: Pick<SlotFigures, "short" | "stores">,
+  { short = false, stores, full, upkeep }: Pick<SlotFigures, "short" | "stores" | "full" | "upkeep">,
 ): BuildingStatus => {
   const kept = stores ? KEPT : "";
   const is = (bit: number) => (state & bit) !== 0;
@@ -47,6 +58,7 @@ export const buildingStatus = (
       off,
       upgrading,
       idle: true,
+      full: false,
       drawing: false,
     };
   }
@@ -57,6 +69,7 @@ export const buildingStatus = (
       off,
       upgrading,
       idle: true,
+      full: false,
       drawing: false,
     };
   }
@@ -70,6 +83,7 @@ export const buildingStatus = (
       off,
       upgrading,
       idle: short,
+      full: false,
       drawing: true,
     };
   }
@@ -80,15 +94,18 @@ export const buildingStatus = (
       off,
       upgrading,
       idle: true,
+      full: false,
       drawing: false,
     };
   }
+  // the works under way have the badge, and go on
   return {
-    badge: upgrading ? { text: "Upgrading", tone: "accent" } : null,
-    note: null,
+    badge: upgrading ? { text: "Upgrading", tone: "accent" } : full ? { text: "Full", tone: "neutral" } : null,
+    note: full && !upgrading ? { text: fullText(full, upkeep), alarming: false } : null,
     off,
     upgrading,
     idle: false,
+    full: full !== undefined,
     drawing: true,
   };
 };

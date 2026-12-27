@@ -394,6 +394,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         let Some(shift) = shift_of(world, id, &cut_off) else {
             continue;
         };
+        let shift = shift.with_room_in(&limits, &stockpile);
         match shift.judge(&stockpile, &mut ledger) {
             Verdict::Works => {}
             Verdict::Off | Verdict::CutOff | Verdict::Halts(HaltCause::Unpaid) => {
@@ -556,6 +557,23 @@ impl Shift {
         Verdict::Works
     }
 
+    /// The same one as a turn finds it: with no room left for anything it makes, it leaves alone what it
+    /// makes it of. It stays open all the same, and takes its credits and its electricity.
+    ///
+    /// One that makes or houses something else than goods has its use whatever the stock.
+    fn with_room_in(mut self, limits: &Storage, stockpile: &ResourceDataStorage) -> Self {
+        let mut goods = self.production.iter().filter(|(_, made)| **made > 0);
+        let full = self.power_supply == 0
+            && self.housing == 0
+            && goods.clone().next().is_some()
+            && goods.all(|(&resource, _)| self.room_for(limits, stockpile, resource) == 0);
+        if full {
+            self.maintenance
+                .retain(|resource, _| *resource == Resource::Credits);
+        }
+        self
+    }
+
     /// How much more of a resource there is room for once it paid its maintenance.
     fn room_for(
         &self,
@@ -647,6 +665,8 @@ fn operate(
     let Some(payer) = world.world().nations().get(nation) else {
         return;
     };
+
+    let shift = shift.with_room_in(limits, payer.resources());
 
     // a building that halts takes nothing and makes nothing - told the turn it stops, not every
     // turn it stays stopped

@@ -5,7 +5,8 @@
 //!
 //! Every unit then has an upkeep, those a nation started with included. It is paid last of all, so that a
 //! bad turn costs an army before it costs the plants and the mines that pay for it. A unit that goes
-//! unpaid gets by as one out of supply does: see `logistics`.
+//! unpaid gets by as one out of supply does: see `logistics`. Its nation can disband it, and has back what
+//! its template says of what it was equipped with. The people who joined it are gone.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,6 +24,7 @@ use super::{
     military::{Recruitment, Unit, UnitTemplate},
     movement::{self, IMPASSABLE},
     resources::{Resource, ResourceDataStorage},
+    storage::{self, Storage},
 };
 
 /// Why a settlement cannot raise a unit of a template, its price aside.
@@ -129,6 +131,19 @@ fn room_near(world: &World, seat: CubeCoords) -> Option<CubeCoords> {
         })
 }
 
+/// Disband a unit, and put back in stock what it leaves behind, as far as there is room. Returns that.
+pub fn disband(world: &mut WorldMut<'_>, unit: UnitId) -> Storage {
+    let Some(gone) = world.remove_unit(unit) else {
+        return Storage::new();
+    };
+    let left = world
+        .world()
+        .unit_template(gone.template())
+        .map(|template| template.returned().clone())
+        .unwrap_or_default();
+    storage::take_in(world, gone.owner(), &left)
+}
+
 /// What a nation's units take of its next turn.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Payroll {
@@ -228,6 +243,8 @@ mod tests {
     const GUARD: &str = "guard";
     /// Never raised, and 3 credits a turn.
     const VETERAN: &str = "veteran";
+    /// Never raised, costs nothing, and leaves 20 small arms behind.
+    const ARMED: &str = "armed";
 
     fn named(id: &str) -> SimulationID {
         SimulationID::new_abstract_id(id)
@@ -271,6 +288,9 @@ mod tests {
                 turns: 2,
             }));
             world.register_unit_template(template(VETERAN, 3));
+            let left = [(Resource::SmallArms, 20)].into();
+            world.register_unit_template(template(ARMED, 0).giving_back(left));
+            world.set_storage([(Resource::SmallArms, 50)].into());
             world.set_settlement_levels(SettlementLevels::new(vec![
                 SettlementLevel::default(),
                 SettlementLevel {
@@ -552,7 +572,7 @@ mod tests {
     }
 
     #[test]
-    fn test_a_unit_is_disbanded_for_nothing_and_costs_nothing_more() {
+    fn test_a_unit_is_disbanded_and_costs_nothing_more() {
         let mut field = Field::new(plain, 10, 0);
         let (first, second) = (field.first, field.second);
         let own = field.place(GUARD, first, 5, 4);
@@ -571,5 +591,35 @@ mod tests {
         assert_eq!((field.people(), field.credits()), (200, 10));
         field.play_turn();
         assert_eq!(field.credits(), 10);
+    }
+
+    #[test]
+    fn test_a_unit_that_is_disbanded_leaves_its_equipment_as_far_as_there_is_room() {
+        let mut field = Field::new(plain, 10, 0);
+        let first = field.first;
+        let armed: Vec<UnitId> = (5..8)
+            .map(|col| field.place(ARMED, first, col, 4))
+            .collect();
+        let arms = |field: &Field| {
+            let nation = field.world().nations().get(first).unwrap();
+            nation.resources().quantity_of(Resource::SmallArms)
+        };
+        // room for 50 of them, and 20 come back of each
+        for (unit, held, told) in [
+            (armed[0], 20, Some("Back in stock: 20 small arms.")),
+            (armed[1], 40, Some("Back in stock: 20 small arms.")),
+            (armed[2], 50, Some("Back in stock: 10 small arms.")),
+        ] {
+            field.session.drain_events();
+            let disband = GameCommand::DisbandUnit { unit };
+            field.session.submit(disband).expect("the nation's own");
+            assert_eq!(arms(&field), held);
+            let events = field.session.drain_events();
+            let logged = events.iter().find_map(|event| match event {
+                GameEvent::Log { message, .. } => Some(message.as_str()),
+                _ => None,
+            });
+            assert_eq!(logged, told);
+        }
     }
 }

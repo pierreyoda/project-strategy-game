@@ -27,6 +27,8 @@
     metals: { quantity: 96, income: 3, depletion: 5, limit: null },
     oil: { quantity: 54, income: 5, depletion: 0, limit: 100 },
     uranium: { quantity: 7, income: 1, depletion: 0, limit: null },
+    small_arms: { quantity: 4800, income: 300, depletion: 0, limit: 6000 },
+    vehicles: { quantity: 12, income: 1, depletion: 0, limit: 60 },
   };
   const midGameGrid: GridMeta = { supply: 18, demand: 15, settlements: 4, coming: -2, short: [], dark: [] };
 
@@ -50,6 +52,8 @@
     metals: { quantity: 65535, income: 120, depletion: 120, limit: null },
     oil: { quantity: 9, income: 0, depletion: 0, limit: null },
     uranium: { quantity: 0, income: 0, depletion: 0, limit: null },
+    small_arms: { quantity: 57000, income: 4500, depletion: 0, limit: 65535 },
+    vehicles: { quantity: 90, income: 0, depletion: 0, limit: 30 },
   };
   const extremesPeople: NationPeople = {
     count: 1240000,

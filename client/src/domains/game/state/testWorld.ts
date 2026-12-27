@@ -129,10 +129,20 @@ const meta: ProjectionMeta = {
       sight: 2,
       companies: 4,
       upkeep: { credits: 1 },
-      recruitment: { cost: { credits: 150 }, people: 1000, turns: 5 },
+      recruitment: { cost: { credits: 150, small_arms: 40 }, people: 1000, turns: 5 },
+      returned: { small_arms: 20 },
     },
     // those a nation starts with are all there are of it
-    { id: "guard", type: "guard", movement: 2, sight: 2, companies: 4, upkeep: { credits: 3 }, recruitment: null },
+    {
+      id: "guard",
+      type: "guard",
+      movement: 2,
+      sight: 2,
+      companies: 4,
+      upkeep: { credits: 3 },
+      recruitment: null,
+      returned: {},
+    },
   ],
   alerts: [],
   alertsLog: [],
@@ -244,6 +254,7 @@ export type TestViewer = {
   /** Given, the scenario has the outposts of `OUTPOST_TEMPLATES`. */
   outposts?: OutpostsMeta;
   payroll?: PayrollMeta;
+  resources?: ProjectionMeta["nations"][number]["resources"];
   roads?: RoadsMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
@@ -262,6 +273,7 @@ export const snapshotOf = (
     settlements = [],
     outposts,
     payroll = { paid: {}, unpaid: [], short: [] },
+    resources = [],
     roads,
     alerts = [],
     alertsLog = [],
@@ -279,7 +291,7 @@ export const snapshotOf = (
         {
           id: VIEWER,
           name: "Viewer",
-          resources: [],
+          resources,
           districtOffers,
           grid,
           outposts: outposts ?? NO_OUTPOSTS,

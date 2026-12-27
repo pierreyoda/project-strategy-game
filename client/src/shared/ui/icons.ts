@@ -43,10 +43,13 @@ import X from "@lucide/svelte/icons/x";
 import Zap from "@lucide/svelte/icons/zap";
 import ZapOff from "@lucide/svelte/icons/zap-off";
 
+import ArmoredCarrier from "./ArmoredCarrier.svelte";
+import Rifle from "./Rifle.svelte";
+
 /**
  * The game's icons, by meaning rather than by drawing: art can be swapped without touching their usages.
  *
- * Drawings come from [Lucide](https://lucide.dev/icons) for now.
+ * Equipment uses custom drawings alongside the Lucide set.
  */
 export const icons = {
   // resources, mirroring `core::simulation::resources::Resource`
@@ -57,6 +60,8 @@ export const icons = {
   metals: Anvil,
   oil: Fuel,
   uranium: Radiation,
+  small_arms: Rifle,
+  vehicles: ArmoredCarrier,
   // game
   population: Users,
   settlement: Building,

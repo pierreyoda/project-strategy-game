@@ -5,7 +5,7 @@
 
   import { SettlementStage } from "../../../map/entities";
   import { YOU } from "../tile/tileSamples";
-  import { ABLE, FEW, NONE_YET, RAISING } from "./divisionSamples";
+  import { ABLE, FEW, NONE_YET, RAISING, SHORT_OF_ALL, UNARMED } from "./divisionSamples";
   import SettlementDivisions from "./SettlementDivisions.svelte";
 
   const { Story } = defineMeta({
@@ -34,6 +34,11 @@
 
 <!-- The people it has left are too few for the largest. -->
 <Story name="Too few people for some" args={{ divisions: FEW }} template={docked} />
+
+<!-- As a nation starts: small arms for one infantry division, and a factory to build for the others. -->
+<Story name="Without vehicles" args={{ divisions: UNARMED }} template={docked} />
+
+<Story name="Short of people and equipment" args={{ divisions: SHORT_OF_ALL }} template={docked} />
 
 <!-- One at a time: the others wait for it. -->
 <Story name="Raising one" args={{ divisions: RAISING }} template={docked} />

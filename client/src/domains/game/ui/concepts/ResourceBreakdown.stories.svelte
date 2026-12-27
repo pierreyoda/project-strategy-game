@@ -20,6 +20,8 @@
     metals: NONE,
     oil: NONE,
     uranium: NONE,
+    small_arms: NONE,
+    vehicles: NONE,
     ...held,
   });
 </script>

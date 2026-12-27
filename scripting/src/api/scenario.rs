@@ -11,7 +11,7 @@ use rhai::{Array, Engine, INT, Map};
 
 use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
-    economy::MaintenanceCosts,
+    economy::{ConstructionCosts, MaintenanceCosts},
     ids::SimulationID,
     military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
@@ -42,6 +42,7 @@ pub struct UnitDefinition {
     recovery: Recovery,
     upkeep: MaintenanceCosts,
     raised: Option<Recruitment>,
+    disbanded: ConstructionCosts,
 }
 
 impl UnitDefinition {
@@ -54,7 +55,8 @@ impl UnitDefinition {
             self.companies,
             self.recovery,
         )
-        .kept_for(self.upkeep.clone());
+        .kept_for(self.upkeep.clone())
+        .giving_back(self.disbanded.clone());
         match &self.raised {
             Some(terms) => template.raised_for(terms.clone()),
             None => template,
@@ -74,6 +76,7 @@ impl UnitDefinition {
                 "recovery",
                 "upkeep",
                 "raised",
+                "disbanded",
             ],
         )?;
         let id = fields.text("id")?;
@@ -114,6 +117,7 @@ impl UnitDefinition {
                 .optional_map("raised")?
                 .map(|raised| read_recruitment(&id, &raised))
                 .transpose()?,
+            disbanded: fields.stocks("disbanded")?,
             id,
         })
     }

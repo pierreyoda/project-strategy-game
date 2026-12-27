@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { RESOURCES, isStored } from "../../resources";
 import type { EffectMeta } from "../../session/protocol";
 import { effectLines } from "./effectText";
 
@@ -40,8 +41,7 @@ describe("what effects do, in words", () => {
     expect(read(by("meals", "water", 10), by("meals", "food", 10))).toStrictEqual([
       "bad: +10% water and food for its people",
     ]);
-    const all = ["credits", "water", "food", "metals", "oil", "uranium"] as const;
-    expect(read(...all.map((of) => by("production", of, 15)))).toStrictEqual([
+    expect(read(...RESOURCES.filter(isStored).map((of) => by("production", of, 15)))).toStrictEqual([
       "good: +15% everything but electricity from its buildings",
     ]);
     expect(read(by("cost", "buildings", 10), by("cost", "levels", 10), by("cost", "districts", -25))).toStrictEqual([

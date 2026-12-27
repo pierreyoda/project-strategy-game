@@ -777,6 +777,8 @@ pub struct UnitTemplateWire {
     pub upkeep: BTreeMap<&'static str, u16>,
     /// What raising one asks: `null` for one no settlement raises.
     pub recruitment: Option<RecruitmentWire>,
+    /// What disbanding one gives back, as far as there is room.
+    pub returned: BTreeMap<&'static str, u16>,
 }
 
 /// What raising a unit asks of a settlement, like `military::Recruitment` in the `core` crate.
@@ -1149,6 +1151,7 @@ impl MetaWire {
                         people: terms.people,
                         turns: terms.turns,
                     }),
+                    returned: named(&template.returned),
                 })
                 .collect(),
             alerts: alerts.alerts.iter().map(AlertWire::from).collect(),

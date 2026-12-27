@@ -26,6 +26,8 @@
     ["metals", "text-resource-metals"],
     ["oil", "text-resource-oil"],
     ["uranium", "text-resource-uranium"],
+    ["small_arms", "text-resource-small_arms"],
+    ["vehicles", "text-resource-vehicles"],
   ] as const;
 </script>
 
