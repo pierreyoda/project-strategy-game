@@ -37,12 +37,14 @@ pub enum RngPurpose {
     Ai(NationId),
     /// One stream per settlement, so that who runs one never depends on who runs another.
     Mayor(SettlementId),
+    /// One stream per attack, in the order they are made, so that how one goes never depends on another.
+    Attack(u32),
 }
 
 impl RngPurpose {
     /// The ChaCha stream this purpose draws from: the purpose's number in the upper 32 bits, and
-    /// the index of the nation or the settlement it is for - when there is one per each - in the
-    /// lower 32.
+    /// the index of the nation, the settlement or the attack it is for - when there is one per each -
+    /// in the lower 32.
     ///
     /// The numbers **must never change**: renumbering a purpose changes every number it draws, and
     /// with it every replay recorded before.
@@ -57,6 +59,7 @@ impl RngPurpose {
             Self::DepositGeneration => (6, 0),
             Self::PlanetGeneration => (7, 0),
             Self::Mayor(settlement) => (8, settlement.index() as u32),
+            Self::Attack(number) => (9, number),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }
@@ -148,6 +151,11 @@ mod tests {
         let mayor = |index| RngPurpose::Mayor(SettlementId::from_index(index));
         assert_ne!(draws(7, mayor(0)), draws(7, mayor(1)));
         assert_ne!(draws(7, mayor(0)), draws(7, ai(0)));
+        assert_ne!(
+            draws(7, RngPurpose::Attack(0)),
+            draws(7, RngPurpose::Attack(1))
+        );
+        assert_ne!(draws(7, RngPurpose::Attack(0)), draws(7, mayor(0)));
     }
 
     /// The exact numbers a seed gives, frozen.

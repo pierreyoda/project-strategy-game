@@ -3,26 +3,18 @@
   import Button from "../../../shared/ui/Button.svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
   import Panel from "../../../shared/ui/Panel.svelte";
-  import { type CompanyState, companyStates, describeStrength, unitTypeName } from "../../map/entities";
+  import { unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
   import { amountTexts } from "../state/stocks";
   import Amounts from "./building/Amounts.svelte";
   import ConfirmButton from "./building/ConfirmButton.svelte";
+  import CompanyDots from "./CompanyDots.svelte";
   import type { ConceptChain } from "./concepts/chain.svelte";
   import ConceptTerm from "./concepts/ConceptTerm.svelte";
+  import ReplaceCompany from "./ReplaceCompany.svelte";
   import UnitPortrait from "./UnitPortrait.svelte";
   import { unitSupplyText } from "./unitSupplyText";
-
-  /**
-   * A company's circle, like the counter's on the map, on a dark disc: a lit core in a soft glow, a
-   * ring in the warning colour, or a faint socket.
-   */
-  const COMPANY_CLASSES: Record<CompanyState, string> = {
-    active: "after:bg-white shadow-[0_0_6px_1px_rgb(191_233_255/0.6)]",
-    suppressed: "after:border-[2.5px] after:border-warning",
-    lost: "after:bg-white/10",
-  };
 </script>
 
 <script lang="ts">
@@ -36,15 +28,26 @@
     unavailable?: string | null;
     onSkip: () => void;
     onNext: () => void;
+    onReplace: () => void;
     onDisband: () => void;
   };
-  const { selected, viewer, hasNext, chain, unavailable = null, onSkip, onNext, onDisband }: UnitPanelProps = $props();
+  const {
+    selected,
+    viewer,
+    hasNext,
+    chain,
+    unavailable = null,
+    onSkip,
+    onNext,
+    onReplace,
+    onDisband,
+  }: UnitPanelProps = $props();
 
   const unit = $derived(selected.unit);
-  const companies = $derived(companyStates(unit.strength));
-  const strength = $derived(describeStrength(unit.strength));
-  const spent = $derived(unit.movementLeft === 0);
-  const supply = $derived(unitSupplyText(selected.supply, selected.pay));
+  const still = $derived(unit.movementLeft === 0);
+  const combat = $derived(unit.attack > 0 ? selected.combat : null);
+  const attacksLeft = $derived(unit.hasAttacked || (combat && selected.supply.turns >= combat.noAttack) ? 0 : 1);
+  const supply = $derived(unitSupplyText(selected.supply, selected.pay, selected.combat));
   const paid = $derived(Object.values(selected.pay.upkeep).some((amount) => amount > 0));
   const returned = $derived(amountTexts(selected.pay.returned).join(" and "));
   const disbandWarning = $derived(
@@ -56,7 +59,9 @@
   {#snippet actions()}
     {#if selected.skipped}
       <Badge>Skipped</Badge>
-    {:else if spent}
+    {:else if unit.hasAttacked}
+      <Badge tone="warning">Attacked</Badge>
+    {:else if selected.spent}
       <Badge tone="warning">Spent</Badge>
     {:else}
       <Badge tone="accent">Ready</Badge>
@@ -75,19 +80,27 @@
 
   <dl class="mt-3 grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1.5 text-sm">
     <dt class="flex items-center gap-2 text-fg-muted"><Icon name="health" />Strength</dt>
-    <dd class="flex max-w-36 flex-wrap justify-end gap-1" title={strength} aria-label={strength}>
-      {#each companies as state, company (company)}
-        <span
-          class={[
-            "relative size-3.5 rounded-full border border-line-strong bg-ground",
-            "after:absolute after:inset-[2px] after:rounded-full after:content-['']",
-            COMPANY_CLASSES[state],
-          ]}
-        ></span>
-      {/each}
-    </dd>
+    <dd><CompanyDots strength={unit.strength} class="ml-auto" /></dd>
+    {#if combat}
+      <dt class="flex items-center gap-2 text-fg-muted">
+        <Icon name="attack" /><span><ConceptTerm id="attack" {chain} />, defence</span>
+      </dt>
+      <dd class="text-right font-display font-semibold tabular-nums">{unit.attack}, {unit.defence}</dd>
+      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="target" />Attacks left</dt>
+      <dd class={["text-right font-display font-semibold tabular-nums", attacksLeft === 0 && "text-fg-subtle"]}>
+        {attacksLeft} / 1
+      </dd>
+      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="defense" />Position</dt>
+      <dd class="text-right">
+        {#if unit.dugIn}
+          <Badge tone="success" size="sm">Dug in</Badge>
+        {:else}
+          <span class="font-display font-semibold text-fg-muted">Not dug in</span>
+        {/if}
+      </dd>
+    {/if}
     <dt class="flex items-center gap-2 text-fg-muted"><Icon name="movement" />Movement</dt>
-    <dd class={["text-right font-display font-semibold tabular-nums", spent && "text-fg-subtle"]}>
+    <dd class={["text-right font-display font-semibold tabular-nums", still && "text-fg-subtle"]}>
       {unit.movementLeft} / {unit.movement}
     </dd>
     <dt class="flex items-center gap-2 text-fg-muted"><Icon name="map" />Sight</dt>
@@ -119,6 +132,9 @@
     <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
       {supply.cost.text}
     </p>
+  {/if}
+  {#if selected.replacement}
+    <ReplaceCompany replacement={selected.replacement} {unavailable} {onReplace} />
   {/if}
   <!-- asked of one unit, never of the next one selected -->
   {#key unit.id}

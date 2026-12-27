@@ -79,6 +79,9 @@ export type GameConceptId =
   | "road"
   | "outpost"
   | "division"
+  | "attack"
+  | "zone-of-control"
+  | "dug-in"
   | "upkeep"
   | "market"
   | "research"
@@ -189,7 +192,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     icon: "supply",
     summary: conceptText(
-      "Spreads over land from every [[settlement]], less far through hills and forests, farther along [[road|roads]], and a logistics node carries it on. Out of it, an [[outpost]] stops, and a unit recovers no suppressed company, then moves half as far.",
+      "Spreads over land from every [[settlement]], less far through hills and forests, farther along [[road|roads]], and a logistics node carries it on. It does not get through an enemy's [[zone-of-control|zone of control]]. Out of it, an [[outpost]] stops, and a [[division]] recovers nothing, then slows down and cannot [[attack]], then has every company suppressed, and in the end loses some next to an enemy.",
     ),
   },
   road: {
@@ -216,7 +219,34 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "division",
     summary: conceptText(
-      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good, and with [[small_arms|small arms]] from the stock, and [[vehicles]] for all but the infantry. Disbanded, it gives half of those back. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
+      "Raised in a [[settlement]] from a colony up, out of its [[population]], with [[small_arms|small arms]], and [[vehicles]] for all but the infantry. Its companies [[attack]] and hold ground. Suppressed, one does neither until it recovers, a few a turn; lost, it has to be replaced, one a turn. Disbanded, a division gives back half the equipment it has left. Its [[upkeep]] is paid last.",
+    ),
+  },
+  attack: {
+    id: "attack",
+    title: "Attack",
+    kind: "Mechanic",
+    icon: "attack",
+    summary: conceptText(
+      "A [[division]] can attack an enemy next to it once a turn, whether it moved or not. The odds set what its companies count for against the enemy's: 0 between equals, 3 at three to one. Forests, hills, mountains, settlements, forts and being [[dug-in|dug in]] lower them, and tanks raise them on open ground. Chance then moves what comes of it by up to 2 either way.",
+    ),
+  },
+  "zone-of-control": {
+    id: "zone-of-control",
+    title: "Zone of control",
+    kind: "Mechanic",
+    icon: "defense",
+    summary: conceptText(
+      "The tiles next to a [[division]] with three companies or more fit to fight. An enemy that enters one goes no further that turn, and no [[supply]] of its [[nation]]'s gets through. A division that has just fallen back holds none.",
+    ),
+  },
+  "dug-in": {
+    id: "dug-in",
+    title: "Dug in",
+    kind: "Mechanic",
+    icon: "defense",
+    summary: conceptText(
+      "A [[division]] that spends a whole turn without moving or attacking digs in: the odds of an [[attack]] on it are 1 lower, until it does either again.",
     ),
   },
   upkeep: {

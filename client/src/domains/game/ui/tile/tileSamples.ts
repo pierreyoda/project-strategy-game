@@ -174,6 +174,7 @@ const does = (overrides: Partial<OutpostLevelMeta>): OutpostLevelMeta => ({
   sight: 2,
   opensLand: false,
   stopsRivals: false,
+  shelters: 0,
   ...overrides,
 });
 
@@ -203,7 +204,7 @@ export const OUTPOST_OPTIONS: SlotOption[] = [
     cost: { credits: 350, metals: 220 },
     turns: 4,
     upkeep: { credits: 3 },
-    outpost: does({ stopsRivals: true, sight: 3 }),
+    outpost: does({ stopsRivals: true, sight: 3, shelters: 2 }),
   }),
 ];
 

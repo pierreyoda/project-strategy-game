@@ -1,3 +1,4 @@
+import { unitTypeName } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import type {
   AlertFigure,
@@ -20,14 +21,16 @@ import type { WorldState } from "./worldState";
 /** A line of an alert's details, its subject named. */
 export type AlertRowView = {
   name: string;
-  /** Where a building stands, to tell it from another of its kind. */
+  /** Where a building or a division stands, to tell it from another of its kind. */
   at: OffsetCoords | null;
   note: string | null;
   figure: AlertFigure | null;
 };
 
 export type AlertPlaceView =
-  { type: "panel"; panel: AlertPanel } | { type: "settlement"; settlement: number; page: SettlementPage; name: string };
+  | { type: "panel"; panel: AlertPanel }
+  | { type: "settlement"; settlement: number; page: SettlementPage; name: string }
+  | { type: "unit"; unit: number; tile: number; name: string };
 
 export type AlertView = Pick<AlertMeta, "id" | "level" | "icon" | "title" | "figure" | "text"> & {
   rows: readonly AlertRowView[];
@@ -52,8 +55,16 @@ export const putAwayEntries = (putAway: PutAway): PutAwayEntry[] =>
 export const putAwayFrom = (entries: readonly PutAwayEntry[]): PutAway =>
   new Map(entries.map(({ alert, level, places }) => [alert, { level, places: new Set(places) }]));
 
-const placeKey = (place: AlertPlace): string =>
-  place.type === "panel" ? place.panel : `${place.settlement} ${place.page}`;
+const placeKey = (place: AlertPlace): string => {
+  switch (place.type) {
+    case "panel":
+      return place.panel;
+    case "settlement":
+      return `${place.settlement} ${place.page}`;
+    case "unit":
+      return `unit ${place.unit}`;
+  }
+};
 
 const asItStands = ({ level, opens }: AlertMeta) => ({ level, places: new Set(opens.map(placeKey)) });
 
@@ -99,12 +110,20 @@ const rowOf = (world: WorldState, { subject, note, figure }: AlertRow): AlertRow
           }
         : null;
     }
+    case "division": {
+      const { division, col, row } = subject;
+      return { name: unitTypeName(division), at: { col, row }, note, figure };
+    }
   }
 };
 
 const placeOf = (world: WorldState, place: AlertPlace): AlertPlaceView | null => {
   if (place.type === "panel") {
     return place;
+  }
+  if (place.type === "unit") {
+    const unit = world.units.get(place.unit);
+    return unit?.owner === world.meta.viewer ? { ...place, tile: unit.tile, name: unitTypeName(unit.type) } : null;
   }
   // only the viewer's own have pages to open
   const settlement = world.meta.settlements.find(({ id, holdings }) => id === place.settlement && holdings);
@@ -127,19 +146,30 @@ export const alertsOf = (world: WorldState, putAway: PutAway): AlertView[] =>
     .sort((first, second) => LEVELS.indexOf(first.level) - LEVELS.indexOf(second.level));
 
 /** What is open of what alerts lead to. */
-export type OpenPlaces = { panels: readonly AlertPanel[]; settlement: number | null; page: SettlementPage };
+export type OpenPlaces = {
+  panels: readonly AlertPanel[];
+  settlement: number | null;
+  page: SettlementPage;
+  /** The one selected. */
+  unit: number | null;
+};
+
+const isOpen = (place: AlertPlaceView, open: OpenPlaces): boolean => {
+  switch (place.type) {
+    case "panel":
+      return open.panels.includes(place.panel);
+    case "settlement":
+      return place.settlement === open.settlement && place.page === open.page;
+    case "unit":
+      return place.unit === open.unit;
+  }
+};
 
 /**
  * Where clicks on an alert go from here: first the place after the one that is open, and the others in turn. The
  * first of them all when none is open.
  */
 export const placesAhead = (places: readonly AlertPlaceView[], open: OpenPlaces): AlertPlaceView[] => {
-  const next =
-    1 +
-    places.findLastIndex((place) =>
-      place.type === "panel"
-        ? open.panels.includes(place.panel)
-        : place.settlement === open.settlement && place.page === open.page,
-    );
+  const next = 1 + places.findLastIndex((place) => isOpen(place, open));
   return [...places.slice(next), ...places.slice(0, next)];
 };

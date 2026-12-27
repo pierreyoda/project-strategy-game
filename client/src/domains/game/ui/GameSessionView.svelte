@@ -13,6 +13,8 @@
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
+  import AttackCard from "./attack/AttackCard.svelte";
+  import AttackSheet from "./attack/AttackSheet.svelte";
   import BuildPanel from "./BuildPanel.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
@@ -135,14 +137,22 @@
     panels: game.gridOpen ? ["electricity"] : [],
     settlement: settlement?.id ?? null,
     page: game.settlementPage,
+    unit: game.selected?.id ?? null,
   });
 
   /** Go where an alert leads. A panel already open closes, as with its figure in the toolbar. */
   const follow = (place: AlertPlaceView) => {
-    if (place.type === "panel") {
-      game.toggleGrid();
-    } else {
-      void openSettlement(place.settlement, undefined, place.page);
+    switch (place.type) {
+      case "panel":
+        game.toggleGrid();
+        break;
+      case "settlement":
+        void openSettlement(place.settlement, undefined, place.page);
+        break;
+      case "unit":
+        void game.selectUnit(place.unit);
+        framing = { tile: place.tile, insetLeft: settlement ? dockWidth : 0 };
+        break;
     }
   };
 
@@ -173,6 +183,9 @@
       game.toggleRoadTool();
     }
   };
+
+  /** The attack the map draws an arrow for: the one pointed at first, else the one open in the sheet. */
+  const attackShown = $derived(game.pointedAttack ?? game.attack);
 
   const hovered = $derived.by(() => {
     const world = game.world;
@@ -216,6 +229,10 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
+{#snippet attackCard()}
+  {#if game.pointedAttack}<AttackCard attack={game.pointedAttack} />{/if}
+{/snippet}
+
 <div class="relative flex h-screen flex-col">
   {#if game.world}
     <GameToolbar
@@ -247,6 +264,10 @@
         selectedTile={game.selected?.tile ?? null}
         reach={game.reach}
         previewPath={game.previewPath}
+        targets={game.targets}
+        pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
+        attackCard={game.pointedAttack ? attackCard : null}
+        notes={game.notes}
         supplyPreview={game.supplyPreview}
         supplyMarks={game.supplyMarks}
         viewer={game.viewer}
@@ -258,7 +279,7 @@
         }}
         onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
         onTileDoubleClick={openSettlementAt}
-        onTileOrder={(tile) => void game.orderMove(tile)}
+        onTileOrder={(tile) => void game.orderTo(tile)}
         {framing}
         inspectedTile={game.inspected?.details.index ?? null}
         handTile={game.inHand?.details.index ?? null}
@@ -350,7 +371,16 @@
         {/if}
         <!-- the lenses in the corner, what is built on the map beside them, then the unit's panel -->
         <div class="corner">
-          {#if game.selected}
+          {#if game.attack}
+            <!-- in the place of the unit's panel: it shows the unit too -->
+            <AttackSheet
+              attack={game.attack}
+              chain={concepts}
+              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+              onAttack={() => void game.orderAttack()}
+              onClose={() => game.closeAttack()}
+            />
+          {:else if game.selected}
             <UnitPanel
               selected={game.selected}
               viewer={game.viewer}
@@ -359,6 +389,7 @@
               unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onSkip={() => game.skipUnit()}
               onNext={() => game.nextUnit()}
+              onReplace={() => void game.orderReplacement()}
               onDisband={() => void game.orderDisband()}
             />
           {/if}
@@ -393,10 +424,10 @@
               <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
             {:else if game.selected}
               <span class="text-fg-muted">
-                Right-click a highlighted tile to move the unit · Click it again for its tile{settlement ||
-                game.inspected
-                  ? ""
-                  : " · Esc to deselect"}
+                Right-click a highlighted tile to move the unit{game.targets.length > 0
+                  ? ", an enemy to attack it"
+                  : ""}
+                · Click it again for its tile{settlement || game.inspected ? "" : " · Esc to deselect"}
               </span>
             {:else if hovered}
               <span class="text-fg-muted tabular-nums">

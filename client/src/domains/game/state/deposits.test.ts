@@ -25,6 +25,7 @@ const meta: ProjectionMeta = {
   unitTemplates: [],
   alerts: [],
   alertsLog: [],
+  combat: null,
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });
@@ -36,6 +37,7 @@ const noUnits = () => ({
   kinds: new Uint8Array(),
   movementLeft: new Uint8Array(),
   turnsUnsupplied: new Uint8Array(),
+  states: new Uint8Array(),
 });
 const noSettlements = () => ({ ...none(), stages: new Uint8Array() });
 const noBuildings = () => ({

@@ -9,6 +9,7 @@ import type {
   RoadRoute,
   TurnPhase,
   TurnRefusal,
+  UnitOrders,
   WorldProjection,
 } from "./protocol";
 
@@ -43,6 +44,8 @@ export type GameSessionHandle = {
   project: (viewer: number, since: number) => Promise<WorldProjection>;
   /** Where the viewer's unit can get to this turn, `null` for a unit that is not the viewer's. */
   reachable: (viewer: number, unit: number) => Promise<ReachableData | null>;
+  /** What the viewer's unit can be ordered besides going somewhere, `null` likewise. */
+  unitOrders: (viewer: number, unit: number) => Promise<UnitOrders | null>;
   /** The tiles a node on `tile`, carrying supply `range` points on, would bring into the viewer's supply. */
   supplyBrought: (viewer: number, tile: number, range: number) => Promise<Uint32Array>;
   /** What each tile of the map is to a road of the viewer's, as `RoadGround` values: empty without roads to lay. */
@@ -171,6 +174,10 @@ export const createGameSession = (): GameSessionHandle => {
     reachable: async (viewer, unit) => {
       const response = await request((id) => ({ type: "reachable", id, viewer, unit }));
       return response.type === "reachable" ? response.reach : unexpected(response);
+    },
+    unitOrders: async (viewer, unit) => {
+      const response = await request((id) => ({ type: "unitOrders", id, viewer, unit }));
+      return response.type === "unitOrders" ? response.orders : unexpected(response);
     },
     supplyBrought: async (viewer, tile, range) => {
       const response = await request((id) => ({ type: "supplyBrought", id, viewer, tile, range }));

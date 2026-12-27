@@ -11,7 +11,7 @@ use crate::alerts::{
     Alert, AlertFigure, AlertLevel, AlertPanel, AlertPlace, AlertRow, AlertSubject, SettlementPage,
 };
 
-use super::{Fields, ScriptResult, entity_id};
+use super::{Fields, ScriptResult, coords, entity_id};
 
 const LEVELS: &[(&str, AlertLevel)] = &[
     ("critical", AlertLevel::Critical),
@@ -83,7 +83,7 @@ fn read(alert: &Map) -> ScriptResult<Alert> {
     })
 }
 
-/// `#{ settlement | building | label, note, value, of }`, or `change` in place of `value` and `of`.
+/// `#{ settlement | building | division, tile | label, note, value, of }`, or `change` in place of `value` and `of`.
 fn read_row(alert: &str, row: &Map) -> ScriptResult<AlertRow> {
     let what = format!("a row of {alert}");
     let fields = Fields::new(
@@ -92,6 +92,8 @@ fn read_row(alert: &str, row: &Map) -> ScriptResult<AlertRow> {
         &[
             "settlement",
             "building",
+            "division",
+            "tile",
             "label",
             "note",
             "value",
@@ -102,17 +104,30 @@ fn read_row(alert: &str, row: &Map) -> ScriptResult<AlertRow> {
     let subject = match (
         fields.optional_number("settlement")?,
         fields.optional_number("building")?,
+        fields.optional_text("division")?,
         fields.optional_text("label")?,
     ) {
-        (Some(settlement), None, None) => {
+        (Some(settlement), None, None, None) => {
             AlertSubject::Settlement(entity_id(settlement, "settlement")?)
         }
-        (None, Some(building), None) => AlertSubject::Building(entity_id(building, "building")?),
-        (None, None, Some(label)) => AlertSubject::Text(label),
+        (None, Some(building), None, None) => {
+            AlertSubject::Building(entity_id(building, "building")?)
+        }
+        (None, None, Some(kind), None) => AlertSubject::Division {
+            kind,
+            tile: coords::from_map(&fields.map("tile")?)?,
+        },
+        (None, None, None, Some(label)) => AlertSubject::Text(label),
         _ => {
-            return Err(format!("{what} takes one of `settlement`, `building` and `label`").into());
+            return Err(format!(
+                "{what} takes one of `settlement`, `building`, `division` and `label`"
+            )
+            .into());
         }
     };
+    if fields.value("tile").is_some() && !matches!(subject, AlertSubject::Division { .. }) {
+        return Err(format!("{what} takes a `tile` for a `division` only").into());
+    }
     let figure = match (
         fields.optional_number("value")?,
         fields.optional_number("of")?,
@@ -134,21 +149,25 @@ fn read_row(alert: &str, row: &Map) -> ScriptResult<AlertRow> {
     })
 }
 
-/// `#{ panel: "electricity" }`, or `#{ settlement: 3, page: "people" }`.
+/// `#{ panel: "electricity" }`, `#{ unit: 7 }`, or `#{ settlement: 3, page: "people" }`.
 fn read_place(alert: &str, place: &Map) -> ScriptResult<AlertPlace> {
     let what = format!("a place {alert} opens");
-    let fields = Fields::new(&what, place, &["panel", "settlement", "page"])?;
+    let fields = Fields::new(&what, place, &["panel", "unit", "settlement", "page"])?;
     match (
         fields.optional_text("panel")?,
+        fields.optional_number("unit")?,
         fields.optional_number("settlement")?,
         fields.optional_text("page")?,
     ) {
-        (Some(panel), None, None) => Ok(AlertPlace::Panel(one_of(&what, "panel", &panel, PANELS)?)),
-        (None, Some(settlement), Some(page)) => Ok(AlertPlace::Settlement {
+        (Some(panel), None, None, None) => {
+            Ok(AlertPlace::Panel(one_of(&what, "panel", &panel, PANELS)?))
+        }
+        (None, Some(unit), None, None) => Ok(AlertPlace::Unit(entity_id(unit, "unit")?)),
+        (None, None, Some(settlement), Some(page)) => Ok(AlertPlace::Settlement {
             settlement: entity_id(settlement, "settlement")?,
             page: one_of(&what, "page", &page, PAGES)?,
         }),
-        _ => Err(format!("{what} is a `panel`, or a `settlement` and its `page`").into()),
+        _ => Err(format!("{what} is a `panel`, a `unit`, or a `settlement` and its `page`").into()),
     }
 }
 

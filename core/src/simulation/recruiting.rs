@@ -6,7 +6,11 @@
 //! Every unit then has an upkeep, those a nation started with included. It is paid last of all, so that a
 //! bad turn costs an army before it costs the plants and the mines that pay for it. A unit that goes
 //! unpaid gets by as one out of supply does: see `logistics`. Its nation can disband it, and has back what
-//! its template says of what it was equipped with. The people who joined it are gone.
+//! its template says of what it was equipped with, for the companies it has left. The people who joined it
+//! are gone.
+//!
+//! The companies a unit lost are replaced one at a time, each for its share of what raising the unit takes, out
+//! of the people of the nearest settlement that can spare them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    economy::{self, MaintenanceCosts},
+    economy::{self, ConstructionCosts, MaintenanceCosts},
     ids::{NationId, SettlementId, UnitId},
     military::{Recruitment, Unit, UnitTemplate},
     movement::{self, IMPASSABLE},
@@ -131,16 +135,117 @@ fn room_near(world: &World, seat: CubeCoords) -> Option<CubeCoords> {
         })
 }
 
+/// What replacing one of a unit's lost companies takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Replacement {
+    pub cost: ConstructionCosts,
+    pub people: u32,
+    /// The settlement they leave.
+    pub from: SettlementId,
+}
+
+/// Why none of a unit's companies can be replaced, its price aside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplaceRefusal {
+    NoneLost,
+    /// Nobody raises any: a nation has those it started with.
+    NeverRaised,
+    /// One a turn.
+    ReplacedAlready,
+    OutOfSupply,
+    /// No settlement of the nation's raises any unit, at its level.
+    NoSettlement,
+    /// None can spare so many: the one closest to it is so many short.
+    TooFewPeople {
+        missing: u32,
+    },
+}
+
+impl ReplaceRefusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::NoneLost => "it has lost none",
+            Self::NeverRaised => "nobody raises any of these",
+            Self::ReplacedAlready => "one was replaced already this turn",
+            Self::OutOfSupply => "the unit is out of supply",
+            Self::NoSettlement => "no settlement is large enough to raise divisions",
+            Self::TooFewPeople { .. } => "no settlement can spare the people",
+        }
+    }
+}
+
+/// What replacing one of a unit's lost companies takes, if nothing but its price is in the way: its share of
+/// what raising the unit does, rounded up.
+pub fn replacement_for(world: &World, unit: &Unit) -> Result<Replacement, ReplaceRefusal> {
+    if unit.strength().lost() == 0 {
+        return Err(ReplaceRefusal::NoneLost);
+    }
+    let template = world.unit_template(unit.template());
+    let (companies, whole) = template
+        .and_then(|template| Some((template.companies(), template.recruitment()?)))
+        .ok_or(ReplaceRefusal::NeverRaised)?;
+    if unit.had_one_replaced() {
+        return Err(ReplaceRefusal::ReplacedAlready);
+    }
+    // as it is, and as its turn began: what gets back in supply is in it from the next turn on
+    let nation = unit.owner();
+    if unit.turns_unsupplied() > 0 || !world.supplies(nation, unit.position()) {
+        return Err(ReplaceRefusal::OutOfSupply);
+    }
+    let people = whole.people.div_ceil(u32::from(companies));
+    let raising: Vec<(SettlementId, u32, u32)> = world
+        .settlements()
+        .iter()
+        .filter(|(_, seat)| seat.owner() == nation)
+        .filter_map(|(id, seat)| {
+            let away = world.shape().distance(seat.position(), unit.position());
+            Some((id, recruits_in(world, id)?, away))
+        })
+        .collect();
+    let most = raising
+        .iter()
+        .map(|&(_, spare, _)| spare)
+        .max()
+        .ok_or(ReplaceRefusal::NoSettlement)?;
+    let from = raising
+        .iter()
+        .filter(|&&(_, spare, _)| spare >= people)
+        .min_by_key(|&&(id, _, away)| (away, id))
+        .map(|&(id, ..)| id)
+        .ok_or(ReplaceRefusal::TooFewPeople {
+            missing: people.saturating_sub(most),
+        })?;
+    let share =
+        |(&resource, &amount): (&Resource, &u16)| (resource, amount.div_ceil(u16::from(companies)));
+    Ok(Replacement {
+        cost: whole.cost.iter().map(share).collect(),
+        people,
+        from,
+    })
+}
+
+/// What a nation has back of a unit it disbands, room aside: the more companies it lost, the less there is.
+pub fn left_by(world: &World, unit: &Unit) -> Storage {
+    let strength = unit.strength();
+    let [remaining, companies] = [strength.remaining(), strength.companies()].map(u32::from);
+    let whole = world
+        .unit_template(unit.template())
+        .map(UnitTemplate::returned);
+    whole
+        .into_iter()
+        .flatten()
+        // no more than the whole of it, which fits
+        .map(|(&resource, &amount)| (resource, (u32::from(amount) * remaining / companies) as _))
+        .filter(|&(_, amount)| amount > 0)
+        .collect()
+}
+
 /// Disband a unit, and put back in stock what it leaves behind, as far as there is room. Returns that.
 pub fn disband(world: &mut WorldMut<'_>, unit: UnitId) -> Storage {
     let Some(gone) = world.remove_unit(unit) else {
         return Storage::new();
     };
-    let left = world
-        .world()
-        .unit_template(gone.template())
-        .map(|template| template.returned().clone())
-        .unwrap_or_default();
+    let left = left_by(world.world(), &gone);
     storage::take_in(world, gone.owner(), &left)
 }
 
@@ -238,6 +343,8 @@ mod tests {
             strength::{Damage, Recovery},
         },
     };
+
+    use super::ReplaceRefusal;
 
     /// 50 people and 30 credits, in 2 turns; then 2 credits a turn.
     const GUARD: &str = "guard";
@@ -621,5 +728,131 @@ mod tests {
             });
             assert_eq!(logged, told);
         }
+    }
+
+    /// How many of a unit's companies are active, suppressed and lost.
+    fn companies(field: &Field, unit: UnitId) -> (u8, u8, u8) {
+        let strength = field.unit(unit).strength();
+        (strength.active(), strength.suppressed(), strength.lost())
+    }
+
+    fn lose(field: &mut Field, unit: UnitId, lost: u8) {
+        let blow = Damage {
+            lost,
+            suppressed: 0,
+        };
+        let mut events = crate::game::events::EventBuffer::new();
+        field
+            .session
+            .write(|world| damage_unit(world, unit, blow, &mut events));
+    }
+
+    #[test]
+    fn test_a_lost_company_is_replaced_for_its_share_of_the_unit() {
+        // a guard takes 50 people and 30 credits, and has 4 companies: 13 and 8 for each, rounded up
+        let mut field = Field::new(plain, 100, 0);
+        let first = field.first;
+        let guard = field.place(GUARD, first, 5, 4);
+        let replace =
+            |field: &mut Field, unit| field.session.submit(GameCommand::ReplaceCompany { unit });
+        let refused = |refusal| Err(CommandRejection::ReplacementRefused(refusal));
+        assert_eq!(
+            replace(&mut field, guard),
+            refused(ReplaceRefusal::NoneLost)
+        );
+
+        lose(&mut field, guard, 3);
+        field.session.drain_events();
+        replace(&mut field, guard).expect("people, credits and supply enough");
+        assert_eq!(companies(&field, guard), (1, 1, 2), "it arrives suppressed");
+        assert_eq!((field.people(), field.credits()), (187, 92));
+        let told = GameEvent::CompanyReplaced {
+            nation: first,
+            unit: guard,
+            settlement: field.seat,
+        };
+        assert_eq!(field.session.drain_events(), [told]);
+        assert_eq!(
+            replace(&mut field, guard),
+            refused(ReplaceRefusal::ReplacedAlready)
+        );
+        field.play_turn();
+        assert_eq!(companies(&field, guard), (2, 0, 2));
+        replace(&mut field, guard).expect("another turn, another one");
+        assert_eq!(companies(&field, guard), (2, 1, 1));
+    }
+
+    #[test]
+    fn test_what_keeps_a_company_from_being_replaced() {
+        let mut field = Field::new(plain, 100, 0);
+        let (first, second) = (field.first, field.second);
+        let guard = field.place(GUARD, first, 5, 4);
+        let veteran = field.place(VETERAN, first, 6, 4);
+        let theirs = field.place(GUARD, second, 10, 4);
+        for unit in [guard, veteran, theirs] {
+            lose(&mut field, unit, 1);
+        }
+        let seat = field.seat;
+        let replace =
+            |field: &mut Field, unit| field.session.submit(GameCommand::ReplaceCompany { unit });
+        let refused = |refusal| Err(CommandRejection::ReplacementRefused(refusal));
+        assert_eq!(
+            replace(&mut field, veteran),
+            refused(ReplaceRefusal::NeverRaised)
+        );
+        let of_them = replace(&mut field, theirs);
+        assert!(matches!(of_them, Err(CommandRejection::NotYours(_))));
+
+        // one that has been without supply, whether or not it is back in it
+        let out_for = |field: &mut Field, turns| {
+            let unsupply = |world: &mut WorldMut<'_>| {
+                world.unit_mut(guard).unwrap().set_turns_unsupplied(turns);
+            };
+            field.session.write(unsupply);
+        };
+        out_for(&mut field, 1);
+        assert_eq!(
+            replace(&mut field, guard),
+            refused(ReplaceRefusal::OutOfSupply)
+        );
+        out_for(&mut field, 0);
+
+        // 100 stay whatever the colony raises
+        let people = |field: &mut Field, people| {
+            field
+                .session
+                .write(|world| world.set_population(seat, people));
+        };
+        people(&mut field, 110);
+        assert_eq!(
+            replace(&mut field, guard),
+            Err(CommandRejection::TooFewPeople { missing: 3 })
+        );
+        people(&mut field, 200);
+        field.session.write(|world| {
+            let purse = world.nation_mut(first).unwrap().resources_mut();
+            economy::take(purse, &[(Resource::Credits, 95)].into());
+        });
+        assert_eq!(
+            replace(&mut field, guard),
+            Err(CommandRejection::InsufficientResources {
+                resource: Resource::Credits,
+                missing: 3
+            })
+        );
+        assert_eq!(field.people(), 200, "untouched");
+        assert_eq!(companies(&field, guard), (3, 0, 1));
+    }
+
+    #[test]
+    fn test_a_unit_gives_back_what_its_companies_left_have() {
+        let mut field = Field::new(plain, 10, 0);
+        let armed = field.place(ARMED, field.first, 5, 4);
+        lose(&mut field, armed, 3);
+        let disband = GameCommand::DisbandUnit { unit: armed };
+        field.session.submit(disband).expect("the nation's own");
+        let nation = field.world().nations().get(field.first).unwrap();
+        let held = nation.resources().quantity_of(Resource::SmallArms);
+        assert_eq!(held, 5, "a quarter of 20");
     }
 }

@@ -2,8 +2,8 @@
 //!
 //! Each company is in one of three states:
 //! - **active**: it fights;
-//! - **suppressed**: pinned down, disorganized - it does not fight, but it recovers at the end of the
-//!   turn, as its template's `Recovery` says;
+//! - **suppressed**: pinned down, disorganized - it does not fight, but it recovers as its
+//!   nation's next turn begins, as its template's `Recovery` says;
 //! - **lost**: gone, until replaced.
 //!
 //! A unit with every remaining company suppressed is **broken**: it cannot hold its ground. One
@@ -13,7 +13,7 @@
 /// The most companies a unit can have.
 pub const MAX_UNIT_COMPANIES: u8 = 8;
 
-/// How many of a unit's suppressed companies recover at the end of a turn.
+/// How many of a unit's suppressed companies recover as its nation's turn begins.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Recovery {
     /// Every one of them.
@@ -129,6 +129,16 @@ impl Strength {
         };
         self.suppressed -= recovered;
         recovered
+    }
+
+    /// Replace a lost company, if there is one: the new one has yet to find its place, and arrives suppressed.
+    pub fn replace(&mut self) -> bool {
+        let replaced = self.lost > 0;
+        if replaced {
+            self.lost -= 1;
+            self.suppressed += 1;
+        }
+        replaced
     }
 }
 

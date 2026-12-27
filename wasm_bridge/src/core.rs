@@ -25,6 +25,7 @@ use asterra_core::{
     hex_map::shape::RectangularHexMapShape,
     simulation::{
         buildings::BuildingTemplate,
+        combat::{self, CombatRules},
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
@@ -32,6 +33,7 @@ use asterra_core::{
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
+        recruiting,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
@@ -50,8 +52,8 @@ use asterra_scripting::{
 };
 
 use crate::wire::{
-    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire,
-    TurnRefusalWire,
+    CommandWire, EventWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire, TargetWire,
+    TurnRefusalWire, UnitOrdersWire, named,
 };
 
 /// Terrain of a tile the viewer has never explored.
@@ -259,6 +261,30 @@ impl GameSession {
             UnitId::from_index(unit as usize),
         )
         .map(|inner| ReachableView { inner })
+    }
+
+    /// What `viewer`'s `unit` can be ordered besides going somewhere, as the JSON of a `UnitOrdersWire`: the
+    /// enemies it can attack, with the forecast of each, and replacing a company it lost. `undefined` for a unit
+    /// the viewer does not own.
+    #[wasm_bindgen(js_name = unitOrders)]
+    pub fn unit_orders(&self, viewer: u16, unit: u32) -> Result<Option<String>, JsError> {
+        let world = self.inner.world();
+        let viewer = NationId::from_index(viewer as usize);
+        let id = UnitId::from_index(unit as usize);
+        let Some(unit) = world.units().get(id).filter(|unit| unit.owner() == viewer) else {
+            return Ok(None);
+        };
+        let orders = UnitOrdersWire {
+            targets: combat::targets_of(world, viewer, id)
+                .into_iter()
+                .map(TargetWire::from)
+                .collect(),
+            replacement: recruiting::replacement_for(world, unit).into(),
+            returned: named(&recruiting::left_by(world, unit)),
+        };
+        serde_json::to_string(&orders)
+            .map(Some)
+            .map_err(to_js_error)
     }
 
     /// The tiles a node on `tile` carrying supply `range` points on would bring into supply for
@@ -555,6 +581,12 @@ impl WorldSnapshotView {
         self.inner.unit_turns_unsupplied.clone()
     }
 
+    /// `unit_states` bits: what each did.
+    #[wasm_bindgen(getter, js_name = unitStates)]
+    pub fn unit_states(&self) -> Vec<u8> {
+        self.inner.unit_states.clone()
+    }
+
     #[wasm_bindgen(getter, js_name = settlementIds)]
     pub fn settlement_ids(&self) -> Vec<u32> {
         self.inner.settlement_ids.clone()
@@ -820,6 +852,12 @@ impl WorldDeltaView {
         self.inner.unit_turns_unsupplied.clone()
     }
 
+    /// `unit_states` bits: what each did.
+    #[wasm_bindgen(getter, js_name = unitStates)]
+    pub fn unit_states(&self) -> Vec<u8> {
+        self.inner.unit_states.clone()
+    }
+
     /// Units the client must drop: destroyed, or simply no longer in sight.
     #[wasm_bindgen(getter, js_name = unitsRemoved)]
     pub fn units_removed(&self) -> Vec<u32> {
@@ -1002,6 +1040,8 @@ struct StartingContent {
     storage: Storage,
     /// What the market trades; none, and there is no market.
     market_rules: Option<MarketRules>,
+    /// What fighting comes to; none, and nobody does.
+    combat_rules: Option<CombatRules>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1026,6 +1066,7 @@ impl StartingContent {
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
+            combat_rules: scenario.combat_rules(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1067,6 +1108,9 @@ fn set_up_world(
     }
     for defined in content.traits {
         world.register_trait(defined);
+    }
+    if let Some(rules) = content.combat_rules {
+        world.set_combat_rules(rules, seed);
     }
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
@@ -1188,18 +1232,38 @@ mod default_scripts;
 #[cfg(test)]
 mod tests {
     use asterra_core::{
-        game::session::LoggedCommand,
-        hex_map::vegetation::Vegetation,
+        game::{
+            ai::ControllerSlot,
+            journal::TurnChanges,
+            projection::unit_states,
+            session::{GameSession as CoreSession, LoggedCommand},
+            state::{World, WorldMut},
+        },
+        hex_map::{
+            HexMap, HexMapStorage,
+            coordinates::{CubeCoords, OffsetCoords},
+            shape::RectangularHexMapShape,
+            tile::HexMapTile,
+            vegetation::Vegetation,
+        },
         simulation::{
             fog::TileVisibility,
-            ids::{EntityIndex, NationId},
+            ids::{EntityIndex, NationId, SimulationID, WithSimulationID},
+            military::Unit,
             movement,
-            resources::Resource,
+            nations::Nation,
+            resources::{Resource, ResourceDataStore},
+            settlements::Settlement,
         },
     };
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
+    use asterra_scripting::{ScriptEngine, ScriptSource};
 
-    use super::{GameSession, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION, default_scripts};
+    use crate::wire::NewGameSettings;
+
+    use super::{
+        GameSession, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION, default_scripts,
+    };
 
     /// A script, as the client sends it.
     fn script(name: &str, kind: &str, files: &[(&str, &str)]) -> serde_json::Value {
@@ -2158,10 +2222,6 @@ mod tests {
             serde_json::json!({ "cost": { "credits": 30 }, "people": 250, "turns": 5 })
         );
         assert_eq!(
-            meta["unitTemplates"][0]["returned"],
-            serde_json::json!({ "small_arms": 20 })
-        );
-        assert_eq!(
             nation["payroll"],
             serde_json::json!({ "paid": { "credits": 4 }, "unpaid": [], "short": [] })
         );
@@ -2385,7 +2445,7 @@ mod tests {
             assert_eq!((suppressed[index], lost[index]), (0, 0));
         }
         let infantry = templates[0]["companies"].as_u64();
-        assert_eq!(infantry, Some(4), "the default scenario's infantry");
+        assert_eq!(infantry, Some(8), "the default scenario's infantry");
     }
 
     #[test]
@@ -2400,6 +2460,255 @@ mod tests {
             // and the other nation gets nothing about it
             assert!(session.reachable(1, unit).is_none());
         }
+    }
+
+    /// Two nations on a plain, by the default scenario's rules: the player's infantry and tanks next to a
+    /// rival's infantry, each in supply. The rival attacks whatever it can.
+    fn battle() -> (GameSession, [u32; 3]) {
+        let source = r#"
+            fn plan(view, orders, rng) {
+                for unit in view.units {
+                    for enemy in view.foreign_units {
+                        if view.forecast(unit.id, enemy.id) != () {
+                            orders.attack(unit.id, enemy.id);
+                            return;
+                        }
+                    }
+                }
+            }
+        "#;
+        let settings: NewGameSettings = serde_json::from_str(&settings(serde_json::json!({
+            "scripts": [
+                default_scenario(),
+                default_alerts(),
+                script("rival", "ai", &[("plan.rhai", source)]),
+            ],
+        })))
+        .expect("the settings are valid");
+        let sources: Vec<ScriptSource> = settings
+            .scripts
+            .into_iter()
+            .map(ScriptSource::from)
+            .collect();
+        let scripts = ScriptEngine::load(&sources).expect("the scripts load");
+        let content = StartingContent::from_scripts(&scripts, 2).expect("the scenario answers");
+
+        let shape = RectangularHexMapShape::new(12, 9);
+        let at = |col, row| CubeCoords::from(OffsetCoords::new(col, row));
+        let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+        for coords in shape.coords() {
+            tiles.insert(coords, HexMapTile::from_properties(120));
+        }
+        let mut world = World::new(shape, HexMap::from_tiles(tiles));
+        let recruit = |id: &str, owner, col, row| {
+            let mut templates = content.unit_templates.iter();
+            let id = SimulationID::new_abstract_id(id);
+            let template = templates.find(|template| *template.id() == id);
+            Unit::recruit(
+                template.expect("the scenario defines it"),
+                owner,
+                at(col, row),
+            )
+        };
+        let nations = [0, 1].map(|slot| {
+            let setup = &content.nations[slot];
+            let mut nation = Nation::new(
+                setup.nation.definition().clone(),
+                setup.nation.name().to_string(),
+            );
+            for resource in [Resource::Credits, Resource::SmallArms, Resource::Vehicles] {
+                nation.resources_mut().replenish(resource, 1_000);
+            }
+            nation.set_power_supply(10);
+            world.register_nation(nation)
+        });
+        let [us, them] = nations;
+        let units = [
+            recruit("infantry_division", us, 4, 4),
+            recruit("light_tank_division", us, 4, 3),
+            recruit("infantry_division", them, 5, 4),
+        ]
+        .map(|unit| world.place_unit(unit).raw());
+        world.set_settlement_levels(content.settlement_levels);
+        world.set_combat_rules(content.combat_rules.expect("it has combat"), 7);
+        for template in content.unit_templates {
+            world.register_unit_template(template);
+        }
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(&mut world, &mut changes);
+        for (nation, col) in [(us, 2), (them, 8)] {
+            let mut town = Settlement::found("Town".to_string(), nation, at(col, 4));
+            // large enough to raise divisions
+            town.start_upgrade(1);
+            town.advance_works();
+            let town = gate.insert_settlement(town);
+            gate.set_population(town, 1_200);
+        }
+
+        let mut inner = CoreSession::new(world, 7, us);
+        let rival = scripts.controller_for(them, 7).expect("an AI script");
+        inner.set_controller(them, ControllerSlot::Ai(Box::new(rival)));
+        inner.drain_events();
+        let tiles_count = shape.tiles_count();
+        let session = GameSession {
+            inner,
+            alerts: scripts.into_alerts(),
+            ground: Ground {
+                terrain: vec![0; tiles_count],
+                vegetation: vec![0; tiles_count],
+            },
+        };
+        (session, units)
+    }
+
+    fn orders_of(session: &GameSession, unit: u32) -> serde_json::Value {
+        let orders = session.unit_orders(0, unit).ok().flatten();
+        serde_json::from_str(&orders.expect("the viewer's own")).unwrap()
+    }
+
+    /// The same in every build: this runs in WASM too, and the fights are written down.
+    #[test]
+    #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+    fn test_the_client_forecasts_an_attack_makes_it_and_is_told_of_the_answer() {
+        let (mut session, [infantry, tanks, rival]) = battle();
+        assert_eq!(
+            session.unit_orders(0, rival).ok(),
+            Some(None),
+            "not the viewer's"
+        );
+
+        let told = |session: &mut GameSession| -> serde_json::Value {
+            serde_json::from_str(&session.drain_events().ok().unwrap()).unwrap()
+        };
+        let side = |unit: u32, tile: u32, lost: u8, suppressed: u8| {
+            serde_json::json!({
+                "unit": unit, "nation": u8::from(unit == rival), "tile": tile,
+                "lost": lost, "suppressed": suppressed, "destroyed": false,
+            })
+        };
+
+        // 8 companies of 2 against as many, and what the default scenario makes of it
+        let chance = |companies: u8, percent: u8| serde_json::json!({ "companies": companies, "percent": percent });
+        assert_eq!(
+            orders_of(&session, infantry),
+            serde_json::json!({
+                "replacement": { "type": "noneLost" },
+                "returned": { "small_arms": 1_500 },
+                "targets": [{
+                    "unit": rival,
+                    "refusal": null,
+                    "forecast": {
+                        "odds": 0,
+                        "factors": [{ "factor": "strength", "shift": 0 }],
+                        "attack": 16,
+                        "defence": 16,
+                        "attackerLoses": [chance(1, 70), chance(2, 24), chance(3, 6)],
+                        "defenderLoses": [chance(0, 30), chance(1, 70)],
+                        "destroyed": 0,
+                        "fallsBack": 4,
+                        "overruns": 0,
+                        "worn": 0,
+                        "cornered": false,
+                    },
+                }],
+            })
+        );
+        let attack = serde_json::json!({ "type": "attackUnit", "unit": infantry, "target": rival });
+        order(&mut session, attack.clone());
+        assert_eq!(
+            told(&mut session),
+            serde_json::json!([{
+                "type": "unitAttacked", "odds": 0,
+                "attacker": side(infantry, 52, 2, 0), "defender": side(rival, 53, 0, 3),
+                "fellBack": null, "cornered": false, "again": false,
+            }])
+        );
+        assert_eq!(
+            session.snapshot(0).unit_states(),
+            [unit_states::HAS_ATTACKED, 0, 0]
+        );
+
+        // once a turn; one company is replaced, for an eighth of a division; the tanks would do better
+        let refusal = session.submit(&attack.to_string()).ok().flatten();
+        assert!(refusal.expect("refused").contains("attackRefused"));
+        let orders = orders_of(&session, infantry);
+        assert_eq!(
+            orders["targets"][0]["refusal"],
+            "the unit has attacked already this turn"
+        );
+        assert_eq!(
+            orders["replacement"],
+            serde_json::json!({
+                "type": "offered",
+                "cost": { "credits": 15, "small_arms": 375 },
+                "people": 125,
+                "settlement": 0,
+            })
+        );
+        assert_eq!(
+            orders["returned"],
+            serde_json::json!({ "small_arms": 1_125 }),
+            "less for the two companies it lost"
+        );
+        let forecast = &orders_of(&session, tanks)["targets"][0]["forecast"];
+        assert_eq!(
+            [&forecast["odds"], &forecast["fallsBack"], &forecast["worn"]],
+            [5, 99, 3]
+        );
+        assert_eq!(
+            forecast["factors"],
+            serde_json::json!([
+                { "factor": "strength", "shift": 3 },
+                { "factor": "armor", "shift": 2 },
+            ])
+        );
+
+        // the rival's turn: it hits back, and the player is alerted to it
+        resolve_turn(&mut session);
+        assert_eq!(
+            told(&mut session),
+            serde_json::json!([
+                {
+                    "type": "unitAttacked", "odds": 1,
+                    "attacker": side(rival, 53, 1, 0), "defender": side(infantry, 52, 0, 3),
+                    "fellBack": null, "cornered": false, "again": false,
+                },
+                { "type": "turnStarted", "turn": 2 },
+            ])
+        );
+        let snapshot = session.snapshot(0);
+        assert_eq!(snapshot.unit_states(), [0, unit_states::DUG_IN, 0]);
+        let meta = meta_of(&snapshot.meta());
+        assert_eq!(
+            meta["alerts"],
+            serde_json::json!([{
+                "id": "default/attacked",
+                "level": "critical",
+                "icon": "attack",
+                "title": "Division attacked",
+                "figure": "1",
+                "text": null,
+                "rows": [{
+                    "subject": {
+                        "type": "division", "division": "infantry_division", "col": 4, "row": 4,
+                    },
+                    "note": "3 suppressed, held",
+                    "figure": null,
+                }],
+                "opens": [{ "type": "unit", "unit": infantry }],
+            }])
+        );
+        assert_eq!(
+            meta["combat"],
+            serde_json::json!({
+                "zoneCompanies": 3, "noAttack": 2, "suppressed": 3, "losing": 4, "loses": 2,
+            })
+        );
+        let tank_template = &meta["unitTemplates"][1];
+        assert_eq!(
+            ["attack", "defence", "armored"].map(|key| tank_template[key].to_string()),
+            ["5", "3", "true"]
+        );
     }
 
     #[test]

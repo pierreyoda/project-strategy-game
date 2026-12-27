@@ -46,6 +46,7 @@ const meta: ProjectionMeta = {
   unitTemplates: [],
   alerts: [],
   alertsLog: [],
+  combat: null,
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });
@@ -89,6 +90,7 @@ const snapshot = (): WorldSnapshotData => ({
     kinds: new Uint8Array(),
     movementLeft: new Uint8Array(),
     turnsUnsupplied: new Uint8Array(),
+    states: new Uint8Array(),
   },
   settlements: { ...none(), stages: new Uint8Array() },
   buildings: buildings(
@@ -202,6 +204,7 @@ describe("buildings at work on the map", () => {
           kinds: new Uint8Array([0]),
           movementLeft: new Uint8Array([2]),
           turnsUnsupplied: new Uint8Array([0]),
+          states: new Uint8Array([0]),
         },
       }),
     ).toStrictEqual([2]);
@@ -249,9 +252,11 @@ describe("units on the map", () => {
           movement: 2,
           sight: 2,
           companies: 4,
+          attack: 2,
+          defence: 2,
+          armored: false,
           upkeep: {},
           recruitment: null,
-          returned: {},
         },
       ],
     },
@@ -265,6 +270,7 @@ describe("units on the map", () => {
       kinds: new Uint8Array([0, 0]),
       movementLeft: new Uint8Array([2, 2]),
       turnsUnsupplied: new Uint8Array([0, 0]),
+      states: new Uint8Array([0, 0]),
     },
   });
 
@@ -282,5 +288,14 @@ describe("units on the map", () => {
       { tile: 0, strength: { companies: 4, suppressed: 0, lost: 0 } },
       { tile: 1, strength: { companies: 4, suppressed: 1, lost: 2 } },
     ]);
+  });
+
+  it("are dimmed once they have nothing left to do, but never a rival's: its turn is over whatever it did", () => {
+    const { units, ...rest } = withUnits();
+    const state = applyProjection(null, {
+      kind: "full",
+      snapshot: { ...rest, units: { ...units, movementLeft: new Uint8Array([0, 0]) } },
+    }).state;
+    expect(mapEntitiesOf(state).flatMap(({ spent }) => spent ?? [])).toStrictEqual([true, false]);
   });
 });

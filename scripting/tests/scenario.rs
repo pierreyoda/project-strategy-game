@@ -4,6 +4,7 @@ mod common;
 
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
+    combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
     effects::{Effects, Modifier, Project, Stat},
@@ -71,21 +72,28 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         .unit_templates()
         .map(|template| {
             format!(
-                "{} {} {} {} {:?}",
+                "{} {} {} {} {:?} {}/{}{}",
                 template.r#type(),
                 template.movement(),
                 template.sight(),
                 template.companies(),
-                template.recovery()
+                template.recovery(),
+                template.attack(),
+                template.defence(),
+                if template.is_armored() {
+                    " armored"
+                } else {
+                    ""
+                }
             )
         })
         .collect();
     assert_eq!(
         units,
         [
-            "infantry_division 2 2 4 All",
-            "motorized_division 4 3 3 UpTo(2)",
-            "light_tank_division 3 2 3 UpTo(1)"
+            "infantry_division 2 2 8 UpTo(3) 2/2",
+            "motorized_division 4 3 5 UpTo(2) 4/3",
+            "light_tank_division 3 2 5 UpTo(2) 5/3 armored"
         ]
     );
     // what each takes every turn, and what raising one asks
@@ -344,6 +352,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                     OutpostLevel {
                         sight: 3,
                         stops_rivals: true,
+                        shelters: 2,
                         ..watching
                     },
                     0
@@ -867,6 +876,75 @@ fn test_a_scenario_must_declare_both_hooks() {
     );
 }
 
+/// Combat defined right, but for `figure`, which takes the place of the one under its key.
+fn combat_with(figure: &str) -> String {
+    let odds = format!("[{}]", ["0"; 13].join(", "));
+    let figures = [
+        ("swing", "[0, 0, 100, 0, 0]"),
+        ("attacker_loses", &odds),
+        ("defender_loses", &odds),
+        ("defender_suppressed", &odds),
+        ("falls_back", &odds),
+        ("overruns", &odds),
+        (
+            "cover",
+            "#{ forest: 1, hills: 1, mountains: 2, rough_ice: 1, settlement: 1, dug_in: 1 }",
+        ),
+        ("armor", "#{ open: 2, rough: 1 }"),
+        ("zone_companies", "3"),
+        (
+            "shortage",
+            "#{ no_attack: 2, suppressed: 3, losing: 4, loses: 2 }",
+        ),
+    ];
+    let written: Vec<String> = figures
+        .iter()
+        .map(|(key, value)| match figure.split_once(':') {
+            Some((changed, _)) if changed == *key => figure.to_string(),
+            _ => format!("{key}: {value}"),
+        })
+        .collect();
+    format!("scenario.define_combat(#{{ {} }})", written.join(", "))
+}
+
+#[test]
+fn test_the_default_scenario_says_what_fighting_comes_to() {
+    let engine = ScriptEngine::load(&[default_scenario()]).expect("loads");
+    let rules = engine.scenario().unwrap().combat_rules().expect("combat");
+    assert_eq!(
+        rules,
+        CombatRules {
+            swing: [6, 24, 40, 24, 6],
+            attacker_loses: ByOdds([3, 3, 2, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0]),
+            defender_loses: ByOdds([0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 4, 5]),
+            defender_suppressed: ByOdds([0, 1, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3]),
+            falls_back: ByOdds([0, 0, 0, 0, 10, 30, 50, 70, 80, 90, 100, 100, 100]),
+            overruns: ByOdds([0, 0, 0, 0, 0, 0, 0, 10, 30, 50, 70, 80, 90]),
+            cover: Cover {
+                forest: 1,
+                hills: 1,
+                mountains: 2,
+                rough_ice: 1,
+                settlement: 1,
+                dug_in: 1,
+            },
+            armor: Armor { open: 2, rough: 1 },
+            zone_companies: 3,
+            shortage: Shortage {
+                no_attack: 2,
+                suppressed: 3,
+                losing: 4,
+                loses: 2,
+            },
+        }
+    );
+
+    let without = load(HOOKS).expect("a scenario may do without");
+    assert_eq!(without.scenario().unwrap().combat_rules(), None);
+    let bare = load(&format!("{};\n{HOOKS}", combat_with(""))).expect("figures are its to choose");
+    assert!(bare.scenario().unwrap().combat_rules().is_some());
+}
+
 #[test]
 fn test_a_template_defined_wrong_is_refused_at_load() {
     for (definition, expected) in [
@@ -1032,7 +1110,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1, housing: 10 }] })"#,
             "level 1 of `fort` has no `housing`; it takes cost, turns, maintenance, supply, sight, \
-             opens_land, stops_rivals, sprite",
+             opens_land, stops_rivals, shelters, sprite",
         ),
         (
             r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 0 }] })"#,
@@ -1223,6 +1301,45 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             "scenario.define_roads(#{}); scenario.define_roads(#{})",
             "the roads are defined twice",
+        ),
+        (
+            "scenario.define_combat(#{ morale: 3 })",
+            "combat has no `morale`; it takes swing, attacker_loses, defender_loses, \
+             defender_suppressed, falls_back, overruns, cover, armor, zone_companies, shortage",
+        ),
+        ("scenario.define_combat(#{})", "combat needs `cover`"),
+        (
+            &combat_with("swing: [100]"),
+            "combat's `swing` holds 1 figures; it takes 5, one for each swing from -2 to 2",
+        ),
+        (
+            &combat_with("overruns: [0, 10]"),
+            "combat's `overruns` holds 2 figures; it takes 13, one for each of the odds from -3 to 9",
+        ),
+        (
+            &combat_with("swing: [0, 0, 300, 0, 0]"),
+            "combat's `swing` holds 300, which is out of range",
+        ),
+        (
+            &combat_with("armor: #{ open: 2 }"),
+            "combat's `armor` needs `rough`",
+        ),
+        (
+            &combat_with("cover: #{ swamp: 2 }"),
+            "combat's `cover` has no `swamp`; it takes forest, hills, mountains, rough_ice, \
+             settlement, dug_in",
+        ),
+        (
+            &combat_with("shortage: #{ no_attack: 2, suppressed: 3, losing: 4 }"),
+            "combat's `shortage` needs `loses`",
+        ),
+        (
+            &combat_with("swing: [10, 10, 10, 10, 10]"),
+            "the chances of a swing come to 50%, not 100",
+        ),
+        (
+            &format!("{}; {}", combat_with(""), combat_with("")),
+            "combat is defined twice",
         ),
         (
             r#"scenario.define_building_template(#{ id: "hut", levels: [#{ turns: 1, housing: -5 }] })"#,

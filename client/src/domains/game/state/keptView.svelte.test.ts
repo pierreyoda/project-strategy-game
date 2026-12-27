@@ -33,6 +33,7 @@ vi.mock("../session/gameSession", () => ({
     },
     snapshot: () => Promise.resolve({ kind: "full", snapshot }),
     reachable: () => Promise.resolve(null),
+    unitOrders: () => Promise.resolve(null),
     subscribe: () => () => {},
     dispose: () => {},
   }),

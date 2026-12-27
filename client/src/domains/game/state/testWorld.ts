@@ -4,6 +4,7 @@ import { RESOURCES, type StoredResource, isStored } from "../resources";
 import {
   type AlertMeta,
   type BuildingLevelMeta,
+  type CombatMeta,
   type DistrictOffer,
   type GoodMeta,
   type GridMeta,
@@ -62,8 +63,12 @@ const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
   sight: 2,
   opensLand: false,
   stopsRivals: false,
+  shelters: 0,
   ...overrides,
 });
+
+/** The default scenario's rules of combat. */
+export const COMBAT: CombatMeta = { zoneCompanies: 3, noAttack: 2, suppressed: 3, losing: 4, loses: 2 };
 
 /** Outposts, for the worlds that have some: one that watches, one that carries supply on, and what goes with it. */
 export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
@@ -130,9 +135,11 @@ const meta: ProjectionMeta = {
       movement: 2,
       sight: 2,
       companies: 4,
+      attack: 2,
+      defence: 2,
+      armored: false,
       upkeep: { credits: 1 },
       recruitment: { cost: { credits: 150, small_arms: 40 }, people: 1000, turns: 5 },
-      returned: { small_arms: 20 },
     },
     // those a nation starts with are all there are of it
     {
@@ -141,13 +148,16 @@ const meta: ProjectionMeta = {
       movement: 2,
       sight: 2,
       companies: 4,
+      attack: 0,
+      defence: 1,
+      armored: false,
       upkeep: { credits: 3 },
       recruitment: null,
-      returned: {},
     },
   ],
   alerts: [],
   alertsLog: [],
+  combat: COMBAT,
 };
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */
@@ -167,6 +177,10 @@ export type TestTile = {
   supplied?: boolean;
   /** The turns the unit on it has gone without. */
   turnsUnsupplied?: number;
+  /** `UnitState` bits of the unit on it. */
+  unitState?: number;
+  /** What the unit on it can still move, in points: 2 unless told otherwise. */
+  movementLeft?: number;
   /** Whether the viewer sees it, as it does unless told otherwise. */
   visibility?: TileVisibility;
   /** The edges a road leaves it by, a bit each. */
@@ -358,8 +372,9 @@ export const snapshotOf = (
       suppressed: new Uint8Array(posted.length),
       lost: new Uint8Array(posted.length),
       kinds: new Uint8Array(posted.length),
-      movementLeft: new Uint8Array(posted.length).fill(2 * HALF_POINTS),
+      movementLeft: new Uint8Array(posted.map(({ index }) => (tiles[index].movementLeft ?? 2) * HALF_POINTS)),
       turnsUnsupplied: new Uint8Array(posted.map(({ index }) => tiles[index].turnsUnsupplied ?? 0)),
+      states: new Uint8Array(posted.map(({ index }) => tiles[index].unitState ?? 0)),
     },
     settlements: {
       ids: new Uint32Array(settled.map(({ index }) => index)),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { BuildingState } from "../../session/protocol";
+import { BuildingState, type CombatMeta } from "../../session/protocol";
+import { COMBAT } from "../../state/testWorld";
 import { buildingStatus } from "./buildingStatus";
 import { unitSupplyText } from "../unitSupplyText";
 import { choiceKey, choicesOf } from "./choices";
@@ -91,7 +92,7 @@ describe("a building that stores something", () => {
     expect(storesText({ oil: 1500 })).toBe("Room for 1,500 more oil");
     expect(storesText({ oil: 150, metals: 50 })).toBe("Room for 50 more metals and 150 more oil");
     expect(doesText({ stores: { oil: 150 } })).toBe("Room for 150 more oil");
-    expect(doesText({ outpost: { supply: 5, sight: 2, opensLand: false, stopsRivals: false } })).toBe(
+    expect(doesText({ outpost: { supply: 5, sight: 2, opensLand: false, stopsRivals: false, shelters: 0 } })).toBe(
       "Carries supply 5 points further",
     );
     expect(doesText({})).toBeNull();
@@ -99,20 +100,28 @@ describe("a building that stores something", () => {
 });
 
 describe("what an outpost does", () => {
-  const plain = { supply: null, sight: 2, opensLand: false, stopsRivals: false };
+  const plain = { supply: null, sight: 2, opensLand: false, stopsRivals: false, shelters: 0 };
 
   it("is told in a line, its sight when that is what it is for", () => {
     expect(outpostText({ ...plain, opensLand: true })).toBe("Opens the land next to it to mines and pumps");
     expect(outpostText({ ...plain, supply: 5 })).toBe("Carries supply 5 points further");
     expect(outpostText({ ...plain, stopsRivals: true, sight: 3 })).toBe("Stops rivals next to it, sees 3 tiles around");
+    expect(outpostText({ ...plain, stopsRivals: true, sight: 3, shelters: 2 })).toBe(
+      "Stops rivals next to it, takes 2 off the odds of attacks on it, sees 3 tiles around",
+    );
     expect(outpostText({ ...plain, sight: 5 })).toBe("Sees 5 tiles around");
     expect(outpostText(plain)).toBe("Sees 2 tiles around");
   });
 });
 
 describe("a unit's supply", () => {
-  const read = (turns: number, supplied: boolean, pay = { unpaid: false, short: false }) => {
-    const { label, alarming, cost } = unitSupplyText({ turns, supplied }, pay);
+  const read = (
+    turns: number,
+    supplied: boolean,
+    pay = { unpaid: false, short: false },
+    combat: CombatMeta | null = null,
+  ) => {
+    const { label, alarming, cost } = unitSupplyText({ turns, supplied }, pay, combat);
     return { label, alarming, cost: cost?.text ?? null };
   };
 
@@ -126,6 +135,20 @@ describe("a unit's supply", () => {
     expect(read(1, false).cost).toContain("One more turn, and it moves half as far.");
     expect(read(4, false).label).toBe("Out for 4 turns");
     expect(read(4, false).cost).toBe("It recovers no suppressed company, and moves half as far.");
+  });
+
+  it("goes on to what it costs where units fight", () => {
+    const paid = { unpaid: false, short: false };
+    const costs = [1, 2, 3, 4].map((turns) => read(turns, false, paid, COMBAT).cost);
+    expect(costs).toStrictEqual([
+      "It recovers no suppressed company. One more turn, and it moves half as far and cannot attack.",
+      "It recovers no suppressed company, moves half as far, and cannot attack. One more turn, and it has every company suppressed.",
+      "It recovers no suppressed company, moves half as far, cannot attack, and has every company suppressed. One more turn, and it loses 2 companies a turn next to an enemy.",
+      "It recovers no suppressed company, moves half as far, cannot attack, has every company suppressed, and loses 2 companies a turn next to an enemy.",
+    ]);
+    expect(read(2, true, paid, COMBAT).cost).toBe(
+      "Once the turn ends, it recovers suppressed companies again, moves as far as it can, and can attack.",
+    );
   });
 
   it("tells when a unit that is back gets over it", () => {
@@ -142,7 +165,7 @@ describe("a unit's supply", () => {
       "Unpaid, it gets by as if out of supply: it recovers no suppressed company. One more turn, and it moves half as far.",
     );
     expect(read(3, true, short).cost).toContain("and moves half as far.");
-    expect(unitSupplyText({ turns: 1, supplied: true }, short).cost?.alarming).toBe(true);
+    expect(unitSupplyText({ turns: 1, supplied: true }, short, null).cost?.alarming).toBe(true);
     // its tile is not the trouble, and never was
     expect(read(2, true, { unpaid: true, short: false })).toMatchObject({ label: "In supply", alarming: false });
     expect(read(2, false, short).label).toBe("Out for 2 turns");

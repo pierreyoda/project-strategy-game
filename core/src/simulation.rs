@@ -3,6 +3,7 @@
 //! entities/concepts and their interactions in Project Unshrouded.
 
 pub mod buildings;
+pub mod combat;
 pub mod districts;
 pub mod economy;
 pub mod effects;

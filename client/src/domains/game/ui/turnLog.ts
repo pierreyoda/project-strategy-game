@@ -1,6 +1,40 @@
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
-import type { GameEvent } from "../session/protocol";
+import type { Fight, FightSide, GameEvent } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
+
+/** "lost 1 company, had 2 suppressed and fell back": what a fight did to one side, `null` for nothing to tell. */
+const tollText = (
+  { nation, lost, suppressed, destroyed }: FightSide,
+  stance: string | null,
+  viewer: number,
+): string | null => {
+  if (destroyed) {
+    // one of the viewer's own is told of on a line to itself
+    return nation === viewer ? null : "lost the division";
+  }
+  const companies = (count: number) => `${count} ${count === 1 ? "company" : "companies"}`;
+  const told = [
+    lost > 0 && `lost ${companies(lost)}`,
+    suppressed > 0 && (lost > 0 ? `had ${suppressed} suppressed` : `had ${companies(suppressed)} suppressed`),
+    stance,
+  ].filter((part) => typeof part === "string");
+  return told.length < 2 ? (told[0] ?? null) : `${told.slice(0, -1).join(", ")} and ${told.at(-1)}`;
+};
+
+/** A fight, to one of the two who fought it: "Our attack: they lost 2 companies and fell back. We lost 1 company." */
+const fightText = ({ attacker, defender, fellBack, cornered }: Fight, viewer: number): string | null => {
+  const ours = attacker.nation === viewer;
+  if (!ours && defender.nation !== viewer) {
+    return null;
+  }
+  const stance = fellBack !== null ? "fell back" : cornered ? "could not fall back" : "held";
+  const [told, cost] = [tollText(defender, stance, viewer), tollText(attacker, null, viewer)];
+  return [
+    ours ? "Our attack" : "One of our divisions was attacked",
+    told ? `: ${ours ? "they" : "we"} ${told}.` : ".",
+    cost ? ` ${ours ? "We" : "They"} ${cost}.` : "",
+  ].join("");
+};
 
 /**
  * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
@@ -65,8 +99,16 @@ const describeEvent = (event: GameEvent, viewer: number): string | null => {
     case "unitMoved":
       // every step of every unit would drown everything else
       return null;
+    case "unitAttacked":
+      return fightText(event, viewer);
+    case "unitStarved":
+      return event.nation === viewer
+        ? `Out of supply next to an enemy, a division lost ${event.lost} ${event.lost === 1 ? "company" : "companies"}.`
+        : null;
+    case "companyReplaced":
+      return event.nation === viewer ? "A division had a company replaced." : null;
     case "unitDestroyed":
-      // a rival's losses may happen out of sight: the fight that inflicts them is what will tell
+      // a rival's losses may happen out of sight: the fight that inflicts them is what tells
       return event.nation === viewer ? "One of our units was destroyed." : null;
     case "raisingStarted":
       return event.nation === viewer ? "A settlement is raising a division." : null;

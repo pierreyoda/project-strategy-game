@@ -26,11 +26,13 @@ use asterra_core::{
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
         buildings::{BuildingFigures, HaltCause},
+        combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
         effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         market::{Lots, Market, Rate},
         people::{rules::Need, traits::Trait},
         power::Grid,
+        recruiting::{ReplaceRefusal, Replacement},
         resources::Resource,
         roads::planning::{RoadPlan, RoadRefusal},
     },
@@ -157,6 +159,8 @@ pub enum CommandWire {
         path: Vec<OffsetCoordsWire>,
     },
     #[serde(rename_all = "camelCase")]
+    AttackUnit { unit: u32, target: u32 },
+    #[serde(rename_all = "camelCase")]
     FoundSettlement { founder: u32, name: String },
     #[serde(rename_all = "camelCase")]
     ConstructBuilding {
@@ -184,6 +188,8 @@ pub enum CommandWire {
     UpgradeSettlement { settlement: u32 },
     #[serde(rename_all = "camelCase")]
     RaiseUnit { settlement: u32, template: String },
+    #[serde(rename_all = "camelCase")]
+    ReplaceCompany { unit: u32 },
     #[serde(rename_all = "camelCase")]
     DisbandUnit { unit: u32 },
     #[serde(rename_all = "camelCase")]
@@ -215,6 +221,10 @@ impl From<CommandWire> for GameCommand {
             CommandWire::MoveUnit { unit, path } => Self::MoveUnit {
                 unit: UnitId::from_index(unit as usize),
                 path: path.into_iter().map(CubeCoords::from).collect(),
+            },
+            CommandWire::AttackUnit { unit, target } => Self::AttackUnit {
+                unit: UnitId::from_index(unit as usize),
+                target: UnitId::from_index(target as usize),
             },
             CommandWire::FoundSettlement { founder, name } => Self::FoundSettlement {
                 founder: UnitId::from_index(founder as usize),
@@ -250,6 +260,9 @@ impl From<CommandWire> for GameCommand {
             } => Self::RaiseUnit {
                 settlement: SettlementId::from_index(settlement as usize),
                 template: SimulationID::new_abstract_id(&template),
+            },
+            CommandWire::ReplaceCompany { unit } => Self::ReplaceCompany {
+                unit: UnitId::from_index(unit as usize),
             },
             CommandWire::DisbandUnit { unit } => Self::DisbandUnit {
                 unit: UnitId::from_index(unit as usize),
@@ -296,6 +309,8 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
+            CommandRejection::AttackRefused(_) => "attackRefused",
+            CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
@@ -331,6 +346,31 @@ impl From<&TurnRefusal> for TurnRefusalWire {
     }
 }
 
+/// One of the two in a fight, like `combat::Side` in the `core` crate.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideWire {
+    pub unit: u32,
+    pub nation: u16,
+    pub tile: u32,
+    pub lost: u8,
+    pub suppressed: u8,
+    pub destroyed: bool,
+}
+
+impl From<&Side> for SideWire {
+    fn from(side: &Side) -> Self {
+        Self {
+            unit: side.unit.raw(),
+            nation: side.nation.raw(),
+            tile: side.tile,
+            lost: side.lost,
+            suppressed: side.suppressed,
+            destroyed: side.destroyed,
+        }
+    }
+}
+
 /// An event, as the client reads it.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -345,11 +385,34 @@ pub enum EventWire {
     #[serde(rename_all = "camelCase")]
     UnitMoved { unit: u32, from: u32, to: u32 },
     #[serde(rename_all = "camelCase")]
+    UnitAttacked {
+        odds: i8,
+        attacker: SideWire,
+        defender: SideWire,
+        /// The tile the defender fell back to.
+        fell_back: Option<u32>,
+        cornered: bool,
+        again: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    UnitStarved {
+        nation: u16,
+        unit: u32,
+        tile: u32,
+        lost: u8,
+    },
+    #[serde(rename_all = "camelCase")]
     UnitDestroyed { unit: u32, nation: u16, tile: u32 },
     #[serde(rename_all = "camelCase")]
     RaisingStarted { nation: u16, settlement: u32 },
     #[serde(rename_all = "camelCase")]
     UnitRaised {
+        nation: u16,
+        unit: u32,
+        settlement: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    CompanyReplaced {
         nation: u16,
         unit: u32,
         settlement: u32,
@@ -440,6 +503,25 @@ impl From<&GameEvent> for EventWire {
                 from: *from,
                 to: *to,
             },
+            GameEvent::UnitAttacked(fight) => Self::UnitAttacked {
+                odds: fight.odds,
+                attacker: (&fight.attacker).into(),
+                defender: (&fight.defender).into(),
+                fell_back: fight.fell_back,
+                cornered: fight.cornered,
+                again: fight.again,
+            },
+            GameEvent::UnitStarved {
+                nation,
+                unit,
+                tile,
+                lost,
+            } => Self::UnitStarved {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                tile: *tile,
+                lost: *lost,
+            },
             GameEvent::UnitDestroyed { unit, nation, tile } => Self::UnitDestroyed {
                 unit: unit.raw(),
                 nation: nation.raw(),
@@ -454,6 +536,15 @@ impl From<&GameEvent> for EventWire {
                 unit,
                 settlement,
             } => Self::UnitRaised {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                settlement: settlement.raw(),
+            },
+            GameEvent::CompanyReplaced {
+                nation,
+                unit,
+                settlement,
+            } => Self::CompanyReplaced {
                 nation: nation.raw(),
                 unit: unit.raw(),
                 settlement: settlement.raw(),
@@ -594,6 +685,8 @@ pub struct MetaWire {
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
     pub unit_templates: Vec<UnitTemplateWire>,
+    /// What the client says of the rules of combat; `null` in a scenario without any.
+    pub combat: Option<CombatWire>,
     /// What there is to alert the viewer to, in the order its scripts raised them.
     pub alerts: Vec<AlertWire>,
     /// What the alerts scripts printed, and the errors they stopped on.
@@ -627,9 +720,21 @@ pub struct AlertRowWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum AlertSubjectWire {
-    Settlement { settlement: u32 },
-    Building { building: u32 },
-    Text { text: String },
+    Settlement {
+        settlement: u32,
+    },
+    Building {
+        building: u32,
+    },
+    /// By its template's type, and where it was.
+    Division {
+        division: String,
+        col: i16,
+        row: i16,
+    },
+    Text {
+        text: String,
+    },
 }
 
 /// Exact below 2^53, like `MetaWire::version`: past any figure of the game's.
@@ -646,6 +751,7 @@ pub enum AlertFigureWire {
 pub enum AlertPlaceWire {
     Panel { panel: &'static str },
     Settlement { settlement: u32, page: &'static str },
+    Unit { unit: u32 },
 }
 
 impl From<&Alert> for AlertWire {
@@ -675,6 +781,14 @@ impl From<&AlertRow> for AlertRowWire {
                     settlement: id.raw(),
                 },
                 AlertSubject::Building(id) => AlertSubjectWire::Building { building: id.raw() },
+                AlertSubject::Division { kind, tile } => {
+                    let tile = OffsetCoords::from(*tile);
+                    AlertSubjectWire::Division {
+                        division: kind.clone(),
+                        col: tile.col(),
+                        row: tile.row(),
+                    }
+                }
                 AlertSubject::Text(text) => AlertSubjectWire::Text { text: text.clone() },
             },
             note: value.note.clone(),
@@ -694,6 +808,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
                     AlertPanel::Electricity => "electricity",
                 },
             },
+            AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },
             AlertPlace::Settlement { settlement, page } => Self::Settlement {
                 settlement: settlement.raw(),
                 page: match page {
@@ -751,10 +866,12 @@ pub struct OutpostLevelWire {
     pub sight: u8,
     pub opens_land: bool,
     pub stops_rivals: bool,
+    /// By how much it lowers the odds of attacking a unit of its nation's on it.
+    pub shelters: u8,
 }
 
 /// Figures by the names the client knows the resources by, as on the rest of the wire.
-fn named<T: Copy>(figures: &BTreeMap<Resource, T>) -> BTreeMap<&'static str, T> {
+pub fn named<T: Copy>(figures: &BTreeMap<Resource, T>) -> BTreeMap<&'static str, T> {
     figures
         .iter()
         .map(|(&resource, &amount)| (resource.name(), amount))
@@ -784,6 +901,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                         sight: does.sight,
                         opens_land: does.opens,
                         stops_rivals: does.stops_rivals,
+                        shelters: does.shelters,
                     }),
                 })
                 .collect(),
@@ -801,12 +919,14 @@ pub struct UnitTemplateWire {
     pub sight: u8,
     /// Companies a unit is recruited with.
     pub companies: u8,
+    /// What each of them counts for, when it attacks and when it is attacked.
+    pub attack: u8,
+    pub defence: u8,
+    pub armored: bool,
     /// What one takes every turn.
     pub upkeep: BTreeMap<&'static str, u16>,
     /// What raising one asks: `null` for one no settlement raises.
     pub recruitment: Option<RecruitmentWire>,
-    /// What disbanding one gives back, as far as there is room.
-    pub returned: BTreeMap<&'static str, u16>,
 }
 
 /// What raising a unit asks of a settlement, like `military::Recruitment` in the `core` crate.
@@ -874,6 +994,163 @@ pub struct PayrollWire {
     /// The units that went unpaid the last turn, and those the next one leaves nothing for.
     pub unpaid: Vec<u32>,
     pub short: Vec<u32>,
+}
+
+/// The rules of combat a player is told as they are, like `combat::CombatRules` in the `core` crate: the tables
+/// behind the odds only show in a forecast.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CombatWire {
+    /// The companies fit to fight a unit takes to hold the ground around it.
+    pub zone_companies: u8,
+    /// The turns in a row without supply from which a unit cannot attack, from which none of its companies is fit
+    /// to fight, and from which it loses `loses` of them a turn next to an enemy.
+    pub no_attack: u8,
+    pub suppressed: u8,
+    pub losing: u8,
+    pub loses: u8,
+}
+
+impl From<&CombatRules> for CombatWire {
+    fn from(value: &CombatRules) -> Self {
+        let shortage = value.shortage;
+        Self {
+            zone_companies: value.zone_companies,
+            no_attack: shortage.no_attack,
+            suppressed: shortage.suppressed,
+            losing: shortage.losing,
+            loses: shortage.loses,
+        }
+    }
+}
+
+/// What a unit of the viewer's can be ordered, besides going somewhere.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnitOrdersWire {
+    /// The enemies next to it, in sight.
+    pub targets: Vec<TargetWire>,
+    pub replacement: ReplacementWire,
+    /// What disbanding it gives back, as far as there is room.
+    pub returned: BTreeMap<&'static str, u16>,
+}
+
+/// An enemy a unit has within reach: what would come of attacking it, or why it cannot be.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TargetWire {
+    pub unit: u32,
+    pub forecast: Option<ForecastWire>,
+    pub refusal: Option<&'static str>,
+}
+
+/// Like `combat::Forecast` in the `core` crate. Every chance is in percent.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForecastWire {
+    pub odds: i8,
+    pub factors: Vec<FactorWire>,
+    pub attack: u16,
+    pub defence: u16,
+    pub attacker_loses: Vec<ChanceWire>,
+    pub defender_loses: Vec<ChanceWire>,
+    pub destroyed: u8,
+    pub falls_back: u8,
+    pub overruns: u8,
+    pub worn: u8,
+    pub cornered: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct FactorWire {
+    /// `Factor::name`.
+    pub factor: &'static str,
+    pub shift: i8,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ChanceWire {
+    pub companies: u8,
+    pub percent: u8,
+}
+
+/// Replacing one of the companies a unit lost: what that takes, or why it cannot be.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ReplacementWire {
+    /// It has all of them.
+    NoneLost,
+    /// Its cost aside, which the client compares with what the nation holds.
+    Offered {
+        cost: BTreeMap<&'static str, u16>,
+        people: u32,
+        /// The settlement they leave.
+        settlement: u32,
+    },
+    Refused {
+        reason: &'static str,
+    },
+}
+
+impl From<Forecast> for ForecastWire {
+    fn from(value: Forecast) -> Self {
+        let chances = |chances: Vec<Chance>| {
+            let chances = chances.into_iter();
+            chances
+                .map(|Chance { companies, percent }| ChanceWire { companies, percent })
+                .collect()
+        };
+        Self {
+            odds: value.odds,
+            factors: value
+                .factors
+                .into_iter()
+                .map(|(factor, shift)| FactorWire {
+                    factor: factor.name(),
+                    shift,
+                })
+                .collect(),
+            attack: value.attack,
+            defence: value.defence,
+            attacker_loses: chances(value.attacker_loses),
+            defender_loses: chances(value.defender_loses),
+            destroyed: value.destroyed,
+            falls_back: value.falls_back,
+            overruns: value.overruns,
+            worn: value.worn,
+            cornered: value.cornered,
+        }
+    }
+}
+
+impl From<(UnitId, Result<Forecast, AttackRefusal>)> for TargetWire {
+    fn from((unit, told): (UnitId, Result<Forecast, AttackRefusal>)) -> Self {
+        let (forecast, refusal) = match told {
+            Ok(forecast) => (Some(forecast.into()), None),
+            Err(refusal) => (None, Some(refusal.reason())),
+        };
+        Self {
+            unit: unit.raw(),
+            forecast,
+            refusal,
+        }
+    }
+}
+
+impl From<Result<Replacement, ReplaceRefusal>> for ReplacementWire {
+    fn from(value: Result<Replacement, ReplaceRefusal>) -> Self {
+        match value {
+            Ok(terms) => Self::Offered {
+                cost: named(&terms.cost),
+                people: terms.people,
+                settlement: terms.from.raw(),
+            },
+            Err(ReplaceRefusal::NoneLost) => Self::NoneLost,
+            Err(refusal) => Self::Refused {
+                reason: refusal.reason(),
+            },
+        }
+    }
 }
 
 /// What laying roads asks, and those under way, like `projection::RoadsMeta` in the `core` crate.
@@ -1204,15 +1481,18 @@ impl MetaWire {
                     movement: template.movement,
                     sight: template.sight,
                     companies: template.companies,
+                    attack: template.attack,
+                    defence: template.defence,
+                    armored: template.armored,
                     upkeep: named(&template.upkeep),
                     recruitment: template.recruitment.as_ref().map(|terms| RecruitmentWire {
                         cost: named(&terms.cost),
                         people: terms.people,
                         turns: terms.turns,
                     }),
-                    returned: named(&template.returned),
                 })
                 .collect(),
+            combat: value.combat.as_ref().map(CombatWire::from),
             alerts: alerts.alerts.iter().map(AlertWire::from).collect(),
             alerts_log: alerts.log,
         }

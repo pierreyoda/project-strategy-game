@@ -4,15 +4,17 @@
   import { expect, fn } from "storybook/test";
 
   import type { SelectedUnit } from "../state/activeGame.svelte";
+  import type { ReplacementView } from "../state/combat";
   import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
+  import { COMBAT } from "../state/testWorld";
   import UnitPanel from "./UnitPanel.svelte";
 
   const { Story } = defineMeta({
     title: "Game/Unit panel",
     component: UnitPanel,
     tags: ["autodocs"],
-    args: { viewer: 0, hasNext: true, onSkip: fn(), onNext: fn(), onDisband: fn() },
+    args: { viewer: 0, hasNext: true, onSkip: fn(), onNext: fn(), onReplace: fn(), onDisband: fn() },
     parameters: { layout: "fullscreen" },
   });
 
@@ -24,20 +26,49 @@
     skipped: false,
     supply,
     pay,
+    combat: COMBAT,
+    spent: movementLeft === 0,
+    replacement: null,
     unit: {
       id: 0,
       tile: 12,
       owner: 0,
-      strength: { companies: 4, suppressed, lost: 0 },
+      strength: { companies: 8, suppressed, lost: 0 },
       type: "infantry_division",
       movement: 4,
       movementLeft,
       sight: 2,
+      attack: 2,
+      defence: 2,
+      hasAttacked: false,
+      dugIn: false,
       upkeep: pay.upkeep,
-      returned: pay.returned,
       turnsUnsupplied: supply.turns,
     },
   });
+
+  const REPLACEMENT = {
+    refusal: null,
+    cost: { credits: 33, small_arms: 480, vehicles: 3 },
+    people: 160,
+    lacking: [],
+  } satisfies ReplacementView;
+  /** A motorized division that lost a company. */
+  const worn = (overrides: Partial<SelectedUnit["unit"]>, replacement: ReplacementView): SelectedUnit => {
+    const whole = unit({ turns: 0, supplied: true }, 4, 0, { ...PAID, upkeep: { credits: 2 } });
+    return {
+      ...whole,
+      replacement,
+      unit: {
+        ...whole.unit,
+        type: "motorized_division",
+        strength: { companies: 5, suppressed: 0, lost: 1 },
+        attack: 4,
+        defence: 3,
+        ...overrides,
+      },
+    };
+  };
 </script>
 
 {#snippet onMap(args: ComponentProps<typeof UnitPanel>)}
@@ -46,6 +77,26 @@
     <UnitPanel {...args} />
   </div>
 {/snippet}
+
+<Story name="Dug in, a company to replace" args={{ selected: worn({ dugIn: true }, REPLACEMENT) }} template={onMap} />
+
+<!-- It attacked, and what it lost cannot be paid for yet. -->
+<Story
+  name="Has attacked, a vehicle short"
+  args={{
+    selected: worn(
+      { hasAttacked: true, movementLeft: 1, strength: { companies: 5, suppressed: 1, lost: 1 } },
+      { ...REPLACEMENT, lacking: [{ resource: "vehicles", missing: 1, turns: 2, noRoom: false }] },
+    ),
+  }}
+  template={onMap}
+/>
+
+<Story
+  name="A company that cannot be replaced"
+  args={{ selected: worn({}, { refusal: "one was replaced already this turn" }) }}
+  template={onMap}
+/>
 
 <Story name="In supply" args={{ selected: unit({ turns: 0, supplied: true }, 4) }} template={onMap} />
 

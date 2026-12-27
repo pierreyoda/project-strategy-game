@@ -17,6 +17,7 @@ use asterra_core::{
     },
     simulation::{
         buildings::{BuildingFigures, BuildingTemplate},
+        combat::{Attacked, Chance, Forecast},
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
         effects::{Effects, Flow},
@@ -28,6 +29,7 @@ use asterra_core::{
         outposts::OutpostLevel,
         people::rules::{Need, Outlook},
         power::Grid,
+        recruiting::Replacement,
         resources::{Resource, ResourceQuantity},
         roads::{
             self, Exits,
@@ -61,6 +63,8 @@ struct Knowledge {
     /// refused by the host.
     units: Vec<OwnUnit>,
     settlements: Vec<OwnSettlement>,
+    /// What came of the attacks on its units since its last turn.
+    units_attacked: Vec<AttackedUnit>,
     foreign_units: Vec<ForeignUnit>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
@@ -115,6 +119,8 @@ struct Ground {
     /// Computed up front, since nothing is left to compute it from once the view is handed over;
     /// and only for the units that have somewhere to go.
     reachable: BTreeMap<UnitId, Reachable>,
+    /// What each unit attacking each enemy it could comes to, likewise.
+    forecasts: BTreeMap<(UnitId, UnitId), Forecast>,
     /// The tiles the nation owns.
     territory: Vec<CubeCoords>,
     /// The tiles it can place an outpost on, by the rules its order will be judged by.
@@ -145,6 +151,13 @@ impl Ground {
                 .own_units()
                 .filter(|(_, unit)| unit.movement_left() > 0)
                 .filter_map(|(id, _)| Some((id, view.reachable(id)?)))
+                .collect(),
+            forecasts: view
+                .own_units()
+                .flat_map(|(unit, _)| {
+                    let told = view.targets_of(unit).into_iter();
+                    told.filter_map(move |(target, told)| Some(((unit, target), told.ok()?)))
+                })
                 .collect(),
             territory: view.territory().collect(),
             // supply first: it leaves few tiles to look into
@@ -244,6 +257,10 @@ struct UnitTemplateData {
     movement: u8,
     sight: u8,
     companies: u8,
+    /// What each of its companies counts for, when it attacks and when it is attacked.
+    attack: u8,
+    defence: u8,
+    armored: bool,
     upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     raised: Option<Recruitment>,
@@ -259,7 +276,20 @@ struct OwnUnit {
     /// In half points, like every cost here: see `movement::POINT`.
     movement_left: u8,
     strength: Strength,
+    has_attacked: bool,
+    dug_in: bool,
+    /// Counting the last one that began.
+    turns_unsupplied: u8,
     unpaid: bool,
+    /// What replacing one of the companies it lost takes; `None` when it cannot be.
+    replacement: Option<Replacement>,
+}
+
+#[derive(Debug)]
+struct AttackedUnit {
+    kind: ImmutableString,
+    tile: CubeCoords,
+    came_to: Attacked,
 }
 
 #[derive(Debug)]
@@ -316,6 +346,7 @@ struct ForeignUnit {
     id: UnitId,
     tile: CubeCoords,
     owner: NationId,
+    template: ImmutableString,
     /// What the nation's own units would show: a unit in sight is seen whole.
     strength: Strength,
 }
@@ -342,7 +373,24 @@ impl ScriptView {
                 template: template_name(unit.template()),
                 movement_left: unit.movement_left(),
                 strength: unit.strength(),
+                has_attacked: unit.has_attacked(),
+                dug_in: unit.is_dug_in(),
+                turns_unsupplied: unit.turns_unsupplied(),
                 unpaid: unit.unpaid(),
+                replacement: view.replacement_for(id),
+            })
+            .collect();
+        let types: BTreeMap<&SimulationID, &str> = view
+            .unit_templates()
+            .map(|(id, template)| (id, template.r#type()))
+            .collect();
+        let units_attacked = view
+            .units_attacked()
+            .iter()
+            .map(|attacked| AttackedUnit {
+                kind: types.get(&attacked.template).copied().unwrap_or("").into(),
+                tile: coords_in(shape, attacked.tile),
+                came_to: attacked.clone(),
             })
             .collect();
         let mut forecast = view.forecast();
@@ -408,6 +456,7 @@ impl ScriptView {
                 id,
                 tile: unit.position(),
                 owner: unit.owner(),
+                template: template_name(unit.template()),
                 strength: unit.strength(),
             })
             .collect();
@@ -482,6 +531,7 @@ impl ScriptView {
             ground,
             units,
             settlements,
+            units_attacked,
             foreign_units,
             deposits,
             buildings,
@@ -507,6 +557,9 @@ impl ScriptView {
                     movement: template.movement(),
                     sight: template.sight(),
                     companies: template.companies(),
+                    attack: template.attack(),
+                    defence: template.defence(),
+                    armored: template.is_armored(),
                     upkeep: template.upkeep().clone(),
                     raised: template.recruitment().cloned(),
                     disbanded: template.returned().clone(),
@@ -540,15 +593,19 @@ fn index_in(shape: RectangularHexMapShape, coords: CubeCoords) -> Option<usize> 
     Some(offset.row() as usize * shape.columns() as usize + offset.col() as usize)
 }
 
+/// Coordinates of a tile from its row-major index, like `World::tile_coords`.
+fn coords_in(shape: RectangularHexMapShape, index: TileIndex) -> CubeCoords {
+    let columns = shape.columns() as u32;
+    OffsetCoords::new((index % columns) as i16, (index / columns) as i16).into()
+}
+
 impl Knowledge {
     fn index(&self, coords: CubeCoords) -> Option<usize> {
         index_in(self.shape, coords)
     }
 
-    /// Coordinates of a tile from its row-major index, like `World::tile_coords`.
     fn coords(&self, index: TileIndex) -> CubeCoords {
-        let columns = self.shape.columns() as u32;
-        OffsetCoords::new((index % columns) as i16, (index / columns) as i16).into()
+        coords_in(self.shape, index)
     }
 
     /// The map, or why there is none to ask about.
@@ -632,6 +689,27 @@ pub fn register(engine: &mut Engine) {
                 .map(ForeignUnit::to_dynamic)
                 .collect()
         })
+        .register_get("units_attacked", |view: &mut ScriptView| -> Array {
+            // those that came under attack since the nation's last turn, with what it came to
+            view.0
+                .units_attacked
+                .iter()
+                .map(AttackedUnit::to_dynamic)
+                .collect()
+        })
+        .register_fn(
+            "forecast",
+            // what comes of a unit attacking an enemy, as things stood when the view was taken: `()` when it
+            // cannot
+            |view: &mut ScriptView, unit: INT, target: INT| -> ScriptResult<Dynamic> {
+                let attack = (
+                    entity_id::<UnitId>(unit, "unit")?,
+                    entity_id::<UnitId>(target, "unit")?,
+                );
+                let forecast = view.0.ground()?.forecasts.get(&attack);
+                Ok(forecast.map_or(Dynamic::UNIT, forecast_figures))
+            },
+        )
         .register_fn(
             "visibility",
             |view: &mut ScriptView, at: Map| -> ScriptResult<ImmutableString> {
@@ -1057,6 +1135,9 @@ impl UnitTemplateData {
         template.insert("movement".into(), INT::from(self.movement).into());
         template.insert("sight".into(), INT::from(self.sight).into());
         template.insert("companies".into(), INT::from(self.companies).into());
+        template.insert("attack".into(), INT::from(self.attack).into());
+        template.insert("defence".into(), INT::from(self.defence).into());
+        template.insert("armored".into(), self.armored.into());
         template.insert("upkeep".into(), amounts(&self.upkeep));
         let raised = self.raised.as_ref().map_or(Dynamic::UNIT, |terms| {
             let mut raised = Map::new();
@@ -1083,6 +1164,7 @@ fn outpost_figures(level: &OutpostLevel) -> Dynamic {
     figures.insert("sight".into(), INT::from(level.sight).into());
     figures.insert("opens_land".into(), level.opens.into());
     figures.insert("stops_rivals".into(), level.stops_rivals.into());
+    figures.insert("shelters".into(), INT::from(level.shelters).into());
     Dynamic::from_map(figures)
 }
 
@@ -1151,9 +1233,70 @@ impl OwnUnit {
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("movement_left".into(), points(self.movement_left).into());
         unit.insert("strength".into(), strength(self.strength));
+        unit.insert("has_attacked".into(), self.has_attacked.into());
+        unit.insert("dug_in".into(), self.dug_in.into());
+        unit.insert(
+            "turns_unsupplied".into(),
+            INT::from(self.turns_unsupplied).into(),
+        );
         unit.insert("unpaid".into(), self.unpaid.into());
+        let replacement = self.replacement.as_ref().map_or(Dynamic::UNIT, |terms| {
+            let mut replacement = Map::new();
+            replacement.insert("cost".into(), amounts(&terms.cost));
+            replacement.insert("people".into(), INT::from(terms.people).into());
+            replacement.insert("settlement".into(), id(terms.from).into());
+            Dynamic::from_map(replacement)
+        });
+        unit.insert("replacement".into(), replacement);
         Dynamic::from_map(unit)
     }
+}
+
+impl AttackedUnit {
+    fn to_dynamic(&self) -> Dynamic {
+        let Attacked {
+            unit: attacked,
+            attacks,
+            lost,
+            suppressed,
+            fell_back,
+            destroyed,
+            ..
+        } = self.came_to;
+        let mut unit = Map::new();
+        unit.insert("id".into(), id(attacked).into());
+        unit.insert("type".into(), self.kind.clone().into());
+        unit.insert("tile".into(), tile(self.tile));
+        unit.insert("attacks".into(), INT::from(attacks).into());
+        unit.insert("lost".into(), INT::from(lost).into());
+        unit.insert("suppressed".into(), INT::from(suppressed).into());
+        unit.insert("fell_back".into(), fell_back.into());
+        unit.insert("destroyed".into(), destroyed.into());
+        Dynamic::from_map(unit)
+    }
+}
+
+/// What would come of an attack: `#{odds: 1, attacker_loses: [#{companies: 1, percent: 88}, ...],
+/// defender_loses: [...], destroyed: 0, falls_back: 66, overruns: 0, cornered: false}`, its chances in percent.
+fn forecast_figures(forecast: &Forecast) -> Dynamic {
+    let chances = |chances: &[Chance]| -> Dynamic {
+        let listed = chances.iter().map(|chance| {
+            let mut entry = Map::new();
+            entry.insert("companies".into(), INT::from(chance.companies).into());
+            entry.insert("percent".into(), INT::from(chance.percent).into());
+            Dynamic::from_map(entry)
+        });
+        Dynamic::from_array(listed.collect())
+    };
+    let mut figures = Map::new();
+    figures.insert("odds".into(), INT::from(forecast.odds).into());
+    figures.insert("attacker_loses".into(), chances(&forecast.attacker_loses));
+    figures.insert("defender_loses".into(), chances(&forecast.defender_loses));
+    figures.insert("destroyed".into(), INT::from(forecast.destroyed).into());
+    figures.insert("falls_back".into(), INT::from(forecast.falls_back).into());
+    figures.insert("overruns".into(), INT::from(forecast.overruns).into());
+    figures.insert("cornered".into(), forecast.cornered.into());
+    Dynamic::from_map(figures)
 }
 
 impl OwnSettlement {
@@ -1271,6 +1414,7 @@ impl ForeignUnit {
         unit.insert("id".into(), id(self.id).into());
         unit.insert("tile".into(), tile(self.tile));
         unit.insert("owner".into(), id(self.owner).into());
+        unit.insert("template".into(), self.template.clone().into());
         unit.insert("strength".into(), strength(self.strength));
         Dynamic::from_map(unit)
     }

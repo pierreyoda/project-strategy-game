@@ -63,6 +63,17 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "attack",
+            // an enemy next to it, once a turn: settled at once, on the odds `view.forecast` gives
+            |orders: &mut Orders, unit: INT, target: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::AttackUnit {
+                    unit: entity_id::<UnitId>(unit, "unit")?,
+                    target: entity_id::<UnitId>(target, "unit")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
             "lay_road",
             // all along a path, the tile it starts from included: the `path` of `view.road_to`
             |orders: &mut Orders, path: Array| -> ScriptResult<()> {
@@ -146,9 +157,19 @@ pub fn register(engine: &mut Engine) {
         )
         .register_fn(
             "disband_unit",
-            // at once, for nothing back
+            // at once, for what its template gives back
             |orders: &mut Orders, unit: INT| -> ScriptResult<()> {
                 orders.push(GameCommand::DisbandUnit {
+                    unit: entity_id::<UnitId>(unit, "unit")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "replace_company",
+            // one of those it lost, once a turn, for the unit's `replacement`
+            |orders: &mut Orders, unit: INT| -> ScriptResult<()> {
+                orders.push(GameCommand::ReplaceCompany {
                     unit: entity_id::<UnitId>(unit, "unit")?,
                 });
                 Ok(())

@@ -11,7 +11,8 @@ use rhai::{Dynamic, Scope};
 
 use asterra_core::{
     game::ai::NationView,
-    simulation::ids::{BuildingId, SettlementId},
+    hex_map::coordinates::CubeCoords,
+    simulation::ids::{BuildingId, SettlementId, UnitId},
 };
 
 use crate::{
@@ -55,6 +56,8 @@ pub enum AlertPlace {
         settlement: SettlementId,
         page: SettlementPage,
     },
+    /// A unit, where it stands on the map.
+    Unit(UnitId),
 }
 
 /// What a line of an alert is about. Something of the game is told by its ID: what it is called is the
@@ -63,6 +66,11 @@ pub enum AlertPlace {
 pub enum AlertSubject {
     Settlement(SettlementId),
     Building(BuildingId),
+    /// A division, which may be no more: told by its template's type, and by the tile it was on.
+    Division {
+        kind: String,
+        tile: CubeCoords,
+    },
     Text(String),
 }
 

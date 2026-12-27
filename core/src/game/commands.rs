@@ -16,13 +16,14 @@ use crate::{
     hex_map::coordinates::CubeCoords,
     simulation::{
         buildings::{Building, BuildingTemplate, Seat},
+        combat::{self, AttackRefusal},
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::{self, Lots, Market, TradeRefusal},
-        movement::{self, Obstacles, StepRefusal},
+        movement::{self, Obstacles, StepRefusal, StoppedBy},
         outposts,
-        recruiting::{self, RaiseRefusal},
+        recruiting::{self, RaiseRefusal, ReplaceRefusal},
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -37,9 +38,12 @@ use crate::{
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GameCommand {
     /// Walk a unit along a path of adjacent tiles, each step costing what its road or its ground takes
-    /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort on the way is no
-    /// refusal, but the unit stops next to it.
+    /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort or division on the
+    /// way is no refusal, but the unit stops next to it.
     MoveUnit { unit: UnitId, path: Vec<CubeCoords> },
+    /// Have a unit attack an enemy next to it, once a turn and at no cost in movement: it is settled at once,
+    /// by the odds `combat::forecast` tells of.
+    AttackUnit { unit: UnitId, target: UnitId },
     /// Found a settlement where the founding unit stands. The unit is spent.
     FoundSettlement { founder: UnitId, name: String },
     /// Order a building on a tile of the issuer's own land: level 1's cost is paid at once, and its
@@ -88,7 +92,12 @@ pub enum GameCommand {
         settlement: SettlementId,
         template: SimulationID,
     },
-    /// Disband one of the issuer's units, at once and for nothing back.
+    /// Replace one of the companies a unit of the issuer's lost, once a turn and while it is in supply: for its
+    /// share of what raising the unit takes, paid at once, its people leaving the nearest settlement that can
+    /// spare them. It arrives suppressed.
+    ReplaceCompany { unit: UnitId },
+    /// Disband one of the issuer's units, at once: what its template says is left of its equipment comes back,
+    /// for the companies it still has.
     DisbandUnit { unit: UnitId },
     /// Switch buildings of the issuer's on or off, at once and for free: one switched off neither
     /// costs, makes nor draws anything until it is switched on again, while its works go on. All of
@@ -145,6 +154,10 @@ pub enum CommandRejection {
     OutpostRefused(String),
     /// The settlement cannot raise the unit, whatever its price.
     UnitRefused(&'static str),
+    /// None of the unit's companies can be replaced, whatever the price.
+    ReplacementRefused(ReplaceRefusal),
+    /// The unit cannot attack, or not this one.
+    AttackRefused(AttackRefusal),
     /// The market does not make the trade, whatever the issuer holds.
     TradeRefused(TradeRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
@@ -177,6 +190,10 @@ impl std::fmt::Display for CommandRejection {
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::OutpostRefused(reason) => write!(f, "no outpost: {reason}"),
             Self::UnitRefused(reason) => write!(f, "no division: {reason}"),
+            Self::ReplacementRefused(refusal) => {
+                write!(f, "no replacement: {}", refusal.reason())
+            }
+            Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
@@ -199,6 +216,9 @@ pub fn apply(
 ) -> Result<(), CommandRejection> {
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
+        GameCommand::AttackUnit { unit, target } => {
+            attack_unit(*unit, *target, issuer, world, events)
+        }
         GameCommand::FoundSettlement { founder, name } => {
             found_settlement(*founder, name, issuer, world, events)
         }
@@ -225,6 +245,7 @@ pub fn apply(
             settlement,
             template,
         } => raise_unit(*settlement, template, issuer, world, events),
+        GameCommand::ReplaceCompany { unit } => replace_company(*unit, issuer, world, events),
         GameCommand::DisbandUnit { unit } => disband_unit(*unit, issuer, world, events),
         GameCommand::SwitchBuildings { buildings, on } => {
             switch_buildings(buildings, *on, issuer, world)
@@ -264,19 +285,17 @@ fn move_unit(
     let mut current = origin;
     let mut left = movement_left;
     let mut spent = 0u8;
-    let mut stopped = false;
+    let mut stopped = None;
     for (taken, step) in path.iter().enumerate() {
         match movement::step_cost(state, &obstacles, current, *step, left) {
             Ok((cost, entered)) => {
                 left -= cost;
                 spent += cost;
                 current = entered;
-                // no refusal, which would tell of a fort before the unit is anywhere near it
-                if state
-                    .tile_index(entered)
-                    .is_some_and(|at| obstacles.stop(at))
-                {
-                    stopped = taken + 1 < path.len();
+                // no refusal, which would tell of an enemy before the unit is anywhere near it
+                let stop = state.tile_index(entered).and_then(|at| obstacles.stop(at));
+                if stop.is_some() {
+                    stopped = stop.filter(|_| taken + 1 < path.len());
                     break;
                 }
             }
@@ -303,13 +322,38 @@ fn move_unit(
     moved.spend_movement(steps);
 
     events.push(GameEvent::UnitMoved { unit, from, to });
-    if stopped {
+    if let Some(stopped) = stopped {
+        let who = match stopped {
+            StoppedBy::Fort => "A rival's fort",
+            StoppedBy::Unit => "A rival's division",
+        };
         events.push(GameEvent::Log {
             nation: Some(issuer),
-            message: "A rival's fort stops the unit on its way.".to_string(),
+            message: format!("{who} stops the unit on its way."),
         });
     }
     Ok(())
+}
+
+fn attack_unit(
+    unit: UnitId,
+    target: UnitId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let units = world.world().units();
+    let entity = EntityRef::Unit(unit);
+    let attacker = units
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if attacker.owner() != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    if units.get(target).is_none() {
+        return Err(CommandRejection::UnknownEntity(EntityRef::Unit(target)));
+    }
+    combat::attack(world, unit, target, events).map_err(CommandRejection::AttackRefused)
 }
 
 fn found_settlement(
@@ -860,6 +904,51 @@ impl From<RaiseRefusal> for CommandRejection {
                 Self::UnitRefused("the settlement is raising one already")
             }
             RaiseRefusal::TooFewPeople { missing } => Self::TooFewPeople { missing },
+        }
+    }
+}
+
+fn replace_company(
+    unit: UnitId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let state = world.world();
+    let entity = EntityRef::Unit(unit);
+    let short = state
+        .units()
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if short.owner() != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    let terms = recruiting::replacement_for(state, short)?;
+    affordable(state, issuer, &terms.cost)?;
+    let settlement = terms.from;
+    let people = state
+        .settlements()
+        .get(settlement)
+        .map_or(0, |seat| state.population_of(seat));
+
+    pay(world, issuer, &terms.cost);
+    world.set_population(settlement, people.saturating_sub(terms.people));
+    if let Some(short) = world.unit_mut(unit) {
+        short.replace_company();
+    }
+    events.push(GameEvent::CompanyReplaced {
+        nation: issuer,
+        unit,
+        settlement,
+    });
+    Ok(())
+}
+
+impl From<ReplaceRefusal> for CommandRejection {
+    fn from(refusal: ReplaceRefusal) -> Self {
+        match refusal {
+            ReplaceRefusal::TooFewPeople { missing } => Self::TooFewPeople { missing },
+            refusal => Self::ReplacementRefused(refusal),
         }
     }
 }

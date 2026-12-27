@@ -89,3 +89,25 @@ export const MANY: readonly AlertView[] = [
   madeUp("notice", "movement", "Units without orders", 5),
   madeUp("notice", "upgrade", "A settlement can be raised"),
 ];
+
+export const ATTACKED: AlertView = {
+  id: "default/attacked",
+  level: "critical",
+  icon: "attack",
+  title: "Divisions attacked",
+  figure: "2",
+  text: null,
+  rows: [
+    {
+      name: "Motorized division",
+      at: { col: 24, row: 18 },
+      note: "1 company lost, 1 suppressed, fell back",
+      figure: null,
+    },
+    { name: "Light tank division", at: { col: 25, row: 18 }, note: "1 suppressed, held", figure: null },
+  ],
+  places: [
+    { type: "unit", unit: 4, tile: 1104, name: "Motorized division" },
+    { type: "unit", unit: 7, tile: 1105, name: "Light tank division" },
+  ],
+};
