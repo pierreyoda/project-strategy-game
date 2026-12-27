@@ -1,0 +1,100 @@
+{
+  "market": {
+    "step": 20,
+    "lowest": 200,
+    "highest": 3000,
+    "goods": [
+      { "resource": "metals", "lot": 10, "buy": 52, "sell": 28 },
+      { "resource": "oil", "lot": 5, "buy": 40, "sell": 10 },
+      { "resource": "uranium", "lot": 1, "buy": 40, "sell": 10 },
+      { "resource": "small_arms", "lot": 100, "buy": 25, "sell": 3 },
+      { "resource": "vehicles", "lot": 1, "buy": 110, "sell": 15 }
+    ]
+  },
+  "cases": [
+    {
+      "what": "one lot, at rest",
+      "rates": {},
+      "lots": { "metals": 1 },
+      "cost": 52,
+      "after": { "metals": 1020 }
+    },
+    {
+      "what": "70 metals, each lot dearer than the last",
+      "rates": {},
+      "lots": { "metals": 7 },
+      "cost": 385,
+      "after": { "metals": 1140 }
+    },
+    {
+      "what": "100 metals in one go",
+      "rates": {},
+      "lots": { "metals": 10 },
+      "cost": 565,
+      "after": { "metals": 1200 }
+    },
+    {
+      "what": "30 metals sold, each lot for less",
+      "rates": {},
+      "lots": { "metals": -3 },
+      "cost": -82,
+      "after": { "metals": 940 }
+    },
+    {
+      "what": "a price between two whole rates",
+      "rates": { "metals": 1083 },
+      "lots": { "metals": 4 },
+      "cost": 230,
+      "after": { "metals": 1163 }
+    },
+    {
+      "what": "a half goes up",
+      "rates": { "oil": 1050 },
+      "lots": { "oil": -1 },
+      "cost": -11,
+      "after": { "oil": 1030 }
+    },
+    {
+      "what": "sold down to the lowest, and no further",
+      "rates": { "metals": 260 },
+      "lots": { "metals": -6 },
+      "cost": -38,
+      "after": { "metals": 200 }
+    },
+    {
+      "what": "bought up to the highest, and no further",
+      "rates": { "vehicles": 2950 },
+      "lots": { "vehicles": 5 },
+      "cost": 1641,
+      "after": { "vehicles": 3000 }
+    },
+    {
+      "what": "no lots of a good is none of it",
+      "rates": { "oil": 900 },
+      "lots": { "metals": 2, "oil": 0 },
+      "cost": 105,
+      "after": { "metals": 1040 }
+    },
+    {
+      "what": "several goods, paid as a whole",
+      "rates": { "metals": 1140, "oil": 820 },
+      "lots": { "metals": -5, "oil": 3, "vehicles": 1 },
+      "cost": 57,
+      "after": { "metals": 1040, "oil": 880, "vehicles": 1020 }
+    },
+    {
+      "what": "more sold than bought",
+      "rates": {},
+      "lots": { "metals": -8, "uranium": 2 },
+      "cost": -127,
+      "after": { "metals": 840, "uranium": 1040 }
+    },
+    {
+      "what": "the equipment of a motorized division",
+      "rates": {},
+      "lots": { "small_arms": 24, "vehicles": 15 },
+      "cost": 2625,
+      "after": { "small_arms": 1480, "vehicles": 1300 }
+    }
+  ]
+}

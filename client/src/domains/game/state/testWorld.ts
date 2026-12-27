@@ -1,12 +1,14 @@
 import { TerrainKind, type UNKNOWN_TERRAIN } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
-import { RESOURCES, isStored } from "../resources";
+import { RESOURCES, type StoredResource, isStored } from "../resources";
 import {
   type AlertMeta,
   type BuildingLevelMeta,
   type DistrictOffer,
+  type GoodMeta,
   type GridMeta,
   HALF_POINTS,
+  type MarketMeta,
   type OutpostLevelMeta,
   type OutpostsMeta,
   type PayrollMeta,
@@ -246,6 +248,24 @@ export const offerOf = (
   ...overrides,
 });
 
+/** The default scenario's market with every price where it usually is, unless told otherwise, good by good. */
+export const marketWith = (goods: Partial<Record<StoredResource, Partial<GoodMeta>>> = {}): MarketMeta => {
+  const usual = { rate: 1000, past: [], room: 50_000 };
+  const listed: GoodMeta[] = [
+    { resource: "metals", lot: 10, buy: 52, sell: 28, ...usual },
+    { resource: "oil", lot: 5, buy: 40, sell: 10, ...usual },
+    { resource: "uranium", lot: 1, buy: 40, sell: 10, ...usual },
+    { resource: "small_arms", lot: 100, buy: 25, sell: 3, ...usual },
+    { resource: "vehicles", lot: 1, buy: 110, sell: 15, ...usual },
+  ];
+  return {
+    step: 20,
+    lowest: 200,
+    highest: 3000,
+    goods: listed.map((good) => ({ ...good, ...goods[good.resource] })),
+  };
+};
+
 /** Enough of everything to pay for anything here, with none of it coming in. */
 const PLENTY = RESOURCES.filter(isStored).map((resource) => ({
   resource,
@@ -266,6 +286,8 @@ export type TestViewer = {
   payroll?: PayrollMeta;
   resources?: ProjectionMeta["nations"][number]["resources"];
   roads?: RoadsMeta;
+  /** Given, the scenario has a market. */
+  market?: MarketMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
 };
@@ -286,6 +308,7 @@ export const snapshotOf = (
     payroll = { paid: {}, unpaid: [], short: [] },
     resources = PLENTY,
     roads,
+    market,
     alerts = [],
     alertsLog = [],
   }: TestViewer,
@@ -309,6 +332,7 @@ export const snapshotOf = (
           outposts: outposts ?? NO_OUTPOSTS,
           payroll,
           roads: roads ?? null,
+          market: market ?? null,
         },
       ],
       settlements,

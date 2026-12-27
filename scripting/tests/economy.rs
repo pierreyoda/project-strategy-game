@@ -1441,7 +1441,7 @@ fn open_market(world: &mut World) {
             (Resource::Vehicles, good(1, 110, 15)),
         ]
         .into(),
-        step: 2,
+        step: Rate::percent(2),
         recovery: 5,
         lowest: Rate::percent(20),
         highest: Rate::percent(300),

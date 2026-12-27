@@ -558,7 +558,7 @@ fn read_market(definition: &Map) -> ScriptResult<MarketRules> {
     }
     let rules = MarketRules {
         goods,
-        step: fields.number("step")?,
+        step: Rate::percent(fields.number("step")?),
         recovery: fields.number("recovery")?,
         lowest: Rate::percent(fields.number("lowest")?),
         highest: Rate::percent(fields.number("highest")?),

@@ -537,9 +537,9 @@ fn test_the_default_scenario_opens_a_market() {
             (Resource::Vehicles, 1, 110, 15),
         ]
     );
-    assert_eq!((rules.step, rules.recovery), (2, 5));
-    let bounds = (rules.lowest.thousandths(), rules.highest.thousandths());
-    assert_eq!(bounds, (200, 3000));
+    let rates = [rules.step, rules.lowest, rules.highest].map(|rate| rate.thousandths());
+    assert_eq!(rates, [20, 200, 3000]);
+    assert_eq!(rules.recovery, 5);
 
     let without = load(HOOKS).expect("a scenario may do without");
     assert_eq!(without.scenario().unwrap().market_rules(), None);

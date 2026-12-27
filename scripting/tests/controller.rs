@@ -909,7 +909,7 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
             (Resource::Oil, good(5, 40, 10)),
         ]
         .into(),
-        step: 2,
+        step: Rate::percent(2),
         recovery: 5,
         lowest: Rate::percent(20),
         highest: Rate::percent(300),

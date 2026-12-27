@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
 use asterra_core::{
     game::{
@@ -28,6 +28,7 @@ use asterra_core::{
         buildings::{BuildingFigures, HaltCause},
         effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        market::{Lots, Market, Rate},
         people::{rules::Need, traits::Trait},
         power::Grid,
         resources::Resource,
@@ -187,6 +188,25 @@ pub enum CommandWire {
     DisbandUnit { unit: u32 },
     #[serde(rename_all = "camelCase")]
     SwitchBuildings { buildings: Vec<u32>, on: bool },
+    /// So many lots of each good, bought above zero and sold below.
+    #[serde(rename_all = "camelCase")]
+    Trade {
+        #[serde(deserialize_with = "read_lots")]
+        lots: Lots,
+    },
+}
+
+/// Lots by the names the client knows the resources by.
+fn read_lots<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Lots, D::Error> {
+    BTreeMap::<String, i32>::deserialize(deserializer)?
+        .into_iter()
+        .map(|(name, lots)| {
+            let resource = Resource::named(&name);
+            resource
+                .map(|resource| (resource, lots))
+                .ok_or_else(|| D::Error::custom(format!("`{name}` is no resource")))
+        })
+        .collect()
 }
 
 impl From<CommandWire> for GameCommand {
@@ -241,6 +261,7 @@ impl From<CommandWire> for GameCommand {
                     .collect(),
                 on,
             },
+            CommandWire::Trade { lots } => Self::Trade { lots },
         }
     }
 }
@@ -814,6 +835,35 @@ pub struct NationWire {
     pub payroll: Option<PayrollWire>,
     /// The viewer's only, likewise, and `null` in a scenario without roads to lay.
     pub roads: Option<RoadsWire>,
+    /// The viewer's only, likewise, and `null` in a scenario without one.
+    pub market: Option<MarketWire>,
+}
+
+/// The market as a nation has it, like `market::Market` in the `core` crate. Rates, and how far they go, are
+/// in thousandths of a usual price.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketWire {
+    /// How far a lot moves the price of its good.
+    pub step: u16,
+    pub lowest: u16,
+    pub highest: u16,
+    pub goods: Vec<GoodWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoodWire {
+    pub resource: &'static str,
+    /// How much of it changes hands at once, and what that usually costs and brings in.
+    pub lot: u16,
+    pub buy: u16,
+    pub sell: u16,
+    /// Where its price is now, and where each of the last turns left it, the oldest first.
+    pub rate: u16,
+    pub past: Vec<u16>,
+    /// How much more of it the nation can take in.
+    pub room: u16,
 }
 
 /// What a nation's units take of its next turn, like `projection::PayrollMeta` in the `core` crate.
@@ -1189,6 +1239,28 @@ impl From<&NationMeta> for NationWire {
                 short: payroll.short.clone(),
             }),
             roads: value.roads.as_ref().map(RoadsWire::from),
+            market: value.market.as_ref().map(MarketWire::from),
+        }
+    }
+}
+
+impl From<&Market> for MarketWire {
+    fn from(value: &Market) -> Self {
+        let (rules, prices) = (value.rules(), value.prices());
+        let goods = rules.goods.iter().map(|(&resource, good)| GoodWire {
+            resource: resource.name(),
+            lot: good.lot,
+            buy: good.buy,
+            sell: good.sell,
+            rate: prices.rate_of(resource).thousandths(),
+            past: prices.past_of(resource).map(Rate::thousandths).collect(),
+            room: value.room_for(resource),
+        });
+        Self {
+            step: rules.step.thousandths(),
+            lowest: rules.lowest.thousandths(),
+            highest: rules.highest.thousandths(),
+            goods: goods.collect(),
         }
     }
 }

@@ -20,6 +20,7 @@ use crate::{
         economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        market::Market,
         military::{Recruitment, Unit},
         people::{rules::Need, traits::Trait},
         power::{Consumer, Grid},
@@ -141,6 +142,8 @@ pub struct NationMeta {
     /// What laying a road asks, and those it is laying: none in a scenario without any. Only for the
     /// viewer, likewise.
     pub roads: Option<RoadsMeta>,
+    /// The market as it has it: none in a scenario without one. Only for the viewer, likewise.
+    pub market: Option<Market>,
 }
 
 /// What a nation's units take of its next turn, all together.
@@ -1178,6 +1181,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     outposts: None,
                     payroll: None,
                     roads: None,
+                    market: None,
                 };
                 if id == viewer {
                     let limits = storage::limits_of(world, id);
@@ -1206,6 +1210,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     meta.outposts = Some(outposts_of(world, id, &forecast));
                     meta.payroll = Some(payroll_of(world, id, &forecast));
                     meta.roads = roads_of(world, id);
+                    meta.market = Market::of(world, id);
                 }
                 meta
             })

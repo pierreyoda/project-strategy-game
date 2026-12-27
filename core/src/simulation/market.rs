@@ -40,6 +40,10 @@ impl Rate {
         Self(percent.saturating_mul(10))
     }
 
+    pub const fn from_thousandths(thousandths: u16) -> Self {
+        Self(thousandths)
+    }
+
     pub fn thousandths(self) -> u16 {
         self.0
     }
@@ -70,8 +74,8 @@ pub struct Good {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarketRules {
     pub goods: BTreeMap<Resource, Good>,
-    /// How far a lot moves the price of its good, in hundredths of the usual one.
-    pub step: u8,
+    /// How far a lot moves the price of its good.
+    pub step: Rate,
     /// How much of the way back to the usual one a turn brings a price, in hundredths.
     pub recovery: u8,
     /// How far a price goes, whatever is traded.
@@ -125,8 +129,7 @@ impl MarketRules {
 
     /// Where so many lots leave a price, bought above zero and sold below.
     fn moved(&self, rate: Rate, lots: i32) -> Rate {
-        let moved =
-            i32::from(rate.0).saturating_add(lots.saturating_mul(10 * i32::from(self.step)));
+        let moved = i32::from(rate.0).saturating_add(lots.saturating_mul(i32::from(self.step.0)));
         let within = moved.clamp(i32::from(self.lowest.0), i32::from(self.highest.0));
         Rate(within as u16)
     }
@@ -271,6 +274,15 @@ struct Price {
 pub struct Prices(BTreeMap<Resource, Price>);
 
 impl Prices {
+    /// Those of a nation whose goods are at the given rates, with no past to look back on.
+    pub fn at(rates: impl IntoIterator<Item = (Resource, Rate)>) -> Self {
+        let priced = |(resource, now)| {
+            let past = VecDeque::new();
+            (resource, Price { now, past })
+        };
+        Self(rates.into_iter().map(priced).collect())
+    }
+
     pub fn rate_of(&self, resource: Resource) -> Rate {
         self.0.get(&resource).map_or(Rate::USUAL, |price| price.now)
     }
@@ -296,7 +308,7 @@ impl Prices {
 }
 
 /// The market as one nation has it: the rules, its own prices, and what it has to trade with.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Market {
     rules: MarketRules,
     prices: Prices,
@@ -426,7 +438,7 @@ mod tests {
                 (Resource::Vehicles, good(1, 110, 15)),
             ]
             .into(),
-            step: 2,
+            step: Rate(20),
             recovery: 5,
             lowest: Rate(200),
             highest: Rate(3000),
