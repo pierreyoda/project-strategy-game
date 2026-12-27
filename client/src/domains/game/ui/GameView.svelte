@@ -73,6 +73,8 @@
     onTileHover?: (tile: OffsetCoords | null) => void;
     /** Called when a tile is clicked, `shift` being held or not. */
     onTileClick?: (tile: OffsetCoords, shift: boolean) => void;
+    /** Called when a tile is clicked twice in a row, after both of its clicks. */
+    onTileDoubleClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
     /**
@@ -134,6 +136,7 @@
     look,
     onTileHover,
     onTileClick,
+    onTileDoubleClick,
     onTileOrder,
     framing = null,
     selectedTile = null,
@@ -359,6 +362,7 @@
       {look}
       {onTileHover}
       {onTileClick}
+      {onTileDoubleClick}
       {onTileOrder}
       onGround={(drawn) => (ground = drawn)}
     />
