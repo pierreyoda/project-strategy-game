@@ -48,10 +48,12 @@
     "vehicle_factory",
     "oil_silo",
   ];
-  const all = patch(LEVELS.length, TYPES.length);
-  const buildings = TYPES.flatMap((type, row) =>
-    LEVELS.map((level, column) => building(all, type, level, column, row)),
-  );
+  // and a row for the one outpost with chimneys, which has a single level
+  const all = patch(LEVELS.length, TYPES.length + 1);
+  const buildings = [
+    ...TYPES.flatMap((type, row) => LEVELS.map((level, column) => building(all, type, level, column, row))),
+    building(all, "extraction_node", 1, 0, TYPES.length),
+  ];
 
   const inGround = patch(LEVELS.length, DEPOSIT_RESOURCES.length);
   const deposits = DEPOSIT_RESOURCES.flatMap((resource, row) =>

@@ -46,7 +46,14 @@ export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> =
   ],
   small_arms_factory_2: [{ effect: "smoke", x: 536, y: 256, scale: 0.5 }],
   small_arms_factory_3: [{ effect: "smoke", x: 526, y: 222, scale: 0.55 }],
+  extraction_node_1: [
+    { effect: "steam", x: 404, y: 365, scale: 0.44 },
+    { effect: "steam", x: 742, y: 326, scale: 0.4 },
+  ],
 };
+
+/** How many times larger than its chimney's `scale` a plume is drawn, for it to show from where a map is played. */
+const PLUME_SIZE = 3;
 
 /** Anchor effects to each cluster in the same frame the sprite builder uses. */
 function depositEffects(resource: DepositResource, level: DepositLevel): Emission[] {
@@ -103,6 +110,7 @@ const placed = (
   layout: HexLayout,
   tile: number,
   emissions: readonly Emission[],
+  size = 1,
 ): ParticleEmitter[] => {
   // a tile's art is its frame fitted to the hex, so what is placed in the one is placed the same way in the other
   const unit = { x: layout.width / SPRITE_FRAME.width, y: (2 * layout.size) / SPRITE_FRAME.height };
@@ -111,7 +119,7 @@ const placed = (
     effect,
     x: center.x + (x - SPRITE_FRAME.width / 2) * unit.x,
     y: center.y + (y - SPRITE_FRAME.height / 2) * unit.y,
-    scale: scale * unit.y,
+    scale: size * scale * unit.y,
     // the tile's, so that a plume stays the same one from one turn to the next
     seed: SEEDS_PER_TILE * tile + index,
   }));
@@ -119,7 +127,9 @@ const placed = (
 
 /** The emitters of the entities at work on a map. */
 export const emittersOf = (map: EmittingMap, layout: HexLayout, entities: readonly MapEntity[]): ParticleEmitter[] =>
-  entities.filter(({ emits }) => emits).flatMap(({ tile, sprite }) => placed(map, layout, tile, emissionsOf(sprite)));
+  entities
+    .filter(({ emits }) => emits)
+    .flatMap(({ tile, sprite }) => placed(map, layout, tile, emissionsOf(sprite), PLUME_SIZE));
 
 /** The emitters of the deposits in sight of a map: neither those under a building nor those that ran dry. */
 export const depositEmittersOf = (
