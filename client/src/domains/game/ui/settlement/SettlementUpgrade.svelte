@@ -86,6 +86,7 @@
           variant="primary"
           wide
           cost={raise.next.cost}
+          lacking={raise.lacking}
           turns={raise.next.turns}
           unavailable={unavailable ??
             (raise.missing > 0 ? `It takes ${formatQuantity(raise.missing)} more people` : null)}

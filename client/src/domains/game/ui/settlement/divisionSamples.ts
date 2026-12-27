@@ -1,5 +1,6 @@
 import { SettlementStage } from "../../../map/entities";
 import type { DivisionChoice, SettlementDivisions } from "../../state/divisions";
+import { lackingOf, stocksOf } from "../../state/stocks";
 
 /** Divisions for the stories, by the default scenario's figures. */
 
@@ -37,20 +38,27 @@ const TERMS = [
 ];
 
 /** What each asks of a settlement that can spare `count` people, its nation having so much equipment. */
-const choices = (count: number, smallArms = 6000, vehicles = 60): DivisionChoice[] =>
-  TERMS.map(({ type, credits: [upkeep, price], equipment, people, ...figures }) => ({
-    ...figures,
-    template: type,
-    type,
-    upkeep: { credits: upkeep },
-    cost: { credits: price, ...equipment },
-    people,
-    missing: Math.max(people - count, 0),
-    lacking: {
-      small_arms: Math.max((equipment.small_arms ?? 0) - smallArms, 0),
-      vehicles: Math.max((equipment.vehicles ?? 0) - vehicles, 0),
-    },
-  }));
+const choices = (count: number, smallArms = 6000, vehicles = 60): DivisionChoice[] => {
+  const stocks = {
+    ...stocksOf(null, 0),
+    credits: { quantity: 1000, income: 16, depletion: 0, limit: null },
+    small_arms: { quantity: smallArms, income: 300, depletion: 0, limit: 6000 },
+    vehicles: { quantity: vehicles, income: 1, depletion: 0, limit: 60 },
+  };
+  return TERMS.map(({ type, credits: [upkeep, price], equipment, people, ...figures }) => {
+    const cost = { credits: price, ...equipment };
+    return {
+      ...figures,
+      template: type,
+      type,
+      upkeep: { credits: upkeep },
+      cost,
+      people,
+      missing: Math.max(people - count, 0),
+      lacking: lackingOf(cost, stocks),
+    };
+  });
+};
 
 /** A colony of 3,796 people. */
 export const ABLE: SettlementDivisions = {

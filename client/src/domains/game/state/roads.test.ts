@@ -3,7 +3,7 @@ import { RoadGround, type RoadPlan, type RoadsMeta, type WorldDeltaData } from "
 import { constructionsOf } from "./mapEntities";
 import type { RoadToolState } from "./roadTool.svelte";
 import { isRoadKey, mountainsOf, roadDraftOf, roadHint, roadSketchOf, roadWorksOf } from "./roads";
-import { stocksOf } from "./stocks";
+import { shortfallText, stocksOf } from "./stocks";
 import { MINE, VIEWER, holdingsOf, snapshotOf, worldOf } from "./testWorld";
 import { applyProjection, neighborsOf, toHexMapData } from "./worldState";
 
@@ -146,12 +146,12 @@ describe("the road being planned", () => {
       turns: 2,
       cost: plan.cost,
       walk: { before: 3.5, after: 1 },
-      unaffordable: null,
+      lacking: [],
     });
-    expect(roadDraftOf(world, PLANNED, stocks(60, 25)).road?.unaffordable).toBe("It takes 5 more metals");
-    expect(roadDraftOf(world, PLANNED, stocks(0, 0)).road?.unaffordable).toBe(
-      "It takes 60 more credits and 30 more metals",
-    );
+    const lacking = (credits: number, metals: number) =>
+      roadDraftOf(world, PLANNED, stocks(credits, metals)).road?.lacking.map(shortfallText);
+    expect(lacking(60, 25)).toStrictEqual(["5 more metals"]);
+    expect(lacking(0, 0)).toStrictEqual(["60 more credits", "30 more metals"]);
   });
 
   it("tells why there is none", () => {

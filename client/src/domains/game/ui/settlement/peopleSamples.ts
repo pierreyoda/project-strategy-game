@@ -66,17 +66,17 @@ export const people = (count: number, overrides: Partial<PeopleMeta> = {}): Peop
 export const GROWING: Inhabited = {
   people: people(3796),
   level: LEVELS.colony,
-  raise: { next: LEVELS.town, missing: 1204, works: null, grid: { from: 2, to: 0 } },
+  raise: { next: LEVELS.town, missing: 1204, lacking: [], works: null, grid: { from: 2, to: 0 } },
 };
 /** One with the people for it. */
 export const READY: Inhabited = {
   people: people(5230, { housing: { level: 3000, districts: 2000, buildings: 2000 } }),
   level: LEVELS.colony,
-  raise: { next: LEVELS.town, missing: 0, works: null, grid: { from: 2, to: 0 } },
+  raise: { next: LEVELS.town, missing: 0, lacking: [], works: null, grid: { from: 2, to: 0 } },
 };
 export const RISING: Inhabited = {
   ...READY,
-  raise: { next: LEVELS.town, missing: 0, works: { turnsLeft: 2, turnsTotal: 6, endsTurn: 41 } },
+  raise: { next: LEVELS.town, missing: 0, lacking: [], works: { turnsLeft: 2, turnsTotal: 6, endsTurn: 41 } },
 };
 /** Not enough food comes in for more of them. */
 export const HELD_BACK: Inhabited = { ...GROWING, people: people(3796, { change: 0, wants: ["food"] }) };

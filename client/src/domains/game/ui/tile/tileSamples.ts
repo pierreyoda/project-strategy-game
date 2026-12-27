@@ -1,6 +1,7 @@
 import { TerrainKind } from "../../../map/terrain";
 import { nationColor } from "../../nations";
 import { type OutpostLevelMeta, TileVisibility } from "../../session/protocol";
+import { lackingOf, stocksOf } from "../../state/stocks";
 import type { SlotFigures, SlotOption, TileBuilding, TileDetails, TileNation } from "../../state/tileDetails";
 
 /** Tiles for the stories, as the UI kit's Tile inspector board draws them. */
@@ -310,3 +311,18 @@ export const FIGURES: SlotFigures = {
     grid: { from: 2, to: 1 },
   },
 };
+
+/** What a nation has left early on: credits and metals coming in, no uranium, and little room for small arms. */
+export const THIN_STOCKS = {
+  ...stocksOf(null, 0),
+  credits: { quantity: 260, income: 22, depletion: 6, limit: null },
+  metals: { quantity: 120, income: 4, depletion: 1, limit: null },
+  small_arms: { quantity: 1000, income: 300, depletion: 0, limit: 2500 },
+};
+
+/** The same choices with that little to pay for them. */
+export const shortOf = (options: readonly SlotOption[]): SlotOption[] =>
+  options.map((option) => {
+    const lacking = lackingOf(option.cost ?? {}, THIN_STOCKS);
+    return lacking.length > 0 ? { ...option, lacking } : option;
+  });

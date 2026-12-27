@@ -7,6 +7,7 @@ import type {
   SettlementLevelMeta,
 } from "../session/protocol";
 import { type GridEffect, effectOfWorks, gridOf } from "./grid";
+import { type Shortfall, lackingOf, stocksOf } from "./stocks";
 import type { TileWorks } from "./tileDetails";
 
 /** How many people a settlement houses, whatever houses them. */
@@ -17,6 +18,8 @@ export type SettlementRaise = {
   next: SettlementLevelMeta;
   /** How many more people it takes than live there: 0 once there are enough. */
   missing: number;
+  /** What the nation's stocks lack to pay for it, nothing when they can. */
+  lacking: Shortfall[];
   /** The works under way, once it is ordered. */
   works: (TileWorks & { endsTurn: number }) | null;
   /** What it does to the viewer's electricity. */
@@ -45,6 +48,7 @@ export const inhabitedOf = (meta: ProjectionMeta, settlement: number): Inhabited
     raise: nextLevel && {
       next: nextLevel,
       missing: Math.max(nextLevel.people - people.count, 0),
+      lacking: lackingOf(nextLevel.cost, stocksOf(meta, meta.viewer)),
       works,
       // once under way, the grid counts it among the works coming
       grid: works ? undefined : effectOfWorks(gridOf(meta, meta.viewer), level.electricity - nextLevel.electricity),

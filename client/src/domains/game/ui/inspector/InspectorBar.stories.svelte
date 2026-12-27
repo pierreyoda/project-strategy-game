@@ -26,6 +26,7 @@
     SPARSE,
     YOU,
     building,
+    shortOf,
   } from "../tile/tileSamples";
   import InspectorBar from "./InspectorBar.svelte";
 
@@ -123,6 +124,13 @@
 
 <!-- More choices than the bar has room for: they open as a tray above it. -->
 <Story name="Free district" args={tile(DISTRICT, { options: DISTRICT_OPTIONS })} template={docked} />
+
+<!-- What there is not enough for is greyed: pointed at, it says what is missing, and for how long. -->
+<Story
+  name="Free district, little to pay with"
+  args={tile(DISTRICT, { options: shortOf(DISTRICT_OPTIONS) })}
+  template={docked}
+/>
 
 <Story
   name="District being laid out"

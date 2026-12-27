@@ -213,6 +213,7 @@
         </div>
         <OrderButton
           label={choice.order === "district" ? "Lay out" : "Build"}
+          lacking={choice.lacking}
           {unavailable}
           onclick={() => choose(choice)}
         />
@@ -295,6 +296,7 @@
           variant="primary"
           wide
           cost={next.cost}
+          lacking={next.lacking}
           turns={next.turns}
           {unavailable}
           onclick={onUpgrade}
@@ -365,6 +367,7 @@
         variant="primary"
         wide
         cost={figures.district.cost}
+        lacking={figures.district.lacking}
         turns={figures.district.turns}
         {unavailable}
         onclick={onDistrict}

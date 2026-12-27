@@ -12,6 +12,8 @@
     /** Hovering delay before showing up, in milliseconds. Keyboard focus shows it right away. */
     delay?: number;
     open?: boolean;
+    /** Of the wrapper, which stands for the element in the layout around it. */
+    class?: string;
     /** The element described by the tooltip. */
     children: Snippet;
   };
@@ -22,6 +24,7 @@
     placement = "top",
     delay = 400,
     open = $bindable(false),
+    class: className,
     children,
   }: TooltipProps = $props();
 
@@ -79,7 +82,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span
   bind:this={anchor}
-  class="inline-flex"
+  class={["inline-flex", className]}
   onpointerenter={() => show(delay)}
   onpointerleave={hide}
   onfocusin={() => show(0)}

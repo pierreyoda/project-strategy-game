@@ -9,7 +9,6 @@ import {
   BuildingState,
   type BuildingTemplateMeta,
   type DistrictOffer,
-  type GridMeta,
   NO_NATION,
   type OutpostLevelMeta,
   type ProjectionMeta,
@@ -31,7 +30,7 @@ import {
 } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
-import { stocksOf } from "./stocks";
+import { type Shortfall, lackingOf, stocksOf } from "./stocks";
 import type { WorldState } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
@@ -167,6 +166,8 @@ export type SlotOption = {
   /** Its first level's, for its portrait. */
   sprite: string | null;
   cost?: ResourceAmounts;
+  /** What the nation's stocks lack to pay for it, left out when they can. */
+  lacking?: Shortfall[];
   turns?: number;
   /** Why it suits the tile, as a badge: an extractor on a deposit of what it extracts. */
   favoured?: string;
@@ -191,7 +192,7 @@ export type SlotFigures = {
   /** What goes with an outpost next to the tile, then the outposts that can stand on it, at what the next one costs. */
   outposts?: SlotOption[];
   /** What laying a district out on the tile asks, and the people it houses. */
-  district?: { settlement: number; cost: ResourceAmounts; turns: number; housing: number };
+  district?: { settlement: number; cost: ResourceAmounts; lacking?: Shortfall[]; turns: number; housing: number };
   /** Per turn, at the level the building works at. Electricity is neither: see `power`. */
   output?: ResourceAmounts;
   upkeep?: ResourceAmounts;
@@ -215,6 +216,7 @@ export type SlotFigures = {
   /** The next level's, left out at the last: the first's, for a building still going up. */
   upgrade?: {
     cost: ResourceAmounts;
+    lacking?: Shortfall[];
     turns: number;
     /** What the building would come to at that level, each turn. */
     output?: ResourceAmounts;
@@ -466,22 +468,33 @@ const costsTogether = (first: ResourceAmounts, second: ResourceAmounts): Resourc
   return total;
 };
 
-/** What a template asks and gives at its first level, as the panels offer it. */
+/** What the viewer's stocks lack to pay for something, left out when they can. */
+const lackingFor = (meta: ProjectionMeta, cost: ResourceAmounts): { lacking?: Shortfall[] } => {
+  const lacking = lackingOf(cost, stocksOf(meta, meta.viewer));
+  return lacking.length > 0 ? { lacking } : {};
+};
+
+/** What a template asks and gives at its first level, `surcharge` added to its price, as the panels offer it. */
 const optionOf = (
   { id, type, levels: [first] }: Pick<BuildingTemplateMeta, "id" | "type" | "levels">,
-  grid: GridMeta,
-): SlotOption => ({
-  template: id,
-  type,
-  sprite: first?.sprite ?? null,
-  cost: first?.cost ?? {},
-  turns: first?.turns ?? 0,
-  output: storedOf(first?.production),
-  upkeep: storedOf(first?.maintenance),
-  housing: first?.housing || undefined,
-  ...storesOf(first),
-  grid: effectOfWorks(grid, powerOf(first)),
-});
+  meta: ProjectionMeta,
+  surcharge: ResourceAmounts = {},
+): SlotOption => {
+  const cost = costsTogether(first?.cost ?? {}, surcharge);
+  return {
+    template: id,
+    type,
+    sprite: first?.sprite ?? null,
+    cost,
+    ...lackingFor(meta, cost),
+    turns: first?.turns ?? 0,
+    output: storedOf(first?.production),
+    upkeep: storedOf(first?.maintenance),
+    housing: first?.housing || undefined,
+    ...storesOf(first),
+    grid: effectOfWorks(gridOf(meta, meta.viewer), powerOf(first)),
+  };
+};
 
 /** What a level stores, left out when it stores nothing. */
 const storesOf = (level: BuildingLevelMeta | undefined): { stores?: ResourceAmounts } =>
@@ -502,22 +515,21 @@ const fullOf = (meta: ProjectionMeta, level: BuildingLevelMeta | undefined): { f
 };
 
 /** What can stand beside an outpost next to a tile, and why not for what cannot. */
-const besideOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] =>
+const besideOptionsOf = (world: WorldState, { outpostSite }: TileDetails): SlotOption[] =>
   (outpostSite?.beside ?? []).flatMap(({ template, refusal }) => {
     const defined = world.meta.buildingTemplates.find(({ id }) => id === template);
-    return defined ? [{ ...optionOf(defined, grid), ...(refusal !== null && { refusal }) }] : [];
+    return defined ? [{ ...optionOf(defined, world.meta), ...(refusal !== null && { refusal }) }] : [];
   });
 
 /** The outposts that can stand on a tile, each at its template's price and what those there are already add. */
-const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] => {
+const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails): SlotOption[] => {
   const surcharge = outpostsOf(world.meta)?.surcharge;
   if (outpostSite?.refusal !== null || !surcharge) {
     return [];
   }
   return world.meta.buildingTemplates.flatMap((template) => {
     const outpost = template.levels[0]?.outpost;
-    const option = optionOf(template, grid);
-    return outpost ? [{ ...option, cost: costsTogether(option.cost ?? {}, surcharge), outpost }] : [];
+    return outpost ? [{ ...optionOf(template, world.meta, surcharge), outpost }] : [];
   });
 };
 
@@ -540,13 +552,18 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   const terms = details.districtOffer?.terms;
   const district =
     terms && details.districtOffer && !details.district
-      ? { settlement: details.districtOffer.settlement, ...terms, housing: details.districtOffer.housing }
+      ? {
+          settlement: details.districtOffer.settlement,
+          ...terms,
+          ...lackingFor(world.meta, terms.cost),
+          housing: details.districtOffer.housing,
+        }
       : undefined;
   if (slot.state === "land") {
     return { district };
   }
   if (slot.state === "open") {
-    return { outposts: [...besideOptionsOf(world, details, grid), ...outpostOptionsOf(world, details, grid)] };
+    return { outposts: [...besideOptionsOf(world, details), ...outpostOptionsOf(world, details)] };
   }
   if (slot.state === "settlement") {
     const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;
@@ -577,7 +594,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       options: templates
         .filter(({ deposit, beside, levels: [first] }) => takes(deposit) && beside === null && !first?.outpost)
         .map((template) => ({
-          ...optionOf({ ...template, levels: levelsIn(host, template) }, grid),
+          ...optionOf({ ...template, levels: levelsIn(host, template) }, world.meta),
           favoured: template.deposit === null ? undefined : "Deposit",
         })),
     };
@@ -613,6 +630,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     // switched off or cut off, it counts for nothing whatever its level
     upgrade: next && {
       cost: next.cost,
+      ...lackingFor(world.meta, next.cost),
       turns: next.turns,
       output: storedOf(next.production),
       upkeep: storedOf(next.maintenance),

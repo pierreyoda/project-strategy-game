@@ -1,6 +1,7 @@
 import { DISTRICT_SPRITE, type EntitySprite, buildingDrawing } from "../../../map/entities";
 import type { OutpostLevelMeta, ResourceAmounts } from "../../session/protocol";
 import type { GridEffect } from "../../state/grid";
+import type { Shortfall } from "../../state/stocks";
 import { type SlotFigures, type SlotOption, buildingName } from "../../state/tileDetails";
 
 /** Something a tile can take, building or district alike, as the panels offer it. */
@@ -10,6 +11,8 @@ export type Choice = {
   name: string;
   sprite: EntitySprite | null;
   cost: ResourceAmounts;
+  /** What the nation's stocks lack to pay for it, left out when they can. */
+  lacking?: readonly Shortfall[];
   turns: number;
   favoured?: string;
   output?: ResourceAmounts;
@@ -30,6 +33,7 @@ const ofOption = (option: SlotOption): Choice => ({
   name: buildingName(option.type),
   sprite: buildingDrawing(option.sprite, 1)?.sprite ?? null,
   cost: option.cost ?? {},
+  lacking: option.lacking,
   turns: option.turns ?? 0,
   favoured: option.favoured,
   output: option.output,
@@ -55,6 +59,7 @@ export const choicesOf = ({ options = [], district, outposts = [] }: SlotFigures
           name: "District",
           sprite: DISTRICT_SPRITE,
           cost: district.cost,
+          lacking: district.lacking,
           turns: district.turns,
           housing: district.housing,
         },

@@ -173,6 +173,7 @@
           icon="upgrade"
           variant="primary"
           cost={figures.upgrade.cost}
+          lacking={figures.upgrade.lacking}
           turns={figures.upgrade.turns}
           {unavailable}
           onclick={onUpgrade}
@@ -235,6 +236,7 @@
         icon="plus"
         variant="primary"
         cost={only.cost}
+        lacking={only.lacking}
         turns={only.turns}
         {unavailable}
         onclick={() => onChoose(only)}

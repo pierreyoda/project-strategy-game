@@ -4,6 +4,8 @@
   import { fn } from "storybook/test";
 
   import type { RoadDraft } from "../../state/roads";
+  import { lackingOf } from "../../state/stocks";
+  import { THIN_STOCKS } from "../tile/tileSamples";
   import RoadBar from "./RoadBar.svelte";
 
   const { Story } = defineMeta({
@@ -29,7 +31,7 @@
       turns: 8,
       cost: { credits: 220, metals: 110 },
       walk: { before: 13, after: 5 },
-      unaffordable: null,
+      lacking: [],
     },
   };
 </script>
@@ -57,7 +59,7 @@
         turns: 1,
         cost: { credits: 20, metals: 10 },
         walk: { before: 1, after: 0.5 },
-        unaffordable: null,
+        lacking: [],
       },
     },
   }}
@@ -65,7 +67,12 @@
 />
 <Story
   name="Cannot be paid for"
-  args={{ draft: { ...PLANNED, road: PLANNED.road && { ...PLANNED.road, unaffordable: "It takes 35 more metals" } } }}
+  args={{
+    draft: {
+      ...PLANNED,
+      road: PLANNED.road && { ...PLANNED.road, lacking: lackingOf(PLANNED.road.cost, THIN_STOCKS) },
+    },
+  }}
   template={over}
 />
 <Story

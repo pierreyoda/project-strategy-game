@@ -3,7 +3,9 @@
   import type { IconName } from "../../../../shared/ui/icons";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import type { ResourceAmounts } from "../../session/protocol";
+  import type { Shortfall } from "../../state/stocks";
   import Amounts from "./Amounts.svelte";
+  import Shortfalls from "./Shortfalls.svelte";
 
   type OrderButtonProps = {
     label: string;
@@ -14,6 +16,8 @@
     turns?: number;
     /** Why the order cannot be given, as its tooltip; `null` lets it be. */
     unavailable?: string | null;
+    /** What the nation's stocks lack to pay for it, which greys it as well and has it say when they will not. */
+    lacking?: readonly Shortfall[];
     /** As wide as its panel, what it costs at the other end from its name. */
     wide?: boolean;
     onclick?: () => void;
@@ -26,6 +30,7 @@
     cost,
     turns,
     unavailable = null,
+    lacking = [],
     wide = false,
     onclick,
     class: className,
@@ -55,6 +60,11 @@
 <!-- An order to the simulation, with what it asks, and why it waits when it cannot be given. -->
 {#if unavailable !== null}
   <Tooltip content={unavailable}>{@render button(true)}</Tooltip>
+{:else if lacking.length > 0}
+  <Tooltip>
+    {#snippet content()}<Shortfalls {lacking} />{/snippet}
+    {@render button(true)}
+  </Tooltip>
 {:else}
   {@render button(false)}
 {/if}
