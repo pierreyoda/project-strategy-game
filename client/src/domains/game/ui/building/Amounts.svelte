@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "../../../../shared/ui/Icon.svelte";
-  import { RESOURCES, formatChange, formatQuantity } from "../../resources";
+  import { RESOURCES, RESOURCE_NAMES, formatChange, formatQuantity } from "../../resources";
   import type { ResourceAmounts } from "../../session/protocol";
 
   type AmountsProps = {
@@ -27,7 +27,7 @@
     {sign === 0 ? formatQuantity(amount) : formatChange(sign * amount)}<Icon
       name={resource}
       size="xs"
-      label={resource}
+      label={RESOURCE_NAMES[resource].toLowerCase()}
       style={plain ? undefined : `color: var(--color-resource-${resource})`}
     />
   </span>

@@ -16,7 +16,7 @@
     parameters: { layout: "fullscreen" },
   });
 
-  const PAID: UnitPay = { upkeep: { credits: 1 }, unpaid: false, short: false };
+  const PAID: UnitPay = { upkeep: { credits: 1 }, unpaid: false, short: false, returned: { small_arms: 20 } };
 
   const unit = (supply: UnitSupply, movementLeft: number, suppressed = 0, pay = PAID): SelectedUnit => ({
     id: 0,
@@ -34,6 +34,7 @@
       movementLeft,
       sight: 2,
       upkeep: pay.upkeep,
+      returned: pay.returned,
       turnsUnsupplied: supply.turns,
     },
   });
@@ -70,7 +71,7 @@
   template={onMap}
 />
 
-<!-- For nothing back: it asks first. -->
+<!-- For little back: it asks first. -->
 <Story
   name="Being disbanded"
   args={{ selected: unit({ turns: 0, supplied: true }, 4) }}
@@ -79,7 +80,20 @@
     await userEvent.click(canvas.getByRole("button", { name: "Disband" }));
     await expect(args.onDisband).not.toHaveBeenCalled();
     await expect(canvas.getByRole("button", { name: "Confirm" })).toHaveAccessibleDescription(
-      "Nothing is paid back, and its people do not return",
+      "Only 20 small arms come back: its people do not return",
+    );
+  }}
+/>
+
+<!-- The stock is full: what it leaves would have nowhere to go. -->
+<Story
+  name="Being disbanded, for nothing back"
+  args={{ selected: unit({ turns: 0, supplied: true }, 4, 0, { ...PAID, returned: {} }) }}
+  template={onMap}
+  play={async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Disband" }));
+    await expect(canvas.getByRole("button", { name: "Confirm" })).toHaveAccessibleDescription(
+      "Nothing comes back: its people do not return",
     );
   }}
 />

@@ -1,6 +1,19 @@
 /** Resources, mirroring `Resource` in the `core` crate, in the same order. Their icons share their names. */
-export const RESOURCES = ["credits", "water", "food", "electricity", "metals", "oil", "uranium"] as const;
+export const RESOURCES = [
+  "credits",
+  "water",
+  "food",
+  "electricity",
+  "metals",
+  "oil",
+  "uranium",
+  "small_arms",
+  "vehicles",
+] as const;
 export type Resource = (typeof RESOURCES)[number];
+
+/** Those divisions are raised with, which the toolbar sets apart. */
+export const EQUIPMENT: readonly Resource[] = ["small_arms", "vehicles"];
 
 /**
  * The resources a nation piles up, like `Resource::is_stored` in the `core` crate: all but electricity,
@@ -17,6 +30,8 @@ export const RESOURCE_NAMES: Record<Resource, string> = {
   metals: "Metals",
   oil: "Oil",
   uranium: "Uranium",
+  small_arms: "Small arms",
+  vehicles: "Vehicles",
 };
 
 /** Stock of a resource, mirroring `ResourceMeta` in the `core` crate's projection. */

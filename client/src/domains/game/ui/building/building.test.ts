@@ -55,6 +55,26 @@ describe("a building cut off", () => {
   });
 });
 
+describe("a building with no room for what it makes", () => {
+  const full = (state: number, upkeep = {}) =>
+    buildingStatus({ state, outpost: false, beside: "Fort", cutOff: false }, { full: ["vehicles"], upkeep });
+
+  it("stays open, and leaves alone what it makes it of", () => {
+    const status = full(0, { credits: 5, metals: 5 });
+    expect(status).toMatchObject({ badge: { text: "Full" }, full: true, idle: false, drawing: true });
+    expect(status.note).toStrictEqual({
+      text: "No room for more vehicles: it makes none, and leaves its metals alone, until there is.",
+      alarming: false,
+    });
+    expect(full(0, { credits: 2 }).note?.text).toBe("No room for more vehicles: it makes none until there is.");
+  });
+
+  it("is told after what stops it altogether", () => {
+    expect(full(SwitchedOff)).toMatchObject({ badge: { text: "Off" }, full: false, idle: true });
+    expect(full(Upgrading)).toMatchObject({ badge: { text: "Upgrading" }, note: null, full: true });
+  });
+});
+
 describe("a building that stores something", () => {
   const note = (state: number, cutOff = false) =>
     buildingStatus({ state, outpost: false, beside: "Logistics node", cutOff }, { stores: { oil: 150 } }).note?.text;

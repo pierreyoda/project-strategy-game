@@ -230,6 +230,44 @@ export const SILO_FIGURES: SlotFigures = {
   },
 };
 
+/** What goes with a fort, on a tile next to it. */
+export const FACTORY_OPTIONS: SlotOption[] = [
+  option("small_arms_factory", {
+    cost: { credits: 250, metals: 150 },
+    turns: 3,
+    output: { small_arms: 4 },
+    upkeep: { credits: 3, metals: 3 },
+    grid: { from: 2, to: 1 },
+    stores: { small_arms: 40 },
+  }),
+  option("vehicle_factory", {
+    cost: { credits: 400, metals: 250 },
+    turns: 4,
+    output: { vehicles: 1 },
+    upkeep: { credits: 5, metals: 5 },
+    grid: { from: 2, to: 0 },
+    stores: { vehicles: 30 },
+  }),
+];
+
+/** A level 1 vehicle factory's. */
+export const FACTORY_FIGURES: SlotFigures = {
+  output: { vehicles: 1 },
+  upkeep: { credits: 5, metals: 5 },
+  power: -2,
+  stores: { vehicles: 30 },
+  switched: { from: 1, to: 3 },
+  upgrade: {
+    cost: { credits: 600, metals: 400 },
+    turns: 5,
+    output: { vehicles: 2 },
+    upkeep: { credits: 7, metals: 9 },
+    power: -3,
+    stores: { vehicles: 60 },
+    grid: { from: 1, to: 0 },
+  },
+};
+
 /** A level 1 logistics node's. */
 export const NODE_FIGURES: SlotFigures = {
   output: {},

@@ -10,6 +10,7 @@ import ChevronDown from "@lucide/svelte/icons/chevron-down";
 import ChevronRight from "@lucide/svelte/icons/chevron-right";
 import ChevronsUp from "@lucide/svelte/icons/chevrons-up";
 import Coins from "@lucide/svelte/icons/coins";
+import Crosshair from "@lucide/svelte/icons/crosshair";
 import Droplet from "@lucide/svelte/icons/droplet";
 import FlaskConical from "@lucide/svelte/icons/flask-conical";
 import Footprints from "@lucide/svelte/icons/footprints";
@@ -37,6 +38,7 @@ import Swords from "@lucide/svelte/icons/swords";
 import Trash2 from "@lucide/svelte/icons/trash-2";
 import TowerControl from "@lucide/svelte/icons/tower-control";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+import Truck from "@lucide/svelte/icons/truck";
 import Users from "@lucide/svelte/icons/users";
 import Wheat from "@lucide/svelte/icons/wheat";
 import X from "@lucide/svelte/icons/x";
@@ -57,6 +59,8 @@ export const icons = {
   metals: Anvil,
   oil: Fuel,
   uranium: Radiation,
+  small_arms: Crosshair,
+  vehicles: Truck,
   // game
   population: Users,
   settlement: Building,

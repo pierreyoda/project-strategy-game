@@ -12,6 +12,8 @@
     CUT_OFF_NODE_FIGURES,
     DISTRICT_OPTIONS,
     DISTRICT_TERMS,
+    FACTORY_FIGURES,
+    FACTORY_OPTIONS,
     FIGURES,
     HILLS,
     MINE_OPTION,
@@ -71,6 +73,11 @@
     ...OPEN,
     owner: YOU,
     building: building("logistics_node", "Logistics node", level, { outpost: true, ...overrides }),
+  });
+  const factory = (level: number, overrides: Partial<TileBuilding> = {}): TileDetails => ({
+    ...OPEN,
+    owner: YOU,
+    building: building("vehicle_factory", "Vehicle factory", level, { beside: "Fort", ...overrides }),
   });
   const silo = (level: number, overrides: Partial<TileBuilding> = {}): TileDetails => ({
     ...OPEN,
@@ -232,6 +239,22 @@
 
 <!-- Its node stopped, and it with it: what it holds is not lost. -->
 <Story name="Oil silo, cut off" args={tile(silo(1, { cutOff: true }), SILO_FIGURES)} template={docked} />
+
+<!-- Next to a fort: the two factories, then the outposts. -->
+<Story
+  name="Room beside a fort"
+  args={tile(OPEN, { outposts: [...FACTORY_OPTIONS, ...OUTPOST_OPTIONS] })}
+  template={docked}
+/>
+
+<Story name="Vehicle factory" args={tile(factory(1), FACTORY_FIGURES)} template={docked} />
+
+<!-- It stays open for its credits and its electricity, and takes no metals. -->
+<Story
+  name="Vehicle factory, its stock full"
+  args={tile(factory(1), { ...FACTORY_FIGURES, full: ["vehicles"] })}
+  template={docked}
+/>
 
 <!-- Two tiles from a settlement: too close for an outpost, and too soon for a district. -->
 <Story

@@ -33,6 +33,8 @@ export type UnitView = {
   sight: number;
   /** What it takes every turn. */
   upkeep: ResourceAmounts;
+  /** What disbanding it gives back, as far as there is room. */
+  returned: ResourceAmounts;
   /** The turns it has gone without supply. Always 0 for a rival's, which is its own to know. */
   turnsUnsupplied: number;
 };
@@ -186,6 +188,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
       movementLeft: buffers.movementLeft[index] / HALF_POINTS,
       sight: template?.sight ?? 0,
       upkeep: template?.upkeep ?? {},
+      returned: template?.returned ?? {},
       turnsUnsupplied: buffers.turnsUnsupplied[index],
     });
   }

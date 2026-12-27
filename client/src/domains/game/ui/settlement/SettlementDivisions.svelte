@@ -3,6 +3,7 @@
   import { SETTLEMENT_STAGE_NAMES, type SettlementStage, unitTypeName } from "../../../map/entities";
   import { formatQuantity } from "../../resources";
   import type { DivisionChoice, SettlementDivisions } from "../../state/divisions";
+  import { amountTexts } from "../../state/stocks";
   import Amounts from "../building/Amounts.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import PeopleCount from "../building/PeopleCount.svelte";
@@ -28,6 +29,13 @@
   const { divisions, stage, dark, tint, chain, unavailable = null, onRaise }: SettlementDivisionsProps = $props();
 
   const { raising, recruits, from, choices } = $derived(divisions);
+  const listed = new Intl.ListFormat("en", { type: "conjunction" });
+  /** What it is short of, whoever is raised already: "360 more people and 15 more vehicles needed". */
+  const needed = ({ missing, lacking }: DivisionChoice): string | null => {
+    const people = recruits && missing > 0 ? [`${formatQuantity(missing)} more people`] : [];
+    const all = [...people, ...amountTexts(lacking, "more ")];
+    return all.length > 0 ? `${listed.format(all)} needed` : null;
+  };
   const nameOf = (level: SettlementStage) => SETTLEMENT_STAGE_NAMES[level].toLowerCase();
 </script>
 
@@ -56,10 +64,8 @@
         <PeopleCount count={choice.people} />
         <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
       </span>
-      {#if recruits && choice.missing > 0}
-        <span class="text-xs leading-4 text-fg-subtle tabular-nums">
-          {formatQuantity(choice.missing)} more people needed
-        </span>
+      {#if needed(choice)}
+        <span class="text-xs leading-4 text-fg-subtle tabular-nums">{needed(choice)}</span>
       {/if}
     </div>
     <OrderButton label="Raise" unavailable={unavailable ?? refusal} onclick={() => onRaise(choice.template)} />

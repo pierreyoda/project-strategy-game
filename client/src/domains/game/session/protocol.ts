@@ -628,6 +628,8 @@ export type UnitTemplateMeta = {
   upkeep: ResourceAmounts;
   /** What raising one asks, `null` for one no settlement raises. */
   recruitment: { cost: ResourceAmounts; people: number; turns: number } | null;
+  /** What disbanding one gives back, as far as there is room. */
+  returned: ResourceAmounts;
 };
 
 /** The entities of a projection, as parallel arrays. */

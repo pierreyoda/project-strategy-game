@@ -3,7 +3,7 @@ import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
 import { nationColor } from "../nations";
-import { type Resource, isStored } from "../resources";
+import { RESOURCES, type Resource, type StoredResource, isStored } from "../resources";
 import {
   type BuildingLevelMeta,
   BuildingState,
@@ -12,6 +12,7 @@ import {
   type GridMeta,
   NO_NATION,
   type OutpostLevelMeta,
+  type ProjectionMeta,
   type ResourceAmounts,
   type ResourceChanges,
   TileFlags,
@@ -30,6 +31,7 @@ import {
 } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
+import { stocksOf } from "./stocks";
 import type { WorldState } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
@@ -197,6 +199,11 @@ export type SlotFigures = {
   outpost?: OutpostLevelMeta;
   /** Whether there is not enough electricity for it next turn. */
   short?: boolean;
+  /**
+   * What it makes that there is no room left for, when that is all it makes: it then leaves its materials alone.
+   * Left out while it has something to do.
+   */
+  full?: StoredResource[];
   /** What switching it does to the viewer's electricity: off when it is on, on when it is off. */
   switched?: GridEffect;
   /** The next level's, left out at the last: the first's, for a building still going up. */
@@ -469,6 +476,20 @@ const optionOf = (
 const storesOf = (level: BuildingLevelMeta | undefined): { stores?: ResourceAmounts } =>
   level && Object.keys(level.stores).length > 0 ? { stores: level.stores } : {};
 
+/**
+ * What a level makes that there is no room left for, like `Shift::with_room_in` in the `core` crate; left out while
+ * there is some for any of it. A stock at its limit still has room when the turn uses some of it: it then gains some.
+ */
+const fullOf = (meta: ProjectionMeta, level: BuildingLevelMeta | undefined): { full?: StoredResource[] } => {
+  const stocks = stocksOf(meta, meta.viewer);
+  const makes = RESOURCES.filter(isStored).filter((resource) => (level?.production[resource] ?? 0) > 0);
+  const full = makes.every((resource) => {
+    const { quantity, limit, income } = stocks[resource];
+    return limit !== null && quantity >= limit && income === 0;
+  });
+  return makes.length > 0 && full && powerOf(level) <= 0 && !level?.housing ? { full: makes } : {};
+};
+
 /** What can stand beside an outpost next to a tile, and why not for what cannot. */
 const besideOptionsOf = (world: WorldState, { outpostSite }: TileDetails, grid: GridMeta): SlotOption[] =>
   (outpostSite?.beside ?? []).flatMap(({ template, refusal }) => {
@@ -576,6 +597,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     ...storesOf(current),
     ...(current?.outpost && { outpost: current.outpost }),
     short: grid.short.includes(building.id),
+    ...fullOf(world.meta, current),
     switched: unpaid || building.cutOff ? undefined : effectOfSwitch(grid, power, !on),
     // switched off or cut off, it counts for nothing whatever its level
     upgrade: next && {

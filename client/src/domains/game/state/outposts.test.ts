@@ -183,6 +183,27 @@ describe("ground next to an outpost", () => {
   });
 });
 
+describe("a building with no room for what it makes", () => {
+  const mine: TestTile = { owner: VIEWER, building: [MINE, 1, 0, 0, 0], deposit: ["metals", 2] };
+  const full = (quantity: number, income: number, limit: number | null = 40, tile = mine) => {
+    const resources = [{ resource: "metals" as const, quantity, income, depletion: 0, limit }];
+    return tileViewOf(worldOf(2, { resources }, [tile, {}]), 0, VIEWER).figures.full;
+  };
+
+  it("is told once the stock is full and nothing more comes in", () => {
+    expect(full(40, 0)).toStrictEqual(["metals"]);
+    expect(full(55, 0), "more than fits, a store being switched off").toStrictEqual(["metals"]);
+    expect(full(35, 5)).toBeUndefined();
+    expect(full(40, 3), "the turn uses some of it").toBeUndefined();
+    expect(full(40, 0, null), "no limit").toBeUndefined();
+  });
+
+  it("is not one that makes electricity", () => {
+    const plant: TestTile = { owner: VIEWER, building: [MINE + 1, 1, 0, 0, 0] };
+    expect(full(40, 0, 40, plant)).toBeUndefined();
+  });
+});
+
 describe("what the viewer's outposts change of the turn", () => {
   it("adds them up, and is nothing without any", () => {
     const buildings = [

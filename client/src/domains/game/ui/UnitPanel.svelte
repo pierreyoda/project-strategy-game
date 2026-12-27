@@ -6,6 +6,7 @@
   import { type CompanyState, companyStates, describeStrength, unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
+  import { amountTexts } from "../state/stocks";
   import Amounts from "./building/Amounts.svelte";
   import ConfirmButton from "./building/ConfirmButton.svelte";
   import type { ConceptChain } from "./concepts/chain.svelte";
@@ -45,6 +46,10 @@
   const spent = $derived(unit.movementLeft === 0);
   const supply = $derived(unitSupplyText(selected.supply, selected.pay));
   const paid = $derived(Object.values(selected.pay.upkeep).some((amount) => amount > 0));
+  const returned = $derived(amountTexts(selected.pay.returned).join(" and "));
+  const disbandWarning = $derived(
+    `${returned === "" ? "Nothing comes back" : `Only ${returned} come back`}: its people do not return`,
+  );
 </script>
 
 <Panel title="Unit" variant="glass" padding="sm" class="w-72">
@@ -118,13 +123,7 @@
   <!-- asked of one unit, never of the next one selected -->
   {#key unit.id}
     <div class="mt-2 -ml-2">
-      <ConfirmButton
-        label="Disband"
-        icon="demolish"
-        warning="Nothing is paid back, and its people do not return"
-        {unavailable}
-        onConfirm={onDisband}
-      />
+      <ConfirmButton label="Disband" icon="demolish" warning={disbandWarning} {unavailable} onConfirm={onDisband} />
     </div>
   {/key}
 

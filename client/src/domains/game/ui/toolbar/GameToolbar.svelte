@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
+  import { EQUIPMENT, RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
   import type { NationPeople } from "../../state/people";
   import type { ConceptChain } from "../concepts/chain.svelte";
@@ -25,7 +25,7 @@
   <ul aria-label="People and resources">
     <li class="people"><GameToolbarPeople {people} {concepts} /></li>
     {#each RESOURCES as resource (resource)}
-      <li>
+      <li class:apart={resource === EQUIPMENT[0]}>
         {#if resource === "electricity"}
           <GameToolbarGrid {grid} {concepts} onclick={onGrid} />
         {:else}
@@ -54,6 +54,10 @@
 
   .people {
     @apply mr-1.5 border-r border-line pr-1.5;
+  }
+
+  .apart {
+    @apply ml-1.5 border-l border-line pl-1.5;
   }
 
   .turn {

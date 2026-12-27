@@ -153,14 +153,25 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     "electricity",
     "Made and used within the turn, never stored. [[settlement|Settlements]] draw it first, then buildings, the oldest first: in a [[shortage]], the last ones go without.",
   ),
-  metals: resource("metals", "Mined from [[deposit|deposits]]; what buildings and units are made of."),
+  metals: resource(
+    "metals",
+    "Mined from [[deposit|deposits]]; what buildings are made of, and what factories turn into [[small_arms]] and [[vehicles]].",
+  ),
   oil: resource(
     "oil",
-    "Pumped from [[deposit|deposits]]; fuels vehicles and the plants that burn it for [[electricity]]. There is room for only so much of it: full, wells pump no more than is used. A silo beside a logistics node, an [[outpost]], makes room for more.",
+    "Pumped from [[deposit|deposits]]; fuels the plants that burn it for [[electricity]]. There is room for only so much of it: full, wells pump no more than is used. A silo beside a logistics node, an [[outpost]], makes room for more.",
   ),
   uranium: resource(
     "uranium",
     "Mined from [[deposit|deposits]]; the only fuel a [[fission-reactor]] takes. Run dry and every reactor goes dark the turn after.",
+  ),
+  small_arms: resource(
+    "small_arms",
+    "What infantry and motorized [[division|divisions]] are raised with. Made out of [[metals]] by a small arms factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
+  ),
+  vehicles: resource(
+    "vehicles",
+    "What motorized and light tank [[division|divisions]] are raised with. Made out of [[metals]] by a vehicle factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
   ),
   shortage: {
     id: "shortage",
@@ -204,7 +215,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "division",
     summary: conceptText(
-      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
+      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good, and with [[small_arms|small arms]] or [[vehicles]] from the stock. Disbanded, it gives half of those back. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
     ),
   },
   upkeep: {

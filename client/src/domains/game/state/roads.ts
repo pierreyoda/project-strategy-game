@@ -1,13 +1,6 @@
 import { BUILDING_TYPE_NAMES } from "../../map/entities";
 import type { RoadSketch } from "../../map/roadSketch";
-import {
-  RESOURCES,
-  RESOURCE_NAMES,
-  type ResourceStock,
-  type StoredResource,
-  formatQuantity,
-  isStored,
-} from "../resources";
+import type { ResourceStock, StoredResource } from "../resources";
 import {
   HALF_POINTS,
   type ProjectionMeta,
@@ -17,6 +10,7 @@ import {
   type RoadsMeta,
 } from "../session/protocol";
 import type { RoadToolState } from "./roadTool.svelte";
+import { lackingOf, lackingText } from "./stocks";
 import type { WorldState } from "./worldState";
 
 /** The key taking the road tool out and putting it away, as its tooltip shows it. */
@@ -104,21 +98,12 @@ export type RoadDraft = {
   } | null;
 };
 
-/** What the viewer is short of for a road, `null` when it can pay for it. */
-const shortOf = (cost: ResourceAmounts, stocks: Record<StoredResource, ResourceStock>): string | null => {
-  const missing = RESOURCES.filter(isStored).flatMap((resource) => {
-    const lacking = (cost[resource] ?? 0) - stocks[resource].quantity;
-    return lacking > 0 ? [`${formatQuantity(lacking)} more ${RESOURCE_NAMES[resource].toLowerCase()}`] : [];
-  });
-  return missing.length > 0 ? `It takes ${missing.join(" and ")}` : null;
-};
-
 const roadOf = (plan: RoadPlan, stocks: Record<StoredResource, ResourceStock>): RoadDraft["road"] => ({
   tiles: plan.tiles,
   turns: plan.turns,
   cost: plan.cost,
   walk: { before: plan.walkBefore / HALF_POINTS, after: plan.walkAfter / HALF_POINTS },
-  unaffordable: shortOf(plan.cost, stocks),
+  unaffordable: lackingText(lackingOf(plan.cost, stocks)),
 });
 
 export const roadDraftOf = (

@@ -1,5 +1,6 @@
 import { SettlementStage } from "../../../map/entities";
 import { TerrainKind } from "../../../map/terrain";
+import { RESOURCES, isStored } from "../../resources";
 import { BuildingState, type MayorMeta } from "../../session/protocol";
 import { ringTilesOf } from "../../state/rings";
 import type { RingTile, SettlementView } from "../../state/settlement";
@@ -76,7 +77,7 @@ export const TASKMASTER: MayorMeta = {
       name: "Taskmaster",
       kind: "personality",
       effects: [
-        ...(["credits", "water", "food", "metals", "oil", "uranium"] as const).map((of) => ({
+        ...RESOURCES.filter(isStored).map((of) => ({
           figure: "production" as const,
           of,
           percent: 15,
