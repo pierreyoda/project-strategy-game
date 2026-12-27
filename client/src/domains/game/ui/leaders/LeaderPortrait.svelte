@@ -13,8 +13,18 @@
 
 <script lang="ts">
   import { onMount } from "svelte";
-  import Icon from "../../../../../shared/ui/Icon.svelte";
-  const { seed, id, tint }: { seed: number; id: number; tint: number } = $props();
+  import Icon from "../../../../shared/ui/Icon.svelte";
+  import type { LeaderMeta } from "../../session/protocol";
+
+  type LeaderPortraitProps = {
+    /** The seed of the playthrough. */
+    seed: number;
+    /** Whose it is, whatever they lead. */
+    leader: Pick<LeaderMeta, "number" | "gender">;
+    /** The colour of their nation. */
+    tint: number;
+  };
+  const { seed, leader, tint }: LeaderPortraitProps = $props();
   let canvas = $state<HTMLCanvasElement>();
   let sheet = $state.raw<HTMLImageElement>();
   onMount(() => {
@@ -23,12 +33,12 @@
       (image) => (sheet = image),
       (error) => {
         loading = undefined;
-        console.error("Could not load mayor portraits", error);
+        console.error("Could not load the leaders' portraits", error);
       },
     );
   });
   $effect(() => {
-    if (sheet && canvas) paint(canvas, sheet, seed, id, tint);
+    if (sheet && canvas) paint(canvas, sheet, seed, leader, tint);
   });
 </script>
 

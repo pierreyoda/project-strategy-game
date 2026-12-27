@@ -17,7 +17,7 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, MayorMeta, NationMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LeaderMeta, NationMeta,
             OutpostsMeta, PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
             SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
@@ -1270,7 +1270,7 @@ pub struct SettlementHoldingsWire {
     /// Its buildings, those still being built included.
     pub buildings: Vec<BuildingShareWire>,
     /// Who runs it: `null` in a scenario without any mayors.
-    pub mayor: Option<MayorWire>,
+    pub mayor: Option<LeaderWire>,
     /// What each level of each building template comes to in it, by the template's `id`: what
     /// `MetaWire::building_templates` says before anything moves it.
     pub building_figures: BTreeMap<String, Vec<BuildingFiguresWire>>,
@@ -1286,11 +1286,15 @@ pub struct RaisingWire {
     pub turns_total: u16,
 }
 
-/// Who runs a settlement, like `projection::MayorMeta` in the `core` crate.
+/// Who leads something, like `projection::LeaderMeta` in the `core` crate.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct MayorWire {
+pub struct LeaderWire {
+    /// What their portrait goes by, with their gender: nobody else ever has the same.
+    pub number: u32,
     pub name: String,
+    /// `woman` or `man`.
+    pub gender: &'static str,
     pub traits: Vec<TraitWire>,
 }
 
@@ -1628,7 +1632,7 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
                 .iter()
                 .map(BuildingShareWire::from)
                 .collect(),
-            mayor: value.mayor.as_ref().map(MayorWire::from),
+            mayor: value.mayor.as_ref().map(LeaderWire::from),
             building_figures: value
                 .building_figures
                 .iter()
@@ -1641,10 +1645,12 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
     }
 }
 
-impl From<&MayorMeta> for MayorWire {
-    fn from(value: &MayorMeta) -> Self {
+impl From<&LeaderMeta> for LeaderWire {
+    fn from(value: &LeaderMeta) -> Self {
         Self {
+            number: value.number,
             name: value.name.clone(),
+            gender: value.gender.name(),
             traits: value.traits.iter().map(TraitWire::from).collect(),
         }
     }

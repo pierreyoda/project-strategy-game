@@ -2299,10 +2299,19 @@ mod tests {
             let settlements = meta["settlements"].as_array().unwrap().iter();
             let mut own = settlements.map(|known| &known["holdings"]);
             let own = own.find(|holdings| !holdings.is_null()).expect("its own");
+            let gender = own["mayor"]["gender"].clone();
+            assert!(
+                ["woman", "man"]
+                    .map(serde_json::Value::from)
+                    .contains(&gender)
+            );
             assert_eq!(
                 own["mayor"],
                 serde_json::json!({
+                    // the capitals are founded in the order of the nations
+                    "number": viewer,
                     "name": "Ada Reyes",
+                    "gender": gender,
                     "traits": [{
                         "id": "smith", "name": "Smith", "kind": "ability",
                         "effects": [

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { frame, mask, sky } from "./badge.mjs";
 
 const source = process.env.MAYOR_BAKE;
-const target = fileURLToPath(new URL("../../../src/domains/game/ui/settlement/mayors/", import.meta.url));
+const target = fileURLToPath(new URL("../../../src/domains/game/ui/leaders/", import.meta.url));
 await mkdir(target, { recursive: true });
 const width = 180,
   height = 207;

@@ -1,27 +1,41 @@
 import { describe, expect, it } from "vitest";
-import { appearance, colorize, HEIGHT, WIDTH } from "./portrait";
+import { appearance, colorize, HEIGHT, SCULPTS, WIDTH } from "./portrait";
 import sharp from "sharp";
 import { join } from "node:path";
 
-describe("mayor portraits", () => {
+const GENDERS = ["woman", "man"] as const;
+
+describe("leader portraits", () => {
   it("uses the same appearance across visits and a different cast in another game", () => {
-    const first = appearance(39, 7);
-    appearance(39, 20);
-    expect(appearance(39, 7)).toStrictEqual(first);
-    expect(appearance(40, 7)).not.toStrictEqual(first);
+    const leader = { number: 7, gender: "woman" } as const;
+    const first = appearance(39, leader);
+    appearance(39, { number: 20, gender: "man" });
+    expect(appearance(39, leader)).toStrictEqual(first);
+    expect(appearance(40, leader)).not.toStrictEqual(first);
   });
-  it("uses every sculpt before repeating and distinguishes settlements that share one", () => {
+  it("gives a woman a woman's face and a man a man's", () => {
+    expect([...SCULPTS.woman, ...SCULPTS.man].toSorted((a, b) => a - b)).toEqual(
+      Array.from({ length: 48 }, (_, i) => i),
+    );
+    for (const gender of GENDERS) {
+      const faces = Array.from({ length: 200 }, (_, number) => appearance(42, { number, gender }).face);
+      expect(new Set(faces)).toEqual(new Set(SCULPTS[gender]));
+    }
+  });
+  it("uses every sculpt of a gender before repeating and distinguishes leaders who share one", () => {
     for (const seed of [0, 83, 0xffffffff]) {
-      const faces = Array.from({ length: 48 }, (_, i) => appearance(seed, i).face);
-      expect(new Set(faces).size).toBe(48);
       const identities = new Set<string>();
-      for (let id = 0; id < 10000; id++) identities.add(JSON.stringify(appearance(seed, id)));
-      expect(identities.size).toBe(10000);
-      expect(appearance(seed, 0xffffffff)).not.toStrictEqual(appearance(seed, 0xffffffff - 48));
+      for (const gender of GENDERS) {
+        const faces = Array.from({ length: 24 }, (_, number) => appearance(seed, { number, gender }).face);
+        expect(new Set(faces).size).toBe(24);
+        for (let number = 0; number < 10000; number++)
+          identities.add(JSON.stringify(appearance(seed, { number, gender })));
+      }
+      expect(identities.size).toBe(20000);
     }
   });
   it("changes only the uniform when the owning nation changes", () => {
-    const look = appearance(42, 9);
+    const look = appearance(42, { number: 9, gender: "man" });
     const paint = (tint: number) => {
       const pixels = new Uint8ClampedArray(16).fill(211);
       colorize(

@@ -18,9 +18,9 @@ All raw-assets/ PNGs → AssetPack → public/assets/manifest.json + images and 
                     → Pixi Assets → map layers and UI portraits
 ```
 
-## Mayor portraits
+## Leader portraits
 
-The settlement dock imports [portraits.webp](src/domains/game/ui/settlement/mayors/portraits.webp) directly through Vite. Its upper half contains 48 lit busts and its lower half contains matching red, green and blue masks for skin, hair and uniform trim. The [portrait renderer](src/domains/game/ui/settlement/mayors/portrait.ts) combines the game seed and settlement ID to select the sculpt, orientation and palette. Nation color affects only the trim.
+The settlement dock imports [portraits.webp](src/domains/game/ui/leaders/portraits.webp) directly through Vite. Its upper half contains 48 lit busts and its lower half contains matching red, green and blue masks for skin, hair and uniform trim. The [portrait renderer](src/domains/game/ui/leaders/portrait.ts) combines the game seed with the leader's number and gender to select the sculpt, orientation and palette. A woman gets one of the 24 women's busts and a man one of the 24 men's. Nation color affects only the trim.
 
 Run `sh art/mayors/models/bake.sh` to rebuild from the two Blender casts with Sharp and Blender 5.3. Set `BLENDER` to the executable if it is outside PATH. Normal client builds use the baked sheet.
 

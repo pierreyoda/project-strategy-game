@@ -1148,6 +1148,8 @@ mod tests {
 
         let leaders = world.leaders();
         assert_eq!(leaders.get(first).unwrap().traits(), trait_of_theirs);
+        let numbers = [first, second, abroad].map(|id| leaders.get(id).unwrap().id_card().number());
+        assert_eq!(numbers, [0, 1, 2], "whichever nation they are of");
         let last = |id| leaders.get(id).unwrap().id_card().name().last();
         let mut own = [last(first), last(second)];
         own.sort_unstable();

@@ -51,21 +51,42 @@ pub enum Gender {
     Man,
 }
 
+impl Gender {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Woman => "woman",
+            Self::Man => "man",
+        }
+    }
+}
+
 /// Basic information identifying a Leader or Ancestor.
 ///
 /// All information contained here is publicly accessible in the game's world.
 ///
 /// It carries no ID: a leader is a runtime instance, so it is identified by the `LeaderId` of the
-/// store it lives in, and an ancestor only ever exists inside the `Lineage` that owns it.
+/// store it lives in, and an ancestor only ever exists inside the `Lineage` that owns it. The number is
+/// for what must stay theirs alone, like their portrait: once a leader is gone another takes their
+/// `LeaderId`, while nobody ever takes their number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndividualIDCard {
+    /// How many individuals the game had named before.
+    number: u32,
     name: IndividualName,
     gender: Gender,
 }
 
 impl IndividualIDCard {
-    pub fn new(name: IndividualName, gender: Gender) -> Self {
-        Self { name, gender }
+    pub fn new(number: u32, name: IndividualName, gender: Gender) -> Self {
+        Self {
+            number,
+            name,
+            gender,
+        }
+    }
+
+    pub fn number(&self) -> u32 {
+        self.number
     }
 
     pub fn name(&self) -> &IndividualName {

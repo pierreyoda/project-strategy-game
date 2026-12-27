@@ -1,7 +1,7 @@
 import type { SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { RESOURCES, type Resource } from "../resources";
-import { BuildingState, type MayorMeta, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
+import { BuildingState, type LeaderMeta, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
 import { type SettlementDivisions, divisionsOf } from "./divisions";
 import { gridOf } from "./grid";
 import { type Inhabited, inhabitedOf } from "./people";
@@ -61,7 +61,7 @@ export type SettlementView = Inhabited & {
   dark: boolean;
   balance: SettlementBalance;
   /** Who runs it, `null` in a scenario without any mayors. */
-  mayor: MayorMeta | null;
+  mayor: LeaderMeta | null;
   /** What it raises, and can; `null` in a scenario where nobody raises any division. */
   divisions: SettlementDivisions | null;
 };

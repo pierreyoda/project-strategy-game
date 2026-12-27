@@ -1,11 +1,11 @@
 <script lang="ts">
-  import type { MayorMeta } from "../../session/protocol";
+  import type { LeaderMeta } from "../../session/protocol";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import { TRAIT_KIND_NAMES, effectLines } from "./effectText";
 
   type SettlementMayorProps = {
-    mayor: MayorMeta;
+    mayor: LeaderMeta;
     /** The name of the settlement. */
     settlement: string;
     chain?: ConceptChain;

@@ -55,7 +55,7 @@ impl LeaderNames {
             (relatives.count(), namesakes.count())
         })?;
         let name = IndividualName::HumanLike(first.to_string(), last.to_string());
-        Some(IndividualIDCard::new(name, gender))
+        Some(IndividualIDCard::new(number, name, gender))
     }
 }
 

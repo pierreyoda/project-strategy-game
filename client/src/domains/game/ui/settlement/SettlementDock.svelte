@@ -11,9 +11,9 @@
   import Changes from "../building/Changes.svelte";
   import type { PreviewSupply } from "../building/supplyPreview";
   import type { ConceptChain } from "../concepts/chain.svelte";
+  import LeaderPortrait from "../leaders/LeaderPortrait.svelte";
   import { cssColor } from "../tile/tileText";
   import SettlementBalance from "./SettlementBalance.svelte";
-  import MayorPortrait from "./mayors/MayorPortrait.svelte";
   import SettlementDivisions from "./SettlementDivisions.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
@@ -136,7 +136,7 @@
           aria-pressed={section === "mayor"}
           onclick={() => (section = "mayor")}
         >
-          <MayorPortrait {seed} id={settlement.id} {tint} />
+          <LeaderPortrait {seed} leader={settlement.mayor} {tint} />
         </button>
       {/if}
       {#each sections as { id, name, icon } (id)}
