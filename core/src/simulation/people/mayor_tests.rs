@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use super::{
     mayors::MayorRules,
+    names::{Culture, LeaderNames},
     rules::PeopleRules,
     traits::{Trait, TraitKind},
 };
@@ -196,13 +197,21 @@ impl Town {
             }
             let rules = MayorRules {
                 traits: vec![vec![TraitKind::Ability]; sources.len()],
-                first_names: vec!["Ada".to_string()],
-                last_names: vec!["Reyes".to_string()],
             };
             world.set_mayor_rules(rules, SEED);
+            let culture = Culture {
+                id: named("settlers"),
+                leaders: LeaderNames {
+                    women: vec!["Ada".to_string()],
+                    men: vec!["Ada".to_string()],
+                    last: vec!["Reyes".to_string()],
+                },
+            };
+            world.set_cultures([culture], SEED);
         }
 
         let mut nation = Nation::new(named("first"), "First".to_string());
+        nation.set_culture(Some(named("settlers")));
         for resource in [credits, metals, food, water] {
             nation.resources_mut().replenish(resource, 5_000);
         }

@@ -13,6 +13,9 @@ pub struct Nation {
     /// Must be a `SimulationID::Abstract`.
     definition: SimulationID,
     name: String,
+    /// The culture its leaders are named out of; none, and it has no leaders. Must be a
+    /// `SimulationID::Abstract`.
+    culture: Option<SimulationID>,
     leader: Option<LeaderId>,
     capital: Option<SettlementId>,
     settlements: Vec<SettlementId>,
@@ -33,6 +36,7 @@ impl Nation {
         Self {
             definition,
             name,
+            culture: None,
             leader: None,
             capital: None,
             settlements: Vec::new(),
@@ -50,6 +54,14 @@ impl Nation {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    pub fn culture(&self) -> Option<&SimulationID> {
+        self.culture.as_ref()
+    }
+
+    pub fn set_culture(&mut self, culture: Option<SimulationID>) {
+        self.culture = culture;
     }
 
     pub fn leader(&self) -> Option<LeaderId> {

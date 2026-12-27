@@ -33,6 +33,7 @@ use asterra_core::{
         outposts::{OutpostLevel, OutpostRules},
         people::{
             mayors::MayorRules,
+            names::{Culture, LeaderNames},
             traits::{Trait, TraitKind},
         },
         resources::{Resource, ResourceDataStore},
@@ -731,16 +732,22 @@ fn test_a_script_sees_its_mayor_and_what_things_come_to_under_them() {
         });
         let rules = MayorRules {
             traits: vec![vec![TraitKind::Ability]],
-            first_names: vec!["Ada".to_string()],
-            last_names: vec!["Reyes".to_string()],
         };
         world.set_mayor_rules(rules, SEED);
+        let culture = Culture {
+            id: SimulationID::new_abstract_id("settlers"),
+            leaders: LeaderNames {
+                women: vec!["Ada".to_string()],
+                men: vec!["Ada".to_string()],
+                last: vec!["Reyes".to_string()],
+            },
+        };
+        world.set_cultures([culture], SEED);
         let mut changes = TurnChanges::new();
-        WorldMut::new(world, &mut changes).insert_settlement(Settlement::found(
-            "Forgetown".to_string(),
-            ai,
-            at(9, 6),
-        ));
+        let mut gate = WorldMut::new(world, &mut changes);
+        let nation = gate.nation_mut(ai).unwrap();
+        nation.set_culture(Some(SimulationID::new_abstract_id("settlers")));
+        gate.insert_settlement(Settlement::found("Forgetown".to_string(), ai, at(9, 6)));
     });
     let events = end_turn(&mut session);
     let said = logged_by(ai, &events);

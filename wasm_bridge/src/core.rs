@@ -32,7 +32,7 @@ use asterra_core::{
         market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
-        people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
+        people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
         recruiting,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
@@ -1042,6 +1042,8 @@ struct StartingContent {
     market_rules: Option<MarketRules>,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
+    /// What the nations' leaders are named out of.
+    cultures: Vec<Culture>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1067,6 +1069,7 @@ impl StartingContent {
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
             combat_rules: scenario.combat_rules(),
+            cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1077,8 +1080,8 @@ impl StartingContent {
 }
 
 /// Write the starting content into the world, where the nations generator placed each nation: its
-/// capital, its turn-1 territory, and its starting units around the capital. Who runs a settlement is
-/// drawn from `seed`, the playthrough's.
+/// capital, its turn-1 territory, and its starting units around the capital. Who runs a settlement, and
+/// what they are called, is drawn from `seed`, the playthrough's.
 fn set_up_world(
     world: &mut World,
     generated: &GeneratedNations,
@@ -1106,6 +1109,7 @@ fn set_up_world(
     if let Some(rules) = content.market_rules {
         world.set_market_rules(rules);
     }
+    world.set_cultures(content.cultures, seed);
     for defined in content.traits {
         world.register_trait(defined);
     }
@@ -2276,9 +2280,10 @@ mod tests {
                 id: "smith", name: "Smith", kind: "ability",
                 effects: #{ production: #{ metals: percent(10) }, cost: #{ buildings: -5 }, growth: 1 }
             });
-            scenario.define_mayors(#{
-                traits: [["ability"]], first_names: ["Ada"], last_names: ["Reyes"]
+            scenario.define_culture(#{
+                id: "settlers", leaders: #{ women: ["Ada"], men: ["Ada"], last: ["Reyes"] }
             });
+            scenario.define_mayors(#{ traits: [["ability"]] });
             fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
             fn starting_units(slot) { [] }
         "#;

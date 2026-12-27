@@ -22,12 +22,33 @@ pub enum IndividualName {
     HumanLike(String, String),
 }
 
+impl IndividualName {
+    pub fn first(&self) -> &str {
+        match self {
+            Self::HumanLike(first, _) => first,
+        }
+    }
+
+    pub fn last(&self) -> &str {
+        match self {
+            Self::HumanLike(_, last) => last,
+        }
+    }
+}
+
 impl fmt::Display for IndividualName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::HumanLike(first, last) => write!(f, "{first} {last}"),
         }
     }
+}
+
+/// What the first name of an individual goes by, and their portrait with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gender {
+    Woman,
+    Man,
 }
 
 /// Basic information identifying a Leader or Ancestor.
@@ -39,15 +60,20 @@ impl fmt::Display for IndividualName {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndividualIDCard {
     name: IndividualName,
+    gender: Gender,
 }
 
 impl IndividualIDCard {
-    pub fn new(name: IndividualName) -> Self {
-        Self { name }
+    pub fn new(name: IndividualName, gender: Gender) -> Self {
+        Self { name, gender }
     }
 
     pub fn name(&self) -> &IndividualName {
         &self.name
+    }
+
+    pub fn gender(&self) -> Gender {
+        self.gender
     }
 }
 

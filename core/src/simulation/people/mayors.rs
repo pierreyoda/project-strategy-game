@@ -1,43 +1,34 @@
-//! Who runs a settlement: a leader made up when it is founded, out of what the scenario has to draw from.
+//! Who runs a settlement: a leader made up when it is founded, with traits out of what the scenario has to
+//! draw from. Their name is a leader's like any other's: see `names`.
 
 use rand::RngExt;
 
 use crate::{
     game::rng::{GameRng, GameSeed, RngPurpose},
-    simulation::ids::SettlementId,
+    simulation::ids::{SettlementId, SimulationID},
 };
 
-use super::{
-    leaders::{IndividualIDCard, IndividualName, Leader},
-    traits::{Trait, TraitKind},
-};
+use super::traits::{Trait, TraitKind};
 
 /// What the scenario makes mayors out of.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MayorRules {
     /// A mayor's traits, one for each: the kinds it is drawn among.
     pub traits: Vec<Vec<TraitKind>>,
-    /// What they are called: one of each.
-    pub first_names: Vec<String>,
-    pub last_names: Vec<String>,
 }
 
 impl MayorRules {
-    /// The mayor of a settlement, its traits drawn from `pool`.
+    /// The traits of a settlement's mayor, drawn from `pool`.
     ///
     /// From a stream of the settlement's own: whoever is appointed anywhere, and in whatever order, the
-    /// same seed gives it the same mayor, and shifts no other draw of the game.
-    pub fn appoint<'a>(
+    /// same seed gives its mayor the same traits, and shifts no other draw of the game.
+    pub fn draw_traits<'a>(
         &self,
         seed: GameSeed,
         settlement: SettlementId,
         pool: impl Iterator<Item = &'a Trait> + Clone,
-    ) -> Leader {
+    ) -> Vec<SimulationID> {
         let mut rng = GameRng::new(seed, RngPurpose::Mayor(settlement));
-        let name = IndividualName::HumanLike(
-            pick(&mut rng, &self.first_names),
-            pick(&mut rng, &self.last_names),
-        );
         let mut traits: Vec<&Trait> = Vec::with_capacity(self.traits.len());
         for kinds in &self.traits {
             let open = pool.clone().filter(|drawn| {
@@ -45,17 +36,7 @@ impl MayorRules {
             });
             traits.extend(draw(&mut rng, open));
         }
-        Leader::new(
-            IndividualIDCard::new(name),
-            traits.into_iter().map(|had| had.id.clone()).collect(),
-        )
-    }
-}
-
-fn pick(rng: &mut GameRng, names: &[String]) -> String {
-    match u32::try_from(names.len()) {
-        Ok(count @ 1..) => names[rng.random_range(0..count) as usize].clone(),
-        _ => String::new(),
+        traits.into_iter().map(|had| had.id.clone()).collect()
     }
 }
 
@@ -82,10 +63,7 @@ mod tests {
     use crate::simulation::{
         effects::Effects,
         ids::{EntityIndex, SettlementId, SimulationID},
-        people::{
-            leaders::Leader,
-            traits::{Trait, TraitKind},
-        },
+        people::traits::{Trait, TraitKind},
     };
 
     use super::MayorRules;
@@ -115,30 +93,27 @@ mod tests {
     }
 
     fn rules() -> MayorRules {
-        let names = |names: [&str; 3]| names.map(str::to_string).to_vec();
         MayorRules {
             traits: vec![
                 vec![TraitKind::Ability],
                 vec![TraitKind::Personality, TraitKind::Lifestyle],
             ],
-            first_names: names(["Ada", "Bo", "Cy"]),
-            last_names: names(["Reyes", "Sato", "Toure"]),
         }
     }
 
-    fn mayor(seed: u64, settlement: usize) -> Leader {
+    fn mayor(seed: u64, settlement: usize) -> Vec<SimulationID> {
         let settlement = SettlementId::from_index(settlement);
-        rules().appoint(seed, settlement, pool().iter())
+        rules().draw_traits(seed, settlement, pool().iter())
     }
 
-    fn traits_of(mayor: &Leader) -> Vec<&str> {
-        mayor.traits().iter().map(SimulationID::name).collect()
+    fn named(traits: &[SimulationID]) -> Vec<&str> {
+        traits.iter().map(SimulationID::name).collect()
     }
 
     #[test]
-    fn test_a_seed_gives_a_settlement_the_same_mayor() {
+    fn test_a_seed_gives_the_mayor_of_a_settlement_the_same_traits() {
         assert_eq!(mayor(7, 0), mayor(7, 0));
-        let of_each: Vec<Leader> = (0..20).map(|settlement| mayor(7, settlement)).collect();
+        let of_each: Vec<_> = (0..20).map(|settlement| mayor(7, settlement)).collect();
         assert!(of_each.iter().any(|other| *other != of_each[0]));
         assert!((0..20).any(|seed| mayor(seed, 0) != of_each[0]));
     }
@@ -148,8 +123,8 @@ mod tests {
         let mut drawn: BTreeMap<&str, u32> = BTreeMap::new();
         for seed in 0..4_000 {
             let mayor = mayor(seed, 0);
-            let [ability, other] = traits_of(&mayor)[..] else {
-                panic!("two traits, and not {:?}", mayor.traits());
+            let [ability, other] = named(&mayor)[..] else {
+                panic!("two traits, and not {mayor:?}");
             };
             // counted past the mayor they are read off
             let known = ["banker", "builder", "slow", "thrifty", "ascetic"];
@@ -181,9 +156,8 @@ mod tests {
     fn test_a_kind_without_any_trait_gives_none() {
         let rules = MayorRules {
             traits: vec![vec![TraitKind::Custom], vec![TraitKind::Lifestyle]],
-            ..rules()
         };
-        let mayor = rules.appoint(1, SettlementId::from_index(0), pool().iter());
-        assert_eq!(traits_of(&mayor), ["ascetic"]);
+        let mayor = rules.draw_traits(1, SettlementId::from_index(0), pool().iter());
+        assert_eq!(named(&mayor), ["ascetic"]);
     }
 }

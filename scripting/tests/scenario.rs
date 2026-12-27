@@ -1457,11 +1457,18 @@ fn test_a_game_takes_one_scenario_beside_its_ai_script() {
     );
 }
 
-/// `define_mayors` with a name to go by, and its traits drawn as `traits` says.
-fn mayors(traits: &str) -> String {
+/// `define_culture` with a name of each kind.
+fn culture(id: &str) -> String {
     format!(
-        r#"scenario.define_mayors(#{{ traits: {traits}, first_names: ["Ada"], last_names: ["Reyes"] }});"#
+        r#"scenario.define_culture(#{{
+            id: "{id}", leaders: #{{ women: ["Ada"], men: ["Bo"], last: ["Reyes"] }}
+        }});"#
     )
+}
+
+/// `define_mayors` with their traits drawn as `traits` says.
+fn mayors(traits: &str) -> String {
+    format!("scenario.define_mayors(#{{ traits: {traits} }});")
 }
 
 #[test]
@@ -1477,8 +1484,10 @@ fn test_a_scenario_defines_the_traits_its_mayors_have() {
             effects: #{{}}
         }});
         {}
+        {}
         {HOOKS}
         "#,
+        culture("settlers"),
         mayors(r#"[["ability"], ["personality", "custom"]]"#)
     );
     let engine = load(&source).expect("it loads");
@@ -1501,10 +1510,6 @@ fn test_a_scenario_defines_the_traits_its_mayors_have() {
         vec![TraitKind::Personality, TraitKind::Custom],
     ];
     assert_eq!(rules.traits, kinds);
-    assert_eq!(
-        (&rules.first_names[0], &rules.last_names[0]),
-        (&"Ada".into(), &"Reyes".into())
-    );
 
     let without = load(HOOKS).expect("a scenario may do without");
     assert_eq!(without.scenario().unwrap().mayor_rules(), None);
@@ -1531,7 +1536,11 @@ fn test_traits_and_mayors_written_wrong_are_refused_with_why() {
             "trait `banker` is defined twice",
         ),
         (
-            format!("{ability}{}", mayors(r#"[["ability"], ["custom"]]"#)),
+            format!(
+                "{}{ability}{}",
+                culture("settlers"),
+                mayors(r#"[["ability"], ["custom"]]"#)
+            ),
             "a mayor's trait is drawn among [custom], which no trait the scenario defines is",
         ),
         (
@@ -1539,9 +1548,70 @@ fn test_traits_and_mayors_written_wrong_are_refused_with_why() {
             "the mayors are defined twice",
         ),
         (
-            r#"scenario.define_mayors(#{ traits: [], first_names: [], last_names: ["Reyes"] });"#
-                .into(),
-            "a mayor's `first_names` is empty; it takes at least 1",
+            mayors("[]"),
+            "the scenario defines mayors, and no culture to name them out of",
+        ),
+    ] {
+        let said = failure(load(&format!("{source}{HOOKS}")));
+        assert!(said.contains(message), "`{said}` rather than `{message}`");
+    }
+}
+
+#[test]
+fn test_a_nation_is_of_the_culture_it_names_or_of_the_only_one() {
+    // what `nation(0)` says beside its name, with `cultures` defined
+    let of = |cultures: &[&str], says: &str| {
+        let defined: String = cultures.iter().copied().map(culture).collect();
+        let source = format!(
+            r#"{defined}
+            fn nation(slot) {{ #{{ definition: "lone", name: "Lone" {says} }} }}
+            fn starting_units(slot) {{ [] }}"#
+        );
+        let engine = load(&source).expect("it loads");
+        let setup = engine.scenario().unwrap().nation(0);
+        setup.map(|setup| setup.nation.culture().map(|id| id.name().to_string()))
+    };
+    assert_eq!(of(&[], "").unwrap(), None);
+    assert_eq!(of(&["settlers"], "").unwrap().unwrap(), "settlers");
+    let second = of(&["settlers", "islanders"], r#", culture: "islanders""#);
+    assert_eq!(second.unwrap().unwrap(), "islanders");
+    let said = failure(of(&["settlers", "islanders"], ""));
+    assert!(
+        said.contains("slot 0's nation needs `culture`: the scenario defines several"),
+        "{said}"
+    );
+    let said = failure(of(&["settlers"], r#", culture: "nomads""#));
+    assert!(
+        said.contains("is of culture `nomads`, which is none the scenario defines"),
+        "{said}"
+    );
+}
+
+#[test]
+fn test_cultures_written_wrong_are_refused_with_why() {
+    let leaders = |names: &str| {
+        format!(r#"scenario.define_culture(#{{ id: "settlers", leaders: #{{ {names} }} }});"#)
+    };
+    for (source, message) in [
+        (
+            format!("{0}{0}", culture("settlers")),
+            "culture `settlers` is defined twice",
+        ),
+        (
+            r#"scenario.define_culture(#{ id: "settlers" });"#.into(),
+            "a culture needs `leaders`",
+        ),
+        (
+            leaders(r#"women: ["Ada"], men: ["Bo"]"#),
+            "culture `settlers` needs `last`",
+        ),
+        (
+            leaders(r#"women: [], men: ["Bo"], last: ["Reyes"]"#),
+            "culture `settlers`'s `women` is empty; it takes at least 1 name",
+        ),
+        (
+            leaders(r#"women: ["Ada"], men: ["Bo", " "], last: ["Reyes"]"#),
+            "culture `settlers`'s `men` has a blank name",
         ),
     ] {
         let said = failure(load(&format!("{source}{HOOKS}")));
