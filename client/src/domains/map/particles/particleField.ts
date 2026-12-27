@@ -1,4 +1,5 @@
-import { Container, Particle, ParticleContainer } from "pixi.js";
+import { Container } from "pixi.js";
+import { createParticlePass, packColor } from "../../../shared/particlePass";
 
 import {
   PARTICLE_EFFECTS,
@@ -42,13 +43,6 @@ const REACH = Object.fromEntries(
   Object.keys(PARTICLE_EFFECTS).map((effect) => [effect, effectReach(effect as ParticleEffect)]),
 ) as Record<ParticleEffect, number>;
 
-/** A particle's colour as Pixi packs it: its opacity, then its tint from blue to red. */
-const packColor = (tint: number, alpha: number): number =>
-  ((Math.round(alpha * 0xff) << 24) | ((tint & 0xff) << 16) | (tint & 0xff00) | (tint >> 16)) >>> 0;
-
-/** The particles drawn in one go, and all there ever were, for those going out of view to serve again. */
-type Pass = { view: ParticleContainer; pool: Particle[]; next: number };
-
 /**
  * Many particles in two `ParticleContainer`s, those that cover what is under them then those that light it:
  * one texture and two draw calls, however many buildings are at work.
@@ -60,20 +54,19 @@ type Pass = { view: ParticleContainer; pool: Particle[]; next: number };
  */
 export const createParticleField = ({ sheet, frames }: ParticleShapes): ParticleField => {
   const layers: readonly ParticleLayer[] = Object.values(PARTICLE_EFFECTS).flat();
-  const createPass = (label: string, light: boolean): Pass => ({
-    view: new ParticleContainer({
+  const createPass = (label: string, light: boolean) => ({
+    ...createParticlePass({
       label,
       texture: sheet,
       blendMode: light ? "add" : "inherit",
       dynamicProperties: dynamicPropertiesOf(layers.filter((layer) => (layer.light ?? false) === light)),
     }),
-    pool: [],
     next: 0,
   });
   const matter = createPass("matter", false);
   const light = createPass("light", true);
   const view = new Container({ label: "map-particles", children: [matter.view, light.view] });
-  const passOf = (layer: ParticleLayer): Pass => (layer.light ? light : matter);
+  const passOf = (layer: ParticleLayer) => (layer.light ? light : matter);
   const rewind = () => {
     matter.next = 0;
     light.next = 0;
@@ -112,18 +105,11 @@ export const createParticleField = ({ sheet, frames }: ParticleShapes): Particle
       for (const layer of layersOf(emitterOf(copy).effect)) {
         const pass = passOf(layer);
         const texture = frames[layer.shape];
-        for (let index = 0; index < layer.count; index++, pass.next++) {
-          const particle = (pass.pool[pass.next] ??= new Particle({ texture, anchorX: 0.5, anchorY: 0.5 }));
-          particle.texture = texture;
-          pass.view.particleChildren[pass.next] = particle;
-        }
+        for (let index = 0; index < layer.count; index++) pass.claim(texture);
       }
     }
-    for (const { view: container, next } of [matter, light]) {
-      container.particleChildren.length = next;
-      // the static properties are sent again: a longer list would otherwise be drawn past the end of their buffer
-      container.update();
-    }
+    matter.commit(true);
+    light.commit(true);
     [laidOut, inView] = [inView, laidOut];
     stale = false;
   };

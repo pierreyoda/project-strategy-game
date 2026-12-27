@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, ipcMain } from "electron";
 import path from "node:path";
 import started from "electron-squirrel-startup";
 
@@ -14,8 +14,9 @@ const createWindow = (): void => {
   if (!app.isPackaged) app.dock?.setIcon(icon);
   const mainWindow = new BrowserWindow({
     icon,
-    height: 600,
-    width: 800,
+    height: 720,
+    width: 1280,
+    useContentSize: true,
     webPreferences: {
       preload: path.join(import.meta.dirname, "preload.cjs"),
     },
@@ -28,8 +29,7 @@ const createWindow = (): void => {
     mainWindow.loadFile(path.join(import.meta.dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
   }
 
-  // Open the DevTools.
-  mainWindow.webContents.openDevTools();
+  if (!app.isPackaged && process.env.ASTERRA_DEVTOOLS) mainWindow.webContents.openDevTools();
 };
 
 // NB: the WASM bridge is deliberately *not* loaded here. The game session lives in a dedicated
@@ -40,6 +40,9 @@ const createWindow = (): void => {
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
+ipcMain.on("asterra:quit", (event) => {
+  if (event.senderFrame === event.sender.mainFrame && BrowserWindow.fromWebContents(event.sender)) app.quit();
+});
 app.on("ready", createWindow);
 
 // Quit when all windows are closed, except on macOS. There, it's common

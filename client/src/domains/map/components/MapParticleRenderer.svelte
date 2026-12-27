@@ -9,6 +9,7 @@
 
 <script lang="ts">
   import { prefersReducedMotion } from "svelte/motion";
+  import { enabled, mapParticlesKey } from "../../../shared/motion";
 
   import type { PixiContext } from "../../../shared/pixi";
   import type { MapDeposit } from "../deposits";
@@ -42,7 +43,8 @@
     hidden = false,
   }: MapParticleRendererProps = $props();
 
-  const still = $derived(hidden || prefersReducedMotion.current);
+  const particlesEnabled = enabled(mapParticlesKey);
+  const still = $derived(!particlesEnabled || hidden || prefersReducedMotion.current);
 
   let fields = $state.raw<{ ground: ParticleField; air: ParticleField } | null>(null);
   // unlike the entities' layer, kept from one world to the next: only the emitters are replaced
@@ -57,7 +59,9 @@
       fields = null;
       ground.view.destroy({ children: true });
       air.view.destroy({ children: true });
-      destroyParticleShapes(shapes);
+      // The particle shader holds the last sheet until GameView disposes
+      // its renderer in a promise callback. Release the sheet after that.
+      setTimeout(() => destroyParticleShapes(shapes), 0);
     };
   });
 

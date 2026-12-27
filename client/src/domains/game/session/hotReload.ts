@@ -37,6 +37,7 @@ type HotContext = Pick<NonNullable<ImportMeta["hot"]>, "data" | "on">;
 type RecordedSession = { session: GameSessionHandle; played: () => PlayedGame | null; caughtUp: Promise<void> };
 
 const STORAGE_KEY = "asterra:reloaded-game";
+export const hasReloadedGame = () => !!import.meta.hot && sessionStorage.getItem(STORAGE_KEY) !== null;
 
 const playAgain = async (session: GameSessionHandle, { settings, moves }: PlayedGame) => {
   await session.start(settings);
