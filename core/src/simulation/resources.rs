@@ -22,11 +22,14 @@ pub enum Resource {
     Metals,
     Oil,
     Uranium,
+    /// What factories make for units to be raised with, like `Vehicles`.
+    SmallArms,
+    Vehicles,
     // TODO: CustomResource for scripts
 }
 
 impl Resource {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Credits,
         Self::Water,
         Self::Food,
@@ -34,6 +37,8 @@ impl Resource {
         Self::Metals,
         Self::Oil,
         Self::Uranium,
+        Self::SmallArms,
+        Self::Vehicles,
     ];
 
     /// The name scripts, the wire and the client all know it by.
@@ -46,6 +51,8 @@ impl Resource {
             Self::Metals => "metals",
             Self::Oil => "oil",
             Self::Uranium => "uranium",
+            Self::SmallArms => "small_arms",
+            Self::Vehicles => "vehicles",
         }
     }
 
