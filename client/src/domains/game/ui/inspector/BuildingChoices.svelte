@@ -7,6 +7,7 @@
   import GridEffectText from "../building/GridEffectText.svelte";
   import { doesText } from "../building/outpostText";
   import PeopleCount from "../building/PeopleCount.svelte";
+  import Shortfalls from "../building/Shortfalls.svelte";
   import { type PreviewSupply, previewsSupply } from "../building/supplyPreview";
 
   type BuildingChoicesProps = {
@@ -19,6 +20,9 @@
     onPreview?: PreviewSupply;
   };
   const { choices, tint, unavailable = null, onChoose, onPreview }: BuildingChoicesProps = $props();
+
+  /** As wide as each other, greyed or not. */
+  const PLACE = "max-w-66 min-w-52 flex-1";
 </script>
 
 {#snippet chip(choice: Choice)}
@@ -26,14 +30,13 @@
   <button
     type="button"
     class={[
-      "flex max-w-66 min-w-52 flex-1 items-center gap-2 rounded-tl-cut-md rounded-br-cut-md border bg-surface-raised py-1.5 pr-3 pl-2 text-left chamfer",
-      "transition-colors enabled:hover:border-accent enabled:hover:bg-surface-overlay disabled:cursor-not-allowed disabled:opacity-40",
+      "flex grow items-center gap-2 rounded-tl-cut-md rounded-br-cut-md border bg-surface-raised py-1.5 pr-3 pl-2 text-left chamfer",
+      "transition-colors enabled:hover:border-accent enabled:hover:bg-surface-overlay disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale",
       "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
       choice.favoured ? "border-accent/60" : "border-line-strong",
     ]}
-    disabled={unavailable !== null}
+    disabled={unavailable !== null || choice.lacking !== undefined}
     onclick={() => onChoose(choice)}
-    {@attach previewsSupply(choice.outpost?.supply, onPreview)}
   >
     <BuildingThumb sprite={choice.sprite} {tint} size={40} />
     <span class="flex min-w-0 flex-col gap-0.5 text-xs text-fg-muted">
@@ -74,7 +77,10 @@
 <!-- one the tile would take but for something: what it is, and what is in the way in place of its figures -->
 {#snippet refused({ name, sprite, refusal }: Choice)}
   <div
-    class="flex max-w-66 min-w-52 flex-1 items-center gap-2 rounded-tl-cut-md rounded-br-cut-md border border-dashed border-line-strong py-1.5 pr-3 pl-2 chamfer"
+    class={[
+      "flex items-center gap-2 rounded-tl-cut-md rounded-br-cut-md border border-dashed border-line-strong py-1.5 pr-3 pl-2 chamfer",
+      PLACE,
+    ]}
   >
     <BuildingThumb {sprite} {tint} size={40} ghost />
     <span class="flex min-w-0 flex-col gap-0.5 text-xs leading-4 text-fg-muted">
@@ -89,10 +95,21 @@
   {#each choices as choice (choiceKey(choice))}
     {#if choice.refusal !== undefined}
       {@render refused(choice)}
-    {:else if unavailable !== null}
-      <Tooltip content={unavailable}>{@render chip(choice)}</Tooltip>
     {:else}
-      {@render chip(choice)}
+      <!-- a greyed button hears nothing of the pointer: what is around it still shows how far a node would reach -->
+      <div class={["flex", PLACE]} {@attach previewsSupply(choice.outpost?.supply, onPreview)}>
+        {#if unavailable !== null}
+          <Tooltip class="grow" content={unavailable}>{@render chip(choice)}</Tooltip>
+        {:else if choice.lacking}
+          {@const { lacking } = choice}
+          <Tooltip class="grow">
+            {#snippet content()}<Shortfalls {lacking} />{/snippet}
+            {@render chip(choice)}
+          </Tooltip>
+        {:else}
+          {@render chip(choice)}
+        {/if}
+      </div>
     {/if}
   {/each}
 </div>

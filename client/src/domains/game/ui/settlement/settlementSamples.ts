@@ -31,7 +31,7 @@ export const SEAT: TileDetails = {
   ...PLOT,
   coords: { col: 16, row: 10 },
   elevation: 338,
-  settlement: { id: 0, name: "Landfall", stage: SettlementStage.Capital },
+  settlement: { id: 0, name: "Landfall", stage: SettlementStage.Colony, capital: true },
   ground: { settlement: 0, name: "Landfall", as: "seat" },
 };
 export const HOLDING: SlotFigures = {
@@ -154,7 +154,8 @@ export const LANDFALL: SettlementView = {
   ...GROWING,
   id: 0,
   name: "Landfall",
-  stage: SettlementStage.Capital,
+  stage: SettlementStage.Colony,
+  capital: true,
   tile: 0,
   rings: 1,
   ring: RING,
@@ -200,7 +201,7 @@ export const TOWN: SettlementView = {
   stage: SettlementStage.Town,
   rings: 2,
   ring: [
-    [{ ...SEAT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } }, HOLDING],
+    [{ ...SEAT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town, capital: true } }, HOLDING],
     [HILLS, FIGURES],
     [built(3, "farm", "Farm", 2), FIGURES],
     [{ ...PLOT, terrain: TerrainKind.ShallowWater, terrainName: "Shallow water", ground: null }],

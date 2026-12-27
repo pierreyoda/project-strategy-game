@@ -1,6 +1,6 @@
 import type { SettlementStage } from "../../map/entities";
 import type { PayrollMeta, ProjectionMeta, ResourceAmounts, UnitTemplateMeta } from "../session/protocol";
-import { fittingOf, lackingOf, stocksOf } from "./stocks";
+import { type Shortfall, fittingOf, lackingOf, stocksOf } from "./stocks";
 import type { TileWorks } from "./tileDetails";
 import type { UnitView } from "./worldState";
 
@@ -46,7 +46,7 @@ export type DivisionChoice = Pick<UnitTemplateMeta, "type" | "movement" | "sight
   /** How many more people than the settlement can spare it takes, 0 once there are enough. */
   missing: number;
   /** What the nation's stocks lack to pay for it, nothing when they can. */
-  lacking: ResourceAmounts;
+  lacking: Shortfall[];
 };
 
 /** The divisions of a settlement of the viewer's: the one it raises, and those it could. */

@@ -26,6 +26,7 @@ describe("raising a settlement", () => {
     expect(raiseOf({ people: peopleOf({ count: 800 }) })).toStrictEqual({
       next: COLONY,
       missing: 200,
+      lacking: [],
       works: null,
       // 3 to spare, a colony draws 2 more than a foothold, and 1 more goes to what is being built
       grid: { from: 3, to: 0 },

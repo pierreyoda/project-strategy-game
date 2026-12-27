@@ -8,6 +8,7 @@
   import { type DepositLevel, isDepositResource } from "../../../map/deposits";
   import { DISTRICT_SPRITE, type EntitySprite, SETTLEMENT_SPRITES, buildingDrawing } from "../../../map/entities";
   import { TERRAIN_COLORS } from "../../../map/terrain";
+  import { isDisabled } from "../../state/buildings";
   import type { RingTile } from "../../state/settlement";
   import { buildingStatus } from "../building/buildingStatus";
   import Pips from "../building/Pips.svelte";
@@ -125,6 +126,7 @@
           width={hexWidth}
           height={hexHeight}
           ghost={tile.slot.state === "construction"}
+          disabled={details.building !== null && isDisabled(details.building)}
           class="absolute"
         />
       {:else if details.deposit && (details.deposit.level ?? 0) > 0 && isDepositResource(details.deposit.resource)}

@@ -99,13 +99,14 @@ const flash = (look: { size: number; alpha: number; halo: number; tint: number }
  * The effects, each one its layers from back to front.
  *
  * Smoke and steam are rounded puffs with a feathered rim over a faint haze, which ties them together into
- * one plume. Adding an effect is adding an entry here; only a new silhouette needs a new shape.
+ * one plume. There are enough of them, and they show soon enough, for it to reach down into the chimney.
+ * Adding an effect is adding an entry here; only a new silhouette needs a new shape.
  */
 export const PARTICLE_EFFECTS = {
   smoke: [
     {
       shape: "haze",
-      count: 6,
+      count: 10,
       life: 5.6,
       rise: 275,
       drift: 300,
@@ -114,13 +115,13 @@ export const PARTICLE_EFFECTS = {
       from: { width: 70, height: 56 },
       to: { width: 290, height: 200 },
       alpha: 0.42,
-      fade: { in: 0.08, out: 0.75 },
+      fade: { in: 0.02, out: 0.75 },
       // darker at the chimney's mouth
       tint: [0x7c8790, 0xb4bec5, 0xd4dce1],
     },
     {
       shape: "puff",
-      count: 9,
+      count: 17,
       life: 5.6,
       rise: 275,
       drift: 300,
@@ -129,14 +130,14 @@ export const PARTICLE_EFFECTS = {
       from: { width: 54, height: 38 },
       to: { width: 214, height: 136 },
       alpha: 0.6,
-      fade: { in: 0.07, out: 0.8 },
+      fade: { in: 0.02, out: 0.8 },
       tint: [0x828e97, 0xb9c3ca, 0xdde4e8],
     },
   ],
   steam: [
     {
       shape: "haze",
-      count: 6,
+      count: 10,
       life: 6.2,
       rise: 222,
       drift: 252,
@@ -145,12 +146,12 @@ export const PARTICLE_EFFECTS = {
       from: { width: 100, height: 72 },
       to: { width: 270, height: 186 },
       alpha: 0.45,
-      fade: { in: 0.1, out: 0.75 },
+      fade: { in: 0.02, out: 0.75 },
       tint: [0xffffff],
     },
     {
       shape: "puff",
-      count: 9,
+      count: 17,
       life: 6.2,
       rise: 222,
       drift: 252,
@@ -159,7 +160,7 @@ export const PARTICLE_EFFECTS = {
       from: { width: 80, height: 50 },
       to: { width: 200, height: 126 },
       alpha: 0.64,
-      fade: { in: 0.1, out: 0.8 },
+      fade: { in: 0.02, out: 0.8 },
       tint: [0xffffff],
     },
   ],

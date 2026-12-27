@@ -17,7 +17,7 @@
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { isRoadKey, roadHint } from "../state/roads";
-  import { type TileView, tileDetailsOf } from "../state/tileDetails";
+  import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
   import BuildPanel from "./BuildPanel.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
@@ -204,6 +204,26 @@
     }
   };
 
+  /** Open the viewer's settlement standing on a tile, if any: what a double click does. */
+  const openSettlementAt = ({ col, row }: OffsetCoords) => {
+    // with the road tool out, both clicks were for the road
+    if (!game.world || game.roadTool?.on) {
+      return;
+    }
+    const tile = row * game.world.columns + col;
+    const ground = settlementGroundOf(game.world, tile);
+    if (ground?.as !== "seat") {
+      return;
+    }
+    if (game.selected?.tile === tile) {
+      // the unit there, which the first of the two clicks selected: they were for the settlement
+      game.deselectUnit();
+    }
+    if (ground.settlement !== settlement?.id) {
+      void openSettlement(ground.settlement);
+    }
+  };
+
   /** What is open of what alerts lead to: a click on one goes to the next. */
   const openPlaces = $derived<OpenPlaces>({
     panels: game.gridOpen ? ["electricity"] : [],
@@ -261,6 +281,9 @@
       elevation: world.elevations[index],
       owner: world.tileOwner[index],
       sphere: world.tileSphere[index],
+      opens: [...world.settlements.values()].some(
+        ({ id, tile, owner }) => tile === index && owner === game.viewer && id !== settlement?.id,
+      ),
       deposit:
         deposit && lens.kind === "resources" && (lens.filter === "all" || lens.filter === deposit.resource)
           ? depositSummary(deposit)
@@ -320,6 +343,7 @@
           game.hoverTile(tile);
         }}
         onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
+        onTileDoubleClick={openSettlementAt}
         onTileOrder={(tile) => void game.orderMove(tile)}
         {framing}
         inspectedTile={game.inspected?.details.index ?? null}
@@ -468,6 +492,9 @@
                   · Nation {hovered.owner + 1}
                 {:else if hovered.sphere !== NO_NATION}
                   · sphere of Nation {hovered.sphere + 1}
+                {/if}
+                {#if hovered.opens}
+                  · Double-click to open it
                 {/if}
                 {#if hovered.deposit}
                   · <span class="text-fg">{hovered.deposit}</span>

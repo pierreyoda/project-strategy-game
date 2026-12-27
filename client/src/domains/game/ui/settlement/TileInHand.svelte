@@ -12,6 +12,7 @@
   } from "../../../map/entities";
   import { formatChange, formatQuantity } from "../../resources";
   import type { ResourceAmounts } from "../../session/protocol";
+  import { isDisabled } from "../../state/buildings";
   import type { TileBuilding, TileView } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus, cutOffText } from "../building/buildingStatus";
@@ -117,7 +118,14 @@
 {#snippet head(
   name: string,
   under: string,
-  art: { sprite: EntitySprite | null; icon?: IconName; tint?: number; ghost?: boolean; zoom?: number },
+  art: {
+    sprite: EntitySprite | null;
+    icon?: IconName;
+    tint?: number;
+    ghost?: boolean;
+    disabled?: boolean;
+    zoom?: number;
+  },
   badge?: { text: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" } | null,
   building?: TileBuilding,
 )}
@@ -205,6 +213,7 @@
         </div>
         <OrderButton
           label={choice.order === "district" ? "Lay out" : "Build"}
+          lacking={choice.lacking}
           {unavailable}
           onclick={() => choose(choice)}
         />
@@ -226,7 +235,7 @@
     {@render head(
       building.name,
       ground,
-      { sprite: spriteOf(building) },
+      { sprite: spriteOf(building), disabled: isDisabled(building) },
       status.badge ?? { text: "Working", tone: "success" },
       building,
     )}
@@ -287,6 +296,7 @@
           variant="primary"
           wide
           cost={next.cost}
+          lacking={next.lacking}
           turns={next.turns}
           {unavailable}
           onclick={onUpgrade}
@@ -357,6 +367,7 @@
         variant="primary"
         wide
         cost={figures.district.cost}
+        lacking={figures.district.lacking}
         turns={figures.district.turns}
         {unavailable}
         onclick={onDistrict}
@@ -374,7 +385,7 @@
     {@const holding = figures.holding}
     {@render head(
       settlement.name,
-      `${SETTLEMENT_STAGE_NAMES[settlement.stage]} · ${at}`,
+      `${settlement.capital ? "Capital · " : ""}${SETTLEMENT_STAGE_NAMES[settlement.stage]} · ${at}`,
       { sprite: SETTLEMENT_SPRITES[settlement.stage], tint: details.owner?.color, zoom: 0.92 },
       holding?.dark ? { text: "No power", tone: "danger" } : null,
     )}

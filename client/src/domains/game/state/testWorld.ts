@@ -1,6 +1,6 @@
 import { TerrainKind, type UNKNOWN_TERRAIN } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
-import { RESOURCES } from "../resources";
+import { RESOURCES, isStored } from "../resources";
 import {
   type AlertMeta,
   type BuildingLevelMeta,
@@ -246,8 +246,18 @@ export const offerOf = (
   ...overrides,
 });
 
+/** Enough of everything to pay for anything here, with none of it coming in. */
+const PLENTY = RESOURCES.filter(isStored).map((resource) => ({
+  resource,
+  quantity: 10_000,
+  income: 0,
+  depletion: 0,
+  limit: null,
+}));
+
 /** What the viewer is told of its own nation and settlements. */
 export type TestViewer = {
+  capital?: number | null;
   districtOffers?: DistrictOffer[];
   grid?: GridMeta;
   settlements?: SettlementMeta[];
@@ -268,12 +278,13 @@ export type TestViewer = {
 export const snapshotOf = (
   columns: number,
   {
+    capital = null,
     districtOffers = [],
     grid = NO_GRID,
     settlements = [],
     outposts,
     payroll = { paid: {}, unpaid: [], short: [] },
-    resources = [],
+    resources = PLENTY,
     roads,
     alerts = [],
     alertsLog = [],
@@ -291,6 +302,7 @@ export const snapshotOf = (
         {
           id: VIEWER,
           name: "Viewer",
+          capital,
           resources,
           districtOffers,
           grid,

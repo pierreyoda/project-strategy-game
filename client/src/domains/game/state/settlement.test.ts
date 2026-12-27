@@ -58,12 +58,14 @@ describe("what the dock shows of a settlement", () => {
         [at(2, 1)]: { district: "laid out" },
       },
       {
+        capital: SEAT,
         districtOffers: [offerOf(SEAT, [at(2, 3), at(1, 3), at(1, 1)])],
         settlements: [settled(SEAT, "Landfall", { districts: [{ tile: at(2, 1), turnsLeft: 0, turnsTotal: 0 }] })],
       },
     );
     const view = settlementViewOf(world, SEAT);
-    expect(view).toMatchObject({ id: SEAT, name: "Landfall", stage: 0, tile: SEAT, dark: false });
+    expect(view).toMatchObject({ id: SEAT, name: "Landfall", stage: 0, capital: true, tile: SEAT, dark: false });
+    expect(view?.ring[0].details.settlement).toStrictEqual({ id: SEAT, name: "Landfall", stage: 0, capital: true });
     expect(view?.rings).toBe(1);
     expect(view?.ring.map(({ slot }) => slot.state)).toStrictEqual([
       "settlement",

@@ -10,7 +10,7 @@ import {
   type RoadsMeta,
 } from "../session/protocol";
 import type { RoadToolState } from "./roadTool.svelte";
-import { lackingOf, lackingText } from "./stocks";
+import { type Shortfall, lackingOf } from "./stocks";
 import type { WorldState } from "./worldState";
 
 /** The key taking the road tool out and putting it away, as its tooltip shows it. */
@@ -93,8 +93,8 @@ export type RoadDraft = {
     cost: ResourceAmounts;
     /** Movement points all along it, before and after. */
     walk: { before: number; after: number };
-    /** Why it cannot be ordered: what it costs is not there. */
-    unaffordable: string | null;
+    /** What the nation's stocks lack to pay for it, nothing when they can. */
+    lacking: Shortfall[];
   } | null;
 };
 
@@ -103,7 +103,7 @@ const roadOf = (plan: RoadPlan, stocks: Record<StoredResource, ResourceStock>): 
   turns: plan.turns,
   cost: plan.cost,
   walk: { before: plan.walkBefore / HALF_POINTS, after: plan.walkAfter / HALF_POINTS },
-  unaffordable: lackingText(lackingOf(plan.cost, stocks)),
+  lacking: lackingOf(plan.cost, stocks),
 });
 
 export const roadDraftOf = (

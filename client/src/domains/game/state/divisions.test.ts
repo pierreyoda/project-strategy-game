@@ -10,7 +10,8 @@ const HOME = 0;
 /** The divisions of the viewer's settlement holding `holdings`, on turn 5. */
 const divisions = (holdings: Partial<SettlementHoldings>, unitTemplates?: []) => {
   const settlements = [{ id: HOME, name: "Landfall", holdings: holdingsOf(holdings) }];
-  const { meta } = worldOf(1, { settlements }, [{ owner: VIEWER, settlement: true }]);
+  // nothing in stock, and nothing coming in
+  const { meta } = worldOf(1, { settlements, resources: [] }, [{ owner: VIEWER, settlement: true }]);
   return divisionsOf(unitTemplates ? { ...meta, unitTemplates } : meta, HOME);
 };
 
@@ -31,7 +32,10 @@ describe("the divisions of a settlement", () => {
         people: 1000,
         turns: 5,
         missing: 0,
-        lacking: { credits: 150, small_arms: 40 },
+        lacking: [
+          { resource: "credits", missing: 150, turns: null, noRoom: false },
+          { resource: "small_arms", missing: 40, turns: null, noRoom: false },
+        ],
       },
     ]);
     expect(divisions({ level: COLONY, recruits: 250 })?.choices[0].missing).toBe(750);

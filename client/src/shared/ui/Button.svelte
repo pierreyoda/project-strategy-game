@@ -29,7 +29,7 @@
     "inline-flex shrink-0 items-center justify-center gap-2 rounded-tl-cut-md rounded-br-cut-md border chamfer",
     "font-display font-semibold tracking-wider whitespace-nowrap uppercase transition-colors select-none",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-    "disabled:cursor-not-allowed disabled:opacity-40",
+    "disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale",
     {
       primary:
         "border-accent bg-accent text-on-accent enabled:hover:border-accent-hover enabled:hover:bg-accent-hover enabled:active:bg-accent-press",

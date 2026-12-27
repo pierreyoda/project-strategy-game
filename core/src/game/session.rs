@@ -1234,10 +1234,18 @@ mod tests {
     }
 
     #[test]
-    fn test_a_nations_first_settlement_is_projected_as_its_capital() {
+    fn test_a_nations_first_settlement_is_its_capital_and_a_foothold_like_any_other() {
         use crate::simulation::settlements::SettlementStage;
 
-        let (mut session, first, _, own, _) = two_nation_session();
+        let (mut session, first, second, own, _) = two_nation_session();
+        let capitals_known_to = |session: &GameSession, viewer: NationId| {
+            let nations = session.snapshot(viewer).meta.nations;
+            nations
+                .into_iter()
+                .map(|nation| nation.capital)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(capitals_known_to(&session, first), vec![None, None]);
         session
             .submit(GameCommand::FoundSettlement {
                 founder: own,
@@ -1248,11 +1256,18 @@ mod tests {
 
         let snapshot = session.snapshot(first);
         assert_eq!(snapshot.settlement_ids.len(), 1);
-        // its population is nil, but a nation's seat is a role rather than a size
+        // a nation's seat is a role, which says nothing of how far it was raised
         assert_eq!(
             snapshot.settlement_stages,
-            vec![SettlementStage::Capital as u8]
+            vec![SettlementStage::Foothold as u8]
         );
+        let landfall = snapshot.settlement_ids[0];
+        assert_eq!(
+            capitals_known_to(&session, first),
+            vec![Some(landfall), None]
+        );
+        // and a rival is told of it once it has seen it
+        assert_eq!(capitals_known_to(&session, second), vec![None, None]);
     }
 
     #[test]

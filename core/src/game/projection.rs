@@ -126,6 +126,8 @@ pub struct ResourceMeta {
 pub struct NationMeta {
     pub id: u16,
     pub name: String,
+    /// Its capital, once the viewer knows where it stands.
+    pub capital: Option<u32>,
     /// Stockpiles, only for the viewer: what another nation holds is not public knowledge.
     pub resources: Vec<ResourceMeta>,
     /// What its electricity comes to next turn, which is no stockpile. Only for the viewer, likewise.
@@ -213,7 +215,7 @@ pub struct SettlementMeta {
 /// `economy::Share`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SettlementHoldings {
-    /// The level it was raised to: a capital's too, which is drawn as one whatever its level.
+    /// The level it was raised to.
     pub level: SettlementLevelMeta,
     /// What it can be raised to next, whether or not it can be yet; none at the last level.
     pub next_level: Option<SettlementLevelMeta>,
@@ -564,9 +566,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         snapshot.settlement_ids.push(id.raw());
         snapshot.settlement_tiles.push(index);
         snapshot.settlement_owners.push(settlement.owner().raw());
-        snapshot
-            .settlement_stages
-            .push(stage_of(world, id, settlement) as u8);
+        snapshot.settlement_stages.push(settlement.stage() as u8);
     }
 
     let kinds = building_kinds(world);
@@ -765,9 +765,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
                     delta.settlement_ids.push(id.raw());
                     delta.settlement_tiles.push(index.unwrap_or_default());
                     delta.settlement_owners.push(settlement.owner().raw());
-                    delta
-                        .settlement_stages
-                        .push(stage_of(world, id, settlement) as u8);
+                    delta.settlement_stages.push(settlement.stage() as u8);
                 } else {
                     delta.settlements_removed.push(id.raw());
                 }
@@ -810,18 +808,6 @@ pub fn delta_is_worth_it(world: &World, changes: &TurnChanges) -> bool {
     let tiles_count = world.tiles_count();
     tiles_count == 0
         || (changes.tiles_count() as f32) < (tiles_count as f32 * FULL_SNAPSHOT_DIRTY_RATIO)
-}
-
-/// What this settlement is drawn as: its nation's seat, or the level it was raised to.
-fn stage_of(world: &World, id: SettlementId, settlement: &Settlement) -> SettlementStage {
-    let is_capital = world
-        .nations()
-        .get(settlement.owner())
-        .is_some_and(|nation| nation.capital() == Some(id));
-    if is_capital {
-        return SettlementStage::Capital;
-    }
-    settlement.stage()
 }
 
 /// The rank of every unit template, which is its kind in the buffers (see `SnapshotMeta`).
@@ -1182,6 +1168,10 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 let mut meta = NationMeta {
                     id: id.raw(),
                     name: nation.name().to_string(),
+                    capital: nation
+                        .capital()
+                        .map(|capital| capital.raw())
+                        .filter(|&capital| settlements.iter().any(|known| known.id == capital)),
                     resources: Vec::new(),
                     grid: None,
                     district_offers: Vec::new(),

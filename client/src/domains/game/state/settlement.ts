@@ -7,7 +7,7 @@ import { gridOf } from "./grid";
 import { type Inhabited, inhabitedOf } from "./people";
 import { cutOffOf } from "./outposts";
 import { DISTRICT_REACH, type PlacedTile, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
-import { type TileView, buildingName, tileViewOf } from "./tileDetails";
+import { type TileView, buildingName, isCapital, tileViewOf } from "./tileDetails";
 import type { WorldState } from "./worldState";
 
 /** One of a settlement's tiles, and where it is from the settlement's own. */
@@ -38,6 +38,8 @@ export type SettlementView = Inhabited & {
   id: number;
   name: string;
   stage: SettlementStage;
+  /** Whether the nation rules from it. */
+  capital: boolean;
   /** Row-major index of the tile it stands on. */
   tile: number;
   /** How many rings of tiles go with it: see `ringsOf`. */
@@ -146,6 +148,7 @@ export const settlementViewOf = (world: WorldState, id: number): SettlementView 
     id,
     name: meta.name,
     stage: settlement.stage as SettlementStage,
+    capital: isCapital(world, id),
     tile: settlement.tile,
     rings,
     ring,

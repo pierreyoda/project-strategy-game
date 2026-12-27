@@ -111,6 +111,7 @@
       {settlement.name}
     </h2>
     <Badge tone="accent" size="sm">{SETTLEMENT_STAGE_NAMES[settlement.stage]}</Badge>
+    {#if settlement.capital}<Badge size="sm">Capital</Badge>{/if}
     {#if settlement.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
     <div class="ml-auto flex">
       <Button

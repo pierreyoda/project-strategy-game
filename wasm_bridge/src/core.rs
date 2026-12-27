@@ -1949,6 +1949,7 @@ mod tests {
             .find(|settlement| !settlement["holdings"].is_null())
             .expect("its own");
         assert_eq!(own["name"], "Nation 0 capital");
+        assert_eq!(meta["nations"][0]["capital"], own["id"]);
         assert_eq!(own["holdings"]["districts"].as_array().unwrap().len(), 2);
         assert_eq!(
             own["holdings"]["own"],
@@ -2504,7 +2505,7 @@ mod tests {
             "which is no stockpile: see the grid"
         );
         assert!(
-            meta.contains(r#""id":1,"name":"Nation 2","resources":[]"#),
+            meta.contains(r#""id":1,"name":"Nation 2","capital":null,"resources":[]"#),
             "{meta}"
         );
     }

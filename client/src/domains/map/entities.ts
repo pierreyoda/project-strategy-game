@@ -63,6 +63,8 @@ export type MapEntity = {
   spent?: boolean;
   /** Whether it is still being built, which fades it as the panels' portraits are. */
   ghost?: boolean;
+  /** Whether it stands without working, which greys it. */
+  disabled?: boolean;
   /** Whether it is seen at work, and gives off the smoke, steam or flames its art has a place for. */
   emits?: boolean;
 };
@@ -86,7 +88,6 @@ export const SettlementStage = {
   Colony: 1,
   Town: 2,
   City: 3,
-  Capital: 4,
 } as const;
 export type SettlementStage = (typeof SettlementStage)[keyof typeof SettlementStage];
 
@@ -95,7 +96,6 @@ export const SETTLEMENT_STAGE_NAMES: Record<SettlementStage, string> = {
   [SettlementStage.Colony]: "Colony",
   [SettlementStage.Town]: "Town",
   [SettlementStage.City]: "City",
-  [SettlementStage.Capital]: "Capital",
 };
 
 const settlementSprite = (stage: string): EntitySprite => ({
@@ -109,7 +109,6 @@ export const SETTLEMENT_SPRITES: Record<SettlementStage, EntitySprite> = {
   [SettlementStage.Colony]: settlementSprite("colony"),
   [SettlementStage.Town]: settlementSprite("town"),
   [SettlementStage.City]: settlementSprite("city"),
-  [SettlementStage.Capital]: settlementSprite("capital"),
 };
 
 /** Tracking the footprints the sprites themselves grow through, from a corner of the hex to most of it. */
@@ -118,7 +117,6 @@ export const SETTLEMENT_TOKENS: Record<SettlementStage, EntityToken> = {
   [SettlementStage.Colony]: { side: 0.55 },
   [SettlementStage.Town]: { side: 0.7 },
   [SettlementStage.City]: { side: 0.85 },
-  [SettlementStage.Capital]: { side: 1 },
 };
 
 /**

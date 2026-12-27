@@ -5,6 +5,7 @@ import {
   type StoredResource,
   formatQuantity,
   isStored,
+  netIncome,
 } from "../resources";
 import type { ProjectionMeta, ResourceAmounts } from "../session/protocol";
 
@@ -24,32 +25,51 @@ export const stocksOf = (meta: ProjectionMeta | null, viewer: number): Record<St
   return stocks;
 };
 
-/** Quantities in words, one by one: "7 small arms", or "7 more small arms". */
-export const amountTexts = (amounts: ResourceAmounts, more: "" | "more " = ""): string[] =>
+/** Quantities in words, one by one: "7 small arms". */
+export const amountTexts = (amounts: ResourceAmounts): string[] =>
   RESOURCES.flatMap((resource) => {
     const amount = amounts[resource] ?? 0;
-    return amount > 0 ? [`${formatQuantity(amount)} ${more}${RESOURCE_NAMES[resource].toLowerCase()}`] : [];
+    return amount > 0 ? [`${formatQuantity(amount)} ${RESOURCE_NAMES[resource].toLowerCase()}`] : [];
   });
 
-const listed = new Intl.ListFormat("en", { type: "conjunction" });
+/** What the stocks lack of a resource to pay for something. */
+export type Shortfall = {
+  resource: StoredResource;
+  /** How much more of it that takes. */
+  missing: number;
+  /**
+   * How many turns from now there is enough, with each changing the stock as the next one is forecast to; `null`
+   * when there never is, at that pace.
+   */
+  turns: number | null;
+  /** Whether that is more than there is room for, whatever comes in. */
+  noRoom: boolean;
+};
 
-/** What the stocks lack to pay for something, nothing when they can. */
-export const lackingOf = (
-  cost: ResourceAmounts,
-  stocks: Record<StoredResource, ResourceStock>,
-): Partial<Record<StoredResource, number>> =>
-  Object.fromEntries(
-    RESOURCES.filter(isStored).flatMap((resource) => {
-      const lacking = (cost[resource] ?? 0) - stocks[resource].quantity;
-      return lacking > 0 ? [[resource, lacking]] : [];
-    }),
+/** What the stocks lack to pay for something, resource by resource: nothing when they can. */
+export const lackingOf = (cost: ResourceAmounts, stocks: Record<StoredResource, ResourceStock>): Shortfall[] =>
+  RESOURCES.filter(isStored).flatMap((resource) => {
+    const stock = stocks[resource];
+    const asked = cost[resource] ?? 0;
+    const missing = asked - stock.quantity;
+    if (missing <= 0) {
+      return [];
+    }
+    const noRoom = stock.limit !== null && asked > stock.limit;
+    const net = netIncome(stock);
+    return [{ resource, missing, turns: noRoom || net <= 0 ? null : Math.ceil(missing / net), noRoom }];
+  });
+
+/** How many turns from now there is enough of all that is lacking, `null` when some of it never comes. */
+export const turnsToPay = (lacking: readonly Shortfall[]): number | null =>
+  lacking.reduce<number | null>(
+    (most, { turns }) => (most === null || turns === null ? null : Math.max(most, turns)),
+    0,
   );
 
-/** Why something cannot be paid for: "It takes 5 more metals"; `null` when it can. */
-export const lackingText = (lacking: ResourceAmounts): string | null => {
-  const missing = amountTexts(lacking, "more ");
-  return missing.length > 0 ? `It takes ${listed.format(missing)}` : null;
-};
+/** What is lacking of a resource, in words: "5 more small arms". */
+export const shortfallText = ({ resource, missing }: Shortfall): string =>
+  `${formatQuantity(missing)} more ${RESOURCE_NAMES[resource].toLowerCase()}`;
 
 /** What of some goods the stocks have room for now, like `storage::take_in` in the `core` crate. */
 export const fittingOf = (

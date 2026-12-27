@@ -169,6 +169,27 @@ describe("a free slot's options", () => {
   });
 });
 
+describe("what the nation cannot pay for", () => {
+  const credits = { resource: "credits" as const, quantity: 80, income: 30, depletion: 10, limit: null };
+  /** The figures of a world's only tile, its nation holding 80 credits, gaining 20 a turn, and nothing else. */
+  const figuresOf = (tile: TestTile) => {
+    const state = worldOf(1, { resources: [credits] }, [{ owner: VIEWER, ...tile }]);
+    const details = tileDetailsOf(state, 0);
+    return slotFiguresOf(state, details, slotOf(details, VIEWER));
+  };
+
+  it("says what is missing, and in how many turns it is there", () => {
+    const [mine, plant] = figuresOf({ deposit: ["metals", 2], district: "laid out" }).options ?? [];
+    expect(mine.lacking).toStrictEqual([{ resource: "credits", missing: 120, turns: 6, noRoom: false }]);
+    expect(plant.lacking, "no metals coming in").toMatchObject([{ resource: "metals", missing: 50, turns: null }]);
+  });
+
+  it("counts for upgrades as well", () => {
+    const { upgrade } = figuresOf({ building: [MINE, 1, 0, 0, 0] });
+    expect(upgrade?.lacking).toMatchObject([{ resource: "credits", missing: (upgrade?.cost.credits ?? 0) - 80 }]);
+  });
+});
+
 describe("a building's figures", () => {
   it("are its level's, and the next level's to upgrade to", () => {
     const { figures } = slotOfOnly({ owner: VIEWER, building: [MINE, 1, 0, 0, 0] });
@@ -292,7 +313,7 @@ describe("the settlement a tile goes with", () => {
     expect(settlementGroundOf(world, 0)).toBeNull();
     expect(settlementGroundOf(world, 1)).toBeNull();
     const details = tileDetailsOf(world, 0);
-    expect(details.settlement).toStrictEqual({ id: 0, name: "Meridian", stage: 0 });
+    expect(details.settlement).toStrictEqual({ id: 0, name: "Meridian", stage: 0, capital: false });
     expect(slotFiguresOf(world, details, slotOf(details, VIEWER))).toStrictEqual({});
   });
 

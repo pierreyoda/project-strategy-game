@@ -4,6 +4,7 @@
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import type { RoadDraft } from "../../state/roads";
   import Amounts from "../building/Amounts.svelte";
+  import Shortfalls from "../building/Shortfalls.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
 
@@ -17,8 +18,6 @@
     onDrop: () => void;
   };
   const { draft, chain, unavailable = null, onLay, onDrop }: RoadBarProps = $props();
-
-  const waits = $derived(unavailable ?? draft.road?.unaffordable ?? null);
 
   const counted = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 </script>
@@ -45,7 +44,7 @@
   </div>
 
   {#if draft.road}
-    {@const { tiles, turns, cost, walk, unaffordable } = draft.road}
+    {@const { tiles, turns, cost, walk, lacking } = draft.road}
     <dl class="part m-0 flex-wrap gap-x-6!">
       <div class="fact">
         <dt>Length</dt>
@@ -57,7 +56,7 @@
       </div>
       <div class="fact">
         <dt>Cost</dt>
-        <dd class={{ "text-danger": unaffordable }}><Amounts amounts={cost} /></dd>
+        <dd class={{ "text-danger": lacking.length > 0 }}><Amounts amounts={cost} /></dd>
       </div>
       <div class="fact">
         <dt>Takes</dt>
@@ -65,8 +64,13 @@
       </div>
     </dl>
     <div class="part">
-      {#if waits !== null}
-        <Tooltip content={waits}>{@render lay(true)}</Tooltip>
+      {#if unavailable !== null}
+        <Tooltip content={unavailable}>{@render lay(true)}</Tooltip>
+      {:else if lacking.length > 0}
+        <Tooltip>
+          {#snippet content()}<Shortfalls {lacking} />{/snippet}
+          {@render lay(true)}
+        </Tooltip>
       {:else}
         {@render lay(false)}
       {/if}

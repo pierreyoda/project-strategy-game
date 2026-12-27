@@ -18,6 +18,7 @@
     SPARSE,
     YOU,
     building,
+    shortOf,
   } from "../tile/tileSamples";
   import { DARK, RISING } from "./peopleSamples";
   import { DISTRICT, HOLDING, LAND, RING, SEAT, viewOf } from "./settlementSamples";
@@ -111,6 +112,13 @@
 />
 
 <Story name="Free district" args={{ tile: viewOf(DISTRICT, { options: DISTRICT_OPTIONS }) }} template={docked} />
+
+<!-- What there is not enough for is greyed: pointed at, it says what is missing, and for how long. -->
+<Story
+  name="Free district, little to pay with"
+  args={{ tile: viewOf(DISTRICT, { options: shortOf(DISTRICT_OPTIONS) }) }}
+  template={docked}
+/>
 
 <!-- An extractor, or a district for anything else. -->
 <Story

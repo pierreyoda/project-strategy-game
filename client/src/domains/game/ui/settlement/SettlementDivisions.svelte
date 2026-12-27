@@ -3,7 +3,7 @@
   import { SETTLEMENT_STAGE_NAMES, type SettlementStage, unitTypeName } from "../../../map/entities";
   import { formatQuantity } from "../../resources";
   import type { DivisionChoice, SettlementDivisions } from "../../state/divisions";
-  import { amountTexts } from "../../state/stocks";
+  import { shortfallText } from "../../state/stocks";
   import Amounts from "../building/Amounts.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import PeopleCount from "../building/PeopleCount.svelte";
@@ -33,7 +33,7 @@
   /** What it is short of, whoever is raised already: "360 more people and 15 more vehicles needed". */
   const needed = ({ missing, lacking }: DivisionChoice): string | null => {
     const people = recruits && missing > 0 ? [`${formatQuantity(missing)} more people`] : [];
-    const all = [...people, ...amountTexts(lacking, "more ")];
+    const all = [...people, ...lacking.map(shortfallText)];
     return all.length > 0 ? `${listed.format(all)} needed` : null;
   };
   const nameOf = (level: SettlementStage) => SETTLEMENT_STAGE_NAMES[level].toLowerCase();
@@ -68,7 +68,12 @@
         <span class="text-xs leading-4 text-fg-subtle tabular-nums">{needed(choice)}</span>
       {/if}
     </div>
-    <OrderButton label="Raise" unavailable={unavailable ?? refusal} onclick={() => onRaise(choice.template)} />
+    <OrderButton
+      label="Raise"
+      unavailable={unavailable ?? refusal}
+      lacking={choice.lacking}
+      onclick={() => onRaise(choice.template)}
+    />
   </li>
 {/snippet}
 

@@ -2,7 +2,6 @@ import type { DistrictCap, Need, PeopleMeta } from "../../session/protocol";
 import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
 import { RESOURCE_NAMES, formatQuantity } from "../../resources";
 import type { DivisionChoice, SettlementDivisions } from "../../state/divisions";
-import { lackingText } from "../../state/stocks";
 import type { SettlementView } from "../../state/settlement";
 import type { TileView } from "../../state/tileDetails";
 
@@ -55,12 +54,12 @@ export const districtsText = ({ total, free, underWay, most }: Omit<SettlementVi
     .join(" · ");
 
 /**
- * Why a settlement cannot raise a division; `null` when nothing is in the way. It mirrors
- * `recruiting::terms_of` in the `core` crate, for a button to say it before the order is refused.
+ * Why a settlement cannot raise a division, whether or not the nation can pay for it; `null` when nothing is in the
+ * way. It mirrors `recruiting::terms_of` in the `core` crate, for a button to say it before the order is refused.
  */
 export const raiseRefusal = (
   { raising, recruits, from }: Pick<SettlementDivisions, "raising" | "recruits" | "from">,
-  { missing, lacking }: Pick<DivisionChoice, "missing" | "lacking">,
+  { missing }: Pick<DivisionChoice, "missing">,
 ): string | null => {
   if (recruits === null) {
     return from === null ? "It raises no division" : `It takes a ${SETTLEMENT_STAGE_NAMES[from].toLowerCase()}`;
@@ -68,7 +67,7 @@ export const raiseRefusal = (
   if (raising) {
     return "It raises one at a time";
   }
-  return missing > 0 ? `It takes ${formatQuantity(missing)} more people` : lackingText(lacking);
+  return missing > 0 ? `It takes ${formatQuantity(missing)} more people` : null;
 };
 
 const listed = new Intl.ListFormat("en", { type: "conjunction" });

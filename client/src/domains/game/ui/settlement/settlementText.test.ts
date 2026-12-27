@@ -36,17 +36,15 @@ describe("what becomes of a settlement's people, in words", () => {
 describe("why a settlement raises no division, in words", () => {
   const recruits = { count: 1200, kept: 1000 };
   const raising = { type: "infantry_division", turnsLeft: 2, turnsTotal: 5, endsTurn: 9 };
-  const lacking = { vehicles: 15 };
 
-  it("is its level, then the one it raises, then its people, then what it is paid with", () => {
+  it("is its level, then the one it raises, then its people", () => {
     const foothold = { raising: null, recruits: null, from: SettlementStage.Colony };
-    expect(raiseRefusal(foothold, { missing: 1000, lacking })).toBe("It takes a colony");
-    expect(raiseRefusal({ ...foothold, from: null }, { missing: 1000, lacking })).toBe("It raises no division");
-    expect(raiseRefusal({ raising, recruits, from: null }, { missing: 800, lacking })).toBe("It raises one at a time");
+    expect(raiseRefusal(foothold, { missing: 1000 })).toBe("It takes a colony");
+    expect(raiseRefusal({ ...foothold, from: null }, { missing: 1000 })).toBe("It raises no division");
+    expect(raiseRefusal({ raising, recruits, from: null }, { missing: 800 })).toBe("It raises one at a time");
     const idle = { raising: null, recruits, from: null };
-    expect(raiseRefusal(idle, { missing: 1800, lacking })).toBe("It takes 1,800 more people");
-    expect(raiseRefusal(idle, { missing: 0, lacking })).toBe("It takes 15 more vehicles");
-    expect(raiseRefusal(idle, { missing: 0, lacking: {} })).toBeNull();
+    expect(raiseRefusal(idle, { missing: 1800 })).toBe("It takes 1,800 more people");
+    expect(raiseRefusal(idle, { missing: 0 })).toBeNull();
   });
 });
 

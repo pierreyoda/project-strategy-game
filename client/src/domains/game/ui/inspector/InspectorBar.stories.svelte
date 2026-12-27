@@ -26,6 +26,7 @@
     SPARSE,
     YOU,
     building,
+    shortOf,
   } from "../tile/tileSamples";
   import InspectorBar from "./InspectorBar.svelte";
 
@@ -124,6 +125,13 @@
 <!-- More choices than the bar has room for: they open as a tray above it. -->
 <Story name="Free district" args={tile(DISTRICT, { options: DISTRICT_OPTIONS })} template={docked} />
 
+<!-- What there is not enough for is greyed: pointed at, it says what is missing, and for how long. -->
+<Story
+  name="Free district, little to pay with"
+  args={tile(DISTRICT, { options: shortOf(DISTRICT_OPTIONS) })}
+  template={docked}
+/>
+
 <Story
   name="District being laid out"
   args={tile({ ...DISTRICT, district: { works: { turnsLeft: 1, turnsTotal: 2 } } }, { endsTurn: 42 })}
@@ -180,7 +188,7 @@
   args={tile(
     {
       ...PLOT,
-      settlement: { id: 0, name: "Landfall", stage: SettlementStage.Capital },
+      settlement: { id: 0, name: "Landfall", stage: SettlementStage.Colony, capital: true },
       ground: { settlement: 0, name: "Landfall", as: "seat" },
     },
     { holding: { ...GROWING, own: { electricity: -2 }, dark: false, nextDistrict: null } },
@@ -201,7 +209,7 @@
 <Story
   name="Settlement without electricity"
   args={tile(
-    { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town } },
+    { ...PLOT, settlement: { id: 0, name: "Landfall", stage: SettlementStage.Town, capital: true } },
     { holding: { ...DARK, own: { electricity: -4 }, dark: true, nextDistrict: null } },
   )}
   template={docked}

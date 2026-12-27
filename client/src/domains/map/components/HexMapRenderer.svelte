@@ -306,6 +306,8 @@
     onTileHover?: (tile: OffsetCoords | null) => void;
     /** Called when a tile is clicked, `shift` being held or not. */
     onTileClick?: (tile: OffsetCoords, shift: boolean) => void;
+    /** Called when a tile is clicked twice in a row, as fast as the system has it, after both of its clicks. */
+    onTileDoubleClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
     /** Called with the ground once it is drawn whole, and with `null` when it goes. */
@@ -321,6 +323,7 @@
     look = DEFAULT_MAP_LOOK,
     onTileHover,
     onTileClick,
+    onTileDoubleClick,
     onTileOrder,
     onGround,
   }: HexMapRendererProps = $props();
@@ -386,6 +389,8 @@
     const onPointerDown = ({ global }: FederatedPointerEvent) => {
       pressedAt = { x: global.x, y: global.y };
     };
+    /** The tiles of the last two clicks, the latest first, `null` for one that was none. */
+    let clicked: [OffsetCoords | null, OffsetCoords | null] = [null, null];
     const onPointerTap = (event: FederatedPointerEvent) => {
       // a right click taps as well: it is an order, and only that
       if (event.button !== 0) {
@@ -393,11 +398,21 @@
       }
       // and so does letting go of the map after dragging it, wherever that is
       if (Math.hypot(event.global.x - pressedAt.x, event.global.y - pressedAt.y) > CLICK_SLACK) {
+        clicked = [null, null];
         return;
       }
       const tile = tileUnder(event);
+      clicked = [tile, clicked[0]];
       if (tile) {
         onTileClick?.(tile, event.shiftKey);
+      }
+    };
+    // the page's own event rather than a count of taps: how fast is a setting of the system's
+    const onDoubleClick = () => {
+      const [last, first] = clicked;
+      clicked = [null, null];
+      if (last && last.col === first?.col && last.row === first.row) {
+        onTileDoubleClick?.(last);
       }
     };
     const onRightClick = (event: FederatedPointerEvent) => {
@@ -412,6 +427,8 @@
       .on("pointerdown", onPointerDown)
       .on("pointertap", onPointerTap)
       .on("rightclick", onRightClick);
+    const { canvas } = pixi.app;
+    canvas.addEventListener("dblclick", onDoubleClick);
 
     return () => {
       pixi.app.ticker.remove(updateTexturesOpacity);
@@ -421,6 +438,7 @@
         .off("pointerdown", onPointerDown)
         .off("pointertap", onPointerTap)
         .off("rightclick", onRightClick);
+      canvas.removeEventListener("dblclick", onDoubleClick);
       drawn = null;
       hoverMarker.destroy();
       // the textures are shared, cached by PixiJS's `Assets`; the noise is this map's own

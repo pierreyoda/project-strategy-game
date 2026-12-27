@@ -19,7 +19,23 @@ const building = (tile: number, sprite: string, emits = true): MapEntity => ({
   emits,
 });
 
+/** The buildings drawn without any chimney: nothing but caps, vents and flagpoles on their roofs. */
+const WITHOUT_CHIMNEY = [
+  ...["farm", "habitat", "logistics_node", "oil_silo", "solar_plant", "uranium_mine", "vehicle_factory", "water_pump"]
+    // at every level
+    .flatMap((type) => [1, 2, 3].map((level) => `${type}_${level}`)),
+  ...["fort_1", "mine_1", "observation_post_1", "recycling_plant_1", "small_arms_factory_1", "workshop_1"],
+];
+
 describe("what buildings give off", () => {
+  it("is known of all the art there is, for a new one's chimneys not to be forgotten", () => {
+    const [folder] = readdirSync("raw-assets/entities").filter((name) => name.startsWith("buildings"));
+    const art = readdirSync(join("raw-assets/entities", folder))
+      .map((name) => name.replace(/\.png$/, ""))
+      .filter((key) => !key.endsWith("_mark") && key !== "district_empty");
+    expect([...Object.keys(EMISSIONS), ...WITHOUT_CHIMNEY].sort()).toStrictEqual(art.sort());
+  });
+
   it("comes from art there is, from within its frame", () => {
     const [folder] = readdirSync("raw-assets/entities").filter((name) => name.startsWith("buildings"));
     const art = readdirSync(join("raw-assets/entities", folder));
@@ -42,7 +58,8 @@ describe("what buildings give off", () => {
     expect(others).toHaveLength(0);
     expect(emitter.x).toBeCloseTo(center.x + (x / SPRITE_FRAME.width - 0.5) * layout.width);
     expect(emitter.y).toBeCloseTo(center.y + (y / SPRITE_FRAME.height - 0.5) * 2 * layout.size);
-    expect(emitter.scale).toBeCloseTo((scale * 2 * layout.size) / SPRITE_FRAME.height);
+    // three times the size its chimney is given, for it to show
+    expect(emitter.scale).toBeCloseTo((3 * scale * 2 * layout.size) / SPRITE_FRAME.height);
   });
 
   it("is one plume a chimney, each its own", () => {
