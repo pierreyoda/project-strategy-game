@@ -17,9 +17,19 @@
     height: number;
     /** Faded, for a building still going up. */
     ghost?: boolean;
+    /** Greyed, for a building that stands without working. */
+    disabled?: boolean;
     class?: string;
   };
-  const { sprite, tint, width, height, ghost = false, class: className }: EntityPortraitProps = $props();
+  const {
+    sprite,
+    tint,
+    width,
+    height,
+    ghost = false,
+    disabled = false,
+    class: className,
+  }: EntityPortraitProps = $props();
 
   let canvas: HTMLCanvasElement;
   let textures = $state.raw<EntityTextures | null>(null);
@@ -71,7 +81,7 @@
 
 <canvas
   bind:this={canvas}
-  class={["block", ghost && "opacity-35 saturate-[.4]", className]}
+  class={["block", ghost ? "opacity-35 saturate-[.4]" : disabled && "brightness-75 grayscale", className]}
   style:width="{width}px"
   style:height="{height}px"
   aria-hidden="true"

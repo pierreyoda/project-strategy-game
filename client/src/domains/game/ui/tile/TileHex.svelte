@@ -3,6 +3,7 @@
   import { DISTRICT_SPRITE, SETTLEMENT_SPRITES, buildingDrawing } from "../../../map/entities";
   import { TERRAIN_COLORS } from "../../../map/terrain";
   import { BuildingState } from "../../session/protocol";
+  import { isDisabled } from "../../state/buildings";
   import type { TileDetails } from "../../state/tileDetails";
   import { cssColor } from "./tileText";
 
@@ -45,6 +46,7 @@
       width={width * 1.08}
       height={width * 1.155 * 1.08}
       ghost={rising}
+      disabled={details.building !== null && isDisabled(details.building)}
       class="absolute -top-[4%] -left-[4%]"
     />
   {/if}

@@ -63,6 +63,8 @@ export type MapEntity = {
   spent?: boolean;
   /** Whether it is still being built, which fades it as the panels' portraits are. */
   ghost?: boolean;
+  /** Whether it stands without working, which greys it. */
+  disabled?: boolean;
   /** Whether it is seen at work, and gives off the smoke, steam or flames its art has a place for. */
   emits?: boolean;
 };

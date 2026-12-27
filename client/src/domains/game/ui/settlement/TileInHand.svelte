@@ -12,6 +12,7 @@
   } from "../../../map/entities";
   import { formatChange, formatQuantity } from "../../resources";
   import type { ResourceAmounts } from "../../session/protocol";
+  import { isDisabled } from "../../state/buildings";
   import type { TileBuilding, TileView } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus, cutOffText } from "../building/buildingStatus";
@@ -117,7 +118,14 @@
 {#snippet head(
   name: string,
   under: string,
-  art: { sprite: EntitySprite | null; icon?: IconName; tint?: number; ghost?: boolean; zoom?: number },
+  art: {
+    sprite: EntitySprite | null;
+    icon?: IconName;
+    tint?: number;
+    ghost?: boolean;
+    disabled?: boolean;
+    zoom?: number;
+  },
   badge?: { text: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" } | null,
   building?: TileBuilding,
 )}
@@ -226,7 +234,7 @@
     {@render head(
       building.name,
       ground,
-      { sprite: spriteOf(building) },
+      { sprite: spriteOf(building), disabled: isDisabled(building) },
       status.badge ?? { text: "Working", tone: "success" },
       building,
     )}

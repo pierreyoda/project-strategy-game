@@ -15,6 +15,7 @@
   } from "../entities";
   import { type EntityTextures, loadEntityTextures, spriteTextures } from "../entityTextures";
   import { type HexLayout, hexCenter, wrapBounds } from "../hexLayout";
+  import { greyTexture, greyTint } from "../greyTextures";
   import type { HexMapData } from "../hexMap";
   import { DIMMED_ALPHA } from "../lensLook";
 
@@ -189,10 +190,10 @@
         }
         const { base, mark } = frames;
         const parts = spriteCopy.addChild(new Container({ position }));
-        parts.addChild(entitySprite(layout, base));
+        parts.addChild(entitySprite(layout, entity.disabled ? greyTexture(base) : base));
         if (mark) {
           // drawn white, so that tinting it gives the owner's color rather than a blend of the two
-          parts.addChild(entitySprite(layout, mark, entity.tint));
+          parts.addChild(entitySprite(layout, mark, entity.disabled ? greyTint(entity.tint) : entity.tint));
         }
         if (entity.strength) {
           parts.addChild(strengthRow(drawn, layout, entity.strength));

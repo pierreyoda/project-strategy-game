@@ -164,6 +164,20 @@ describe("buildings at work on the map", () => {
     expect(emitting([Halted, SwitchedOff, Unpowered, Upgrading | Unpowered])).toStrictEqual([]);
   });
 
+  it("are grey when they stand without working, and not while they go up", () => {
+    const states = [0, UnderConstruction, Halted, SwitchedOff, Upgrading | Unpowered];
+    const rows = states.map((state, tile): Parameters<typeof buildings>[number] => [tile, 0, 0, 2, state, 0, 0]);
+    const full = { ...snapshot(), buildings: buildings(...rows) };
+    const drawn = mapEntitiesOf(applyProjection(null, { kind: "full", snapshot: full }).state);
+    expect(drawn.map(({ tile, disabled }) => [tile, disabled])).toStrictEqual([
+      [0, false],
+      [1, false],
+      [2, true],
+      [3, true],
+      [4, true],
+    ]);
+  });
+
   it("are told of only where the viewer can see", () => {
     const { Unexplored, Fogged, Visible } = TileVisibility;
     expect(

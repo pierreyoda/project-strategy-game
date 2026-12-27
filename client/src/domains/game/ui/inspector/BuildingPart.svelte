@@ -3,6 +3,7 @@
   import { constructionProgress } from "../../../map/constructions";
   import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES, buildingDrawing } from "../../../map/entities";
   import { formatChange, formatQuantity } from "../../resources";
+  import { isDisabled } from "../../state/buildings";
   import type { SlotFigures, SlotView, TileDetails } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus, cutOffText } from "../building/buildingStatus";
@@ -114,7 +115,7 @@
 {/snippet}
 
 {#if slot.state === "built" && status}
-  <BuildingThumb {sprite} {tint} />
+  <BuildingThumb {sprite} {tint} disabled={isDisabled(slot.building)} />
   <div class="flex min-w-0 flex-col gap-0.5">
     <div class="flex items-center gap-2">
       {@render title(slot.building.name)}
