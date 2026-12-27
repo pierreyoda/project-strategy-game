@@ -2,7 +2,7 @@ import { BUILDING_TYPE_NAMES, type SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
-import { nationColor } from "../nations";
+import { nationColor, nationName } from "../nations";
 import { RESOURCES, type Resource, type StoredResource, isStored } from "../resources";
 import {
   type BuildingLevelMeta,
@@ -245,7 +245,7 @@ const nationOf = (world: WorldState, nation: number): TileNation | null =>
     ? null
     : {
         nation,
-        name: world.meta.nations.find(({ id }) => id === nation)?.name ?? `Nation ${nation + 1}`,
+        name: nationName(world.meta.nations, nation),
         color: nationColor(nation),
       };
 

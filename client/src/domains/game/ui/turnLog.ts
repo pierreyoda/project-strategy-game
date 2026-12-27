@@ -1,4 +1,5 @@
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
+import { nationName, type NationNames } from "../nations";
 import type { Fight, FightSide, GameEvent } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
 
@@ -40,7 +41,7 @@ const fightText = ({ attacker, defender, fellBack, cornered }: Fight, viewer: nu
  * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
  * viewer's to read.
  */
-const describeEvent = (event: GameEvent, viewer: number): string | null => {
+const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): string | null => {
   switch (event.type) {
     case "turnStarted":
       return `— Turn ${event.turn} —`;
@@ -48,7 +49,7 @@ const describeEvent = (event: GameEvent, viewer: number): string | null => {
       // what the simulation says of an order, to the nation that gave it: a rival's is its own to know
       return event.nation === null || event.nation === viewer ? event.message : null;
     case "settlementFounded":
-      return `Nation ${event.nation + 1} founded a settlement.`;
+      return `${nationName(nations, event.nation)} founded a settlement.`;
     // how a nation's buildings fare is its own to know: a rival's are not told
     case "constructionStarted":
       if (event.nation !== viewer) {
@@ -92,10 +93,10 @@ const describeEvent = (event: GameEvent, viewer: number): string | null => {
     case "depositExhausted":
       return event.nation === viewer ? "A deposit ran dry." : null;
     case "resourceShortage":
-      return `Nation ${event.nation + 1} has run out of ${event.resource}.`;
+      return `${nationName(nations, event.nation)} has run out of ${event.resource}.`;
     case "commandRejected":
       // an AI order the simulation refused: a bug report, not gameplay
-      return `Nation ${event.nation + 1} was refused an order: ${event.reason}`;
+      return `${nationName(nations, event.nation)} was refused an order: ${event.reason}`;
     case "unitMoved":
       // every step of every unit would drown everything else
       return null;
@@ -125,15 +126,15 @@ const describeEvent = (event: GameEvent, viewer: number): string | null => {
       if (event.nation !== viewer && !import.meta.env.DEV) {
         return null;
       }
-      return `Nation ${event.nation + 1} (${event.controller}): ${event.message}`;
+      return `${nationName(nations, event.nation)} (${event.controller}): ${event.message}`;
   }
 };
 
 /** An entry of the turn log, in words: `null` for one that has none for the viewer. Every word of it is decided here. */
-export const logLineOf = (entry: GameLogEntry, viewer: number): string | null => {
+export const logLineOf = (entry: GameLogEntry, viewer: number, nations: NationNames): string | null => {
   switch (entry.kind) {
     case "event":
-      return describeEvent(entry.event, viewer);
+      return describeEvent(entry.event, viewer, nations);
     case "rejected":
       return entry.rejection.message;
     case "turnRefused":

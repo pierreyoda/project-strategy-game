@@ -6,7 +6,12 @@ import { logLineOf } from "./turnLog";
 const VIEWER = 0;
 const RIVAL = 1;
 
-const lineOf = (event: GameEvent) => logLineOf({ kind: "event", event }, VIEWER);
+const NATIONS = [
+  { id: VIEWER, name: "Aurelia" },
+  { id: RIVAL, name: "The Tidal League" },
+];
+
+const lineOf = (event: GameEvent) => logLineOf({ kind: "event", event }, VIEWER, NATIONS);
 
 describe("the turn log", () => {
   it("tells what the simulation says of the viewer's orders and of the world, and never of a rival's", () => {
@@ -14,6 +19,15 @@ describe("the turn log", () => {
     expect(lineOf({ type: "log", nation: VIEWER, message })).toBe(message);
     expect(lineOf({ type: "log", nation: null, message })).toBe(message);
     expect(lineOf({ type: "log", nation: RIVAL, message })).toBeNull();
+  });
+
+  it("calls a nation by its name, and by its number while nothing says what it is", () => {
+    const shortage = { type: "resourceShortage", nation: RIVAL, resource: "food" } as const;
+    expect(lineOf(shortage)).toBe("The Tidal League has run out of food.");
+    expect(logLineOf({ kind: "event", event: shortage }, VIEWER, [])).toBe("Nation 2 has run out of food.");
+    expect(lineOf({ type: "commandRejected", nation: VIEWER, reason: "the tile is occupied" })).toBe(
+      "Aurelia was refused an order: the tile is occupied",
+    );
   });
 
   it("keeps how a rival's buildings fare to itself", () => {
@@ -82,6 +96,6 @@ describe("the turn log", () => {
 
   it("says why an order was refused", () => {
     const rejection = { kind: "tradeRefused", message: "no trade: there is room for 10 more oil" } as const;
-    expect(logLineOf({ kind: "rejected", rejection }, VIEWER)).toBe(rejection.message);
+    expect(logLineOf({ kind: "rejected", rejection }, VIEWER, NATIONS)).toBe(rejection.message);
   });
 });
