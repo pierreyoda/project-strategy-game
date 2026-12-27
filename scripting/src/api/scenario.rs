@@ -276,6 +276,7 @@ fn read_outpost_level(
             "sight",
             "opens_land",
             "stops_rivals",
+            "shelters",
             "sprite",
         ],
     )?;
@@ -292,6 +293,7 @@ fn read_outpost_level(
             sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
             opens: fields.optional_flag("opens_land")?.unwrap_or(false),
             stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
+            shelters: fields.optional_number("shelters")?.unwrap_or(0),
         }),
         sprite: read_sprite(kind, number, &fields)?,
     })

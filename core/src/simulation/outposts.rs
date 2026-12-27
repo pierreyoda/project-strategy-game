@@ -25,6 +25,7 @@ use super::{
     economy::ConstructionCosts,
     fog::TileVisibility,
     ids::{BuildingId, NationId, SimulationID, WithSimulationID},
+    military::Unit,
 };
 
 /// How far an outpost watches around itself while it works, unless its level says otherwise.
@@ -47,6 +48,8 @@ pub struct OutpostLevel {
     pub opens: bool,
     /// Whether a rival's unit has to stop next to it, and a rival's supply does not pass there.
     pub stops_rivals: bool,
+    /// How much harder it makes attacking a unit of its nation's that stands on it: see `combat`.
+    pub shelters: u8,
 }
 
 impl Default for OutpostLevel {
@@ -57,6 +60,7 @@ impl Default for OutpostLevel {
             sight: OUTPOST_SIGHT,
             opens: false,
             stops_rivals: false,
+            shelters: 0,
         }
     }
 }
@@ -279,12 +283,53 @@ pub fn strongholds_against(world: &World, nation: NationId) -> BTreeSet<TileInde
 /// The tiles where a nation has to expect a rival's fort to stop it: next to those standing on ground
 /// it explored. Whether one works is its owner's business, so it is taken to.
 pub fn known_strongholds(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
+    strongholds_seen_by(world, nation, nation)
+}
+
+/// Those where `nation` is stopped, as far as `viewer` can tell: of its own forts, it knows which work.
+pub fn strongholds_seen_by(
+    world: &World,
+    viewer: NationId,
+    nation: NationId,
+) -> BTreeSet<TileIndex> {
     guarded(world, nation, |building| {
-        let index = world.tile_index(building.position())?;
-        let fog = world.fog_of(nation)?;
-        let known = fog.visibility(index as usize) != TileVisibility::Unexplored;
-        level_of(world, building).copied().filter(|_| known)
+        as_seen_by(world, viewer, building).copied()
     })
+}
+
+/// What an outpost does, as far as `viewer` can tell: a rival's is taken to work, once it stands on ground the
+/// viewer explored.
+fn as_seen_by<'a>(
+    world: &'a World,
+    viewer: NationId,
+    building: &Building,
+) -> Option<&'a OutpostLevel> {
+    if building.owner() == viewer {
+        return at_work(world, building);
+    }
+    let index = world.tile_index(building.position())?;
+    let fog = world.fog_of(viewer)?;
+    let known = fog.visibility(index as usize) != TileVisibility::Unexplored;
+    level_of(world, building).filter(|_| known)
+}
+
+/// How much harder an outpost makes attacking a unit where it stands, as `viewer` knows it - or as things
+/// stand, for no one in particular.
+pub fn shelter_of(world: &World, viewer: Option<NationId>, unit: &Unit) -> u8 {
+    let Some(tile) = world.tile(unit.position()) else {
+        return 0;
+    };
+    let standing = tile.artificial().buildings().iter();
+    standing
+        .filter_map(|&id| world.buildings().get(id))
+        .filter(|building| building.owner() == unit.owner())
+        .filter_map(|building| match viewer {
+            Some(viewer) => as_seen_by(world, viewer, building),
+            None => at_work(world, building),
+        })
+        .map(|level| level.shelters)
+        .max()
+        .unwrap_or_default()
 }
 
 fn guarded(

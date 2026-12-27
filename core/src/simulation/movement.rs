@@ -9,7 +9,7 @@
 
 use std::{
     cmp::Reverse,
-    collections::{BTreeSet, BinaryHeap, HashSet},
+    collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet},
 };
 
 use crate::{
@@ -135,6 +135,26 @@ impl Obstacles {
         }
     }
 
+    /// Those of someone else's unit, as far as `viewer` can tell.
+    pub fn seen_by(world: &World, viewer: NationId, unit: UnitId) -> Self {
+        let owner = world.units().get(unit).map(|unit| unit.owner());
+        let against = |tiles: fn(&World, NationId, NationId) -> BTreeSet<TileIndex>| {
+            owner.map_or_else(BTreeSet::new, |owner| tiles(world, viewer, owner))
+        };
+        let in_sight = |tile: &TileIndex| {
+            world
+                .fog_of(viewer)
+                .is_some_and(|fog| fog.visibility(*tile as usize) == TileVisibility::Visible)
+        };
+        let mut occupied = occupied_tiles(world, unit);
+        occupied.retain(in_sight);
+        Self {
+            occupied,
+            strongholds: against(outposts::strongholds_seen_by),
+            zones: against(combat::zones_seen_by),
+        }
+    }
+
     /// What makes a unit entering a tile stop there for the turn, if anything does.
     pub fn stop(&self, tile: TileIndex) -> Option<StoppedBy> {
         if self.strongholds.contains(&tile) {
@@ -230,6 +250,45 @@ impl Reachable {
     }
 }
 
+/// The cheapest way onto each tile within `budget` half points of `origin`, itself included, in tile order:
+/// what it costs and the tile before it. `step` says what a step costs and where it leads, if it can be
+/// taken with so much left.
+pub fn spread(
+    world: &World,
+    origin: CubeCoords,
+    budget: u8,
+    step: impl Fn(CubeCoords, CubeCoords, u8) -> Option<(u8, CubeCoords)>,
+) -> Vec<(TileIndex, (u8, TileIndex))> {
+    let Some(origin) = world.tile_index(origin) else {
+        return Vec::new();
+    };
+    // Dijkstra over a budget this small is a handful of relaxations: no need for a decrease-key
+    let mut best: BTreeMap<TileIndex, (u8, TileIndex)> = BTreeMap::from([(origin, (0, origin))]);
+    let mut frontier = BinaryHeap::from([Reverse((0u8, origin))]);
+    while let Some(Reverse((spent, index))) = frontier.pop() {
+        if best.get(&index).is_some_and(|&(cost, _)| cost < spent) {
+            continue;
+        }
+        let Some(coords) = world.tile_coords(index) else {
+            continue;
+        };
+        for neighbor in world.shape().neighbors(coords) {
+            let Some((cost, entered)) = step(coords, neighbor, budget - spent) else {
+                continue;
+            };
+            let Some(entered) = world.tile_index(entered) else {
+                continue;
+            };
+            let total = spent + cost;
+            if best.get(&entered).is_none_or(|&(known, _)| total < known) {
+                best.insert(entered, (total, index));
+                frontier.push(Reverse((total, entered)));
+            }
+        }
+    }
+    best.into_iter().collect()
+}
+
 /// Where `viewer`'s `unit` can get to this turn, by the rules `move_unit` applies.
 ///
 /// Built **for the viewer**, like a projection: a tile the viewer has never explored counts as
@@ -241,7 +300,6 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
     if moved.owner() != viewer {
         return None;
     }
-    let origin_index = world.tile_index(moved.position())?;
     let budget = moved.movement_left();
     let known = |index: TileIndex| {
         world
@@ -250,45 +308,17 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
     };
     let obstacles = Obstacles::known(world, viewer, unit);
 
-    // Dijkstra over a budget this small is a handful of relaxations: no need for a decrease-key
-    let mut best: Vec<Option<(u8, TileIndex)>> = vec![None; world.tiles_count()];
-    best[origin_index as usize] = Some((0, origin_index));
-    let mut frontier = BinaryHeap::new();
-    frontier.push(Reverse((0u8, origin_index)));
-    while let Some(Reverse((spent, index))) = frontier.pop() {
-        if best[index as usize].is_some_and(|(cost, _)| cost < spent) {
-            continue;
-        }
-        let Some(coords) = world.tile_coords(index) else {
-            continue;
-        };
-        for neighbor in world.shape().neighbors(coords) {
-            let Ok((cost, entered)) =
-                step_cost(world, &obstacles, coords, neighbor, budget - spent)
-            else {
-                continue;
-            };
-            let Some(entered_index) = world.tile_index(entered) else {
-                continue;
-            };
-            if !known(entered_index) {
-                continue;
-            }
-            let total = spent + cost;
-            if best[entered_index as usize].is_none_or(|(known_cost, _)| total < known_cost) {
-                best[entered_index as usize] = Some((total, index));
-                frontier.push(Reverse((total, entered_index)));
-            }
-        }
-    }
+    let spread = spread(world, moved.position(), budget, |from, onto, left| {
+        let (cost, entered) = step_cost(world, &obstacles, from, onto, left).ok()?;
+        let index = world.tile_index(entered)?;
+        known(index).then_some((cost, entered))
+    });
 
     let mut result = Reachable::default();
-    for (index, entry) in best.iter().enumerate() {
-        if let Some((cost, parent)) = entry {
-            result.tiles.push(index as TileIndex);
-            result.costs.push(*cost);
-            result.parents.push(*parent);
-        }
+    for (index, (cost, parent)) in spread {
+        result.tiles.push(index);
+        result.costs.push(cost);
+        result.parents.push(parent);
     }
     Some(result)
 }

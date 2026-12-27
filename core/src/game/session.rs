@@ -109,7 +109,7 @@ impl GameSession {
         logistics::resupply(&mut world, &mut EventBuffer::new());
         let nations: Vec<NationId> = world.world().nations().ids().collect();
         for nation in nations {
-            military::refill_movement(&mut world, nation);
+            military::ready(&mut world, nation);
         }
         session.recompute_all_fog();
         session.journal.commit();
@@ -130,6 +130,12 @@ impl GameSession {
             &mut self.world,
             self.journal.pending_mut(),
         ))
+    }
+
+    /// Have the local player look at what a test wrote.
+    #[cfg(test)]
+    pub(crate) fn look_around(&mut self) {
+        self.recompute_fog_of(self.local_player);
     }
 
     pub fn seed(&self) -> GameSeed {
@@ -263,7 +269,7 @@ impl GameSession {
                     logistics::resupply(&mut world, &mut self.events);
                     state.finish_phase();
                 }
-                // TODO: combat resolution, attrition
+                // attacks are fought as they are ordered: nothing is left to settle
                 TurnPhase::Military => state.finish_phase(),
                 // TODO: migration, unrest
                 TurnPhase::Population => {
@@ -400,7 +406,7 @@ impl GameSession {
     fn begin_turn_of(&mut self, nation: NationId) {
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         logistics::resupply_nations(&mut world, &[nation], &mut self.events);
-        military::begin_turn(&mut world, nation);
+        military::begin_turn(&mut world, nation, &mut self.events);
     }
 
     fn finalize_turn(&mut self) {
@@ -416,7 +422,7 @@ impl GameSession {
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         for nation in next {
-            military::begin_turn(&mut world, nation);
+            military::begin_turn(&mut world, nation, &mut self.events);
         }
         market::end_turn(&mut world);
         let turn = world.advance_turn();

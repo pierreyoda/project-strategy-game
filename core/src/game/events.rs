@@ -11,6 +11,7 @@ use crate::{
     game::{GameTurnScalar, state::TileIndex},
     simulation::{
         buildings::HaltCause,
+        combat::Fight,
         ids::{BuildingId, DepositId, NationId, SettlementId, UnitId},
         resources::Resource,
         settlements::SettlementStage,
@@ -30,6 +31,15 @@ pub enum GameEvent {
         unit: UnitId,
         from: TileIndex,
         to: TileIndex,
+    },
+    /// A unit attacked another: what came of it for both.
+    UnitAttacked(Fight),
+    /// A unit out of supply for too long lost companies, next to an enemy. `tile` is where it stood.
+    UnitStarved {
+        nation: NationId,
+        unit: UnitId,
+        tile: TileIndex,
+        lost: u8,
     },
     /// A unit lost its last company: it is gone from the world. `tile` is where it stood.
     UnitDestroyed {

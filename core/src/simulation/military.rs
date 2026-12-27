@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::{
+    combat,
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::{HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
     logistics, movement,
@@ -44,6 +45,11 @@ pub struct UnitTemplate {
     companies: u8,
     /// How its suppressed companies recover at the start of every turn of its nation's.
     recovery: Recovery,
+    /// What each active company makes of an attack, and of being attacked; nothing, and it does not attack.
+    attack: u8,
+    defence: u8,
+    /// Whether it has armour, which counts for more on open ground: see `combat`.
+    armored: bool,
     attributes: SimulationPropertyStorage,
 }
 
@@ -68,6 +74,9 @@ impl UnitTemplate {
             sight,
             companies,
             recovery,
+            attack: 0,
+            defence: 0,
+            armored: false,
             attributes: SimulationPropertyStorage::new(),
         }
     }
@@ -106,6 +115,19 @@ impl UnitTemplate {
         self
     }
 
+    /// The same, for a unit that fights, each of its active companies with so much.
+    pub fn fighting(mut self, attack: u8, defence: u8) -> Self {
+        self.attack = attack;
+        self.defence = defence;
+        self
+    }
+
+    /// The same, with armour.
+    pub fn with_armor(mut self) -> Self {
+        self.armored = true;
+        self
+    }
+
     pub fn r#type(&self) -> &str {
         &self.r#type
     }
@@ -139,6 +161,18 @@ impl UnitTemplate {
         self.recovery
     }
 
+    pub fn attack(&self) -> u8 {
+        self.attack
+    }
+
+    pub fn defence(&self) -> u8 {
+        self.defence
+    }
+
+    pub fn is_armored(&self) -> bool {
+        self.armored
+    }
+
     pub fn attributes(&self) -> &SimulationPropertyStorage {
         &self.attributes
     }
@@ -164,6 +198,16 @@ pub struct Unit {
     turns_unsupplied: u8,
     /// Whether its upkeep could not be paid the last time the economy ran.
     unpaid: bool,
+    /// Whether it can still attack this turn.
+    attack_left: bool,
+    /// Whether it moved or attacked since its nation's turn began, or was driven off since.
+    acted: bool,
+    /// Whether it spent the whole of a turn where it stands, without attacking.
+    dug_in: bool,
+    /// Whether it was driven off since a turn, anyone's, began.
+    fallen_back: bool,
+    /// The companies attacks cost it since then, those suppressed included.
+    hurt: u8,
 }
 
 impl Unit {
@@ -177,6 +221,12 @@ impl Unit {
             movement_left: 0,
             turns_unsupplied: 0,
             unpaid: false,
+            attack_left: false,
+            // it has yet to spend a turn there
+            acted: true,
+            dug_in: false,
+            fallen_back: false,
+            hurt: 0,
         }
     }
 
@@ -192,8 +242,15 @@ impl Unit {
         self.position
     }
 
+    /// Put it somewhere else, where it has yet to dig in.
     pub fn set_position(&mut self, position: CubeCoords) {
         self.position = position;
+        self.act();
+    }
+
+    fn act(&mut self) {
+        self.acted = true;
+        self.dug_in = false;
     }
 
     pub fn strength(&self) -> Strength {
@@ -213,8 +270,53 @@ impl Unit {
         self.movement_left = self.movement_left.saturating_sub(half_points);
     }
 
-    pub fn refill_movement(&mut self, half_points: u8) {
+    /// Give it what it has for a turn, so much movement and an attack: it is dug in if it did nothing with the
+    /// last.
+    pub fn start_turn(&mut self, half_points: u8) {
         self.movement_left = half_points;
+        self.attack_left = true;
+        self.dug_in = !self.acted;
+        self.acted = false;
+    }
+
+    /// Whether it has made the attack it has every turn.
+    pub fn has_attacked(&self) -> bool {
+        !self.attack_left
+    }
+
+    /// Have it attack, and `again` if it can once more.
+    pub fn spend_attack(&mut self, again: bool) {
+        self.attack_left = again;
+        self.act();
+    }
+
+    pub fn is_dug_in(&self) -> bool {
+        self.dug_in
+    }
+
+    /// Drive it off to another tile. It holds no ground until a new turn begins.
+    pub fn fall_back(&mut self, position: CubeCoords) {
+        self.set_position(position);
+        self.fallen_back = true;
+    }
+
+    pub fn has_fallen_back(&self) -> bool {
+        self.fallen_back
+    }
+
+    /// The companies attacks cost it since a turn, anyone's, began: those lost and those suppressed.
+    pub fn hurt(&self) -> u8 {
+        self.hurt
+    }
+
+    pub fn wear(&mut self, companies: u8) {
+        self.hurt = self.hurt.saturating_add(companies);
+    }
+
+    /// Have what attacks did to it this turn weigh on it no longer.
+    fn regroup(&mut self) {
+        self.hurt = 0;
+        self.fallen_back = false;
     }
 
     /// Turns in a row it has begun out of supply or unpaid, as of the last one: 0 for a unit that wants for
@@ -259,22 +361,38 @@ pub fn damage_unit(
     Some(outcome)
 }
 
-/// Open a nation's turn for its units: count the turns each has gone without supply, give it its movement,
-/// and bring back its suppressed companies.
+/// Open a nation's turn for its units: count the turns each has gone without supply and what comes of it,
+/// ready it for the turn, and bring back its suppressed companies.
 ///
 /// Each nation's own, right before it plays, and not one time for all: what a rival did to a unit since its
 /// last turn is made good, or not, before it is asked for anything, whichever of the two plays first. The
 /// supply of the nation is taken to have been worked out by then.
-pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId) {
+pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+    regroup(world);
     logistics::count_turns_unsupplied(world, nation);
-    refill_movement(world, nation);
+    combat::wear_unsupplied(world, nation, events);
+    ready(world, nation);
     recover_suppression(world, nation);
 }
 
-/// Give a nation's units their movement back: less to one out of supply for a while.
-pub fn refill_movement(world: &mut WorldMut<'_>, nation: NationId) {
+/// Have everyone's units regroup: what attacks did in one turn weighs on them for that turn alone.
+fn regroup(world: &mut WorldMut<'_>) {
+    let units = world.world().units().iter();
+    let shaken: Vec<UnitId> = units
+        .filter(|(_, unit)| unit.hurt() > 0 || unit.has_fallen_back())
+        .map(|(id, _)| id)
+        .collect();
+    for id in shaken {
+        if let Some(unit) = world.unit_mut(id) {
+            unit.regroup();
+        }
+    }
+}
+
+/// Give a nation's units what they have for a turn, less movement to one out of supply for a while.
+pub fn ready(world: &mut WorldMut<'_>, nation: NationId) {
     let state = world.world();
-    let refills: Vec<(UnitId, u8)> = units_of(state, nation)
+    let readied: Vec<(UnitId, u8)> = units_of(state, nation)
         .map(|(id, unit)| {
             let movement = state
                 .unit_template(unit.template())
@@ -283,9 +401,9 @@ pub fn refill_movement(world: &mut WorldMut<'_>, nation: NationId) {
             (id, points.saturating_mul(movement::POINT))
         })
         .collect();
-    for (id, movement) in refills {
+    for (id, movement) in readied {
         if let Some(unit) = world.unit_mut(id) {
-            unit.refill_movement(movement);
+            unit.start_turn(movement);
         }
     }
 }

@@ -14,7 +14,12 @@ use std::{
 };
 
 use crate::{
-    game::{GameTurnScalar, genesis::WorldGenesis, journal::TurnChanges, rng::GameSeed},
+    game::{
+        GameTurnScalar,
+        genesis::WorldGenesis,
+        journal::TurnChanges,
+        rng::{GameRng, GameSeed, RngPurpose},
+    },
     hex_map::{
         HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape, terrain::TerrainKind,
         tile::HexMapTile, vegetation::Vegetation,
@@ -95,8 +100,11 @@ pub struct World {
     storage: Storage,
     /// What the scenario makes of the market; none, and nothing is traded.
     market_rules: Option<MarketRules>,
-    /// The scenario's figures for combat; none, and units neither fight nor hold any ground.
-    combat_rules: Option<CombatRules>,
+    /// The scenario's figures for combat, and the seed attacks are drawn from; none, and units neither fight
+    /// nor hold any ground.
+    combat_rules: Option<(CombatRules, GameSeed)>,
+    /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
+    attacks_made: u32,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -135,6 +143,7 @@ impl World {
             storage: Storage::new(),
             market_rules: None,
             combat_rules: None,
+            attacks_made: 0,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -443,7 +452,13 @@ impl World {
     }
 
     pub fn combat_rules(&self) -> Option<&CombatRules> {
-        self.combat_rules.as_ref()
+        self.combat_rules.as_ref().map(|(rules, _)| rules)
+    }
+
+    /// What the next attack is drawn from.
+    pub fn next_attack_rng(&self) -> GameRng {
+        let seed = self.combat_rules.as_ref().map_or(0, |&(_, seed)| seed);
+        GameRng::new(seed, RngPurpose::Attack(self.attacks_made))
     }
 
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
@@ -601,9 +616,13 @@ impl World {
         self.market_rules = Some(rules);
     }
 
-    /// Set the scenario's figures for combat. See `register_unit_template`.
-    pub fn set_combat_rules(&mut self, rules: CombatRules) {
-        self.combat_rules = Some(rules);
+    /// Set the scenario's figures for combat, and the seed of the playthrough, which attacks are drawn from.
+    /// See `register_unit_template`.
+    pub fn set_combat_rules(&mut self, rules: CombatRules, seed: GameSeed) {
+        if let Err(reason) = rules.check() {
+            panic!("{reason}");
+        }
+        self.combat_rules = Some((rules, seed));
     }
 
     /// Add a nation before the game starts, with its fog record.
@@ -706,6 +725,11 @@ impl<'a> WorldMut<'a> {
         self.changes.mark_unit(id);
         self.mark_tile(position);
         id
+    }
+
+    /// Note that an attack was made: the next is drawn from another stream.
+    pub fn count_attack(&mut self) {
+        self.world.attacks_made += 1;
     }
 
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {

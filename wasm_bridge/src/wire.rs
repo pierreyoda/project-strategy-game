@@ -26,6 +26,7 @@ use asterra_core::{
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
         buildings::{BuildingFigures, HaltCause},
+        combat::Side,
         effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         market::{Lots, Market, Rate},
@@ -157,6 +158,8 @@ pub enum CommandWire {
         path: Vec<OffsetCoordsWire>,
     },
     #[serde(rename_all = "camelCase")]
+    AttackUnit { unit: u32, target: u32 },
+    #[serde(rename_all = "camelCase")]
     FoundSettlement { founder: u32, name: String },
     #[serde(rename_all = "camelCase")]
     ConstructBuilding {
@@ -215,6 +218,10 @@ impl From<CommandWire> for GameCommand {
             CommandWire::MoveUnit { unit, path } => Self::MoveUnit {
                 unit: UnitId::from_index(unit as usize),
                 path: path.into_iter().map(CubeCoords::from).collect(),
+            },
+            CommandWire::AttackUnit { unit, target } => Self::AttackUnit {
+                unit: UnitId::from_index(unit as usize),
+                target: UnitId::from_index(target as usize),
             },
             CommandWire::FoundSettlement { founder, name } => Self::FoundSettlement {
                 founder: UnitId::from_index(founder as usize),
@@ -296,6 +303,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
+            CommandRejection::AttackRefused(_) => "attackRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
@@ -331,6 +339,31 @@ impl From<&TurnRefusal> for TurnRefusalWire {
     }
 }
 
+/// One of the two in a fight, like `combat::Side` in the `core` crate.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SideWire {
+    pub unit: u32,
+    pub nation: u16,
+    pub tile: u32,
+    pub lost: u8,
+    pub suppressed: u8,
+    pub destroyed: bool,
+}
+
+impl From<&Side> for SideWire {
+    fn from(side: &Side) -> Self {
+        Self {
+            unit: side.unit.raw(),
+            nation: side.nation.raw(),
+            tile: side.tile,
+            lost: side.lost,
+            suppressed: side.suppressed,
+            destroyed: side.destroyed,
+        }
+    }
+}
+
 /// An event, as the client reads it.
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -344,6 +377,23 @@ pub enum EventWire {
     },
     #[serde(rename_all = "camelCase")]
     UnitMoved { unit: u32, from: u32, to: u32 },
+    #[serde(rename_all = "camelCase")]
+    UnitAttacked {
+        odds: i8,
+        attacker: SideWire,
+        defender: SideWire,
+        /// The tile the defender fell back to.
+        fell_back: Option<u32>,
+        cornered: bool,
+        again: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    UnitStarved {
+        nation: u16,
+        unit: u32,
+        tile: u32,
+        lost: u8,
+    },
     #[serde(rename_all = "camelCase")]
     UnitDestroyed { unit: u32, nation: u16, tile: u32 },
     #[serde(rename_all = "camelCase")]
@@ -439,6 +489,25 @@ impl From<&GameEvent> for EventWire {
                 unit: unit.raw(),
                 from: *from,
                 to: *to,
+            },
+            GameEvent::UnitAttacked(fight) => Self::UnitAttacked {
+                odds: fight.odds,
+                attacker: (&fight.attacker).into(),
+                defender: (&fight.defender).into(),
+                fell_back: fight.fell_back,
+                cornered: fight.cornered,
+                again: fight.again,
+            },
+            GameEvent::UnitStarved {
+                nation,
+                unit,
+                tile,
+                lost,
+            } => Self::UnitStarved {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                tile: *tile,
+                lost: *lost,
             },
             GameEvent::UnitDestroyed { unit, nation, tile } => Self::UnitDestroyed {
                 unit: unit.raw(),

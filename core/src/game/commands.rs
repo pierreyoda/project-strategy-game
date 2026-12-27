@@ -16,6 +16,7 @@ use crate::{
     hex_map::coordinates::CubeCoords,
     simulation::{
         buildings::{Building, BuildingTemplate, Seat},
+        combat::{self, AttackRefusal},
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
@@ -40,6 +41,9 @@ pub enum GameCommand {
     /// (see `simulation::movement`). Refused as a whole if any step is; a rival's fort or division on the
     /// way is no refusal, but the unit stops next to it.
     MoveUnit { unit: UnitId, path: Vec<CubeCoords> },
+    /// Have a unit attack an enemy next to it, once a turn and at no cost in movement: it is settled at once,
+    /// by the odds `combat::forecast` tells of.
+    AttackUnit { unit: UnitId, target: UnitId },
     /// Found a settlement where the founding unit stands. The unit is spent.
     FoundSettlement { founder: UnitId, name: String },
     /// Order a building on a tile of the issuer's own land: level 1's cost is paid at once, and its
@@ -145,6 +149,8 @@ pub enum CommandRejection {
     OutpostRefused(String),
     /// The settlement cannot raise the unit, whatever its price.
     UnitRefused(&'static str),
+    /// The unit cannot attack, or not this one.
+    AttackRefused(AttackRefusal),
     /// The market does not make the trade, whatever the issuer holds.
     TradeRefused(TradeRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
@@ -177,6 +183,7 @@ impl std::fmt::Display for CommandRejection {
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::OutpostRefused(reason) => write!(f, "no outpost: {reason}"),
             Self::UnitRefused(reason) => write!(f, "no division: {reason}"),
+            Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
@@ -199,6 +206,9 @@ pub fn apply(
 ) -> Result<(), CommandRejection> {
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
+        GameCommand::AttackUnit { unit, target } => {
+            attack_unit(*unit, *target, issuer, world, events)
+        }
         GameCommand::FoundSettlement { founder, name } => {
             found_settlement(*founder, name, issuer, world, events)
         }
@@ -312,6 +322,27 @@ fn move_unit(
         });
     }
     Ok(())
+}
+
+fn attack_unit(
+    unit: UnitId,
+    target: UnitId,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let units = world.world().units();
+    let entity = EntityRef::Unit(unit);
+    let attacker = units
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(entity))?;
+    if attacker.owner() != issuer {
+        return Err(CommandRejection::NotYours(entity));
+    }
+    if units.get(target).is_none() {
+        return Err(CommandRejection::UnknownEntity(EntityRef::Unit(target)));
+    }
+    combat::attack(world, unit, target, events).map_err(CommandRejection::AttackRefused)
 }
 
 fn found_settlement(

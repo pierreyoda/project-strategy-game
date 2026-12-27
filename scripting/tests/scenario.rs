@@ -1032,7 +1032,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1, housing: 10 }] })"#,
             "level 1 of `fort` has no `housing`; it takes cost, turns, maintenance, supply, sight, \
-             opens_land, stops_rivals, sprite",
+             opens_land, stops_rivals, shelters, sprite",
         ),
         (
             r#"scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 0 }] })"#,

@@ -2,25 +2,672 @@
 //!
 //! After Unity of Command 2. Nations are not at peace or at war: any other is an enemy.
 //!
+//! A unit attacks an enemy next to it, once a turn, and it is settled at once. How the two compare comes to
+//! one number, the **odds**, which the ground, forts and armour then shift. Three swings of the same few
+//! points tell how well it goes: what the attacker loses, what the defender loses, and whether the defender
+//! falls back. A forecast gives the odds and every chance that follows, out of the very same figures.
+//!
 //! A unit with companies enough to hold the ground around it has a **zone of control**, the tiles next to
 //! it: an enemy that enters one goes no further that turn, and the enemy's supply does not get through.
 //!
 //! The figures are the scenario's, `CombatRules`; without any, units neither fight nor hold any ground.
+//! Everything is counted in whole numbers: the same fight comes to the same end in every build.
 
 use std::collections::BTreeSet;
 
-use crate::game::state::{TileIndex, World};
+use rand::RngExt;
 
-use super::{fog::TileVisibility, ids::NationId, military::Unit};
+use crate::{
+    game::{
+        events::{EventBuffer, GameEvent},
+        rng::GameRng,
+        state::{TileIndex, World, WorldMut},
+    },
+    hex_map::{coordinates::CubeCoords, terrain::TerrainKind},
+};
+
+use super::{
+    fog::TileVisibility,
+    ids::{NationId, UnitId},
+    military::{Unit, UnitTemplate, damage_unit},
+    movement::{self, Obstacles},
+    outposts,
+    strength::Damage,
+};
 
 /// How far a zone of control goes: the tiles next to the unit.
 const ZONE_REACH: u32 = 1;
 
+/// The worst and the best odds the tables of a scenario tell apart: past them, nothing gets worse or better.
+pub const WORST_ODDS: i8 = -3;
+pub const BEST_ODDS: i8 = 9;
+
+/// How many odds that makes.
+pub const ODDS_COUNT: usize = (BEST_ODDS - WORST_ODDS + 1) as usize;
+
+/// The most the odds turn out better or worse than they are.
+const SWING: i8 = 2;
+
+/// A figure for each of the odds, from the worst to the best.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ByOdds(pub [u8; ODDS_COUNT]);
+
+impl ByOdds {
+    pub fn at(&self, odds: i8) -> u8 {
+        self.0[(odds.clamp(WORST_ODDS, BEST_ODDS) - WORST_ODDS) as usize]
+    }
+}
+
+/// What helps a defender, by how much it lowers the odds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Cover {
+    /// The ground it stands on. A wooded hill counts for the better of the two.
+    pub forest: u8,
+    pub hills: u8,
+    pub mountains: u8,
+    pub rough_ice: u8,
+    /// Standing on a settlement of its nation's.
+    pub settlement: u8,
+    /// A whole turn of its own without moving nor attacking.
+    pub dug_in: u8,
+}
+
+/// What an attacker's armour does to the odds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Armor {
+    /// How much it raises them on ground it can move on, against a unit that has none.
+    pub open: u8,
+    /// How much it lowers them in forests, mountains and rough ice, and against settlements and forts.
+    pub rough: u8,
+}
+
+/// What becomes of a unit out of supply, by how many turns in a row it has been.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shortage {
+    /// The turns from which it no longer attacks.
+    pub no_attack: u8,
+    /// Those from which every company it has is suppressed.
+    pub suppressed: u8,
+    /// Those from which it loses `loses` companies a turn, next to an enemy.
+    pub losing: u8,
+    pub loses: u8,
+}
+
 /// The scenario's figures for combat.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CombatRules {
+    /// The chances, in percent, of the odds turning out 2 lower than they are, 1 lower, as they are, 1 higher
+    /// and 2 higher.
+    pub swing: [u8; 2 * SWING as usize + 1],
+    /// The companies the attacker loses. When it loses none, one is suppressed.
+    pub attacker_loses: ByOdds,
+    /// The companies the defender loses.
+    pub defender_loses: ByOdds,
+    /// Those suppressed when it loses none and holds, by the odds before any swing.
+    pub defender_suppressed: ByOdds,
+    /// The chances, in percent, that the defender falls back. Each company it lost or had suppressed since the
+    /// turn began, by an earlier attack, makes the odds 1 better for it.
+    pub falls_back: ByOdds,
+    /// The chances, in percent, that an attacker that cleared the tile can attack again this turn.
+    pub overruns: ByOdds,
+    pub cover: Cover,
+    pub armor: Armor,
     /// The active companies a unit needs to hold the ground next to it.
     pub zone_companies: u8,
+    pub shortage: Shortage,
+}
+
+impl CombatRules {
+    /// What is wrong with the figures, if anything is.
+    pub fn check(&self) -> Result<(), String> {
+        let total: u32 = self.swing.iter().map(|&chance| u32::from(chance)).sum();
+        if total != 100 {
+            return Err(format!("the chances of a swing come to {total}%, not 100"));
+        }
+        for (name, chances) in [("falls_back", self.falls_back), ("overruns", self.overruns)] {
+            if let Some(chance) = chances.0.iter().find(|&&chance| chance > 100) {
+                return Err(format!("a chance of `{name}` is {chance}%, more than 100"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The swings there are, with the chance of each in percent.
+    fn swings(&self) -> impl Iterator<Item = (i8, u32)> {
+        (-SWING..=SWING)
+            .zip(self.swing)
+            .map(|(swing, chance)| (swing, u32::from(chance)))
+    }
+
+    fn draw_swing(&self, rng: &mut GameRng) -> i8 {
+        let mut drawn = rng.random_range(0..100u32);
+        for (swing, chance) in self.swings() {
+            if drawn < chance {
+                return swing;
+            }
+            drawn -= chance;
+        }
+        SWING
+    }
+
+    /// The chance of each figure a table can come to around some odds, in ascending order.
+    fn chances(&self, table: ByOdds, odds: i8) -> Vec<Chance> {
+        let mut chances: Vec<Chance> = Vec::new();
+        for (swing, percent) in self.swings().filter(|&(_, percent)| percent > 0) {
+            let companies = table.at(odds.saturating_add(swing));
+            match chances
+                .iter_mut()
+                .find(|chance| chance.companies == companies)
+            {
+                Some(chance) => chance.percent += percent as u8,
+                None => chances.push(Chance {
+                    companies,
+                    percent: percent as u8,
+                }),
+            }
+        }
+        chances.sort_unstable_by_key(|chance| chance.companies);
+        chances
+    }
+}
+
+/// One of the things that make the odds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Factor {
+    /// How the two compare: what each company makes of it, times those that fight.
+    Strength,
+    Forest,
+    Hills,
+    Mountains,
+    RoughIce,
+    Settlement,
+    Fort,
+    DugIn,
+    /// The attacker's armour.
+    Armor,
+}
+
+impl Factor {
+    /// The name it goes by in a script and in the client.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Strength => "strength",
+            Self::Forest => "forest",
+            Self::Hills => "hills",
+            Self::Mountains => "mountains",
+            Self::RoughIce => "rough_ice",
+            Self::Settlement => "settlement",
+            Self::Fort => "fort",
+            Self::DugIn => "dug_in",
+            Self::Armor => "armor",
+        }
+    }
+}
+
+/// So many companies, and how likely that is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Chance {
+    pub companies: u8,
+    pub percent: u8,
+}
+
+/// What comes of an attack, as far as the attacker's nation can tell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Forecast {
+    /// The odds before any swing, and what makes them: `Strength` first, then what shifts it.
+    pub odds: i8,
+    pub factors: Vec<(Factor, i8)>,
+    /// What the two make of it, company by company.
+    pub attack: u16,
+    pub defence: u16,
+    pub attacker_loses: Vec<Chance>,
+    pub defender_loses: Vec<Chance>,
+    /// The chance, in percent, that the defender is destroyed.
+    pub destroyed: u8,
+    /// That it is not, and has to fall back.
+    pub falls_back: u8,
+    /// That the attacker can attack again, once the tile is cleared.
+    pub overruns: u8,
+    /// The companies earlier attacks cost it since the turn began, each making it likelier to fall back.
+    pub worn: u8,
+    /// Whether it has nowhere to fall back to: all it has is suppressed instead.
+    pub cornered: bool,
+}
+
+/// An attack that was made, and what came of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fight {
+    /// The odds there were, before any swing.
+    pub odds: i8,
+    pub attacker: Side,
+    pub defender: Side,
+    /// Where the defender fell back to, if it did.
+    pub fell_back: Option<TileIndex>,
+    /// Whether it had to, with nowhere to go: all it has is suppressed instead.
+    pub cornered: bool,
+    /// Whether the attacker can attack again this turn.
+    pub again: bool,
+}
+
+/// One of the two in a fight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Side {
+    pub unit: UnitId,
+    pub nation: NationId,
+    /// Where it stood.
+    pub tile: TileIndex,
+    /// The companies the fight cost it.
+    pub lost: u8,
+    pub suppressed: u8,
+    pub destroyed: bool,
+}
+
+/// Why a unit cannot attack another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AttackRefusal {
+    /// The scenario has no combat, or this unit takes no part in it.
+    NeverAttacks,
+    OwnUnit,
+    NotAdjacent,
+    /// Once a turn.
+    AttackedAlready,
+    OutOfSupply,
+    NoneActive,
+}
+
+impl AttackRefusal {
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::NeverAttacks => "the unit does not attack",
+            Self::OwnUnit => "the target is the nation's own",
+            Self::NotAdjacent => "the target is not next to the unit",
+            Self::AttackedAlready => "the unit has attacked already this turn",
+            Self::OutOfSupply => "the unit has been out of supply for too long",
+            Self::NoneActive => "every company of the unit is suppressed",
+        }
+    }
+}
+
+/// An attack that can be made, weighed: what a forecast tells of and what fighting it goes by.
+struct Clash<'a> {
+    rules: &'a CombatRules,
+    odds: i8,
+    factors: Vec<(Factor, i8)>,
+    attack: u16,
+    defence: u16,
+    worn: u8,
+    /// The companies the defender has, suppressed ones included.
+    remaining: u8,
+    /// Where the defender falls back to, if it has to and can.
+    way_out: Option<CubeCoords>,
+}
+
+impl<'a> Clash<'a> {
+    /// As `viewer` knows it: units out of its sight are not reckoned with, and a rival's fort is taken to work.
+    /// As things stand, for no one in particular.
+    fn weigh(
+        world: &'a World,
+        viewer: Option<NationId>,
+        attacker: &Unit,
+        target: UnitId,
+        defender: &Unit,
+    ) -> Result<Self, AttackRefusal> {
+        let rules = world.combat_rules().ok_or(AttackRefusal::NeverAttacks)?;
+        let [attacking, defending] =
+            [attacker, defender].map(|unit| world.unit_template(unit.template()));
+        let attack = attacking.map_or(0, UnitTemplate::attack);
+        if attack == 0 {
+            return Err(AttackRefusal::NeverAttacks);
+        }
+        if attacker.owner() == defender.owner() {
+            return Err(AttackRefusal::OwnUnit);
+        }
+        if world
+            .shape()
+            .distance(attacker.position(), defender.position())
+            != 1
+        {
+            return Err(AttackRefusal::NotAdjacent);
+        }
+        if attacker.has_attacked() {
+            return Err(AttackRefusal::AttackedAlready);
+        }
+        if attacker.turns_unsupplied() >= rules.shortage.no_attack {
+            return Err(AttackRefusal::OutOfSupply);
+        }
+        if attacker.strength().active() == 0 {
+            return Err(AttackRefusal::NoneActive);
+        }
+
+        let fighting = |per_company: u8, unit: &Unit| {
+            u16::from(per_company) * u16::from(unit.strength().active())
+        };
+        let attack = fighting(attack, attacker);
+        let defence = fighting(defending.map_or(0, UnitTemplate::defence), defender);
+        let armored =
+            [attacking, defending].map(|template| template.is_some_and(UnitTemplate::is_armored));
+        let mut factors = vec![(Factor::Strength, odds_between(attack, defence))];
+        factors.extend(shifts(world, rules, viewer, defender, armored));
+        Ok(Self {
+            rules,
+            odds: factors.iter().map(|(_, shift)| shift).sum(),
+            factors,
+            attack,
+            defence,
+            worn: defender.hurt(),
+            remaining: defender.strength().remaining(),
+            way_out: way_out(world, viewer, attacker.position(), target, defender),
+        })
+    }
+
+    /// The odds of the defender falling back, before any swing.
+    fn pressure(&self) -> i8 {
+        self.odds.saturating_add(self.worn as i8)
+    }
+}
+
+/// The odds two strengths make: three times the logarithm of their ratio in base 3, to the nearest whole. Even
+/// strengths make 0, and three times as much makes 3.
+///
+/// `n` is the nearest whole from 3^(n - 1/2)/3 on: both sides to the power of 6, whole numbers are enough.
+fn odds_between(attack: u16, defence: u16) -> i8 {
+    if defence == 0 {
+        return BEST_ODDS;
+    }
+    let steps = |more: u16, less: u16| {
+        let [more, less] = [more, less].map(|strength| u128::from(strength).pow(6));
+        (1..=BEST_ODDS)
+            .take_while(|&step| more >= 3u128.pow(2 * step as u32 - 1) * less)
+            .count() as i8
+    };
+    if attack >= defence {
+        steps(attack, defence)
+    } else {
+        -steps(defence, attack)
+    }
+}
+
+/// What the ground, forts and armour do to the odds of attacking a unit where it stands.
+fn shifts(
+    world: &World,
+    rules: &CombatRules,
+    viewer: Option<NationId>,
+    defender: &Unit,
+    [attacker_armored, defender_armored]: [bool; 2],
+) -> Vec<(Factor, i8)> {
+    let cover = rules.cover;
+    let Some(tile) = world.tile(defender.position()) else {
+        return Vec::new();
+    };
+    let relief = match tile.natural().terrain() {
+        TerrainKind::Hills => (Factor::Hills, cover.hills),
+        TerrainKind::Mountains => (Factor::Mountains, cover.mountains),
+        TerrainKind::RoughIce => (Factor::RoughIce, cover.rough_ice),
+        _ => (Factor::Hills, 0),
+    };
+    let wooded = tile.natural().vegetation().is_forest();
+    let forest = (Factor::Forest, if wooded { cover.forest } else { 0 });
+    let ground = if forest.1 > relief.1 { forest } else { relief };
+    let seated = tile
+        .artificial()
+        .settlement()
+        .and_then(|seat| world.settlements().get(seat))
+        .is_some_and(|seat| seat.owner() == defender.owner());
+    let fort = outposts::shelter_of(world, viewer, defender);
+
+    let mut shifts = vec![ground];
+    if seated {
+        shifts.push((Factor::Settlement, cover.settlement));
+    }
+    shifts.push((Factor::Fort, fort));
+    if defender.is_dug_in() {
+        shifts.push((Factor::DugIn, cover.dug_in));
+    }
+    let mut shifts: Vec<(Factor, i8)> = shifts
+        .into_iter()
+        .map(|(factor, lowered)| (factor, -(lowered as i8)))
+        .collect();
+    if attacker_armored {
+        let uneven = matches!(relief.0, Factor::Mountains | Factor::RoughIce);
+        if wooded || uneven || seated || fort > 0 {
+            shifts.push((Factor::Armor, -(rules.armor.rough as i8)));
+        } else if !defender_armored {
+            shifts.push((Factor::Armor, rules.armor.open as i8));
+        }
+    }
+    shifts.retain(|&(_, shift)| shift != 0);
+    shifts
+}
+
+/// Where a unit attacked from `from` falls back to: a free tile away from its enemies, as far as it goes in a
+/// turn. One its nation supplies if there is any, then the nearest, then the farthest from the attack.
+fn way_out(
+    world: &World,
+    viewer: Option<NationId>,
+    from: CubeCoords,
+    id: UnitId,
+    unit: &Unit,
+) -> Option<CubeCoords> {
+    let obstacles = match viewer {
+        Some(viewer) => Obstacles::seen_by(world, viewer, id),
+        None => Obstacles::facing(world, id),
+    };
+    let shape = world.shape();
+    let points = world
+        .unit_template(unit.template())
+        .map_or(1, UnitTemplate::movement);
+    let spread = movement::spread(
+        world,
+        unit.position(),
+        points.saturating_mul(movement::POINT),
+        |at, onto, left| {
+            let (cost, entered) = movement::step_cost(world, &obstacles, at, onto, left).ok()?;
+            let index = world.tile_index(entered)?;
+            let clear = obstacles.stop(index).is_none() && shape.distance(from, entered) > 1;
+            clear.then_some((cost, entered))
+        },
+    );
+    spread
+        .into_iter()
+        .filter_map(|(index, (cost, _))| Some((index, cost, world.tile_coords(index)?)))
+        .filter(|&(_, _, coords)| coords != unit.position())
+        .min_by_key(|&(index, cost, coords)| {
+            let supplied = world.supplies(unit.owner(), coords);
+            let away = shape.distance(from, coords);
+            (!supplied, cost, std::cmp::Reverse(away), index)
+        })
+        .map(|(_, _, coords)| coords)
+}
+
+/// What comes of `unit` attacking `target`, for the nation that commands it: `Ok(None)` when either is not
+/// there, or is not its to ask about.
+///
+/// Told out of what the nation knows, like `movement::reachable`: units out of its sight are not reckoned with,
+/// and a rival's fort is taken to work.
+pub fn forecast(
+    world: &World,
+    viewer: NationId,
+    unit: UnitId,
+    target: UnitId,
+) -> Result<Option<Forecast>, AttackRefusal> {
+    let units = world.units();
+    let in_sight = |unit: &&Unit| {
+        let tile = world.tile_index(unit.position());
+        tile.is_some_and(|tile| sees(world, viewer, tile))
+    };
+    let Some((attacker, defender)) = units
+        .get(unit)
+        .filter(|unit| unit.owner() == viewer)
+        .zip(units.get(target).filter(in_sight))
+    else {
+        return Ok(None);
+    };
+    let clash = Clash::weigh(world, Some(viewer), attacker, target, defender)?;
+    let rules = clash.rules;
+    let defender_loses = rules.chances(rules.defender_loses, clash.odds);
+    let destroyed: u32 = defender_loses
+        .iter()
+        .filter(|chance| chance.companies >= clash.remaining)
+        .map(|chance| u32::from(chance.percent))
+        .sum();
+    let leaves: u32 = rules
+        .swings()
+        .map(|(swing, chance)| {
+            let odds = clash.pressure().saturating_add(swing);
+            chance * u32::from(rules.falls_back.at(odds))
+        })
+        .sum();
+    // out of hundredths of a percent, to the nearest
+    let falls_back = ((100 - destroyed) * leaves + 5_000) / 10_000;
+    Ok(Some(Forecast {
+        odds: clash.odds,
+        attack: clash.attack,
+        defence: clash.defence,
+        attacker_loses: rules.chances(rules.attacker_loses, clash.odds),
+        defender_loses,
+        destroyed: destroyed as u8,
+        falls_back: falls_back as u8,
+        overruns: rules.overruns.at(clash.odds),
+        worn: clash.worn,
+        cornered: clash.way_out.is_none(),
+        factors: clash.factors,
+    }))
+}
+
+/// Have a unit attack another, there and then, and tell of it.
+///
+/// Drawn from a stream of the attack's own: how one fight goes never depends on what any other drew.
+pub fn attack(
+    world: &mut WorldMut<'_>,
+    unit: UnitId,
+    target: UnitId,
+    events: &mut EventBuffer,
+) -> Result<(), AttackRefusal> {
+    let state = world.world();
+    let units = state.units();
+    let (Some(attacker), Some(defender)) = (units.get(unit), units.get(target)) else {
+        return Ok(());
+    };
+    let clash = Clash::weigh(state, None, attacker, target, defender)?;
+    let rules = clash.rules;
+
+    // all of them drawn whatever comes of it, and always in this order
+    let mut rng = state.next_attack_rng();
+    let [attacker_swing, defender_swing, falling_swing] =
+        [(); 3].map(|()| rules.draw_swing(&mut rng));
+    let [falling, overrunning] = [(); 2].map(|()| rng.random_range(0..100u8));
+
+    let lost = rules.attacker_loses.at(clash.odds + attacker_swing);
+    let attacker_damage = Damage {
+        lost,
+        suppressed: u8::from(lost == 0),
+    };
+    let lost = rules.defender_loses.at(clash.odds + defender_swing);
+    let destroyed = lost >= clash.remaining;
+    let gives_way = !destroyed && falling < rules.falls_back.at(clash.pressure() + falling_swing);
+    let way_out = clash.way_out.filter(|_| gives_way);
+    let cornered = gives_way && way_out.is_none();
+    let active_left = defender.strength().active().saturating_sub(lost);
+    let suppressed = if cornered {
+        active_left
+    } else if lost == 0 && !gives_way {
+        // none past those it has active: what holds loses nothing
+        rules.defender_suppressed.at(clash.odds).min(active_left)
+    } else {
+        0
+    };
+    let defender_damage = Damage { lost, suppressed };
+    let again = (destroyed || way_out.is_some()) && overrunning < rules.overruns.at(clash.odds);
+
+    let index_of = |coords| state.tile_index(coords).unwrap_or_default();
+    let side = |id, unit: &Unit, damage: Damage| Side {
+        unit: id,
+        nation: unit.owner(),
+        tile: index_of(unit.position()),
+        lost: damage.lost.min(unit.strength().remaining()),
+        suppressed: damage.suppressed.min(unit.strength().active()),
+        destroyed: damage.lost >= unit.strength().remaining(),
+    };
+    let fight = Fight {
+        odds: clash.odds,
+        attacker: side(unit, attacker, attacker_damage),
+        defender: side(target, defender, defender_damage),
+        fell_back: way_out.map(index_of),
+        cornered,
+        again,
+    };
+
+    world.count_attack();
+    if let Some(attacker) = world.unit_mut(unit) {
+        attacker.spend_attack(again);
+    }
+    if let Some(defender) = world.unit_mut(target) {
+        defender.wear(fight.defender.lost + fight.defender.suppressed);
+        if let Some(way_out) = way_out {
+            defender.fall_back(way_out);
+        }
+    }
+    let tiles = [
+        Some(fight.attacker.tile),
+        Some(fight.defender.tile),
+        fight.fell_back,
+    ];
+    for tile in tiles.into_iter().flatten() {
+        world.mark_tile_index(tile);
+    }
+    // whoever is destroyed is told of after the attack that did it
+    events.push(GameEvent::UnitAttacked(fight));
+    damage_unit(world, unit, attacker_damage, events);
+    damage_unit(world, target, defender_damage, events);
+    Ok(())
+}
+
+/// What out of supply does to a nation's units as its turn begins, past what `logistics` makes of it: from a
+/// turn on, no company of theirs fights any longer, and from a later one those next to an enemy lose some.
+pub fn wear_unsupplied(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
+    let state = world.world();
+    let Some(shortage) = state.combat_rules().map(|rules| rules.shortage) else {
+        return;
+    };
+    let enemies: BTreeSet<TileIndex> = state
+        .units()
+        .iter()
+        .filter(|(_, unit)| unit.owner() != nation)
+        .flat_map(|(_, unit)| state.tiles_within(unit.position(), ZONE_REACH))
+        .collect();
+    let worn: Vec<(UnitId, TileIndex, Damage)> = state
+        .units()
+        .iter()
+        .filter(|(_, unit)| unit.owner() == nation)
+        .filter(|(_, unit)| unit.turns_unsupplied() >= shortage.suppressed)
+        .filter_map(|(id, unit)| {
+            let tile = state.tile_index(unit.position())?;
+            let losing = unit.turns_unsupplied() >= shortage.losing && enemies.contains(&tile);
+            let lost = if losing { shortage.loses } else { 0 };
+            let damage = Damage {
+                lost: lost.min(unit.strength().remaining()),
+                suppressed: unit.strength().active().saturating_sub(lost),
+            };
+            (damage != Damage::default()).then_some((id, tile, damage))
+        })
+        .collect();
+    for (unit, tile, damage) in worn {
+        if damage.lost > 0 {
+            events.push(GameEvent::UnitStarved {
+                nation,
+                unit,
+                tile,
+                lost: damage.lost,
+            });
+        }
+        damage_unit(world, unit, damage, events);
+    }
+}
+
+fn sees(world: &World, viewer: NationId, tile: TileIndex) -> bool {
+    world
+        .fog_of(viewer)
+        .is_some_and(|fog| fog.visibility(tile as usize) == TileVisibility::Visible)
 }
 
 /// The tiles in the zone of control of an enemy of `nation`, as things stand: for an order or for supply.
@@ -31,12 +678,12 @@ pub fn zones_against(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
 
 /// The tiles where a nation has to expect an enemy to stop it: in the zones of the units it sees.
 pub fn known_zones(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    let Some(fog) = world.fog_of(nation) else {
-        return BTreeSet::new();
-    };
-    zones(world, nation, |tile| {
-        fog.visibility(tile as usize) == TileVisibility::Visible
-    })
+    zones_seen_by(world, nation, nation)
+}
+
+/// Those a nation has to expect, as far as `viewer` can tell.
+pub fn zones_seen_by(world: &World, viewer: NationId, nation: NationId) -> BTreeSet<TileIndex> {
+    zones(world, nation, |tile| sees(world, viewer, tile))
 }
 
 fn zones(world: &World, nation: NationId, seen: impl Fn(TileIndex) -> bool) -> BTreeSet<TileIndex> {
@@ -52,9 +699,9 @@ fn zones(world: &World, nation: NationId, seen: impl Fn(TileIndex) -> bool) -> B
         .collect()
 }
 
-/// Whether a unit has a zone of control.
+/// Whether a unit has a zone of control: one that just fell back has none until a new turn begins.
 fn holds_ground(rules: &CombatRules, unit: &Unit) -> bool {
-    unit.strength().active() >= rules.zone_companies
+    unit.strength().active() >= rules.zone_companies && !unit.has_fallen_back()
 }
 
 /// Those of `zones` where a nation's supply is stopped: not where a unit of its own stands, which keeps the
