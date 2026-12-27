@@ -167,7 +167,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
   ),
   small_arms: resource(
     "small_arms",
-    "What infantry and motorized [[division|divisions]] are raised with. Made out of [[metals]] by a small arms factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
+    "What [[division|divisions]] are raised with, three for each of their people. Made out of [[metals]] by a small arms factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more.",
   ),
   vehicles: resource(
     "vehicles",
@@ -215,7 +215,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "division",
     summary: conceptText(
-      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good, and with [[small_arms|small arms]] or [[vehicles]] from the stock. Disbanded, it gives half of those back. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
+      "Raised in a [[settlement]] from a colony up, out of its [[population]], who leave it for good, and with [[small_arms|small arms]] from the stock, and [[vehicles]] for all but the infantry. Disbanded, it gives half of those back. Each has an [[upkeep]] every turn, paid last: without it, one gets by as if out of [[supply]].",
     ),
   },
   upkeep: {

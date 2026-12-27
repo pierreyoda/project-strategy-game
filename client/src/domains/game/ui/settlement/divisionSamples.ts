@@ -30,7 +30,7 @@ const TERMS = [
     movement: 3,
     sight: 2,
     credits: [3, 200],
-    equipment: { vehicles: 30 },
+    equipment: { small_arms: 1800, vehicles: 30 },
     people: 600,
     turns: 7,
   },

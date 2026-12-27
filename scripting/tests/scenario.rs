@@ -110,7 +110,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
             (
                 credits(3),
-                vec![(Resource::Credits, 200), (vehicles, 30)],
+                vec![(Resource::Credits, 200), (arms, 1_800), (vehicles, 30)],
                 600,
                 7
             ),
@@ -119,9 +119,8 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     // small arms go by the people who carry them, three each
     for template in scenario.unit_templates() {
         let raised = template.recruitment().unwrap();
-        if let Some(&taken) = raised.cost.get(&arms) {
-            assert_eq!(u32::from(taken), 3 * raised.people, "{}", template.r#type());
-        }
+        let taken = u32::from(raised.cost[&arms]);
+        assert_eq!(taken, 3 * raised.people, "{}", template.r#type());
     }
     // disbanded, each gives back half of its equipment, and nothing else
     for template in scenario.unit_templates() {

@@ -12,8 +12,8 @@
 // people and the buildings; unpaid, a division gets by as one out of supply does. `raised` is what raising
 // one asks of a settlement: its `people` leave and its `cost` is paid when it is ordered, then come its
 // `turns`. A division without it is never raised. Its equipment comes out of the stock, and only the factories
-// by a fort make some; `disbanded` is what its nation has back of it, half of that here. A division that takes
-// small arms takes three for each of its people.
+// by a fort make some; `disbanded` is what its nation has back of it, half of that here. Each takes three small
+// arms for each of its people.
 // TODO: placeholder strengths, to tune with combat.
 scenario.define_unit_template(#{
     id: "infantry_division", movement: 2, sight: 2, companies: 4, recovery: "all",
@@ -30,8 +30,8 @@ scenario.define_unit_template(#{
 scenario.define_unit_template(#{
     id: "light_tank_division", movement: 3, sight: 2, companies: 3, recovery: 1,
     upkeep: #{ credits: 3 },
-    raised: #{ cost: #{ credits: 200, vehicles: 30 }, people: 600, turns: 7 },
-    disbanded: #{ vehicles: 15 }
+    raised: #{ cost: #{ credits: 200, small_arms: 1800, vehicles: 30 }, people: 600, turns: 7 },
+    disbanded: #{ small_arms: 900, vehicles: 15 }
 });
 
 // The buildings, named after the client's sprites, by level: a level's cost and turns are what
@@ -235,7 +235,8 @@ scenario.define_outpost_template(#{
 // leaves its metals alone. A building that `stores` some raises it while it works. One switched off or cut
 // off keeps what it holds, and takes no more in; pulled down, what no longer fits is lost.
 //
-// The equipment there is room for without a factory is one infantry division's and one light tank division's.
+// The equipment there is room for without a factory is an infantry division's small arms and a light tank
+// division's vehicles.
 scenario.define_storage(#{ oil: 100, small_arms: 3000, vehicles: 30 });
 scenario.define_building_template(#{
     id: "oil_silo",
@@ -250,7 +251,7 @@ scenario.define_building_template(#{
     ]
 });
 // The factories turn metals into the equipment divisions are raised with, and keep one, two then three
-// divisions' worth of it. At level 1, an infantry division's takes 10 turns, a light tank division's 30.
+// divisions' worth of it. At level 1, an infantry division's takes 10 turns, a light tank division's vehicles 30.
 // TODO: placeholder figures, to tune with combat.
 scenario.define_building_template(#{
     id: "small_arms_factory",
