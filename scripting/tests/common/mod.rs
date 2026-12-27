@@ -48,6 +48,7 @@ pub const DEFAULT_SCENARIO: Files = files!(
     "buildings.rhai",
     "divisions.rhai",
     "leaders.rhai",
+    "market.rhai",
     "outposts.rhai",
     "people.rhai",
     "roads.rhai",

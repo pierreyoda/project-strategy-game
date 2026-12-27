@@ -13,6 +13,7 @@ use asterra_core::simulation::{
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
     ids::SimulationID,
+    market::MarketRules,
     military::UnitTemplate,
     nations::Nation,
     outposts::OutpostRules,
@@ -104,6 +105,11 @@ impl Scenario {
     /// The most a nation holds of some resources: there is no limit, unless it says.
     pub fn storage(&self) -> Storage {
         self.definitions.storage.clone().unwrap_or_default()
+    }
+
+    /// What it makes of the market: nothing is traded, unless it says.
+    pub fn market_rules(&self) -> Option<MarketRules> {
+        self.definitions.market_rules.clone()
     }
 
     /// The traits its leaders may have.

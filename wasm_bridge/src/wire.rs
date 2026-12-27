@@ -275,6 +275,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::DistrictRefused(_) => "districtRefused",
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
+            CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };

@@ -5,7 +5,7 @@
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
 //! and nor can a scenario's own functions, which run later, once the definitions are in.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 use rhai::{Array, Engine, INT, Map};
 
@@ -13,6 +13,7 @@ use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::SimulationID,
+    market::{Good, MarketRules, Rate},
     military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
     people::{
@@ -523,6 +524,49 @@ fn read_storage(definition: &Map) -> ScriptResult<Storage> {
     Ok(storage)
 }
 
+/// What the market trades, `#{ goods: #{ oil: #{ lot: 5, buy: 40, sell: 10 } } }`, and how its prices move, in
+/// percent of the usual one: by a `step` for each lot, back by its `recovery` every turn, from the `lowest` to
+/// the `highest`.
+fn read_market(definition: &Map) -> ScriptResult<MarketRules> {
+    let what = "the market";
+    let fields = Fields::new(
+        what,
+        definition,
+        &["goods", "step", "recovery", "lowest", "highest"],
+    )?;
+    let traded = fields.map("goods")?;
+    let mut known = Resource::ALL.to_vec();
+    // what they are paid with is no good, nor is what is never stored
+    known.retain(|&resource| resource.is_stored() && resource != Resource::Credits);
+    let names: Vec<&str> = known.iter().map(|resource| resource.name()).collect();
+    let listed = Fields::new("the market's `goods`", &traded, &names)?;
+    let mut goods = BTreeMap::new();
+    for resource in known {
+        let Some(good) = listed.optional_map(resource.name())? else {
+            continue;
+        };
+        let what = format!("the market's {}", resource.label());
+        let good = Fields::new(&what, &good, &["lot", "buy", "sell"])?;
+        goods.insert(
+            resource,
+            Good {
+                lot: good.number("lot")?,
+                buy: good.number("buy")?,
+                sell: good.number("sell")?,
+            },
+        );
+    }
+    let rules = MarketRules {
+        goods,
+        step: fields.number("step")?,
+        recovery: fields.number("recovery")?,
+        lowest: Rate::percent(fields.number("lowest")?),
+        highest: Rate::percent(fields.number("highest")?),
+    };
+    rules.check()?;
+    Ok(rules)
+}
+
 /// How often a trait comes up unless it says, against the others it is drawn among.
 const TRAIT_WEIGHT: u16 = 10;
 
@@ -596,6 +640,8 @@ pub struct Definitions {
     pub road_rules: Option<RoadRules>,
     /// The most a nation holds of some resources; none, and there is no limit.
     pub storage: Option<Storage>,
+    /// What it makes of the market; none, and nothing is traded.
+    pub market_rules: Option<MarketRules>,
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
@@ -750,6 +796,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the storage is defined twice".into());
                 }
                 definitions.storage = Some(storage);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_market",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_market(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.market_rules.is_some() {
+                    return Err("the market is defined twice".into());
+                }
+                definitions.market_rules = Some(rules);
                 Ok(())
             },
         )

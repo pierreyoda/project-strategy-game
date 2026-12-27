@@ -2,6 +2,7 @@ use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
 use super::{
     ids::{LeaderId, SettlementId, SimulationID},
+    market::Prices,
     roads::works::RoadWorks,
 };
 
@@ -19,6 +20,8 @@ pub struct Nation {
     power_supply: ResourceQuantity,
     /// The roads it is laying, in the order they were asked for.
     road_works: Vec<RoadWorks>,
+    /// What it has made of the market's prices.
+    prices: Prices,
 }
 
 impl Nation {
@@ -33,6 +36,7 @@ impl Nation {
             resources: ResourceDataStorage::new(),
             power_supply: 0,
             road_works: Vec::new(),
+            prices: Prices::default(),
         }
     }
 
@@ -78,6 +82,14 @@ impl Nation {
 
     pub fn set_power_supply(&mut self, supply: ResourceQuantity) {
         self.power_supply = supply;
+    }
+
+    pub fn prices(&self) -> &Prices {
+        &self.prices
+    }
+
+    pub fn prices_mut(&mut self) -> &mut Prices {
+        &mut self.prices
     }
 
     pub fn road_works(&self) -> &[RoadWorks] {

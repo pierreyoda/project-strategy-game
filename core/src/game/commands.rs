@@ -19,6 +19,7 @@ use crate::{
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        market::{self, Lots, TradeRefusal},
         movement::{self, Obstacles, StepRefusal},
         outposts,
         recruiting::{self, RaiseRefusal},
@@ -96,6 +97,9 @@ pub enum GameCommand {
         buildings: Vec<BuildingId>,
         on: bool,
     },
+    /// Buy and sell goods at the issuer's market, at once: so many lots of each, bought above zero and sold
+    /// below, what the whole comes to being paid or earned in credits. All of it or, if it cannot be, none.
+    Trade { lots: Lots },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +145,8 @@ pub enum CommandRejection {
     OutpostRefused(String),
     /// The settlement cannot raise the unit, whatever its price.
     UnitRefused(&'static str),
+    /// The market does not make the trade, whatever the issuer holds.
+    TradeRefused(TradeRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
     DependedOn,
     /// Rejected by a rule that has not been written yet.
@@ -171,6 +177,7 @@ impl std::fmt::Display for CommandRejection {
             Self::DistrictRefused(reason) => write!(f, "no district: {reason}"),
             Self::OutpostRefused(reason) => write!(f, "no outpost: {reason}"),
             Self::UnitRefused(reason) => write!(f, "no division: {reason}"),
+            Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
@@ -222,6 +229,7 @@ pub fn apply(
         GameCommand::SwitchBuildings { buildings, on } => {
             switch_buildings(buildings, *on, issuer, world)
         }
+        GameCommand::Trade { lots } => trade(lots, issuer, world, events),
     }
 }
 
@@ -912,6 +920,32 @@ fn switch_buildings(
         }
     }
     Ok(())
+}
+
+fn trade(
+    lots: &Lots,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let quote = market::offer(world.world(), issuer, lots)?;
+    market::trade(world, issuer, &quote);
+    events.push(GameEvent::Log {
+        nation: Some(issuer),
+        message: quote.told(),
+    });
+    Ok(())
+}
+
+impl From<TradeRefusal> for CommandRejection {
+    fn from(refusal: TradeRefusal) -> Self {
+        match refusal {
+            TradeRefusal::Short { resource, missing } => {
+                Self::InsufficientResources { resource, missing }
+            }
+            refusal => Self::TradeRefused(refusal),
+        }
+    }
 }
 
 /// The issuer's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.

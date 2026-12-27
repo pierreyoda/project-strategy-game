@@ -31,6 +31,7 @@ use crate::{
         },
         infrastructure::Infrastructure,
         logistics::SupplyMap,
+        market::MarketRules,
         military::{HqUnit, Unit, UnitTemplate},
         nations::Nation,
         outposts::{self, OutpostRules},
@@ -91,6 +92,8 @@ pub struct World {
     road_rules: Option<RoadRules>,
     /// The most a nation holds of some resources, by the scenario, its buildings aside.
     storage: Storage,
+    /// What the scenario makes of the market; none, and nothing is traded.
+    market_rules: Option<MarketRules>,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -127,6 +130,7 @@ impl World {
             people_rules: PeopleRules::default(),
             road_rules: None,
             storage: Storage::new(),
+            market_rules: None,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -430,6 +434,10 @@ impl World {
         &self.storage
     }
 
+    pub fn market_rules(&self) -> Option<&MarketRules> {
+        self.market_rules.as_ref()
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, settlement: SettlementId) -> u32 {
@@ -575,6 +583,14 @@ impl World {
     /// Set the most a nation holds of some resources, its buildings aside. See `register_unit_template`.
     pub fn set_storage(&mut self, storage: Storage) {
         self.storage = storage;
+    }
+
+    /// Open every nation a market, by the scenario's rules. See `register_unit_template`.
+    pub fn set_market_rules(&mut self, rules: MarketRules) {
+        if let Err(reason) = rules.check() {
+            panic!("{reason}");
+        }
+        self.market_rules = Some(rules);
     }
 
     /// Add a nation before the game starts, with its fog record.

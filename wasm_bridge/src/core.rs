@@ -28,6 +28,7 @@ use asterra_core::{
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
+        market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         people::{mayors::MayorRules, rules::PeopleRules, traits::Trait},
@@ -999,6 +1000,8 @@ struct StartingContent {
     road_rules: Option<RoadRules>,
     /// The most a nation holds of some resources, its buildings aside.
     storage: Storage,
+    /// What the market trades; none, and there is no market.
+    market_rules: Option<MarketRules>,
     traits: Vec<Trait>,
     /// What mayors are made out of; none, and settlements run themselves.
     mayor_rules: Option<MayorRules>,
@@ -1022,6 +1025,7 @@ impl StartingContent {
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
+            market_rules: scenario.market_rules(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
             nations: (0..nations as usize)
@@ -1058,6 +1062,9 @@ fn set_up_world(
         world.set_road_rules(rules);
     }
     world.set_storage(content.storage);
+    if let Some(rules) = content.market_rules {
+        world.set_market_rules(rules);
+    }
     for defined in content.traits {
         world.register_trait(defined);
     }

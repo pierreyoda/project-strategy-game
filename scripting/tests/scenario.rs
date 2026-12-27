@@ -518,6 +518,33 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     }
 }
 
+#[test]
+fn test_the_default_scenario_opens_a_market() {
+    let engine = ScriptEngine::load(&[default_scenario()]).expect("loads");
+    let rules = engine.scenario().unwrap().market_rules().expect("a market");
+    let goods: Vec<_> = rules
+        .goods
+        .iter()
+        .map(|(&resource, good)| (resource, good.lot, good.buy, good.sell))
+        .collect();
+    assert_eq!(
+        goods,
+        [
+            (Resource::Metals, 10, 52, 28),
+            (Resource::Oil, 5, 40, 10),
+            (Resource::Uranium, 1, 40, 10),
+            (Resource::SmallArms, 100, 25, 3),
+            (Resource::Vehicles, 1, 110, 15),
+        ]
+    );
+    assert_eq!((rules.step, rules.recovery), (2, 5));
+    let bounds = (rules.lowest.thousandths(), rules.highest.thousandths());
+    assert_eq!(bounds, (200, 3000));
+
+    let without = load(HOOKS).expect("a scenario may do without");
+    assert_eq!(without.scenario().unwrap().market_rules(), None);
+}
+
 /// The art a scripted sprite key is drawn with: `client/raw-assets/entities/buildings*/{key}.png`,
 /// whatever AssetPack tags the folder carries.
 fn building_art() -> std::collections::BTreeSet<String> {
@@ -1023,6 +1050,43 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             r#"scenario.define_building_template(#{ id: "fort", levels: [#{ turns: 1 }] });
                scenario.define_outpost_template(#{ id: "fort", levels: [#{ turns: 1 }] })"#,
             "building template `fort` is defined twice",
+        ),
+        (
+            "scenario.define_market(#{ step: 2, recovery: 5, lowest: 20, highest: 300 })",
+            "the market needs `goods`",
+        ),
+        (
+            "scenario.define_market(#{ goods: #{}, step: 2, recovery: 5, lowest: 20, highest: 300 })",
+            "the market trades nothing",
+        ),
+        (
+            r#"scenario.define_market(#{
+                goods: #{ credits: #{ lot: 1, buy: 2, sell: 1 } },
+                step: 2, recovery: 5, lowest: 20, highest: 300
+            })"#,
+            "the market's `goods` has no `credits`",
+        ),
+        (
+            r#"scenario.define_market(#{
+                goods: #{ small_arms: #{ lot: 100, price: 25 } },
+                step: 2, recovery: 5, lowest: 20, highest: 300
+            })"#,
+            "the market's small arms has no `price`; it takes lot, buy, sell",
+        ),
+        (
+            r#"scenario.define_market(#{
+                goods: #{ metals: #{ lot: 10, buy: 40, sell: 40 } },
+                step: 2, recovery: 5, lowest: 20, highest: 300
+            })"#,
+            "the market sells metals for 8 and buys it back for 9: it has to cost something",
+        ),
+        (
+            r#"let rules = #{
+                goods: #{ metals: #{ lot: 10, buy: 52, sell: 28 } },
+                step: 2, recovery: 5, lowest: 20, highest: 300
+            };
+            scenario.define_market(rules); scenario.define_market(rules)"#,
+            "the market is defined twice",
         ),
         (
             "scenario.define_storage(#{ credits: 100 })",

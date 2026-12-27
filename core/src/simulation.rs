@@ -10,6 +10,7 @@ pub mod fog;
 pub mod ids;
 pub mod infrastructure;
 pub mod logistics;
+pub mod market;
 pub mod military;
 pub mod movement;
 pub mod nations;
