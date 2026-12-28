@@ -278,6 +278,17 @@ impl World {
         &self.settlements
     }
 
+    /// Who won, once every nation but one has fallen. A nation that was alone from the start won nothing.
+    pub fn winner(&self) -> Option<NationId> {
+        let mut standing = self
+            .nations
+            .iter()
+            .filter(|(_, nation)| !nation.has_fallen());
+        let (last, _) = standing.next()?;
+        let alone = standing.next().is_none() && self.nations.len() > 1;
+        alone.then_some(last)
+    }
+
     /// A nation's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.
     pub fn nearest_settlement(&self, nation: NationId, tile: CubeCoords) -> Option<SettlementId> {
         self.settlements

@@ -23,6 +23,7 @@ use crate::{
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, Obstacles, StepRefusal, StoppedBy},
+        nations::Nation,
         outposts,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
         resources::{Resource, ResourceQuantity},
@@ -118,6 +119,10 @@ pub enum GameCommand {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandRejection {
+    /// One nation is left: there is nothing more to order.
+    GameOver,
+    /// Sent by a nation that lost its last settlement.
+    Fallen,
     /// Sent by a nation that is not the one being played.
     NotYourTurn {
         active: NationId,
@@ -176,6 +181,8 @@ pub enum CommandRejection {
 impl std::fmt::Display for CommandRejection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::GameOver => write!(f, "the game is over"),
+            Self::Fallen => write!(f, "its nation has fallen"),
             Self::NotYourTurn { active } => write!(f, "it is {active}'s turn"),
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
@@ -222,6 +229,13 @@ pub fn apply(
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
+    let state = world.world();
+    if state.winner().is_some() {
+        return Err(CommandRejection::GameOver);
+    }
+    if state.nations().get(issuer).is_some_and(Nation::has_fallen) {
+        return Err(CommandRejection::Fallen);
+    }
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
         GameCommand::AttackUnit { unit, target } => {

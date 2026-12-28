@@ -4,7 +4,9 @@
 //! move ends or as its nation's turn begins. An outpost is taken as it stands. A settlement is hurt by it: all
 //! that was under way in it is lost, whoever ran it is gone, and the scenario says the rest.
 //!
-//! What goes with either is `handover`'s to say.
+//! A nation that loses its last settlement falls, and the last one standing wins.
+//!
+//! What goes with a settlement or an outpost is `handover`'s to say.
 
 use std::{collections::BTreeSet, fmt::Debug};
 
@@ -221,6 +223,42 @@ fn take_settlement(
         nation: Some(nation),
         message: format!("{name} was taken.{left}{mayor}"),
     });
+    let old_nation = world.world().nations().get(from);
+    if old_nation.is_some_and(|nation| nation.settlements().is_empty()) {
+        fall(world, from, nation, events);
+    }
+}
+
+/// Take a nation that lost its last settlement out of the game: its units disband for nothing, and its outposts
+/// go, with what stands next to them.
+fn fall(world: &mut WorldMut<'_>, nation: NationId, by: NationId, events: &mut EventBuffer) {
+    let state = world.world();
+    let turn = state.turn();
+    let units = state.units().iter();
+    let units: Vec<UnitId> = units
+        .filter(|(_, unit)| unit.owner() == nation)
+        .map(|(id, _)| id)
+        .collect();
+    let buildings = state.buildings().iter();
+    let mut buildings: Vec<(bool, BuildingId)> = buildings
+        .filter(|(_, building)| building.owner() == nation)
+        .map(|(id, building)| (building.is_outpost(), id))
+        .collect();
+    // an outpost last, once nothing depends on it any more
+    buildings.sort_unstable();
+    for unit in units {
+        world.remove_unit(unit);
+    }
+    for (_, building) in buildings {
+        world.remove_building(building);
+    }
+    if let Some(nation) = world.nation_mut(nation) {
+        nation.fall(turn);
+    }
+    events.push(GameEvent::NationFell { nation, by });
+    if let Some(nation) = world.world().winner() {
+        events.push(GameEvent::GameWon { nation });
+    }
 }
 
 /// What was under way in a settlement is lost: its own works, the unit it was raising, the districts being laid

@@ -1,4 +1,7 @@
-use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
+use crate::{
+    game::GameTurnScalar,
+    simulation::resources::{ResourceDataStorage, ResourceQuantity},
+};
 
 use super::{
     combat::AttacksSuffered,
@@ -28,6 +31,8 @@ pub struct Nation {
     prices: Prices,
     /// What its units came under.
     attacks_suffered: AttacksSuffered,
+    /// The turn it lost its last settlement on: it is out of the game since.
+    fell_on: Option<GameTurnScalar>,
 }
 
 impl Nation {
@@ -45,6 +50,7 @@ impl Nation {
             road_works: Vec::new(),
             prices: Prices::default(),
             attacks_suffered: AttacksSuffered::default(),
+            fell_on: None,
         }
     }
 
@@ -54,6 +60,20 @@ impl Nation {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// The turn it fell on; `None` while it stands. One that never had a settlement did not lose its last.
+    pub fn fell_on(&self) -> Option<GameTurnScalar> {
+        self.fell_on
+    }
+
+    pub fn has_fallen(&self) -> bool {
+        self.fell_on.is_some()
+    }
+
+    pub(super) fn fall(&mut self, turn: GameTurnScalar) {
+        self.fell_on = Some(turn);
+        self.road_works.clear();
     }
 
     pub fn culture(&self) -> Option<&SimulationID> {

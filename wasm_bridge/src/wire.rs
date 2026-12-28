@@ -369,6 +369,8 @@ pub struct RejectionWire {
 impl From<&CommandRejection> for RejectionWire {
     fn from(value: &CommandRejection) -> Self {
         let kind = match value {
+            CommandRejection::GameOver => "gameOver",
+            CommandRejection::Fallen => "fallen",
             CommandRejection::NotYourTurn { .. } => "notYourTurn",
             CommandRejection::UnknownEntity(_) => "unknownEntity",
             CommandRejection::UnknownDefinition(_) => "unknownDefinition",
@@ -404,6 +406,9 @@ impl From<&CommandRejection> for RejectionWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TurnRefusalWire {
+    GameOver {
+        message: String,
+    },
     #[serde(rename_all = "camelCase")]
     GridShort {
         /// The buildings that would go without electricity: switched off, the turn can end.
@@ -416,6 +421,9 @@ pub enum TurnRefusalWire {
 impl From<&TurnRefusal> for TurnRefusalWire {
     fn from(value: &TurnRefusal) -> Self {
         match value {
+            TurnRefusal::GameOver => Self::GameOver {
+                message: value.to_string(),
+            },
             TurnRefusal::GridShort { buildings } => Self::GridShort {
                 buildings: buildings.iter().map(|building| building.raw()).collect(),
                 message: value.to_string(),
@@ -454,14 +462,20 @@ impl From<&Side> for SideWire {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum EventWire {
     #[serde(rename_all = "camelCase")]
-    TurnStarted { turn: u32 },
+    TurnStarted {
+        turn: u32,
+    },
     #[serde(rename_all = "camelCase")]
     Log {
         nation: Option<u16>,
         message: String,
     },
     #[serde(rename_all = "camelCase")]
-    UnitMoved { unit: u32, from: u32, to: u32 },
+    UnitMoved {
+        unit: u32,
+        from: u32,
+        to: u32,
+    },
     #[serde(rename_all = "camelCase")]
     UnitAttacked {
         odds: i8,
@@ -480,9 +494,16 @@ pub enum EventWire {
         lost: u8,
     },
     #[serde(rename_all = "camelCase")]
-    UnitDestroyed { unit: u32, nation: u16, tile: u32 },
+    UnitDestroyed {
+        unit: u32,
+        nation: u16,
+        tile: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    RaisingStarted { nation: u16, settlement: u32 },
+    RaisingStarted {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
     UnitRaised {
         nation: u16,
@@ -496,9 +517,15 @@ pub enum EventWire {
         settlement: u32,
     },
     #[serde(rename_all = "camelCase")]
-    UnitUnpaid { nation: u16, unit: u32 },
+    UnitUnpaid {
+        nation: u16,
+        unit: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    UnitDisbanded { nation: u16, unit: u32 },
+    UnitDisbanded {
+        nation: u16,
+        unit: u32,
+    },
     #[serde(rename_all = "camelCase")]
     SettlementFounded {
         settlement: u32,
@@ -532,9 +559,15 @@ pub enum EventWire {
         cause: &'static str,
     },
     #[serde(rename_all = "camelCase")]
-    OutpostCutOff { nation: u16, building: u32 },
+    OutpostCutOff {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    OutpostResupplied { nation: u16, building: u32 },
+    OutpostResupplied {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
     SettlementTaken {
         nation: u16,
@@ -550,8 +583,19 @@ pub enum EventWire {
         building: u32,
         tile: u32,
     },
+    NationFell {
+        nation: u16,
+        /// The nation that took its last settlement.
+        by: u16,
+    },
+    GameWon {
+        nation: u16,
+    },
     #[serde(rename_all = "camelCase")]
-    BuildingDemolished { nation: u16, building: u32 },
+    BuildingDemolished {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
     SettlementUpgradeStarted {
         nation: u16,
@@ -566,15 +610,30 @@ pub enum EventWire {
         stage: u8,
     },
     #[serde(rename_all = "camelCase")]
-    SettlementDark { nation: u16, settlement: u32 },
+    SettlementDark {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    FamineStarted { nation: u16, settlement: u32 },
+    FamineStarted {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    DepositExhausted { nation: u16, deposit: u32 },
+    DepositExhausted {
+        nation: u16,
+        deposit: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    ResourceShortage { nation: u16, resource: &'static str },
+    ResourceShortage {
+        nation: u16,
+        resource: &'static str,
+    },
     #[serde(rename_all = "camelCase")]
-    CommandRejected { nation: u16, reason: String },
+    CommandRejected {
+        nation: u16,
+        reason: String,
+    },
     #[serde(rename_all = "camelCase")]
     ControllerLog {
         nation: u16,
@@ -727,6 +786,13 @@ impl From<&GameEvent> for EventWire {
                 from: from.raw(),
                 building: building.raw(),
                 tile: *tile,
+            },
+            GameEvent::NationFell { nation, by } => Self::NationFell {
+                nation: nation.raw(),
+                by: by.raw(),
+            },
+            GameEvent::GameWon { nation } => Self::GameWon {
+                nation: nation.raw(),
             },
             GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
                 nation: nation.raw(),

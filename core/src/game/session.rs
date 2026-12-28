@@ -22,7 +22,9 @@ use crate::{
         economy,
         effects::Stat,
         ids::{BuildingId, EntityIndex, NationId},
-        logistics, market, military, outposts,
+        logistics, market, military,
+        nations::Nation,
+        outposts,
         people::rules::Outlook,
         recruiting,
         resources::ResourceDataStore,
@@ -56,6 +58,8 @@ pub struct GameSession {
 /// Why a turn cannot be ended as things stand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnRefusal {
+    /// One nation is left: there is no next turn.
+    GameOver,
     /// The player left more switched on than there is electricity for: these buildings would go
     /// without. Which ones to switch off instead is theirs to choose.
     GridShort { buildings: Vec<BuildingId> },
@@ -64,6 +68,7 @@ pub enum TurnRefusal {
 impl fmt::Display for TurnRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::GameOver => write!(f, "the game is over"),
             Self::GridShort { buildings } if buildings.len() == 1 => {
                 write!(f, "a building would go without electricity")
             }
@@ -76,6 +81,15 @@ impl fmt::Display for TurnRefusal {
             }
         }
     }
+}
+
+/// How a game ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// The only nation still standing.
+    pub winner: NationId,
+    /// The turn the last of the others fell on.
+    pub turn: GameTurnScalar,
 }
 
 /// An accepted command, with what it needs to be replayed in the right place.
@@ -154,6 +168,14 @@ impl GameSession {
         self.local_player
     }
 
+    /// How the game ended, once it has: no order is taken any more, and no turn begins.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let winner = self.world.winner()?;
+        let fallen = self.world.nations().iter();
+        let turn = fallen.filter_map(|(_, nation)| nation.fell_on()).max()?;
+        Some(Outcome { winner, turn })
+    }
+
     pub fn command_log(&self) -> &[LoggedCommand] {
         &self.command_log
     }
@@ -201,10 +223,14 @@ impl GameSession {
     /// is already being resolved: that is how an interrupted turn is resumed, whatever was ordered
     /// meanwhile - what goes without electricity then halts, like an AI's.
     ///
-    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`.
+    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`. A game that is over has
+    /// no next turn, whatever is done.
     pub fn begin_turn(&mut self) -> Result<(), TurnRefusal> {
         if self.turn_state.is_some() {
             return Ok(());
+        }
+        if self.outcome().is_some() {
+            return Err(TurnRefusal::GameOver);
         }
         // a nation left to a controller plans once the turn has begun: refused, it never would
         let played = !self
@@ -249,6 +275,9 @@ impl GameSession {
             match phase {
                 // the player's orders applied as they were given: there is nothing left to commit
                 TurnPhase::PlayerCommit => state.finish_phase(),
+                // fallen to one that played before it, or with nobody left to play against: the turn still
+                // ends like any other
+                TurnPhase::AiPlanning { nation } if self.is_out(nation) => state.finish_phase(),
                 TurnPhase::AiPlanning { nation } => {
                     // once, however many steps its plan takes
                     if state.cursor() == 0 {
@@ -352,6 +381,10 @@ impl GameSession {
         };
 
         for command in &planned {
+            // one of the orders won the game: those left are no mistake
+            if self.world.winner().is_some() {
+                break;
+            }
             // the AI goes through the very same validation a player does: a command it gets wrong
             // is a bug report, not a world quietly corrupted
             if let Err(rejection) = self.apply_command(command, nation) {
@@ -367,12 +400,23 @@ impl GameSession {
                 });
             }
         }
-        !needs_more
+        !needs_more || self.is_out(nation)
+    }
+
+    /// Whether a nation has nothing left to play for.
+    fn is_out(&self, nation: NationId) -> bool {
+        let fallen = self.world.nations().get(nation);
+        fallen.is_some_and(Nation::has_fallen) || self.world.winner().is_some()
     }
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.
     fn step_economy(&mut self, state: &mut TurnState, budget: StepBudget) -> bool {
-        let nations: Vec<NationId> = self.world.nations().ids().collect();
+        // one that fell has nothing left to run
+        let nations = self.world.nations().iter();
+        let nations: Vec<NationId> = nations
+            .filter(|(_, nation)| !nation.has_fallen())
+            .map(|(id, _)| id)
+            .collect();
         let start = state.cursor();
         let end = (start + budget.work_units as usize).min(nations.len());
         for &nation in &nations[start.min(nations.len())..end] {

@@ -127,6 +127,10 @@ pub enum GameEvent {
         building: BuildingId,
         tile: TileIndex,
     },
+    /// A nation lost its last settlement, to `by`: it is out of the game, with all it had left.
+    NationFell { nation: NationId, by: NationId },
+    /// Every other nation fell: the game is over.
+    GameWon { nation: NationId },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {
         nation: NationId,

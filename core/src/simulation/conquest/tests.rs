@@ -3,9 +3,10 @@
 use super::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement};
 use crate::{
     game::{
+        ai::{ControllerSlot, NationController, NationView},
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
-        session::GameSession,
+        session::{GameSession, Outcome, TurnRefusal},
         state::{World, WorldMut},
         turn::{StepBudget, TurnProgress},
     },
@@ -100,6 +101,11 @@ impl Front {
     }
 
     fn under(rules: Option<Always>) -> Self {
+        Self::among(rules, &[])
+    }
+
+    /// The two of them and `others`, which have nothing yet.
+    fn among(rules: Option<Always>, others: &[&str]) -> Self {
         let shape = RectangularHexMapShape::new(20, 9);
         let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
         for coords in shape.coords() {
@@ -153,6 +159,9 @@ impl Front {
             nation.set_culture(Some(named(name)));
             world.register_nation(nation)
         });
+        for name in others {
+            world.register_nation(Nation::new(named(name), name.to_string()));
+        }
         let mut front = Self {
             session: GameSession::new(world, 11, us),
             us,
@@ -219,6 +228,13 @@ impl Front {
             }
             id
         })
+    }
+
+    /// Have a nation give these orders every turn.
+    fn play(&mut self, nation: NationId, orders: &[GameCommand]) {
+        let stubborn = Stubborn(orders.to_vec());
+        let controller = ControllerSlot::Ai(Box::new(stubborn));
+        self.session.set_controller(nation, controller);
     }
 
     fn go(&mut self, unit: UnitId, path: &[(i16, i16)]) -> Result<(), CommandRejection> {
@@ -441,4 +457,141 @@ fn test_a_scenario_may_refuse_with_its_reason_or_have_nothing_change_hands() {
     assert_eq!(front.seat().owner(), front.them);
     let position = front.world().units().get(unit).unwrap().position();
     assert_eq!(position, at((5, 4)), "nor does it stop anyone");
+}
+
+#[test]
+fn test_a_nation_that_loses_its_last_settlement_falls_and_the_last_one_wins() {
+    let mut front = Front::new();
+    let (us, them) = (front.us, front.them);
+    let second = front.settle(them, (6, 7), 50);
+    let camp = front.build(CAMP, Seat::Alone, (2, 1), 1);
+    let theirs = front.place(them, (2, 4));
+    let unit = front.place(us, (7, 4));
+
+    // it has another one, which is its capital from now on
+    front.go(unit, &[SEAT]).unwrap();
+    assert_eq!(front.session.outcome(), None);
+    let nation = |front: &Front| {
+        let nation = front.world().nations().get(them).unwrap();
+        (nation.has_fallen(), nation.capital())
+    };
+    assert_eq!(nation(&front), (false, Some(second)));
+    front.end_turn();
+    let turn = front.session.turn();
+    front.session.drain_events();
+
+    front.go(unit, &[(6, 5), (6, 6), (6, 7)]).unwrap();
+    assert_eq!(nation(&front), (true, None));
+    assert_eq!(front.session.outcome(), Some(Outcome { winner: us, turn }));
+    assert!(front.world().units().get(theirs).is_none());
+    assert!(front.world().buildings().get(camp).is_none());
+    let ground = front.world().tile(at((2, 1))).unwrap().artificial();
+    assert_eq!(ground.owner(), None, "nobody holds it any longer");
+    let events = front.session.drain_events();
+    let last = [
+        GameEvent::NationFell {
+            nation: them,
+            by: us,
+        },
+        GameEvent::GameWon { nation: us },
+    ];
+    assert!(events.ends_with(&last), "{events:?}");
+
+    // and that is that
+    assert_eq!(front.go(unit, &[(6, 6)]), Err(CommandRejection::GameOver));
+    assert_eq!(front.session.begin_turn(), Err(TurnRefusal::GameOver));
+}
+
+#[test]
+fn test_the_game_goes_on_while_two_nations_stand() {
+    let mut front = Front::among(Some(Always(Some(HURT))), &["last"]);
+    let (us, them, last) = (front.us, front.them, NationId::from_index(2));
+    let there = front.settle(last, (11, 7), 100);
+    let unit = front.place(us, (7, 4));
+    front.go(unit, &[SEAT]).unwrap();
+    let events = front.session.drain_events();
+    assert!(events.contains(&GameEvent::NationFell {
+        nation: them,
+        by: us
+    }));
+    assert_eq!(front.session.outcome(), None);
+
+    // one that fell orders nothing, and plays no more
+    let of_theirs = GameCommand::Trade {
+        lots: Default::default(),
+    };
+    let refused = front.write(|world| {
+        crate::game::commands::apply(&of_theirs, them, world, &mut Default::default())
+    });
+    assert_eq!(refused, Err(CommandRejection::Fallen));
+    front.play(them, &[]);
+    front.end_turn();
+    let events = front.session.drain_events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::ControllerLog { .. }))
+    );
+
+    let unit = front.place(us, (11, 6));
+    front.go(unit, &[(11, 7)]).unwrap();
+    assert_eq!(front.world().settlements().get(there).unwrap().owner(), us);
+    assert!(front.world().nations().get(last).unwrap().has_fallen());
+    let turn = front.session.turn();
+    assert_eq!(front.session.outcome(), Some(Outcome { winner: us, turn }));
+}
+
+/// One that says it plans, and gives the same orders whatever it sees.
+#[derive(Debug)]
+struct Stubborn(Vec<GameCommand>);
+
+impl NationController for Stubborn {
+    fn name(&self) -> &str {
+        "stubborn"
+    }
+
+    fn plan(&mut self, _view: &NationView<'_>, _budget: StepBudget) -> Vec<GameCommand> {
+        self.0.clone()
+    }
+
+    fn take_log(&mut self) -> Vec<String> {
+        vec!["planning".to_string()]
+    }
+}
+
+#[test]
+fn test_a_rival_wins_during_its_own_turn_which_ends_like_any_other() {
+    let mut front = Front::new();
+    let (us, them) = (front.us, front.them);
+    let ours = front.place(us, (15, 1));
+    let unit = front.place(them, (14, 4));
+    let step = |tile| GameCommand::MoveUnit {
+        unit,
+        path: vec![at(tile)],
+    };
+    front.play(them, &[step((15, 4)), step((14, 4))]);
+    let turn = front.session.turn();
+    front.end_turn();
+
+    assert_eq!(front.session.turn(), turn + 1);
+    let outcome = Outcome { winner: them, turn };
+    assert_eq!(front.session.outcome(), Some(outcome), "the turn it won on");
+    assert!(front.world().units().get(ours).is_none());
+    let events = front.session.drain_events();
+    let refused = |event: &GameEvent| matches!(event, GameEvent::CommandRejected { .. });
+    assert!(!events.iter().any(refused), "{events:?}");
+    assert_eq!(front.session.begin_turn(), Err(TurnRefusal::GameOver));
+}
+
+#[test]
+fn test_a_nation_alone_from_the_start_has_won_nothing() {
+    let shape = RectangularHexMapShape::new(4, 4);
+    let mut world = World::new(shape, HexMap::from_tiles(HexMapStorage::new()));
+    let nation = |name: &str| Nation::new(named(name), name.to_string());
+    let alone = world.register_nation(nation("alone"));
+    assert_eq!(world.winner(), None);
+    // nor has one of two that never had a settlement to lose
+    world.register_nation(nation("other"));
+    assert_eq!(world.winner(), None);
+    assert!(!world.nations().get(alone).unwrap().has_fallen());
 }
