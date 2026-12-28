@@ -21,16 +21,25 @@ use super::{ScriptResult, common::lots_from, coords, entity_id};
 /// A shared handle, so that the host still holds what was ordered when the script stops on an
 /// error halfway through: those orders go through all the same.
 #[derive(Clone, Debug, Default)]
-pub struct Orders(Rc<RefCell<Vec<GameCommand>>>);
+pub struct Orders(Rc<RefCell<Given>>);
+
+/// What a script asked for in one `plan`.
+#[derive(Debug, Default)]
+pub struct Given {
+    /// Everything it ordered, in order.
+    pub commands: Vec<GameCommand>,
+    /// Whether it is to plan again once those are carried out.
+    pub look_again: bool,
+}
 
 impl Orders {
-    /// Everything ordered so far, in order. Empties the handle.
-    pub fn take(&self) -> Vec<GameCommand> {
+    /// Everything asked for so far. Empties the handle.
+    pub fn take(&self) -> Given {
         self.0.take()
     }
 
     fn push(&self, command: GameCommand) {
-        self.0.borrow_mut().push(command);
+        self.0.borrow_mut().commands.push(command);
     }
 }
 
@@ -49,8 +58,15 @@ pub fn register(engine: &mut Engine) {
         .register_type_with_name::<Orders>("Orders")
         // how many were given so far: a view is taken once, so what they change does not show in it
         .register_get("count", |orders: &mut Orders| {
-            orders.0.borrow().len() as INT
+            orders.0.borrow().commands.len() as INT
         })
+        .register_fn(
+            "look_again",
+            // have `plan` called again this turn once these orders are carried out, with a view of what came
+            // of them: to see what a scout found, or how an attack went, before ordering the next. Without
+            // any order there is nothing new to see, and the turn goes on; so it does after an error
+            |orders: &mut Orders| orders.0.borrow_mut().look_again = true,
+        )
         .register_fn(
             "move_unit",
             |orders: &mut Orders, unit: INT, path: Array| -> ScriptResult<()> {

@@ -9,7 +9,7 @@ use std::{collections::BTreeMap, fmt};
 use crate::{
     game::{
         GameTurnScalar,
-        ai::{ControllerSlot, NationView},
+        ai::{ControllerSlot, MAX_PLANNING_STEPS, NationView},
         commands::{self, CommandRejection, GameCommand},
         events::{EventBuffer, GameEvent},
         journal::{ChangeJournal, StateVersion},
@@ -270,9 +270,9 @@ impl GameSession {
                     // once, however many steps its plan takes
                     if state.cursor() == 0 {
                         self.begin_turn_of(nation);
-                        state.advance_cursor(1);
                     }
-                    if self.step_ai(nation, budget) {
+                    state.advance_cursor(1);
+                    if self.step_ai(nation, state.cursor() as u32, budget) {
                         state.finish_phase();
                     }
                 }
@@ -350,13 +350,20 @@ impl GameSession {
         commands::apply(command, issuer, &mut world, &mut self.events)
     }
 
-    /// Let one AI nation plan, and apply what it came up with. Returns whether it is done.
-    fn step_ai(&mut self, nation: NationId, budget: StepBudget) -> bool {
+    /// Let one AI nation plan, for the `step`th time this turn, and apply what it came up with. Returns
+    /// whether it is done.
+    fn step_ai(&mut self, nation: NationId, step: u32, budget: StepBudget) -> bool {
         let (planned, needs_more) = match self.controllers.get_mut(&nation) {
             Some(ControllerSlot::Ai(controller)) => {
-                let view = NationView::new(&self.world, nation);
+                let view = NationView::at_step(&self.world, nation, step);
                 let planned = controller.plan(&view, budget);
-                for message in controller.take_log() {
+                let mut said = controller.take_log();
+                if controller.needs_more_steps() && step >= MAX_PLANNING_STEPS {
+                    said.push(format!(
+                        "still not done after {step} steps: the turn goes on without it"
+                    ));
+                }
+                for message in said {
                     self.events.push(GameEvent::ControllerLog {
                         nation,
                         controller: controller.name().to_string(),
@@ -368,6 +375,7 @@ impl GameSession {
             _ => (Vec::new(), false),
         };
 
+        let mut carried_out = 0;
         for command in &planned {
             // one of the orders won the game: those left are no mistake
             if self.world.outcome().is_some() {
@@ -381,6 +389,7 @@ impl GameSession {
                     reason: rejection.to_string(),
                 });
             } else {
+                carried_out += 1;
                 self.command_log.push(LoggedCommand {
                     turn: self.world.turn(),
                     nation,
@@ -388,7 +397,13 @@ impl GameSession {
                 });
             }
         }
-        !needs_more || self.is_out(nation)
+        let is_stuck = !planned.is_empty() && carried_out == 0;
+        if !needs_more || is_stuck || step >= MAX_PLANNING_STEPS || self.is_out(nation) {
+            return true;
+        }
+        // it plans on with what its units now see
+        self.recompute_fog_of(nation);
+        false
     }
 
     /// Whether a nation has nothing left to play for.
@@ -540,11 +555,14 @@ pub fn fill_with_stub_ai(session: &mut GameSession) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
 
     use crate::{
         game::{
-            ai::{ControllerSlot, NationController, NationView},
+            ai::{ControllerSlot, MAX_PLANNING_STEPS, NationController, NationView},
             commands::{CommandRejection, GameCommand},
             events::GameEvent,
             genesis::{Homeland, WorldGenesis},
@@ -1028,6 +1046,93 @@ mod tests {
             |event| matches!(event, GameEvent::CommandRejected { nation, .. } if nation == second),
         );
         assert!(rejected, "an illegal AI order must surface as a rejection");
+    }
+
+    /// What a controller was shown each time it planned: the step, where its unit was, and what it knew of
+    /// (5, 6).
+    type Shown = Vec<(u32, CubeCoords, TileVisibility)>;
+
+    /// A controller that has its unit go through some tiles, one a step.
+    #[derive(Debug)]
+    struct Stroller {
+        path: VecDeque<(i16, i16)>,
+        /// Whether it asks for another step even with nowhere to go.
+        never_done: bool,
+        shown: Arc<Mutex<Shown>>,
+    }
+
+    impl NationController for Stroller {
+        fn name(&self) -> &str {
+            "stroller"
+        }
+
+        fn plan(&mut self, view: &NationView<'_>, _: StepBudget) -> Vec<GameCommand> {
+            let (id, unit) = view.own_units().next().expect("its unit");
+            let shown = (view.step(), unit.position(), view.visibility(at(5, 6)));
+            self.shown.lock().unwrap().push(shown);
+            let step = self
+                .path
+                .pop_front()
+                .map(|(col, row)| GameCommand::MoveUnit {
+                    unit: id,
+                    path: vec![at(col, row)],
+                });
+            step.into_iter().collect()
+        }
+
+        fn needs_more_steps(&self) -> bool {
+            self.never_done || !self.path.is_empty()
+        }
+    }
+
+    /// The unit of (8, 6) going through some tiles: what its controller was shown, and what came of it.
+    fn stroll(path: &[(i16, i16)], never_done: bool) -> (Shown, Vec<GameEvent>) {
+        let (mut session, _, second, _, _) = two_nation_session();
+        let shown = Arc::new(Mutex::new(Shown::new()));
+        let stroller = Stroller {
+            path: path.iter().copied().collect(),
+            never_done,
+            shown: shown.clone(),
+        };
+        session.set_controller(second, ControllerSlot::Ai(Box::new(stroller)));
+        resolve_turn(&mut session);
+        let shown = shown.lock().unwrap().clone();
+        (shown, session.drain_events())
+    }
+
+    #[test]
+    fn test_a_controller_plans_on_with_what_its_orders_came_to() {
+        let (shown, events) = stroll(&[(7, 6), (6, 6), (6, 6)], false);
+        assert_eq!(
+            shown,
+            [
+                (1, at(8, 6), TileVisibility::Unexplored),
+                (2, at(7, 6), TileVisibility::Unexplored),
+                (3, at(6, 6), TileVisibility::Visible),
+            ]
+        );
+        let refused = events
+            .iter()
+            .filter(|event| matches!(event, GameEvent::CommandRejected { .. }));
+        assert_eq!(refused.count(), 1, "the last one goes nowhere");
+    }
+
+    #[test]
+    fn test_a_controller_whose_orders_are_all_refused_does_not_go_on() {
+        let (shown, _) = stroll(&[(2, 2), (7, 6)], false);
+        assert_eq!(shown.len(), 1);
+    }
+
+    #[test]
+    fn test_a_controller_never_done_does_not_keep_the_turn_from_ending() {
+        let (shown, events) = stroll(&[(7, 6)], true);
+        assert_eq!(shown.len(), MAX_PLANNING_STEPS as usize);
+        let said = events.iter().find_map(|event| match event {
+            GameEvent::ControllerLog { message, .. } => Some(message.as_str()),
+            _ => None,
+        });
+        let expected = "still not done after 100 steps: the turn goes on without it";
+        assert_eq!(said, Some(expected));
     }
 
     /// A controller that plans nothing and says so.

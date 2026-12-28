@@ -32,6 +32,8 @@ pub struct ScriptedController {
     nation: NationId,
     rng: ScriptRng,
     log: Vec<String>,
+    /// Whether its script asked to see what its last orders come to.
+    looks_again: bool,
 }
 
 impl ScriptedController {
@@ -47,6 +49,7 @@ impl ScriptedController {
             nation,
             rng: ScriptRng::new(rng),
             log: Vec::new(),
+            looks_again: false,
         }
     }
 }
@@ -71,6 +74,9 @@ impl NationController for ScriptedController {
     /// The step's budget is deliberately not a limit on it: a script cannot be suspended halfway
     /// and resumed on the next step, and an AI cut off mid-thought orders nonsense. A script that
     /// fails still has the orders it gave before failing applied.
+    ///
+    /// It may ask for another step itself, with `orders.look_again()`: called from the top again, with a view
+    /// of what came of its orders.
     fn plan(&mut self, view: &NationView<'_>, _budget: StepBudget) -> Vec<GameCommand> {
         let orders = Orders::default();
         let result = self.runtime.engine.call_fn::<Dynamic>(
@@ -79,13 +85,19 @@ impl NationController for ScriptedController {
             PLAN.name,
             (ScriptView::new(view), orders.clone(), self.rng.clone()),
         );
+        let given = orders.take();
+        self.looks_again = given.look_again && result.is_ok() && !given.commands.is_empty();
         // what it printed was printed before whatever stopped it
         self.log.extend(self.runtime.take_printed());
         if let Err(error) = result {
             self.log
                 .push(self.runtime.describe(&self.script, *error).to_string());
         }
-        orders.take()
+        given.commands
+    }
+
+    fn needs_more_steps(&self) -> bool {
+        self.looks_again
     }
 
     fn take_log(&mut self) -> Vec<String> {

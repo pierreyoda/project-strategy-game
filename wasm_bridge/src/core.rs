@@ -422,6 +422,12 @@ fn road_ground_code(ground: RoadGround) -> u8 {
 }
 
 impl GameSession {
+    /// The game itself, for the duels to be played without a client.
+    #[cfg(test)]
+    pub(crate) fn into_core(self) -> CoreSession {
+        self.inner
+    }
+
     fn road_survey(&self, viewer: u16) -> Option<RoadSurvey> {
         RoadSurvey::of(self.inner.world(), NationId::from_index(viewer as usize))
     }
@@ -1372,11 +1378,6 @@ fn to_js_error(error: serde_json::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
-/// The scripts the client sends, one list of them for both crates' tests.
-#[cfg(test)]
-#[path = "../../scripting/tests/common/mod.rs"]
-mod default_scripts;
-
 #[cfg(test)]
 mod tests {
     use asterra_core::{
@@ -1410,11 +1411,14 @@ mod tests {
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
     use asterra_scripting::{ScriptEngine, ScriptSource, StartingUnit};
 
-    use crate::wire::{MapLayoutWire, NewGameSettings};
+    use crate::{
+        default_scripts,
+        wire::{MapLayoutWire, NewGameSettings},
+    };
 
     use super::{
         GameSession, GeneratedWorld, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION,
-        default_scripts, starting_site,
+        starting_site,
     };
 
     /// A script, as the client sends it.

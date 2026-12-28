@@ -58,11 +58,26 @@ use crate::{
 pub struct NationView<'a> {
     world: &'a World,
     nation: NationId,
+    step: u32,
 }
 
 impl<'a> NationView<'a> {
     pub fn new(world: &'a World, nation: NationId) -> Self {
-        Self { world, nation }
+        Self::at_step(world, nation, 1)
+    }
+
+    /// What a controller that asked to go on is shown: the world as its orders so far left it.
+    pub fn at_step(world: &'a World, nation: NationId, step: u32) -> Self {
+        Self {
+            world,
+            nation,
+            step,
+        }
+    }
+
+    /// How many times this nation's controller has planned this turn, this one included.
+    pub fn step(&self) -> u32 {
+        self.step
     }
 
     pub fn nation(&self) -> NationId {
@@ -410,6 +425,10 @@ impl<'a> NationView<'a> {
     }
 }
 
+/// How many times a controller may plan in a turn. No plan comes near it: it is there for one that would never
+/// be done, and the turn with it.
+pub const MAX_PLANNING_STEPS: u32 = 100;
+
 /// Plans for a nation: the whole of its turn for an AI nation, and - once a human nation can hand
 /// some of it over - the part it was handed.
 pub trait NationController: Debug {
@@ -419,10 +438,13 @@ pub trait NationController: Debug {
     /// Plan, within the step's budget.
     ///
     /// Returning fewer commands than the nation could issue is fine: a controller that needs more
-    /// than one step says so with `needs_more_steps`, and is called again with a fresh budget.
+    /// than one step says so with `needs_more_steps`, and is called again with a fresh budget. Its orders
+    /// are carried out in between, and what they let its nation see is in the next view: that is how it
+    /// waits for the outcome of an attack before it orders another.
     fn plan(&mut self, view: &NationView<'_>, budget: StepBudget) -> Vec<GameCommand>;
 
-    /// Whether this controller wants another step before the phase moves on.
+    /// Whether this controller wants another step before the phase moves on. It gets `MAX_PLANNING_STEPS` of
+    /// them at most, and no other once all it ordered was refused: it would order the same again.
     fn needs_more_steps(&self) -> bool {
         false
     }

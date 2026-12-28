@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import type { Plugin } from "vite";
 
 /** Cargo workspace crates compiled into the WASM bridge. */
-const GAME_RUST_CRATES = ["core", "procgen", "wasm_bridge"];
+const GAME_RUST_CRATES = ["core", "procgen", "scripting", "wasm_bridge"];
 const RUST_SOURCE_REGEX = /\.rs$|Cargo\.toml$/;
 const WASM_OUT_NAME = "asterra-wasm-pkg";
 /**

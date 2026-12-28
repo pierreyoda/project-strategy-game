@@ -63,6 +63,12 @@ struct Game {
     scouts: [UnitId; 2],
 }
 
+/// What everyone has: it goes two tiles a turn and sees one tile away.
+fn scout_template() -> UnitTemplate {
+    let id = SimulationID::new_abstract_id("scout");
+    UnitTemplate::new(id, "scout".to_string(), 2, 1, 4, Recovery::All)
+}
+
 fn game(script: &str, limits: ScriptLimits) -> Game {
     game_with(script, limits, |_, _, _| {})
 }
@@ -89,14 +95,7 @@ fn game_of(
         tiles.insert(coords, HexMapTile::from_properties(120));
     }
     let mut world = World::new(shape, HexMap::from_tiles(tiles));
-    let scout = UnitTemplate::new(
-        SimulationID::new_abstract_id("scout"),
-        "scout".to_string(),
-        2,
-        1,
-        4,
-        Recovery::All,
-    );
+    let scout = scout_template();
     // free and quick, for the scripts that build
     world.register_building_template(BuildingTemplate::new(
         SimulationID::new_abstract_id("hut"),
@@ -1161,4 +1160,62 @@ fn test_a_script_is_told_of_what_rivals_have_on_ground_it_explored() {
         ["Near foothold 0 true", "camp 0 true", "0 lost"],
         "{events:?}"
     );
+}
+
+#[test]
+fn test_a_script_looks_again_at_what_its_orders_came_to() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let scout = view.units[0];
+            print(`${view.turn} ${view.step}: ${scout.movement_left.to_int()} left, sees ${view.foreign_units.len()}`);
+            let goal = offset(4, 6);
+            for next in view.neighbors(scout.tile) {
+                if scout.movement_left > 0 && view.distance(next, goal) < view.distance(scout.tile, goal) {
+                    orders.move_unit(scout.id, [next]);
+                }
+            }
+            // nothing ordered the last time: there is nothing new to see
+            orders.look_again();
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, _| {
+        world.place_unit(Unit::recruit(&scout_template(), player, at(5, 6)));
+    });
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        [
+            "1 1: 2 left, sees 0",
+            "1 2: 1 left, sees 0",
+            "1 3: 0 left, sees 1"
+        ],
+        "{events:?}"
+    );
+    assert!(rejections(&events).is_empty(), "{events:?}");
+}
+
+#[test]
+fn test_a_script_that_fails_is_not_asked_again() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let scout = view.units[0];
+            orders.look_again();
+            orders.move_unit(scout.id, view.path_to(scout.id, view.neighbors(scout.tile)[0]));
+            throw `step ${view.step}`;
+        }
+    "#;
+    let Game {
+        mut session,
+        ai,
+        scouts,
+        ..
+    } = game(script, ScriptLimits::default());
+    let from = position(&session, scouts[0]);
+    let events = end_turn(&mut session);
+    let said = logged_by(ai, &events);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("step 1"), "{said:?}");
+    assert_ne!(position(&session, scouts[0]), from, "its orders stand");
 }

@@ -55,6 +55,8 @@ pub struct ScriptView(Rc<Knowledge>);
 #[derive(Debug)]
 struct Knowledge {
     turn: INT,
+    /// How many times it was planned for this turn, this one included.
+    step: INT,
     nation: NationId,
     shape: RectangularHexMapShape,
     /// The map as it knows it; `None` for a script that is not shown it.
@@ -573,6 +575,7 @@ impl ScriptView {
 
         Self(Rc::new(Knowledge {
             turn: INT::from(view.turn()),
+            step: INT::from(view.step()),
             nation: view.nation(),
             shape,
             ground,
@@ -716,6 +719,8 @@ pub fn register(engine: &mut Engine) {
     engine
         .register_type_with_name::<ScriptView>("View")
         .register_get("turn", |view: &mut ScriptView| view.0.turn)
+        // 1 for the first `plan` of the turn, one more for each `orders.look_again()`
+        .register_get("step", |view: &mut ScriptView| view.0.step)
         .register_get("nation", |view: &mut ScriptView| id(view.0.nation))
         .register_get("columns", |view: &mut ScriptView| {
             INT::from(view.0.shape.columns())
