@@ -7,7 +7,7 @@ use std::{
 
 use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
-use asterra_ai::sightings::Sightings;
+use asterra_ai::{board::Board, sightings::Sightings, tile_map::TileMap};
 use asterra_core::{
     game::{ai::NationView, state::TileIndex},
     hex_map::{
@@ -43,7 +43,14 @@ use asterra_core::{
     },
 };
 
-use super::{ScriptResult, common::lots_from, coords, entity_id, memory::Memory};
+use super::{
+    ScriptResult,
+    board::ScriptBoard,
+    common::lots_from,
+    coords, entity_id,
+    memory::Memory,
+    tile_map::{ScriptTileMap, figure, tiles_from},
+};
 
 /// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
@@ -153,6 +160,8 @@ struct Ground {
     reachable: BTreeMap<UnitId, Reachable>,
     /// What each unit attacking each enemy it could comes to, likewise.
     forecasts: BTreeMap<(UnitId, UnitId), Forecast>,
+    /// The field its units are on, to play orders out on.
+    board: ScriptBoard,
     /// The tiles the nation owns.
     territory: Vec<CubeCoords>,
     /// The tiles it can place an outpost on, by the rules its order will be judged by.
@@ -191,6 +200,7 @@ impl Ground {
                     told.filter_map(move |(target, told)| Some(((unit, target), told.ok()?)))
                 })
                 .collect(),
+            board: ScriptBoard::new(Board::new(view.theatre())),
             territory: view.territory().collect(),
             // supply first: it leaves few tiles to look into
             outpost_sites: shape
@@ -740,6 +750,22 @@ impl Knowledge {
             .filter(|&cost| cost != movement::IMPASSABLE))
     }
 
+    /// How far every tile is from the nearest of some, or how far it is from there to them, in half points: along
+    /// the roads there are, over ground the nation knows, and mountains only if asked to.
+    fn ways(&self, ends: &Array, most: INT, climbs: bool, to: bool) -> ScriptResult<ScriptTileMap> {
+        let (ends, most) = (tiles_from(ends)?, figure(most)?);
+        // whether there is a map to ask about is found out before going over it
+        self.ground()?;
+        let step = |tile, next| {
+            let (from, onto) = if to { (next, tile) } else { (tile, next) };
+            let cost = self.step_cost(from, onto).ok()??;
+            let is_mountain = self.terrain(onto).ok()? == Some(TerrainKind::Mountains);
+            (climbs || !is_mountain).then_some(i32::from(cost))
+        };
+        let ways = TileMap::ways_from(self.shape, ends, most, step);
+        Ok(ScriptTileMap::new(ways))
+    }
+
     fn road_to(&self, from: CubeCoords, to: CubeCoords) -> ScriptResult<Option<RoadPlan>> {
         let survey = self.ground()?.roads.as_ref();
         let stops = [from, to].map(|tile| self.index(tile).map(|index| index as TileIndex));
@@ -917,6 +943,38 @@ pub fn register(engine: &mut Engine) {
                 let (from, to) = (coords::from_map(&from)?, coords::from_map(&to)?);
                 let cost = view.0.step_cost(from, to)?;
                 Ok(cost.map_or(Dynamic::UNIT, |cost| points(cost).into()))
+            },
+        )
+        .register_fn(
+            "ways_from",
+            // how far every tile is from the nearest of some, in half points, up to so many: a unit that climbs
+            // goes over mountains, and so does supply. Nothing where there is no way, or a longer one
+            |view: &mut ScriptView, from: Array, most: INT, climbs: bool| {
+                view.0.ways(&from, most, climbs, false)
+            },
+        )
+        .register_fn(
+            "ways_to",
+            // likewise, how far it is from every tile to the nearest of some
+            |view: &mut ScriptView, to: Array, most: INT, climbs: bool| {
+                view.0.ways(&to, most, climbs, true)
+            },
+        )
+        .register_fn(
+            "tile_map",
+            // the same figure everywhere, to go on from
+            |view: &mut ScriptView, value: INT| -> ScriptResult<ScriptTileMap> {
+                Ok(ScriptTileMap::new(TileMap::new(
+                    view.0.shape,
+                    figure(value)?,
+                )))
+            },
+        )
+        .register_get(
+            "board",
+            |view: &mut ScriptView| -> ScriptResult<ScriptBoard> {
+                // the field as the nation knows it, to play orders out on
+                Ok(view.0.ground()?.board.clone())
             },
         )
         .register_fn(
@@ -1413,7 +1471,7 @@ impl AttackedUnit {
 
 /// What would come of an attack: `#{odds: 1, attacker_loses: [#{companies: 1, percent: 88}, ...],
 /// defender_loses: [...], destroyed: 0, falls_back: 66, overruns: 0, cornered: false}`, its chances in percent.
-fn forecast_figures(forecast: &Forecast) -> Dynamic {
+pub(super) fn forecast_figures(forecast: &Forecast) -> Dynamic {
     let chances = |chances: &[Chance]| -> Dynamic {
         let listed = chances.iter().map(|chance| {
             let mut entry = Map::new();
@@ -1614,7 +1672,7 @@ impl ForeignUnit {
 }
 
 /// A unit's strength, as scripts read it: `#{companies: 4, active: 2, suppressed: 1, lost: 1}`.
-fn strength(strength: Strength) -> Dynamic {
+pub(super) fn strength(strength: Strength) -> Dynamic {
     let mut figures = Map::new();
     figures.insert("companies".into(), INT::from(strength.companies()).into());
     figures.insert("active".into(), INT::from(strength.active()).into());
@@ -1623,12 +1681,12 @@ fn strength(strength: Strength) -> Dynamic {
     Dynamic::from_map(figures)
 }
 
-fn id(id: impl EntityIndex) -> INT {
+pub(super) fn id(id: impl EntityIndex) -> INT {
     id.index() as INT
 }
 
 /// Movement points, as a script counts them: with a half, on or off a road.
-fn points(half_points: u8) -> FLOAT {
+pub(super) fn points(half_points: u8) -> FLOAT {
     FLOAT::from(half_points) / FLOAT::from(movement::POINT)
 }
 
@@ -1640,7 +1698,7 @@ pub fn tile(coords: CubeCoords) -> Dynamic {
     Dynamic::from_map(coords::to_map(coords))
 }
 
-fn template_name(template: &SimulationID) -> ImmutableString {
+pub(super) fn template_name(template: &SimulationID) -> ImmutableString {
     template.name().into()
 }
 

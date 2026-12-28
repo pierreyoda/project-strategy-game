@@ -24,6 +24,7 @@ use asterra_core::{
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
+        conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
         districts::District,
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
@@ -149,6 +150,19 @@ fn game_of(
         ai,
         player_scout,
         scouts,
+    }
+}
+
+/// What is taken is taken whole.
+#[derive(Debug)]
+struct Kept;
+
+impl ConquestRules for Kept {
+    fn aftermath(&self, _: &TakenSettlement) -> Result<Aftermath, String> {
+        Ok(Aftermath {
+            leaving: 0,
+            buildings: BuildingsFate::Kept,
+        })
     }
 }
 
@@ -1384,4 +1398,234 @@ fn test_a_script_in_charge_of_units_alone_has_no_settlement_nor_building() {
     let events = end_turn(&mut session);
     assert_eq!(logged_by(ai, &events), ["2 0 2", "0"]);
     assert_eq!(rejections(&events).len(), 1);
+}
+
+#[test]
+fn test_a_script_plays_a_turn_out_before_it_orders_it() {
+    let script = r#"
+        // whatever attacks there are, or a step towards the camp
+        fn options(board, unit) {
+            let options = board.attacks(unit.id);
+            for spot in board.reachable(unit.id) {
+                if spot.tile == offset(6, 6) {
+                    options.push(#{ to: spot.tile });
+                }
+            }
+            options
+        }
+        fn judge(board, tally) {
+            1000 * tally.taken.len() + 10 * tally.destroyed + tally.inflicted - tally.lost
+        }
+        fn plan(view, orders, rng) {
+            let board = view.board;
+            let best = board.search(#{
+                units: view.units.map(|unit| unit.id),
+                options: options,
+                judge: judge,
+                keep: 8
+            });
+            print(`${best.score} ${best.tally.destroyed} ${best.tally.taken.map(|prize| prize.from)}`);
+            print(`${board.theirs.len()} then ${best.board.theirs.len()} of theirs, ${best.board.mine.len()} of mine`);
+            for step in best.steps {
+                if !step.path.is_empty() {
+                    orders.move_unit(step.unit, step.path);
+                }
+                if step.attack != () {
+                    orders.attack(step.unit, step.attack);
+                }
+                print(`${step.unit}: ${step.path.len()} tiles, attacks ${step.attack}`);
+            }
+        }
+    "#;
+    let guard = || {
+        let id = SimulationID::new_abstract_id("guard");
+        UnitTemplate::new(id, "guard_division".to_string(), 2, 2, 4, Recovery::All).fighting(6, 2)
+    };
+    let mut camp = None;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        world.register_unit_template(guard());
+        // the attacker loses nothing, and the defender a company each time
+        world.set_combat_rules(
+            CombatRules {
+                swing: [0, 0, 100, 0, 0],
+                attacker_loses: ByOdds::default(),
+                defender_loses: ByOdds([1; 13]),
+                defender_suppressed: ByOdds::default(),
+                falls_back: ByOdds::default(),
+                overruns: ByOdds::default(),
+                cover: Cover::default(),
+                armor: Armor::default(),
+                zone_companies: 3,
+                shortage: Shortage {
+                    no_attack: 9,
+                    suppressed: 9,
+                    losing: 9,
+                    loses: 1,
+                },
+            },
+            SEED,
+        );
+        world.set_conquest_rules(Box::new(Kept));
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        for scout in scouts {
+            gate.remove_unit(scout);
+        }
+        gate.insert_settlement(Settlement::found("Home".to_string(), ai, at(10, 2)));
+        camp =
+            Some(gate.insert_settlement(Settlement::found("Camp".to_string(), player, at(6, 6))));
+        let mut last = Unit::recruit(&guard(), player, at(6, 6));
+        last.strength_mut().take(Damage {
+            lost: 2,
+            suppressed: 0,
+        });
+        gate.insert_unit(last);
+        // only the last is close enough to walk in
+        for (col, row) in [(8, 7), (8, 5), (8, 6)] {
+            gate.insert_unit(Unit::recruit(&guard(), ai, at(col, row)));
+        }
+    });
+    let events = end_turn(&mut session);
+    let log = logged_by(ai, &events);
+    // two attacks to be rid of it, and the third walks in
+    assert_eq!(log[0], "2200 100 [0]", "{log:?}");
+    assert_eq!(log[1], "1 then 0 of theirs, 3 of mine");
+    assert_eq!(log.len(), 5, "{log:?}");
+    assert!(log[4].ends_with("2 tiles, attacks "), "{log:?}");
+    assert!(rejections(&events).is_empty(), "{events:?}");
+    let camp = session.world().settlements().get(camp.unwrap()).unwrap();
+    assert_eq!(camp.owner(), ai, "as it was played out");
+}
+
+#[test]
+fn test_a_script_maps_out_what_it_makes_of_every_tile() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let near = offset(8, 6);
+            let far = offset(3, 6);
+            let danger = view.tile_map(0);
+            danger.stamp(near, 10, 1, 3);
+            // a handle: what a function does to it stays done
+            worsen(danger, near);
+            print(`${danger.at(near)} ${danger.at(offset(6, 6))} ${danger.at(far)}`);
+
+            // in half points, over the ground it knows
+            let ways = view.ways_from([near], 8, false);
+            print(`${ways.at(near)} ${ways.at(offset(7, 6))} ${ways.at(far)}`);
+            let close = view.tile_map(0);
+            close.stamp(ways, 10, 0, 4);
+            close.add(danger, -50);
+            print(`${close.at(near)} ${close.at(offset(7, 6))}`);
+            let best = close.highest([far, offset(7, 6), near]);
+            print(`${best.tile == offset(7, 6)} ${best.figure} ${ways.highest([far])}`);
+            let copy = close.copy();
+            copy.set(far, 99);
+            print(`${copy.highest().figure} ${close.at(far)}`);
+        }
+        fn worsen(danger, tile) {
+            danger.stamp(tile, 10, 0, 1);
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game(script, ScriptLimits::default());
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        ["20 5 0", "0 2 ", "0 0", "false 0 ", "99 0"],
+        "{events:?}"
+    );
+}
+
+#[test]
+fn test_a_script_chooses_and_says_who_goes_where() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let goals = [#{ key: "hill", worth: 60 }, #{ key: "town", worth: 65 }, #{ key: "sea", worth: 0 }];
+            let score = |goal| #{ worth: goal.worth, chance: 50 };
+            let best = pick(goals, (), 25, score);
+            print(`${best.option.key}: ${best.why}`);
+            // a mind does not change over so little
+            for current in ["hill", #{ key: "hill" }] {
+                let best = pick(goals, current, 25, score);
+                print(`${best.option.key}: ${best.why}`);
+            }
+            print(rank(goals, (), 0, score).len());
+
+            let tasks = [#{ name: "north", needs: 2, at: 0 }, #{ name: "south", needs: 10, at: 9 }];
+            let units = [#{ id: 1, at: 8 }, #{ id: 2, at: 1 }, #{ id: 3, at: 5 }, #{ id: 4, at: 30 }];
+            let groups = assign(tasks, units, |task, unit| {
+                let distance = if unit.at > task.at { unit.at - task.at } else { task.at - unit.at };
+                if distance > 10 { () } else { #{ suits: 20 - distance, brings: 2 } }
+            });
+            for group in groups {
+                print(`${group.task.name}: ${group.units.map(|unit| unit.id)} brings ${group.brings}`);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game(script, ScriptLimits::default());
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        [
+            "town: chance 50 x worth 65 = 32.5%",
+            "hill: chance 50 x worth 60, +25% as the current one = 37.5%",
+            "hill: chance 50 x worth 60, +25% as the current one = 37.5%",
+            "2",
+            "north: [2] brings 2",
+            "south: [1, 3] brings 4",
+        ],
+        "{events:?}"
+    );
+}
+
+#[test]
+fn test_what_a_script_gets_wrong_about_the_bricks_is_told() {
+    for (call, expected) in [
+        (
+            "view.tile_map(1).stamp(offset(1, 1), 5, 3, 3)",
+            "it has to be gone further",
+        ),
+        (
+            "view.tile_map(5000000000)",
+            "5000000000 is too much for a tile map",
+        ),
+        (
+            "view.ways_from([1], 4, false)",
+            "a tile was expected, not 1",
+        ),
+        (
+            "view.board.search(#{ units: [], options: |b, u| [], judge: |b, t| 0, keep: 0 })",
+            "a search keeps from 1 to 64 turns",
+        ),
+        (
+            "view.board.search(#{ units: [], options: |b, u| [], judge: |b, t| 0, kept: 4 })",
+            "a search has no `kept`; it takes units, options, judge, keep",
+        ),
+        (
+            "view.board.search(#{ units: [], options: 1, judge: |b, t| 0, keep: 4 })",
+            "a search's `options` is a function",
+        ),
+        (
+            "assign([#{ name: \"a\" }], [1], |task, unit| 1)",
+            "a task is a map with what it `needs`",
+        ),
+        (
+            "assign([#{ needs: 1 }], [1], |task, unit| #{ suits: 1 })",
+            "a unit's `brings` has to be a whole number",
+        ),
+    ] {
+        let script = format!("fn plan(view, orders, rng) {{ {call}; }}");
+        let Game {
+            mut session, ai, ..
+        } = game(&script, ScriptLimits::default());
+        let events = end_turn(&mut session);
+        let log = logged_by(ai, &events).join("\n");
+        assert!(log.contains(expected), "{call}: {log}");
+    }
 }
