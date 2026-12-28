@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use super::ids::SimulationID;
 
 /// The different types of values that ban be stored for a `SimulationProperty`.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum SimulationPropertyValue {
     /// A small integer
     SmallInteger(i16),
@@ -27,7 +27,7 @@ pub enum SimulationPropertyValue {
 /// Storage for simulation properties.
 ///
 /// Drop-in for simulation components that need it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct SimulationPropertyStorage {
     /// Storage data structure, with `O(1)` access.
     properties: HashMap<SimulationID, SimulationPropertyValue>,

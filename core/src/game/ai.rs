@@ -55,6 +55,7 @@ use crate::{
         },
         settlements::{Settlement, SettlementLevel, SettlementStage},
         storage::{self, Storage},
+        theatre::KnownTo,
     },
 };
 
@@ -284,6 +285,14 @@ impl<'a> NationView<'a> {
                 && building.owner() != self.nation
                 && self.visibility(building.position()) != TileVisibility::Unexplored
         })
+    }
+
+    /// The field its units move and fight on, as it knows it: what a plan starts from.
+    pub fn theatre(&self) -> KnownTo<'a> {
+        KnownTo {
+            world: self.world,
+            nation: self.nation,
+        }
     }
 
     /// The enemies next to one of this nation's units, with what would come of attacking each, by the very

@@ -51,6 +51,7 @@ use crate::{
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         storage::Storage,
         store::EntityStore,
+        theatre::tiles_within,
     },
 };
 
@@ -215,25 +216,12 @@ impl World {
     /// what both callers - claiming land around a settlement, and a unit's field of view - go on to
     /// use anyway.
     pub fn tiles_within(&self, center: CubeCoords, radius: u32) -> Vec<TileIndex> {
-        let Some(center_index) = self.tile_index(center) else {
-            return Vec::new();
-        };
-        let mut seen = BTreeSet::from([center_index]);
-        let mut frontier = vec![center];
-        for _ in 0..radius {
-            let mut next = Vec::with_capacity(frontier.len() * 6);
-            for coords in frontier.drain(..) {
-                for neighbor in self.shape.neighbors(coords) {
-                    if let Some(index) = self.tile_index(neighbor)
-                        && seen.insert(index)
-                    {
-                        next.push(neighbor);
-                    }
-                }
-            }
-            frontier = next;
-        }
-        seen.into_iter().collect()
+        let center = self.tile_index(center);
+        center.map_or_else(Vec::new, |center| {
+            tiles_within(self.shape, center, radius)
+                .into_iter()
+                .collect()
+        })
     }
 
     /// The tiles a watcher on `from` sees with this sight, in ascending order: every tile at most

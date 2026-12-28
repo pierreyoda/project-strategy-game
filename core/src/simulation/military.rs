@@ -26,7 +26,7 @@ pub struct Recruitment {
 }
 
 /// Template of a military unit, as defined by a script.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct UnitTemplate {
     /// Must be a `SimulationID::Abstract`.
     id: SimulationID,
@@ -198,7 +198,7 @@ impl WithSimulationID for UnitTemplate {
 }
 
 /// A military unit.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit {
     /// Template it was recruited from. Must be a `SimulationID::Abstract`.
     template: SimulationID,

@@ -8,6 +8,8 @@
 //! Each reads the world through a `NationView`, and so knows no more than the nation it is for. None draws
 //! random numbers, and they count in whole numbers alone: a native build and a WASM one choose alike.
 //!
+//! - `board`: the field as a nation knows it, to play orders out on;
 //! - `sightings`: where each unit of a rival was last seen, and when.
 
+pub mod board;
 pub mod sightings;

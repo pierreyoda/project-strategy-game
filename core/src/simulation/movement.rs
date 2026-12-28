@@ -15,15 +15,16 @@ use std::{
 use crate::{
     game::state::{TileIndex, World},
     hex_map::{
-        coordinates::CubeCoords, terrain::TerrainKind, tile::HexMapTile, vegetation::Vegetation,
+        coordinates::CubeCoords, shape::RectangularHexMapShape, terrain::TerrainKind,
+        tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
         combat, conquest,
-        fog::TileVisibility,
         ids::{NationId, UnitId},
-        military::UnitTemplate,
+        military::{Unit, UnitTemplate},
         outposts,
         roads::{self, Edge, Exits},
+        theatre::{KnownTo, Theatre},
     },
 };
 
@@ -131,53 +132,27 @@ pub struct Obstacles {
 }
 
 impl Obstacles {
-    /// As things stand: what the unit's orders are judged by.
-    pub fn facing(world: &World, unit: UnitId) -> Self {
-        let owner = world.units().get(unit).map(|unit| unit.owner());
-        let against = |tiles: fn(&World, NationId) -> BTreeSet<TileIndex>| {
-            owner.map_or_else(BTreeSet::new, |owner| tiles(world, owner))
+    /// Those of a unit, on the field its move is judged or planned on: as things stand, or as far as someone
+    /// can tell.
+    pub fn facing(theatre: &impl Theatre, unit: UnitId) -> Self {
+        let Some(moved) = theatre.unit(unit) else {
+            return Self::default();
         };
+        let owner = moved.owner();
+        let shape = theatre.shape();
+        // its own tile is no obstacle to itself
+        let others = theatre.units().filter(|&(id, _)| id != unit);
         Self {
-            climbs: climbs(world, unit),
-            occupied: occupied_tiles(world, unit),
-            strongholds: against(outposts::strongholds_against),
-            zones: against(combat::zones_against),
-            seats: against(conquest::seats_against),
-        }
-    }
-
-    /// As its nation knows them: a fort on ground it never explored is not in, and any other is, for
-    /// whether a rival's fort works is not its to know; and neither is the zone of a unit out of its sight, nor
-    /// a settlement on ground it never explored.
-    fn known(world: &World, viewer: NationId, unit: UnitId) -> Self {
-        Self {
-            climbs: climbs(world, unit),
-            occupied: occupied_tiles(world, unit),
-            strongholds: outposts::known_strongholds(world, viewer),
-            zones: combat::known_zones(world, viewer),
-            seats: conquest::seats_seen_by(world, viewer, viewer),
-        }
-    }
-
-    /// Those of someone else's unit, as far as `viewer` can tell.
-    pub fn seen_by(world: &World, viewer: NationId, unit: UnitId) -> Self {
-        let owner = world.units().get(unit).map(|unit| unit.owner());
-        let against = |tiles: fn(&World, NationId, NationId) -> BTreeSet<TileIndex>| {
-            owner.map_or_else(BTreeSet::new, |owner| tiles(world, viewer, owner))
-        };
-        let in_sight = |tile: &TileIndex| {
-            world
-                .fog_of(viewer)
-                .is_some_and(|fog| fog.visibility(*tile as usize) == TileVisibility::Visible)
-        };
-        let mut occupied = occupied_tiles(world, unit);
-        occupied.retain(in_sight);
-        Self {
-            climbs: climbs(world, unit),
-            occupied,
-            strongholds: against(outposts::strongholds_seen_by),
-            zones: against(combat::zones_seen_by),
-            seats: against(conquest::seats_seen_by),
+            climbs: theatre
+                .unit_template(moved.template())
+                .is_some_and(UnitTemplate::climbs),
+            occupied: others
+                .filter_map(|(_, unit)| shape.index_of(unit.position()))
+                .chain(theatre.barred_to(owner))
+                .collect(),
+            strongholds: outposts::strongholds(theatre, owner),
+            zones: combat::zones(theatre, owner),
+            seats: conquest::seats(theatre, owner),
         }
     }
 
@@ -205,25 +180,6 @@ pub enum StoppedBy {
     Unit,
 }
 
-fn climbs(world: &World, unit: UnitId) -> bool {
-    world
-        .units()
-        .get(unit)
-        .and_then(|unit| world.unit_template(unit.template()))
-        .is_some_and(UnitTemplate::climbs)
-}
-
-/// The tiles some unit stands on, leaving out `except`: the unit about to move, whose own tile is no
-/// obstacle to itself.
-fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
-    world
-        .units()
-        .iter()
-        .filter(|(id, _)| *id != except)
-        .filter_map(|(_, unit)| world.tile_index(unit.position()))
-        .collect()
-}
-
 /// The half points one step from `from` onto `to` costs a unit with `left` of them, or why it cannot
 /// be taken. The wrapped coordinates of the tile entered come with the cost.
 ///
@@ -231,7 +187,7 @@ fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
 /// can always finish on the hill it reached rather than stand one point short of it. Into a rival's
 /// settlement, next to its fort, or to an enemy that holds the ground around it, it costs all of it.
 pub fn step_cost(
-    world: &World,
+    theatre: &impl Theatre,
     obstacles: &Obstacles,
     from: CubeCoords,
     to: CubeCoords,
@@ -240,19 +196,20 @@ pub fn step_cost(
     if left == 0 {
         return Err(StepRefusal::NoMovementLeft);
     }
-    let shape = world.shape();
+    let shape = theatre.shape();
     let to = shape.wrap(to).ok_or(StepRefusal::OffMap)?;
-    let index = world.tile_index(to).ok_or(StepRefusal::OffMap)?;
+    let index = shape.index_of(to).ok_or(StepRefusal::OffMap)?;
     let edge = roads::edge_between(shape, from, to).ok_or(StepRefusal::NotAdjacent)?;
-    let (left_behind, entered) = world
-        .tile(from)
-        .zip(world.tile(to))
+    let (left_behind, entered) = shape
+        .index_of(from)
+        .and_then(|from| theatre.ground(from))
+        .zip(theatre.ground(index))
         .ok_or(StepRefusal::OffMap)?;
-    let cost = crossing_cost(left_behind, edge, entered);
+    let cost = cost_across(left_behind.exits, edge, entered.terrain, entered.vegetation);
     if cost == IMPASSABLE {
         return Err(StepRefusal::Impassable);
     }
-    if !is_open_to(obstacles.climbs, entered.natural().terrain()) {
+    if !is_open_to(obstacles.climbs, entered.terrain) {
         return Err(StepRefusal::Mountains);
     }
     if obstacles.occupied.contains(&index) {
@@ -262,6 +219,45 @@ pub fn step_cost(
         return Ok((left, to));
     }
     Ok((cost.min(left), to))
+}
+
+/// How far a unit gets along a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Walk {
+    pub to: CubeCoords,
+    /// The half points it takes.
+    pub spent: u8,
+    /// What stops it before the end, if anything does.
+    pub stopped: Option<StoppedBy>,
+}
+
+/// Follow a path from a unit's tile, to its end or to the first thing that stops the unit. Refused as a whole if
+/// a step before that is.
+pub fn walk(
+    theatre: &impl Theatre,
+    id: UnitId,
+    unit: &Unit,
+    path: &[CubeCoords],
+) -> Result<Walk, StepRefusal> {
+    let obstacles = Obstacles::facing(theatre, id);
+    let mut left = unit.movement_left();
+    let mut walk = Walk {
+        to: unit.position(),
+        spent: 0,
+        stopped: None,
+    };
+    for (taken, step) in path.iter().enumerate() {
+        let (cost, entered) = step_cost(theatre, &obstacles, walk.to, *step, left)?;
+        left -= cost;
+        walk.spent += cost;
+        walk.to = entered;
+        let tile = theatre.shape().index_of(entered);
+        if let Some(stop) = tile.and_then(|tile| obstacles.stop(tile)) {
+            walk.stopped = (taken + 1 < path.len()).then_some(stop);
+            break;
+        }
+    }
+    Ok(walk)
 }
 
 /// The tiles a unit can end this turn on, with the cheapest way to each.
@@ -295,12 +291,12 @@ impl Reachable {
 /// what it costs and the tile before it. `step` says what a step costs and where it leads, if it can be
 /// taken with so much left.
 pub fn spread(
-    world: &World,
+    shape: RectangularHexMapShape,
     origin: CubeCoords,
     budget: u8,
     step: impl Fn(CubeCoords, CubeCoords, u8) -> Option<(u8, CubeCoords)>,
 ) -> Vec<(TileIndex, (u8, TileIndex))> {
-    let Some(origin) = world.tile_index(origin) else {
+    let Some(origin) = shape.index_of(origin) else {
         return Vec::new();
     };
     // Dijkstra over a budget this small is a handful of relaxations: no need for a decrease-key
@@ -310,14 +306,14 @@ pub fn spread(
         if best.get(&index).is_some_and(|&(cost, _)| cost < spent) {
             continue;
         }
-        let Some(coords) = world.tile_coords(index) else {
+        let Some(coords) = shape.coords_at(index) else {
             continue;
         };
-        for neighbor in world.shape().neighbors(coords) {
+        for neighbor in shape.neighbors(coords) {
             let Some((cost, entered)) = step(coords, neighbor, budget - spent) else {
                 continue;
             };
-            let Some(entered) = world.tile_index(entered) else {
+            let Some(entered) = shape.index_of(entered) else {
                 continue;
             };
             let total = spent + cost;
@@ -337,22 +333,26 @@ pub fn spread(
 /// into the unknown can still be given, and is judged against the truth. `None` for a unit the
 /// viewer does not own, which is also the only kind the client asks about.
 pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reachable> {
-    let moved = world.units().get(unit)?;
-    if moved.owner() != viewer {
-        return None;
-    }
-    let budget = moved.movement_left();
-    let known = |index: TileIndex| {
-        world
-            .fog_of(viewer)
-            .is_some_and(|fog| fog.visibility(index as usize) != TileVisibility::Unexplored)
+    let theatre = KnownTo {
+        world,
+        nation: viewer,
     };
-    let obstacles = Obstacles::known(world, viewer, unit);
+    let is_ours = theatre
+        .unit(unit)
+        .is_some_and(|unit| unit.owner() == viewer);
+    is_ours.then(|| reach(&theatre, unit))?
+}
 
-    let spread = spread(world, moved.position(), budget, |from, onto, left| {
-        let (cost, entered) = step_cost(world, &obstacles, from, onto, left).ok()?;
-        let index = world.tile_index(entered)?;
-        known(index).then_some((cost, entered))
+/// Where a unit can get to this turn over the explored ground of a field. `None` for one that is not there.
+pub fn reach(theatre: &impl Theatre, unit: UnitId) -> Option<Reachable> {
+    let moved = theatre.unit(unit)?;
+    let shape = theatre.shape();
+    let obstacles = Obstacles::facing(theatre, unit);
+    let budget = moved.movement_left();
+    let spread = spread(shape, moved.position(), budget, |from, onto, left| {
+        let (cost, entered) = step_cost(theatre, &obstacles, from, onto, left).ok()?;
+        let index = shape.index_of(entered)?;
+        theatre.is_explored(index).then_some((cost, entered))
     });
 
     let mut result = Reachable::default();

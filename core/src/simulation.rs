@@ -28,3 +28,4 @@ pub mod settlements;
 pub mod storage;
 pub mod store;
 pub mod strength;
+pub mod theatre;

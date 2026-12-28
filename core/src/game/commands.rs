@@ -22,7 +22,7 @@ use crate::{
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::{self, Lots, Market, TradeRefusal},
-        movement::{self, Obstacles, StepRefusal, StoppedBy},
+        movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
         outposts,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
@@ -34,6 +34,7 @@ use crate::{
         },
         settlements::{NameRefusal, Settlement, checked_name},
         storage,
+        theatre::Truth,
     },
 };
 
@@ -296,62 +297,37 @@ fn move_unit(
         });
     }
 
-    let (origin, movement_left) = {
-        let state = world.world();
-        let moved = state
-            .units()
-            .get(unit)
-            .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
-        if moved.owner() != issuer {
-            return Err(CommandRejection::NotYours(EntityRef::Unit(unit)));
-        }
-        (moved.position(), moved.movement_left())
-    };
-
-    // every step is judged by the rules the reachability preview runs, so the two agree
     let state = world.world();
-    let obstacles = Obstacles::facing(state, unit);
-    let mut current = origin;
-    let mut left = movement_left;
-    let mut spent = 0u8;
-    let mut stopped = None;
-    for (taken, step) in path.iter().enumerate() {
-        match movement::step_cost(state, &obstacles, current, *step, left) {
-            Ok((cost, entered)) => {
-                left -= cost;
-                spent += cost;
-                current = entered;
-                // no refusal, which would tell of an enemy before the unit is anywhere near it
-                let stop = state.tile_index(entered).and_then(|at| obstacles.stop(at));
-                if stop.is_some() {
-                    stopped = stop.filter(|_| taken + 1 < path.len());
-                    break;
-                }
-            }
-            Err(StepRefusal::Occupied) => return Err(CommandRejection::TileOccupied),
-            Err(refusal) => {
-                return Err(CommandRejection::IllegalMove {
-                    reason: refusal.reason(),
-                });
-            }
-        }
+    let moved = state
+        .units()
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
+    if moved.owner() != issuer {
+        return Err(CommandRejection::NotYours(EntityRef::Unit(unit)));
     }
-
-    let from = world.world().tile_index(origin).unwrap_or_default();
-    let to = world.world().tile_index(current).unwrap_or_default();
-    let steps = spent;
+    let origin = moved.position();
+    // every step is judged by the rules the reachability preview runs, so the two agree. What stops it on the
+    // way is no refusal, which would tell of an enemy before the unit is anywhere near it
+    let walk =
+        movement::walk(&Truth(state), unit, moved, path).map_err(|refusal| match refusal {
+            StepRefusal::Occupied => CommandRejection::TileOccupied,
+            refusal => CommandRejection::IllegalMove {
+                reason: refusal.reason(),
+            },
+        })?;
+    let [from, to] = [origin, walk.to].map(|at| state.tile_index(at).unwrap_or_default());
 
     // the tile left behind and the one arrived on both have to be redrawn
     world.mark_tile(origin);
-    world.mark_tile(current);
+    world.mark_tile(walk.to);
     let moved = world
         .unit_mut(unit)
         .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
-    moved.set_position(current);
-    moved.spend_movement(steps);
+    moved.set_position(walk.to);
+    moved.spend_movement(walk.spent);
 
     events.push(GameEvent::UnitMoved { unit, from, to });
-    if let Some(stopped) = stopped {
+    if let Some(stopped) = walk.stopped {
         let who = match stopped {
             StoppedBy::Fort => "A rival's fort",
             StoppedBy::Settlement => "A rival's settlement",

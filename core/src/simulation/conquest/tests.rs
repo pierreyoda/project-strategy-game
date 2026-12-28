@@ -36,6 +36,7 @@ use crate::{
         },
         settlements::{Settlement, SettlementLevel, SettlementLevels},
         strength::{Damage, Recovery},
+        theatre::{KnownTo, Truth},
     },
 };
 
@@ -441,12 +442,15 @@ fn test_a_settlement_ends_the_move_that_enters_it() {
 #[test]
 fn test_a_settlement_on_unexplored_ground_is_not_given_away() {
     let mut front = Front::new();
-    let known = |front: &Front, to: NationId| super::seats_seen_by(front.world(), front.us, to);
+    let known = |front: &Front, to: NationId| {
+        let (world, nation) = (front.world(), front.us);
+        super::seats(&KnownTo { world, nation }, to)
+    };
     let index = |front: &Front, tile| front.world().tile_index(at(tile)).unwrap();
     let (ours, theirs) = (index(&front, (15, 4)), index(&front, SEAT));
     let (us, them) = (front.us, front.them);
 
-    assert_eq!(super::seats_against(front.world(), us), [theirs].into());
+    assert_eq!(super::seats(&Truth(front.world()), us), [theirs].into());
     assert!(known(&front, us).is_empty(), "never explored");
     assert_eq!(known(&front, them), [ours].into(), "its own");
 

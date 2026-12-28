@@ -23,12 +23,11 @@ use crate::{
 };
 
 use super::{
-    combat,
-    fog::TileVisibility,
-    handover,
+    combat, handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
     logistics, movement,
-    settlements::{Settlement, SettlementStage},
+    settlements::SettlementStage,
+    theatre::{Theatre, Truth},
 };
 
 /// What the scenario makes of a settlement that is taken.
@@ -164,7 +163,7 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
     };
     let holds = if unit.has_fallen_back() {
         Err(PrizeRefusal::FellBack)
-    } else if !combat::is_holding(world, unit) {
+    } else if !combat::is_holding(&Truth(world), unit) {
         Err(PrizeRefusal::TooFewCompanies(rules.zone_companies))
     } else {
         Ok(())
@@ -225,36 +224,10 @@ fn aftermath_of(
 }
 
 /// The tiles of the settlements `nation` could take: entering one stops a unit of its for the turn.
-///
-/// As things stand, for an order. What a nation knows of it is `seats_seen_by`.
-pub fn seats_against(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    seats_of_rivals(world, nation, |_, _| true)
-}
-
-/// Those `viewer` can tell of: its own, and the rest on the ground it explored.
-pub fn seats_seen_by(world: &World, viewer: NationId, nation: NationId) -> BTreeSet<TileIndex> {
-    let fog = world.fog_of(viewer);
-    seats_of_rivals(world, nation, |tile, seat| {
-        let explored =
-            || fog.is_some_and(|fog| fog.visibility(tile as usize) != TileVisibility::Unexplored);
-        seat.owner() == viewer || explored()
-    })
-}
-
-fn seats_of_rivals(
-    world: &World,
-    nation: NationId,
-    is_known: impl Fn(TileIndex, &Settlement) -> bool,
-) -> BTreeSet<TileIndex> {
-    if world.conquest_rules().is_none() {
-        return BTreeSet::new();
-    }
-    world
-        .settlements()
-        .iter()
-        .filter(|(_, seat)| seat.owner() != nation)
-        .filter_map(|(_, seat)| Some((world.tile_index(seat.position())?, seat)))
-        .filter(|&(tile, seat)| is_known(tile, seat))
+pub fn seats(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
+    let seats = theatre.seats().filter(|_| theatre.is_conquest_on());
+    seats
+        .filter(|&(_, owner)| owner != nation)
         .map(|(tile, _)| tile)
         .collect()
 }
@@ -272,7 +245,7 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
     let units = state.units();
     let Some(unit) = units
         .get(unit)
-        .filter(|unit| combat::is_holding(state, unit))
+        .filter(|unit| combat::is_holding(&Truth(state), unit))
     else {
         return;
     };
