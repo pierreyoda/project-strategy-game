@@ -100,7 +100,7 @@ export const CORNERED: AttackView = {
   refusal: null,
 };
 export const DONE: AttackView = {
-  attacker: { ...MOTORIZED, hasAttacked: true },
+  attacker: { ...MOTORIZED, hasAttacked: true, movementLeft: 0 },
   target: infantry(2, 1),
   forecast: null,
   refusal: "the unit has attacked already this turn",

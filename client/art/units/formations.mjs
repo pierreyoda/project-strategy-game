@@ -1,15 +1,20 @@
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
-const source = fileURLToPath(new URL("formation.png", import.meta.url));
+const original = fileURLToPath(new URL("formation.png", import.meta.url));
+const alpineArmor = fileURLToPath(new URL("alpine-armor.png", import.meta.url));
+const pathfinder = fileURLToPath(new URL("pathfinder.png", import.meta.url));
 const out = fileURLToPath(new URL("../../raw-assets/entities/units{m}{tps}/", import.meta.url));
 const frame = { width: 1110, height: 1280, channels: 4, background: "#00000000" };
 
 // Keep the transparent margins in these crops. They were part of the map study's placement.
 const units = [
-  ["infantry_division", { left: 90, top: 40, width: 534, height: 673 }, { height: 0.56 }],
-  ["motorized_division", { left: 735, top: 65, width: 701, height: 617 }, { width: 0.6 }],
-  ["light_tank_division", { left: 1493, top: 85, width: 650, height: 590 }, { width: 0.66 }],
+  [original, "infantry_division", { left: 90, top: 40, width: 534, height: 673 }, { height: 0.56 }],
+  [original, "motorized_division", { left: 735, top: 65, width: 701, height: 617 }, { width: 0.6 }],
+  [original, "light_tank_division", { left: 1493, top: 85, width: 650, height: 590 }, { width: 0.66 }],
+  [alpineArmor, "mountaineer_division", { left: 65, top: 40, width: 660, height: 837 }, { height: 0.58 }],
+  [alpineArmor, "heavy_tank_division", { left: 748, top: 10, width: 1018, height: 868 }, { width: 0.752 }],
+  [pathfinder, "recon_division", { left: 0, top: 0, width: 764, height: 821 }, { width: 0.526 }],
 ];
 
 const clamp = (x) => Math.max(0, Math.min(1, x));
@@ -36,7 +41,7 @@ function splitPaint(base) {
 const shadow = Buffer.from(`<svg width="1110" height="1280" viewBox="0 0 866 1000">
   <ellipse cx="452" cy="614" rx="232" ry="76" fill="#19273a" opacity=".16" transform="rotate(-20 452 614)"/>
 </svg>`);
-for (const [type, crop, size] of units) {
+for (const [source, type, crop, size] of units) {
   const base = await sharp(source).extract(crop).ensureAlpha().raw().toBuffer();
   const mark = splitPaint(base);
   const resize = size.height

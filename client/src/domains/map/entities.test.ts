@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { companyRows, companyStates, describeStrength } from "./entities";
+import { COMPANY_LAYOUTS, companyRows, companyStates, describeStrength } from "./entities";
 
 describe("a unit's strength", () => {
   it("is drawn active companies first, then the suppressed, then the lost", () => {
@@ -24,6 +24,25 @@ describe("a unit's strength", () => {
     expect(lengths(7)).toStrictEqual([4, 3]);
     expect(lengths(8)).toStrictEqual([4, 4]);
     expect(companyRows(["a", "b", "c", "d", "e", "f", "g"]).flat()).toStrictEqual(["a", "b", "c", "d", "e", "f", "g"]);
+  });
+
+  it.each(["counter", "painted"] as const)("stays on the unit's own hex: %s", (look) => {
+    const { width, height, y, left, radius, pitch, lineHeight, perRow, strip } = COMPANY_LAYOUTS[look];
+    // half the width of a pointy-top hex this far below its centre, once past its upright sides
+    const halfWidthAt = (below: number) => Math.min(width / 2, ((height / 2 - below) / (height / 4)) * (width / 2));
+
+    // the most companies a division has, MAX_UNIT_COMPANIES in the simulation
+    for (let companies = 1; companies <= 8; companies++) {
+      companyRows(Array.from({ length: companies }), perRow).forEach((line, index) => {
+        const span = (line.length - 1) * pitch;
+        const start = left === null ? -span / 2 : left - width / 2;
+        const reach = strip?.padding ?? radius;
+        const below = y + index * lineHeight - height / 2 + (strip ? strip.height / 2 : radius);
+        const room = halfWidthAt(below);
+        expect(start - reach, `${companies} companies, line ${index + 1}`).toBeGreaterThanOrEqual(-room);
+        expect(start + span + reach, `${companies} companies, line ${index + 1}`).toBeLessThanOrEqual(room);
+      });
+    }
   });
 
   it("reads as the companies left, and those suppressed if any", () => {

@@ -999,6 +999,8 @@ pub struct UnitTemplateWire {
     pub attack: u8,
     pub defence: u8,
     pub armored: bool,
+    /// Whether it gets over mountains.
+    pub climbs: bool,
     /// What one takes every turn.
     pub upkeep: BTreeMap<&'static str, u16>,
     /// What raising one asks: `null` for one no settlement raises.
@@ -1564,6 +1566,7 @@ impl MetaWire {
                     attack: template.attack,
                     defence: template.defence,
                     armored: template.armored,
+                    climbs: template.climbs,
                     upkeep: named(&template.upkeep),
                     recruitment: template.recruitment.as_ref().map(|terms| RecruitmentWire {
                         cost: named(&terms.cost),

@@ -27,15 +27,15 @@
   name="Able to raise any"
   template={docked}
   play={async ({ args, canvas, userEvent }) => {
-    await userEvent.click(canvas.getAllByRole("button", { name: "Raise" })[1]);
-    await expect(args.onRaise).toHaveBeenCalledWith("motorized_division");
+    await userEvent.click(canvas.getAllByRole("button", { name: "Raise" })[3]);
+    await expect(args.onRaise).toHaveBeenCalledWith("mountaineer_division");
   }}
 />
 
 <!-- The people it has left are too few for the largest. -->
 <Story name="Too few people for some" args={{ divisions: FEW }} template={docked} />
 
-<!-- As a nation starts: small arms for one infantry division, and a factory to build for the others. -->
+<!-- As a nation starts: small arms for one infantry or mountaineer division, and a factory to build for the others. -->
 <Story name="Without vehicles" args={{ divisions: UNARMED }} template={docked} />
 
 <Story name="Short of people and equipment" args={{ divisions: SHORT_OF_ALL }} template={docked} />

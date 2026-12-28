@@ -26,7 +26,7 @@ use super::{
     economy::{self, ConstructionCosts, MaintenanceCosts},
     ids::{NationId, SettlementId, UnitId},
     military::{Recruitment, Unit, UnitTemplate},
-    movement::{self, IMPASSABLE},
+    movement,
     resources::{Resource, ResourceDataStorage},
     storage::{self, Storage},
 };
@@ -93,12 +93,13 @@ pub fn run_raising(world: &mut WorldMut<'_>, nation: NationId, events: &mut Even
         let Some(raising) = seat.raising() else {
             continue;
         };
-        let place = room_near(state, seat.position());
+        let template = state.unit_template(raising.template());
+        let climbs = template.is_some_and(UnitTemplate::climbs);
+        let place = room_near(state, seat.position(), climbs);
         if raising.works().turns_left() == 1 && place.is_none() {
             continue;
         }
-        let unit = state
-            .unit_template(raising.template())
+        let unit = template
             .zip(place)
             .map(|(template, place)| Unit::recruit(template, nation, place));
         let ready = world
@@ -116,8 +117,8 @@ pub fn run_raising(world: &mut WorldMut<'_>, nation: NationId, events: &mut Even
 }
 
 /// Where a unit raised in a settlement comes out: on its tile, else on the first tile next to it that no
-/// unit stands on and that one can walk on. A tile takes one unit.
-fn room_near(world: &World, seat: CubeCoords) -> Option<CubeCoords> {
+/// unit stands on and that it can walk on, mountains included if it `climbs`. A tile takes one unit.
+fn room_near(world: &World, seat: CubeCoords, climbs: bool) -> Option<CubeCoords> {
     let occupied: BTreeSet<TileIndex> = world
         .units()
         .iter()
@@ -127,9 +128,8 @@ fn room_near(world: &World, seat: CubeCoords) -> Option<CubeCoords> {
         .chain(world.shape().neighbors(seat))
         .find(|&coords| {
             let ground = world.tile(coords).map(|tile| tile.natural());
-            let walked = ground.is_some_and(|ground| {
-                movement::entry_cost(ground.terrain(), ground.vegetation()) != IMPASSABLE
-            });
+            let walked =
+                ground.is_some_and(|ground| movement::is_open_to(climbs, ground.terrain()));
             let index = world.tile_index(coords);
             walked && index.is_some_and(|index| !occupied.contains(&index))
         })
@@ -352,6 +352,8 @@ mod tests {
     const VETERAN: &str = "veteran";
     /// Never raised, costs nothing, and leaves 20 small arms behind.
     const ARMED: &str = "armed";
+    /// As a guard, and it climbs.
+    const CLIMBER: &str = "climber";
 
     fn named(id: &str) -> SimulationID {
         SimulationID::new_abstract_id(id)
@@ -389,11 +391,15 @@ mod tests {
                 .map(|offset| terrain(offset.col(), offset.row()))
                 .collect();
             world.paint_terrain(&kinds);
-            world.register_unit_template(template(GUARD, 2).raised_for(Recruitment {
+            let raised = Recruitment {
                 cost: [(Resource::Credits, 30)].into(),
                 people: 50,
                 turns: 2,
-            }));
+            };
+            let guard = template(GUARD, 2).raised_for(raised.clone());
+            world.register_unit_template(guard);
+            let climber = template(CLIMBER, 2).raised_for(raised).climbing();
+            world.register_unit_template(climber);
             world.register_unit_template(template(VETERAN, 3));
             let left = [(Resource::SmallArms, 20)].into();
             world.register_unit_template(template(ARMED, 0).giving_back(left));
@@ -526,6 +532,27 @@ mod tests {
             field.raise(GUARD),
             Err(CommandRejection::TooFewPeople { missing: 50 })
         );
+    }
+
+    #[test]
+    fn test_a_unit_comes_out_on_a_mountain_only_if_it_climbs() {
+        // the settlement's tile is taken, and the ground around it is all mountains but for one tile
+        let peaks = |col, row| match (col, row) {
+            (4, 4) | (3, 4) => TerrainKind::Flat,
+            _ => TerrainKind::Mountains,
+        };
+        let raised_at = |id: &str| {
+            let mut field = Field::new(peaks, 100, 0);
+            let resident = field.place(ARMED, field.first, 4, 4);
+            field.raise(id).expect("people and credits enough");
+            field.play_turn();
+            field.play_turn();
+            let mut units = field.world().units().iter();
+            let raised = units.find(|&(id, _)| id != resident);
+            raised.expect("it is there").1.position()
+        };
+        assert_eq!(raised_at(GUARD), at(3, 4), "the only one it can walk on");
+        assert_eq!(raised_at(CLIMBER), at(5, 4), "the first there is");
     }
 
     #[test]

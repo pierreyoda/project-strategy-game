@@ -186,13 +186,23 @@ export const DISTRICT_SPRITE: EntitySprite = buildingSprite("district_empty");
  * The units the `units` entity set has counters for, by the type their template names them with
  * (see `UnitView`).
  */
-export const UNIT_TYPES = ["infantry_division", "motorized_division", "light_tank_division"] as const;
+export const UNIT_TYPES = [
+  "infantry_division",
+  "motorized_division",
+  "light_tank_division",
+  "mountaineer_division",
+  "heavy_tank_division",
+  "recon_division",
+] as const;
 export type UnitType = (typeof UNIT_TYPES)[number];
 
 export const UNIT_TYPE_NAMES: Record<UnitType, string> = {
   infantry_division: "Infantry division",
   motorized_division: "Motorized division",
   light_tank_division: "Light tank division",
+  mountaineer_division: "Mountaineer division",
+  heavy_tank_division: "Heavy tank division",
+  recon_division: "Recon division",
 };
 export const unitTypeName = (type: string | null): string =>
   type !== null && isUnitType(type) ? UNIT_TYPE_NAMES[type] : "Unknown unit";
@@ -211,6 +221,9 @@ export const UNIT_SPRITES: Record<UnitType, EntitySprite> = {
   infantry_division: unitSprite("infantry_division"),
   motorized_division: unitSprite("motorized_division"),
   light_tank_division: unitSprite("light_tank_division"),
+  mountaineer_division: unitSprite("mountaineer_division"),
+  heavy_tank_division: unitSprite("heavy_tank_division"),
+  recon_division: unitSprite("recon_division"),
 };
 
 /** One size for every counter: a unit's weight is read from its strength row, not from its token. */
@@ -231,13 +244,58 @@ export const companyStates = ({ companies, suppressed, lost }: EntityStrength): 
 export const COMPANIES_PER_ROW = 6;
 
 /**
- * A strength row laid out in lines of `COMPANIES_PER_ROW` at most: past that, as few lines as it
- * takes, evened out, the longer first - seven companies are 4 + 3, never 6 + 1.
+ * A strength row laid out in lines of `perRow` at most: past that, as few lines as it takes, evened
+ * out, the longer first - seven companies are 4 + 3, never 6 + 1.
  */
-export const companyRows = <T>(companies: readonly T[]): T[][] => {
-  const rows = Math.max(Math.ceil(companies.length / COMPANIES_PER_ROW), 1);
-  const perRow = Math.ceil(companies.length / rows);
-  return Array.from({ length: rows }, (_, row) => companies.slice(row * perRow, (row + 1) * perRow));
+export const companyRows = <T>(companies: readonly T[], perRow = COMPANIES_PER_ROW): T[][] => {
+  const rows = Math.max(Math.ceil(companies.length / perRow), 1);
+  const longest = Math.ceil(companies.length / rows);
+  return Array.from({ length: rows }, (_, row) => companies.slice(row * longest, (row + 1) * longest));
+};
+
+/** Where the map draws a unit's companies, in a frame of its own fitted to the hex like a sprite's. */
+export type CompanyLayout = {
+  width: number;
+  height: number;
+  /** Centre of the first line. */
+  y: number;
+  /** Centre of a line's first company, `null` to centre the line on the hex. */
+  left: number | null;
+  radius: number;
+  pitch: number;
+  lineHeight: number;
+  perRow: number;
+  /** The dark strip behind a line, reaching `padding` past the centres of its first and last companies. */
+  strip: { padding: number; height: number; corner: number } | null;
+};
+
+export const COMPANY_LAYOUTS: Record<"counter" | "painted", CompanyLayout> = {
+  /** Straddling the lower edge of the card. */
+  counter: {
+    ...SPRITE_FRAME,
+    y: 835,
+    left: null,
+    radius: 46,
+    pitch: 104,
+    lineHeight: 100,
+    perRow: COMPANIES_PER_ROW,
+    strip: null,
+  },
+  /**
+   * At the unit's feet, from the formation study's 866 x 1000 hex. All eight in one line: a second one
+   * would be low enough for the hex to have narrowed, and would hang over the tile next to it.
+   */
+  painted: {
+    width: 866,
+    height: 1000,
+    y: 743,
+    left: 172,
+    radius: 38,
+    pitch: 75,
+    lineHeight: 100,
+    perRow: 8,
+    strip: { padding: 50, height: 96, corner: 28 },
+  },
 };
 
 /** How a unit's strength reads in words: "3 of 4 companies, 1 suppressed". */

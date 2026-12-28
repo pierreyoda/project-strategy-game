@@ -1,7 +1,7 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
 
-  import { type MapEntity, buildingDrawing } from "../entities";
+  import { type EntityStrength, type MapEntity, UNIT_TYPES, buildingDrawing, unitDrawing } from "../entities";
   import type { HexMapData } from "../hexMap";
   import { TerrainKind } from "../terrain";
   import MapEntityRenderer from "./MapEntityRenderer.svelte";
@@ -33,6 +33,19 @@
       return { id: tile, tile, ...buildingDrawing(`${type}_2`, 2)!, tint: TINTS[column % 2], ...state };
     }),
   );
+
+  /** At full strength, then worn down, up to the most companies a division has. */
+  const STRENGTHS: EntityStrength[] = [
+    { companies: 5, suppressed: 0, lost: 0 },
+    { companies: 7, suppressed: 2, lost: 0 },
+    { companies: 8, suppressed: 1, lost: 2 },
+  ];
+  const units = STRENGTHS.flatMap((strength, row) =>
+    UNIT_TYPES.map((type, column): MapEntity => {
+      const tile = (row + 1) * columns + column + 1;
+      return { id: tile, tile, ...unitDrawing(type)!, tint: TINTS[column % 2], strength };
+    }),
+  );
 </script>
 
 <!-- Buildings at work on the first row, switched off or stopped on the second, still going up on the third. -->
@@ -42,6 +55,19 @@
       <MapStoryStage {map} zoom={args.zoom ?? 2}>
         {#snippet children(pixi, layout)}
           <MapEntityRenderer {pixi} {map} {layout} {entities} />
+        {/snippet}
+      </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<!-- Every division, side by side: the companies of one stay on its own tile. -->
+<Story name="Units by strength" args={{ zoom: 2 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <MapStoryStage {map} zoom={args.zoom ?? 2}>
+        {#snippet children(pixi, layout)}
+          <MapEntityRenderer {pixi} {map} {layout} entities={units} />
         {/snippet}
       </MapStoryStage>
     {/key}

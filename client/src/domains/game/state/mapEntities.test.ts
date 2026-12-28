@@ -255,6 +255,7 @@ describe("units on the map", () => {
           attack: 2,
           defence: 2,
           armored: false,
+          climbs: false,
           upkeep: {},
           recruitment: null,
         },

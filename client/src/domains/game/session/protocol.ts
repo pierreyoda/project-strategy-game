@@ -796,6 +796,8 @@ export type UnitTemplateMeta = {
   attack: number;
   defence: number;
   armored: boolean;
+  /** Whether it gets over mountains. */
+  climbs: boolean;
   /** What one takes every turn. */
   upkeep: ResourceAmounts;
   /** What raising one asks, `null` for one no settlement raises. */

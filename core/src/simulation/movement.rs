@@ -21,6 +21,7 @@ use crate::{
         combat,
         fog::TileVisibility,
         ids::{NationId, UnitId},
+        military::UnitTemplate,
         outposts,
         roads::{self, Edge, Exits},
     },
@@ -38,7 +39,18 @@ pub const FOREST_EXTRA_COST: u8 = POINT;
 /// Half points from a tile to the next along the road that links them, whatever the ground.
 pub const ROAD_COST: u8 = 1;
 
-/// Half points a unit spends to enter a tile of this kind, with this vegetation on it, off any road.
+/// Whether a unit gets onto ground of this kind at all: none does onto water, and only one that `climbs`
+/// onto mountains. Supply is another matter: it gets over them, for what they cost.
+pub fn is_open_to(climbs: bool, kind: TerrainKind) -> bool {
+    match kind {
+        TerrainKind::DeepWater | TerrainKind::ShallowWater => false,
+        TerrainKind::Mountains => climbs,
+        TerrainKind::Flat | TerrainKind::Hills | TerrainKind::Ice | TerrainKind::RoughIce => true,
+    }
+}
+
+/// Half points it takes to enter a tile of this kind, with this vegetation on it, off any road: for supply,
+/// and for the units it `is_open_to`.
 ///
 /// A table for now; script-defined per template later, through `UnitTemplate::attributes`.
 pub fn entry_cost(kind: TerrainKind, vegetation: Vegetation) -> u8 {
@@ -83,6 +95,8 @@ pub enum StepRefusal {
     OffMap,
     NotAdjacent,
     Impassable,
+    /// Mountains, for a unit that does not climb.
+    Mountains,
     /// Another unit stands there: one unit per tile.
     Occupied,
     NoMovementLeft,
@@ -94,15 +108,18 @@ impl StepRefusal {
             Self::OffMap => "the path leaves the map",
             Self::NotAdjacent => "the path skips a tile",
             Self::Impassable => "the ground cannot be crossed",
+            Self::Mountains => "this unit cannot cross mountains",
             Self::Occupied => "the tile is already occupied",
             Self::NoMovementLeft => "not enough movement points left",
         }
     }
 }
 
-/// What stands in a unit's way, besides the ground.
+/// What stands in a unit's way, besides the cost of the ground.
 #[derive(Clone, Debug, Default)]
 pub struct Obstacles {
+    /// Whether mountains do not: they do for any unit that does not climb.
+    climbs: bool,
     /// The tiles some other unit stands on: they are not entered.
     occupied: HashSet<TileIndex>,
     /// The tiles where a rival's fort stops it: they are entered, and it goes no further this turn.
@@ -119,6 +136,7 @@ impl Obstacles {
             owner.map_or_else(BTreeSet::new, |owner| tiles(world, owner))
         };
         Self {
+            climbs: climbs(world, unit),
             occupied: occupied_tiles(world, unit),
             strongholds: against(outposts::strongholds_against),
             zones: against(combat::zones_against),
@@ -129,6 +147,7 @@ impl Obstacles {
     /// whether a rival's fort works is not its to know; and neither is the zone of a unit out of its sight.
     fn known(world: &World, viewer: NationId, unit: UnitId) -> Self {
         Self {
+            climbs: climbs(world, unit),
             occupied: occupied_tiles(world, unit),
             strongholds: outposts::known_strongholds(world, viewer),
             zones: combat::known_zones(world, viewer),
@@ -149,6 +168,7 @@ impl Obstacles {
         let mut occupied = occupied_tiles(world, unit);
         occupied.retain(in_sight);
         Self {
+            climbs: climbs(world, unit),
             occupied,
             strongholds: against(outposts::strongholds_seen_by),
             zones: against(combat::zones_seen_by),
@@ -173,6 +193,14 @@ pub enum StoppedBy {
     Fort,
     /// An enemy whose zone of control it entered.
     Unit,
+}
+
+fn climbs(world: &World, unit: UnitId) -> bool {
+    world
+        .units()
+        .get(unit)
+        .and_then(|unit| world.unit_template(unit.template()))
+        .is_some_and(UnitTemplate::climbs)
 }
 
 /// The tiles some unit stands on, leaving out `except`: the unit about to move, whose own tile is no
@@ -213,6 +241,9 @@ pub fn step_cost(
     let cost = crossing_cost(left_behind, edge, entered);
     if cost == IMPASSABLE {
         return Err(StepRefusal::Impassable);
+    }
+    if !is_open_to(obstacles.climbs, entered.natural().terrain()) {
+        return Err(StepRefusal::Mountains);
     }
     if obstacles.occupied.contains(&index) {
         return Err(StepRefusal::Occupied);
@@ -325,13 +356,13 @@ pub fn reachable(world: &World, viewer: NationId, unit: UnitId) -> Option<Reacha
 
 #[cfg(test)]
 mod tests {
-    use super::{FOREST_EXTRA_COST, IMPASSABLE, POINT, entry_cost};
+    use super::{FOREST_EXTRA_COST, IMPASSABLE, POINT, entry_cost, is_open_to};
     use crate::hex_map::{terrain::TerrainKind, vegetation::Vegetation};
 
     const BARE: Vegetation = Vegetation::None;
 
     #[test]
-    fn test_water_is_the_only_impassable_ground() {
+    fn test_water_is_the_only_ground_nothing_crosses() {
         for kind in [
             TerrainKind::Flat,
             TerrainKind::Hills,
@@ -344,6 +375,29 @@ mod tests {
         assert_eq!(entry_cost(TerrainKind::DeepWater, BARE), IMPASSABLE);
         assert_eq!(entry_cost(TerrainKind::ShallowWater, BARE), IMPASSABLE);
         assert!(entry_cost(TerrainKind::Hills, BARE) > entry_cost(TerrainKind::Flat, BARE));
+    }
+
+    #[test]
+    fn test_mountains_are_open_to_climbers_alone_and_water_to_nobody() {
+        for kind in [
+            TerrainKind::Flat,
+            TerrainKind::Hills,
+            TerrainKind::Ice,
+            TerrainKind::RoughIce,
+        ] {
+            assert!(
+                is_open_to(false, kind) && is_open_to(true, kind),
+                "{kind:?}"
+            );
+        }
+        assert!(is_open_to(true, TerrainKind::Mountains));
+        assert!(!is_open_to(false, TerrainKind::Mountains));
+        for kind in [TerrainKind::DeepWater, TerrainKind::ShallowWater] {
+            assert!(
+                !is_open_to(false, kind) && !is_open_to(true, kind),
+                "{kind:?}"
+            );
+        }
     }
 
     #[test]

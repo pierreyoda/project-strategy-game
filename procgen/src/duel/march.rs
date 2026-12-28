@@ -1,5 +1,6 @@
 //! Marching over land, by the costs the game itself has a division pay: how long it takes, how many
-//! ways there are, and where two marches meet.
+//! ways there are, and where two marches meet. Mountains stop them, as they do every division but
+//! mountaineers.
 
 use std::{
     cmp::Reverse,
@@ -77,7 +78,8 @@ impl<'a> Ground<'a> {
         }
     }
 
-    /// The cheapest marches from a tile to every other one, off the tiles `closed` picks.
+    /// The cheapest marches from a tile to every other one, off the tiles `closed` picks. One can end on
+    /// a mountain, whose deposit is worth getting to, but none goes on from there.
     pub fn marches(&self, start: TileIndex, closed: impl Fn(TileIndex) -> bool) -> Marches {
         let tiles = self.surface.tiles_count();
         let mut marches = Marches {
@@ -88,6 +90,9 @@ impl<'a> Ground<'a> {
         let mut heap = BinaryHeap::from([Reverse((0, start))]);
         while let Some(Reverse((reached_at, tile))) = heap.pop() {
             if reached_at > marches.costs[tile as usize] {
+                continue;
+            }
+            if tile != start && self.surface.terrain_at(tile) == TerrainKind::Mountains {
                 continue;
             }
             for &next in &self.neighbors[tile as usize] {
@@ -260,6 +265,22 @@ mod tests {
         assert!(marches.back_from(22).is_empty());
         // around nothing: the only way is closed
         assert_eq!(ground.marches(8, |tile| tile == 10).costs[11], UNREACHED);
+    }
+
+    #[test]
+    fn test_marches_go_around_mountains_and_not_over_them() {
+        let surface = surface_from_art("~~~~~~~|~..^..~|~..^..~|~.....~|~~~~~~~");
+        let ground = bare(&surface);
+        let marches = ground.marches(8, |_| false);
+        let peak = 10;
+        assert_eq!(points(marches.costs[peak]), 4.0, "up to it");
+        let around = marches.back_from(11);
+        assert!(!around.contains(&(peak as u32)) && !around.contains(&17));
+        assert_eq!(marches.costs[11], 2 * (around.len() as u32 - 1));
+        // with the gap closed, nothing gets past
+        let walled = ground.marches(8, |tile| tile / 7 == 3);
+        assert_eq!(walled.costs[11], UNREACHED);
+        assert_ne!(walled.costs[peak], UNREACHED);
     }
 
     #[test]

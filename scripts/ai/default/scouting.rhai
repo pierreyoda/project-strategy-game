@@ -36,8 +36,8 @@ fn way_left(view, halves, place, tile) {
 // The closest unit to `place` and the path that gets it closer to it, empty once it cannot: `()` when it
 // has no unit.
 fn send_to_see(view, place) {
-    // the way around what is in between, once it is not too far
-    let halves = half_points_to(view, [place], 16);
+    // the way around what is in between, once it is not too far: mountains too, as it has no unit that climbs
+    let halves = half_points_to(view, [place], 16, false);
     let sent = ();
     let closest = 0;
     for unit in view.units {

@@ -50,6 +50,8 @@ pub struct UnitTemplate {
     defence: u8,
     /// Whether it has armour, which counts for more on open ground: see `combat`.
     armored: bool,
+    /// Whether it gets over mountains, which stop any other: see `movement`.
+    climbs: bool,
     attributes: SimulationPropertyStorage,
 }
 
@@ -77,6 +79,7 @@ impl UnitTemplate {
             attack: 0,
             defence: 0,
             armored: false,
+            climbs: false,
             attributes: SimulationPropertyStorage::new(),
         }
     }
@@ -128,6 +131,12 @@ impl UnitTemplate {
         self
     }
 
+    /// The same, for a unit that gets over mountains.
+    pub fn climbing(mut self) -> Self {
+        self.climbs = true;
+        self
+    }
+
     pub fn r#type(&self) -> &str {
         &self.r#type
     }
@@ -171,6 +180,10 @@ impl UnitTemplate {
 
     pub fn is_armored(&self) -> bool {
         self.armored
+    }
+
+    pub fn climbs(&self) -> bool {
+        self.climbs
     }
 
     pub fn attributes(&self) -> &SimulationPropertyStorage {
@@ -288,9 +301,10 @@ impl Unit {
         !self.attack_left
     }
 
-    /// Have it attack, and `again` if it can once more.
+    /// Have it attack, and `again` if it can once more. Either way it moves no more this turn.
     pub fn spend_attack(&mut self, again: bool) {
         self.attack_left = again;
+        self.movement_left = 0;
         self.act();
     }
 

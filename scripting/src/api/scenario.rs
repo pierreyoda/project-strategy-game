@@ -46,6 +46,7 @@ pub struct UnitDefinition {
     attack: u8,
     defence: u8,
     armored: bool,
+    climbs: bool,
     recovery: Recovery,
     upkeep: MaintenanceCosts,
     raised: Option<Recruitment>,
@@ -70,6 +71,11 @@ impl UnitDefinition {
         } else {
             template
         };
+        let template = if self.climbs {
+            template.climbing()
+        } else {
+            template
+        };
         match &self.raised {
             Some(terms) => template.raised_for(terms.clone()),
             None => template,
@@ -89,6 +95,7 @@ impl UnitDefinition {
                 "attack",
                 "defence",
                 "armored",
+                "climbs",
                 "recovery",
                 "upkeep",
                 "raised",
@@ -130,6 +137,7 @@ impl UnitDefinition {
             attack: fields.optional_number("attack")?.unwrap_or(0),
             defence: fields.optional_number("defence")?.unwrap_or(0),
             armored: fields.optional_flag("armored")?.unwrap_or(false),
+            climbs: fields.optional_flag("climbs")?.unwrap_or(false),
             recovery,
             upkeep: fields.stocks("upkeep")?,
             raised: fields

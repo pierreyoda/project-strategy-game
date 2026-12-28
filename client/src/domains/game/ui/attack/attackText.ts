@@ -45,13 +45,14 @@ export const fatesOf = ({ destroyed, fallsBack, cornered }: AttackForecast): Fat
 
 const companies = (count: number): string => `${count} ${count === 1 ? "company" : "companies"}`;
 
-/** What else there is to know of an attack, line by line. */
-export const remarksOf = ({ worn, cornered, overruns }: AttackForecast): string[] => [
+/** What else there is to know of an attack, line by line, for an attacker with so much `movementLeft`. */
+export const remarksOf = ({ worn, cornered, overruns }: AttackForecast, movementLeft: number): string[] => [
   ...(worn > 0
     ? [`Earlier attacks this turn cost it ${companies(worn)}: ${worn} more to the odds of driving it off.`]
     : []),
   ...(cornered ? ["It has nowhere to fall back to: all its companies would be suppressed instead."] : []),
-  ...(overruns > 0 ? [`${overruns}% chance that the division can attack again.`] : []),
+  ...(overruns > 0 ? [`${overruns}% chance that the division can attack again, from where it stands.`] : []),
+  ...(movementLeft > 0 ? ["It moves no more this turn once it has attacked."] : []),
 ];
 
 /** Why an attack cannot be made, as a sentence of its own. */

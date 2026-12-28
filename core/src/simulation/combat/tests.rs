@@ -35,6 +35,9 @@ use super::{
 const INFANTRY: &str = "infantry";
 const MOTORIZED: &str = "motorized";
 const TANKS: &str = "tanks";
+const HEAVY_TANKS: &str = "heavy_tanks";
+/// One that gets over mountains.
+const CLIMBERS: &str = "climbers";
 /// One that neither attacks nor defends itself.
 const SURVEYORS: &str = "surveyors";
 const FORT: &str = "fort";
@@ -58,6 +61,8 @@ fn template(id: &str) -> UnitTemplate {
         INFANTRY => of(8, 2, 2, 3),
         MOTORIZED => of(5, 4, 3, 2),
         TANKS => of(5, 5, 3, 2).with_armor(),
+        HEAVY_TANKS => of(5, 6, 4, 2).with_armor(),
+        CLIMBERS => of(6, 3, 2, 2).climbing(),
         _ => of(2, 0, 0, 1),
     }
 }
@@ -94,6 +99,7 @@ type Ground = (TerrainKind, Vegetation);
 
 const OPEN: Ground = (TerrainKind::Flat, Vegetation::None);
 const FOREST: Ground = (TerrainKind::Flat, Vegetation::Forest);
+const PEAK: Ground = (TerrainKind::Mountains, Vegetation::None);
 
 /// Two nations, the first being played, and nothing else until it is placed.
 struct Field {
@@ -134,7 +140,7 @@ impl Field {
             .unzip();
         world.paint_terrain(&kinds);
         world.paint_vegetation(&grown);
-        for id in [INFANTRY, MOTORIZED, TANKS, SURVEYORS] {
+        for id in [INFANTRY, MOTORIZED, TANKS, HEAVY_TANKS, CLIMBERS, SURVEYORS] {
             world.register_unit_template(template(id));
         }
         world.register_building_template(BuildingTemplate::new(
@@ -783,13 +789,13 @@ fn test_the_same_orders_make_the_same_fights() {
     );
 }
 
-/// How often infantry, motorized infantry and tanks, one after the other, get infantry off its tile in one turn,
-/// in percent.
-fn dislodged(mut field: Field, dug_in: bool) -> f64 {
+/// How often infantry, motorized infantry and tanks, one after the other, get a unit off its tile in one turn, in
+/// percent.
+fn dislodged(mut field: Field, defender: &str, dug_in: bool) -> f64 {
     const ASSAULTS: usize = 800;
     let won = (0..ASSAULTS)
         .filter(|_| {
-            let theirs = field.place(field.them, 6, 4);
+            let theirs = field.put(defender, field.them, 6, 4);
             if dug_in {
                 field.write(|world| world.unit_mut(theirs).unwrap().start_turn(0));
             }
@@ -815,15 +821,113 @@ fn test_how_often_three_divisions_dislodge_one() {
     fort.fortify(fort.them, 6, 4);
     let mut fort_dug_in = Field::new();
     fort_dug_in.fortify(fort_dug_in.them, 6, 4);
-    let forest = Field::on(|col, row| if (col, row) == (6, 4) { FOREST } else { OPEN });
-    for (field, dug_in, expected, place) in [
-        (Field::new(), false, 95.6, "in the open"),
-        (forest, false, 74.1, "in a forest"),
-        (fort, false, 41.4, "on a fort"),
-        (fort_dug_in, true, 0.6, "dug in on a fort"),
+    let on = |ground| Field::on(move |col, row| if (col, row) == (6, 4) { ground } else { OPEN });
+    for (field, defender, dug_in, expected, place) in [
+        (Field::new(), INFANTRY, false, 95.6, "in the open"),
+        (on(FOREST), INFANTRY, false, 74.1, "in a forest"),
+        (fort, INFANTRY, false, 41.4, "on a fort"),
+        (fort_dug_in, INFANTRY, true, 0.6, "dug in on a fort"),
+        // no better than infantry on a fort
+        (on(PEAK), CLIMBERS, false, 76.1, "on a mountain"),
+        (on(PEAK), CLIMBERS, true, 41.4, "dug in on a mountain"),
+        (Field::new(), HEAVY_TANKS, false, 90.6, "in the open"),
+        (on(FOREST), HEAVY_TANKS, false, 57.4, "in a forest"),
     ] {
-        let share = dislodged(field, dug_in);
-        assert!((share - expected).abs() < 5.0, "{place}: {share}%");
+        let share = dislodged(field, defender, dug_in);
+        assert!(
+            (share - expected).abs() < 5.0,
+            "{defender} {place}: {share}%"
+        );
+    }
+}
+
+#[test]
+fn test_a_unit_moves_no_more_once_it_has_attacked() {
+    let no_movement = Err(CommandRejection::IllegalMove {
+        reason: "not enough movement points left",
+    });
+    let mut field = Field::new();
+    let ours = field.place(field.us, 4, 4);
+    let theirs = field.place(field.them, 6, 4);
+    // it moves first, then attacks with some movement left
+    assert_eq!(field.go(ours, &[(5, 4)]), Ok(()));
+    field.attack(ours, theirs).unwrap();
+    assert_eq!(field.unit(ours).movement_left(), 0);
+    assert_eq!(field.go(ours, &[(4, 4)]), no_movement);
+    assert_eq!(
+        field.left_at(ours, 4, 4),
+        None,
+        "nor does the preview say so"
+    );
+
+    // one that can attack again does so from where it stands
+    let mut field = Field::new();
+    let again = loop {
+        let theirs = field.place(field.them, 6, 4);
+        field.hit(theirs, 7, 0);
+        let ours = field.put(TANKS, field.us, 5, 4);
+        if field.attack(ours, theirs).unwrap().again {
+            break ours;
+        }
+        for unit in [ours, theirs] {
+            field.write(|world| world.remove_unit(unit));
+        }
+    };
+    assert!(!field.unit(again).has_attacked());
+    assert_eq!(field.go(again, &[(4, 4)]), no_movement);
+
+    field.play_turn();
+    assert_eq!(
+        field.go(again, &[(4, 4)]),
+        Ok(()),
+        "and moves the next turn"
+    );
+}
+
+#[test]
+fn test_mountains_stop_every_unit_but_one_that_climbs() {
+    // a range across the whole map, on the sixth column
+    let range = |col, _| if col == 5 { PEAK } else { OPEN };
+    let mut field = Field::on(range);
+    let infantry = field.place(field.us, 4, 4);
+    let climbers = field.put(CLIMBERS, field.us, 4, 6);
+    field.look();
+    for unit in [infantry, climbers] {
+        assert_eq!(field.unit(unit).movement_left(), 4 * POINT);
+    }
+    assert_eq!(
+        field.go(infantry, &[(5, 4)]),
+        Err(CommandRejection::IllegalMove {
+            reason: "this unit cannot cross mountains",
+        })
+    );
+    assert_eq!(field.left_at(infantry, 5, 4), None);
+    assert_eq!(field.left_at(infantry, 6, 4), None, "nor past them");
+    assert_eq!(field.left_at(climbers, 5, 6), Some(POINT));
+    assert_eq!(field.left_at(climbers, 6, 6), Some(0));
+    assert_eq!(field.go(climbers, &[(5, 6), (6, 6)]), Ok(()));
+    assert_eq!(field.unit(climbers).position(), at(6, 6));
+
+    // supply gets over them all the same
+    let mut field = Field::with(Some(rules()), Some(5), range);
+    assert!(field.supplies(5, 4) && !field.supplies(7, 4));
+    let climbers = field.put(CLIMBERS, field.us, 5, 4);
+    field.play_turn();
+    assert_eq!(field.unit(climbers).turns_unsupplied(), 0);
+}
+
+#[test]
+fn test_only_a_unit_that_climbs_falls_back_over_mountains() {
+    let pass = |col, row| match (col, row) {
+        (5 | 6, 4) => OPEN,
+        _ => PEAK,
+    };
+    for (defender, cornered) in [(INFANTRY, true), (CLIMBERS, false)] {
+        let mut field = Field::on(pass);
+        let theirs = field.put(defender, field.them, 6, 4);
+        let ours = field.put(TANKS, field.us, 5, 4);
+        let told = field.forecast(ours, theirs).unwrap();
+        assert_eq!(told.cornered, cornered, "{defender}");
     }
 }
 

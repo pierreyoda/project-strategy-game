@@ -27,6 +27,7 @@ describe("the divisions of a settlement", () => {
         movement: 2,
         sight: 2,
         companies: 4,
+        climbs: false,
         upkeep: { credits: 1 },
         cost: { credits: 150, small_arms: 40 },
         people: 1000,

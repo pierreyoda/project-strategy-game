@@ -4,10 +4,10 @@
 
   import type { PixiContext } from "../../../shared/pixi";
   import {
+    COMPANY_LAYOUTS,
     type CompanyState,
     type EntityStrength,
     type MapEntity,
-    SPRITE_FRAME,
     USE_NATO_COUNTERS,
     companyRows,
     companyStates,
@@ -31,11 +31,7 @@
   const ENTITIES_Z_INDEX = 5;
   /** Corner radius of a token, as a share of its side. */
   const TOKEN_CORNER = 0.2;
-  // NATO pips straddle the lower edge of the card. The formation study uses
-  // a 866 × 1000 hex with a compact, left-aligned strip at the unit's feet.
-  const COMPANY_ROW = USE_NATO_COUNTERS
-    ? { width: SPRITE_FRAME.width, height: SPRITE_FRAME.height, y: 835, radius: 46, pitch: 104, lineHeight: 100 }
-    : { width: 866, height: 1000, y: 743, radius: 38, pitch: 75, lineHeight: 100 };
+  const COMPANY_LAYOUT = USE_NATO_COUNTERS ? COMPANY_LAYOUTS.counter : COMPANY_LAYOUTS.painted;
   /** The design system's tokens a company is drawn with - `--color-ground`, `--color-line-strong`, `--color-warning` - and its light. */
   const COMPANY_COLORS = { disc: 0x090e14, rim: 0x405670, warning: 0xf0b43c, light: 0xf6fbff, glow: 0xbfe9ff };
 
@@ -128,25 +124,27 @@
    * frame fitted to the hex, so a frame coordinate maps to the hex the same way for both.
    */
   const strengthRow = (drawn: DrawnEntities, layout: HexLayout, strength: EntityStrength): Container => {
-    const { width, height, y, radius, pitch, lineHeight } = COMPANY_ROW;
+    const { width, height, y, left, radius, pitch, lineHeight, perRow, strip } = COMPANY_LAYOUT;
     const row = new Container({ scale: { x: layout.width / width, y: (2 * layout.size) / height } });
-    companyRows(companyStates(strength)).forEach((line, index) => {
+    companyRows(companyStates(strength), perRow).forEach((line, index) => {
       const span = (line.length - 1) * pitch;
-      const left = USE_NATO_COUNTERS ? -span / 2 : 172 - width / 2;
+      const start = left === null ? -span / 2 : left - width / 2;
       const center = y + index * lineHeight - height / 2;
-      if (!USE_NATO_COUNTERS) {
-        let strip = drawn.strips.get(line.length);
-        if (!strip) {
-          strip = new GraphicsContext().roundRect(-50, -48, span + 100, 96, 28).fill({ color: 0x0c1a2c, alpha: 0.88 });
-          drawn.strips.set(line.length, strip);
+      if (strip) {
+        let shape = drawn.strips.get(line.length);
+        if (!shape) {
+          shape = new GraphicsContext()
+            .roundRect(-strip.padding, -strip.height / 2, span + 2 * strip.padding, strip.height, strip.corner)
+            .fill({ color: 0x0c1a2c, alpha: 0.88 });
+          drawn.strips.set(line.length, shape);
         }
-        row.addChild(new Graphics({ context: strip, x: left, y: center }));
+        row.addChild(new Graphics({ context: shape, x: start, y: center }));
       }
       line.forEach((state, company) => {
         row.addChild(
           new Graphics({
             context: drawn.companyShapes[state],
-            position: { x: left + company * pitch, y: center },
+            position: { x: start + company * pitch, y: center },
             scale: radius,
           }),
         );
