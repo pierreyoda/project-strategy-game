@@ -375,6 +375,7 @@ impl GameSession {
             _ => (Vec::new(), false),
         };
 
+        let heard = self.events.len();
         let mut carried_out = 0;
         for command in &planned {
             // one of the orders won the game: those left are no mistake
@@ -396,6 +397,9 @@ impl GameSession {
                     command: command.clone(),
                 });
             }
+        }
+        if let Some(ControllerSlot::Ai(controller)) = self.controllers.get_mut(&nation) {
+            controller.hear(self.events.since(heard));
         }
         let is_stuck = !planned.is_empty() && carried_out == 0;
         if !needs_more || is_stuck || step >= MAX_PLANNING_STEPS || self.is_out(nation) {

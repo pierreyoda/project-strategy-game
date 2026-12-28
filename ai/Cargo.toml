@@ -1,0 +1,13 @@
+[package]
+name = "asterra_ai"
+description = "Asterra: the bricks the AI scripts play with, which know nothing of what they are played for."
+version = "0.0.1"
+authors = ["pierreyoda <pierreyoda@users.noreply.github.com>"]
+edition = "2024"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# internal:
+asterra_core = { path = "../core" }

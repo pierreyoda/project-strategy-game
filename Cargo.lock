@@ -24,6 +24,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "asterra_ai"
+version = "0.0.1"
+dependencies = [
+ "asterra_core",
+]
+
+[[package]]
 name = "asterra_core"
 version = "0.0.1"
 dependencies = [
@@ -45,6 +52,7 @@ dependencies = [
 name = "asterra_scripting"
 version = "0.1.0"
 dependencies = [
+ "asterra_ai",
  "asterra_core",
  "rand 0.10.5",
  "rhai",

@@ -213,6 +213,11 @@ impl EventBuffer {
         self.events.is_empty()
     }
 
+    /// Those pushed since there were so many of them.
+    pub fn since(&self, count: usize) -> &[GameEvent] {
+        self.events.get(count..).unwrap_or_default()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &GameEvent> {
         self.events.iter()
     }

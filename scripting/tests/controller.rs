@@ -1219,3 +1219,62 @@ fn test_a_script_that_fails_is_not_asked_again() {
     assert!(said[0].contains("step 1"), "{said:?}");
     assert_ne!(position(&session, scouts[0]), from, "its orders stand");
 }
+
+#[test]
+fn test_a_script_finds_again_what_it_remembered_and_only_plain_data() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            print(`${view.memory.goal} ${view.memory.turns}`);
+            orders.remember("turns", (view.memory.turns ?? 0) + 1);
+            switch view.turn {
+                1 => orders.remember("goal", #{ tile: view.units[0].tile, kind: "claim" }),
+                2 => {
+                    orders.remember("goal", ());
+                    orders.remember("rng", [rng]);
+                }
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game(script, ScriptLimits::default());
+    let said: Vec<_> = (0..3)
+        .map(|_| logged_by(ai, &end_turn(&mut session)))
+        .collect();
+    assert_eq!(said[0], [" "]);
+    assert_eq!(
+        said[1][0],
+        "#{\"kind\": \"claim\", \"tile\": #{\"q\": 5, \"r\": 6}} 1"
+    );
+    assert!(
+        said[1][1].contains("only numbers, text, lists and maps are remembered, not a Rng"),
+        "{said:?}"
+    );
+    assert_eq!(said[2], [" 2"], "what it did before the error stands");
+}
+
+#[test]
+fn test_a_script_is_told_where_it_last_saw_a_unit() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            for unit in view.sightings {
+                print(`${unit.template} ${unit.strength.active} ${unit.tile == offset(7, 6)} `
+                    + `${unit.turns_ago} ${unit.in_sight} ${unit.has_left}`);
+            }
+            if view.turn == 1 {
+                orders.move_unit(view.units[0].id, [offset(9, 6), offset(10, 6)]);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, _| {
+        world.place_unit(Unit::recruit(&scout_template(), player, at(7, 6)));
+    });
+    let said: Vec<_> = (0..3)
+        .map(|_| logged_by(ai, &end_turn(&mut session)))
+        .collect();
+    assert_eq!(said[0], ["scout 4 true 0 true false"]);
+    assert_eq!(said[1], ["scout 4 true 1 false false"]);
+    assert_eq!(said[2], ["scout 4 true 2 false false"]);
+}

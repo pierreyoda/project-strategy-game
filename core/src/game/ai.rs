@@ -22,7 +22,9 @@
 use std::fmt::Debug;
 
 use crate::{
-    game::{commands::GameCommand, rng::GameRng, state::World, turn::StepBudget},
+    game::{
+        commands::GameCommand, events::GameEvent, rng::GameRng, state::World, turn::StepBudget,
+    },
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
         buildings::{Building, BuildingTemplate},
@@ -36,6 +38,7 @@ use crate::{
         market::Market,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        nations::Nation,
         outposts,
         people::leaders::Leader,
         recruiting::{self, Replacement},
@@ -230,6 +233,12 @@ impl<'a> NationView<'a> {
         let nation = self.world.nations().get(self.nation);
         let lost = nation.map_or(&[][..], |nation| nation.losses().told());
         lost.iter().filter(|lost| !self.owns(lost.settlement))
+    }
+
+    /// Whether a nation is out of the game, which everyone is told of.
+    pub fn has_fallen(&self, nation: NationId) -> bool {
+        let nation = self.world.nations().get(nation);
+        nation.is_some_and(Nation::has_fallen)
     }
 
     /// The settlements of the others on ground this nation explored, as its map shows them: whose each is now,
@@ -448,6 +457,9 @@ pub trait NationController: Debug {
     fn needs_more_steps(&self) -> bool {
         false
     }
+
+    /// What came of the orders it just gave, as they were carried out: its nation was there for all of it.
+    fn hear(&mut self, _events: &[GameEvent]) {}
 
     /// What the controller has to say since it was last asked.
     ///

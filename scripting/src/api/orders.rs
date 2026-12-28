@@ -6,7 +6,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use rhai::{Array, Engine, INT, ImmutableString, Map};
+use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map, NativeCallContext};
 
 use asterra_core::{
     game::commands::GameCommand,
@@ -14,7 +14,12 @@ use asterra_core::{
     simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
 };
 
-use super::{ScriptResult, common::lots_from, coords, entity_id};
+use super::{
+    ScriptResult,
+    common::lots_from,
+    coords, entity_id,
+    memory::{Memory, Plain},
+};
 
 /// The orders given during one `plan`.
 ///
@@ -30,9 +35,19 @@ pub struct Given {
     pub commands: Vec<GameCommand>,
     /// Whether it is to plan again once those are carried out.
     pub look_again: bool,
+    /// What it remembers from now on: what it did already, but for what it changed.
+    pub memory: Memory,
 }
 
 impl Orders {
+    /// For a script that remembers this much already.
+    pub fn new(memory: Memory) -> Self {
+        Self(Rc::new(RefCell::new(Given {
+            memory,
+            ..Given::default()
+        })))
+    }
+
     /// Everything asked for so far. Empties the handle.
     pub fn take(&self) -> Given {
         self.0.take()
@@ -66,6 +81,18 @@ pub fn register(engine: &mut Engine) {
             // of them: to see what a scout found, or how an attack went, before ordering the next. Without
             // any order there is nothing new to see, and the turn goes on; so it does after an error
             |orders: &mut Orders| orders.0.borrow_mut().look_again = true,
+        )
+        .register_fn(
+            "remember",
+            // plain data, read back as `view.memory.goal` from the next `plan` on; `()` to forget it
+            |context: NativeCallContext,
+             orders: &mut Orders,
+             name: ImmutableString,
+             value: Dynamic|
+             -> ScriptResult<()> {
+                let value = Plain::from_dynamic(&value, context.engine())?;
+                orders.0.borrow_mut().memory.keep(name.to_string(), value)
+            },
         )
         .register_fn(
             "move_unit",

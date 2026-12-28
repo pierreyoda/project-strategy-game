@@ -7,6 +7,7 @@ use std::{
 
 use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
+use asterra_ai::sightings::Sightings;
 use asterra_core::{
     game::{ai::NationView, state::TileIndex},
     hex_map::{
@@ -42,7 +43,7 @@ use asterra_core::{
     },
 };
 
-use super::{ScriptResult, common::lots_from, coords, entity_id};
+use super::{ScriptResult, common::lots_from, coords, entity_id, memory::Memory};
 
 /// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
@@ -69,6 +70,8 @@ struct Knowledge {
     /// What came of the attacks on its units since its last turn.
     units_attacked: Vec<AttackedUnit>,
     foreign_units: Vec<ForeignUnit>,
+    /// What was kept for it since the game began; `None` for a script nothing is kept for.
+    kept: Option<Kept>,
     /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
     foreign_settlements: Vec<ForeignSettlement>,
     foreign_outposts: Vec<ForeignOutpost>,
@@ -103,6 +106,24 @@ struct Knowledge {
     income: BTreeMap<Resource, i64>,
     /// What its electricity comes to next turn, which is no stockpile and no part of `income`.
     power: Grid,
+}
+
+/// What a script finds again from one `plan` to the next.
+#[derive(Debug)]
+struct Kept {
+    /// What it asked to remember.
+    memory: Memory,
+    /// The units of others the nation saw, as each was the last time.
+    sightings: Vec<SeenUnit>,
+}
+
+#[derive(Debug)]
+struct SeenUnit {
+    unit: ForeignUnit,
+    /// How long ago that was: none for those in sight.
+    turns_ago: INT,
+    in_sight: bool,
+    has_left: bool,
 }
 
 /// What a nation knows tile by tile, which takes walking the whole map to gather.
@@ -381,17 +402,33 @@ struct ForeignUnit {
 
 impl ScriptView {
     /// Everything the nation knows, for a script that plays for it.
-    pub fn new(view: &NationView<'_>) -> Self {
-        Self::with(view, Some(Ground::new(view)))
+    pub fn new(view: &NationView<'_>, memory: &Memory, sightings: &Sightings) -> Self {
+        let sightings = sightings.iter().map(|(id, seen)| SeenUnit {
+            unit: ForeignUnit {
+                id,
+                tile: seen.tile,
+                owner: seen.owner,
+                template: template_name(&seen.template),
+                strength: seen.strength,
+            },
+            turns_ago: INT::from(view.turn()) - INT::from(seen.turn),
+            in_sight: seen.in_sight,
+            has_left: seen.has_left,
+        });
+        let kept = Kept {
+            memory: memory.clone(),
+            sightings: sightings.collect(),
+        };
+        Self::with(view, Some(Ground::new(view)), Some(kept))
     }
 
     /// What the nation has, without the map: for a script that runs after every order, which gathering
     /// what is known of each tile would slow down for nothing.
     pub fn without_ground(view: &NationView<'_>) -> Self {
-        Self::with(view, None)
+        Self::with(view, None, None)
     }
 
-    fn with(view: &NationView<'_>, ground: Option<Ground>) -> Self {
+    fn with(view: &NationView<'_>, ground: Option<Ground>, kept: Option<Kept>) -> Self {
         let shape = view.shape();
         let units: Vec<OwnUnit> = view
             .own_units()
@@ -583,6 +620,7 @@ impl ScriptView {
             settlements,
             units_attacked,
             foreign_units,
+            kept,
             foreign_settlements,
             foreign_outposts,
             settlements_lost: view.settlements_lost().cloned().collect(),
@@ -671,6 +709,13 @@ impl Knowledge {
         })
     }
 
+    /// What was kept for the script, or why nothing was.
+    fn kept(&self) -> ScriptResult<&Kept> {
+        self.kept.as_ref().ok_or_else(|| {
+            "an alerts script remembers nothing: what it raises is worked out anew each time".into()
+        })
+    }
+
     fn visibility(&self, coords: CubeCoords) -> ScriptResult<TileVisibility> {
         let ground = self.ground()?;
         Ok(self
@@ -745,6 +790,19 @@ pub fn register(engine: &mut Engine) {
                 .map(ForeignUnit::to_dynamic)
                 .collect()
         })
+        .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
+            // what the last `plan` left with `orders.remember`: `()` under any other name
+            Ok(view.0.kept()?.memory.to_map())
+        })
+        .register_get(
+            "sightings",
+            |view: &mut ScriptView| -> ScriptResult<Array> {
+                // every unit of the others it ever saw, as each was the last time: how long to believe it is the
+                // script's to say. Those whose tile was seen since without them have `has_left`
+                let sightings = view.0.kept()?.sightings.iter();
+                Ok(sightings.map(SeenUnit::to_dynamic).collect())
+            },
+        )
         .register_get("foreign_settlements", |view: &mut ScriptView| -> Array {
             // on ground it explored, whether it is watching or not
             let settlements = view.0.foreign_settlements.iter();
@@ -1506,15 +1564,29 @@ impl ForeignOutpost {
     }
 }
 
+impl SeenUnit {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut unit = self.unit.figures();
+        unit.insert("turns_ago".into(), self.turns_ago.into());
+        unit.insert("in_sight".into(), self.in_sight.into());
+        unit.insert("has_left".into(), self.has_left.into());
+        Dynamic::from_map(unit)
+    }
+}
+
 impl ForeignUnit {
     fn to_dynamic(&self) -> Dynamic {
+        Dynamic::from_map(self.figures())
+    }
+
+    fn figures(&self) -> Map {
         let mut unit = Map::new();
         unit.insert("id".into(), id(self.id).into());
         unit.insert("tile".into(), tile(self.tile));
         unit.insert("owner".into(), id(self.owner).into());
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("strength".into(), strength(self.strength));
-        Dynamic::from_map(unit)
+        unit
     }
 }
 
