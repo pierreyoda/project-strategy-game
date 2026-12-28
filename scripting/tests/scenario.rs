@@ -2,33 +2,46 @@
 
 mod common;
 
+use asterra_core::game::{
+    rng::{GameRng, RngPurpose},
+    state::World,
+};
+use asterra_core::hex_map::{
+    HexMap, HexMapStorage,
+    coordinates::{CubeCoords, OffsetCoords},
+    shape::RectangularHexMapShape,
+    terrain::TerrainKind,
+    tile::HexMapTile,
+};
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
     combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
     effects::{Effects, Modifier, Project, Stat},
-    ids::{EntityIndex, SettlementId, SimulationID, WithSimulationID},
+    ids::{EntityIndex, NationId, SettlementId, SimulationID, WithSimulationID},
     outposts::{OutpostLevel, OutpostRules},
     people::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
-    resources::{Resource, ResourceDataStore},
+    resources::{Resource, ResourceDataStore, ResourceQuantity},
     roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
     strength::Recovery,
 };
-use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
+use asterra_scripting::{
+    ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource, StartingUnit,
+};
 
-use common::DEFAULT_SCENARIO;
+use common::{COMMON, DEFAULT_SCENARIO};
 
 const SCRIPT_NAME: &str = "under_test";
 
 /// Hooks that answer something valid, for scripts that test anything but them.
 const HOOKS: &str = r#"
     fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
-    fn starting_units(slot) { [] }
+    fn starting_units(slot, view, rng) { [] }
 "#;
 
 fn scenario(source: &str) -> ScriptSource {
@@ -47,8 +60,42 @@ fn default_scenario() -> ScriptSource {
     )
 }
 
+/// The modules the default scenario imports.
+fn common_module() -> ScriptSource {
+    ScriptSource::new("common", ScriptKind::Module, COMMON.iter().copied())
+}
+
 fn load(source: &str) -> Result<ScriptEngine, ScriptError> {
     ScriptEngine::load(&[scenario(source)])
+}
+
+/// The units a slot starts with, its capital the `*` of a planet drawn with a character a tile: `~` water,
+/// `^` mountains, `n` hills and any other flat.
+fn starting_units(
+    engine: &ScriptEngine,
+    slot: usize,
+    rows: &[&str],
+    seed: u64,
+) -> Result<Vec<StartingUnit>, ScriptError> {
+    let shape = RectangularHexMapShape::new(rows[0].len() as i16, rows.len() as i16);
+    let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+    for coords in shape.coords() {
+        tiles.insert(coords, HexMapTile::from_properties(120));
+    }
+    let mut world = World::new(shape, HexMap::from_tiles(tiles));
+    let drawn = rows.concat();
+    let kinds = drawn.chars().map(|drawn| match drawn {
+        '~' => TerrainKind::ShallowWater,
+        '^' => TerrainKind::Mountains,
+        'n' => TerrainKind::Hills,
+        _ => TerrainKind::Flat,
+    });
+    world.paint_terrain(&kinds.collect::<Vec<_>>());
+    let capital = drawn.find('*').expect("a capital") as u32;
+    let capital = shape.coords_at(capital).unwrap();
+    let rng = GameRng::new(seed, RngPurpose::StartingUnits(NationId::from_index(slot)));
+    let scenario = engine.scenario().expect("a scenario was given");
+    scenario.starting_units(slot, &world, capital, rng)
 }
 
 /// The message of a runtime error, for asserting on what it says.
@@ -65,7 +112,8 @@ fn failure<T>(result: Result<T, ScriptError>) -> String {
 
 #[test]
 fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
-    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()])
+        .expect("the default scenario loads");
     let scenario = engine.scenario().expect("a scenario was given");
 
     let units: Vec<String> = scenario
@@ -161,15 +209,14 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     for template in scenario.unit_templates() {
         let companies = u32::from(template.companies());
         let raised = template.recruitment().unwrap();
-        let amounts = raised.cost.values().map(|&amount| u32::from(amount));
-        for amount in amounts.chain([raised.people]) {
+        for amount in raised.cost.values().copied().chain([raised.people]) {
             assert_eq!(amount % companies, 0, "{}", template.r#type());
         }
     }
     // small arms go by the people who carry them, three each
     for template in scenario.unit_templates() {
         let raised = template.recruitment().unwrap();
-        let taken = u32::from(raised.cost[&arms]);
+        let taken = raised.cost[&arms];
         assert_eq!(taken, 3 * raised.people, "{}", template.r#type());
     }
     // disbanded, each gives back half of its equipment, and nothing else
@@ -235,14 +282,14 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
 
     // each level of an extractor draws electricity, and each level of a plant makes some
     for extractor in [mine, water_pump] {
-        let draws: Vec<u16> = extractor
+        let draws: Vec<ResourceQuantity> = extractor
             .levels()
             .iter()
             .map(|level| level.power_demand())
             .collect();
         assert_eq!(draws, [1, 2, 3], "{}", extractor.r#type());
     }
-    let makes: Vec<u16> = solar_plant
+    let makes: Vec<ResourceQuantity> = solar_plant
         .levels()
         .iter()
         .map(|level| level.power_supply())
@@ -333,7 +380,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     }
 
     // what each outpost does, by level, and the electricity it draws
-    let figures: Vec<(&str, Vec<(OutpostLevel, u16)>)> = outposts
+    let figures: Vec<(&str, Vec<(OutpostLevel, ResourceQuantity)>)> = outposts
         .iter()
         .map(|outpost| {
             let levels = outpost.levels().iter().map(|level| {
@@ -507,7 +554,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     }
 
     // a farm feeds, for some water; a habitat houses, and nothing else does
-    let figures = |template: &BuildingTemplate, resource| -> Vec<(u16, u32)> {
+    let figures = |template: &BuildingTemplate, resource| -> Vec<(ResourceQuantity, u32)> {
         let levels = template.levels().iter();
         levels
             .map(|level| {
@@ -560,7 +607,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
 
 #[test]
 fn test_the_default_scenario_opens_a_market() {
-    let engine = ScriptEngine::load(&[default_scenario()]).expect("loads");
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()]).expect("loads");
     let rules = engine.scenario().unwrap().market_rules().expect("a market");
     let goods: Vec<_> = rules
         .goods
@@ -610,7 +657,8 @@ fn building_art() -> std::collections::BTreeSet<String> {
 
 #[test]
 fn test_every_sprite_the_default_scenario_names_has_its_art() {
-    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()])
+        .expect("the default scenario loads");
     let art = building_art();
     for template in engine.scenario().unwrap().building_templates() {
         for (index, level) in template.levels().iter().enumerate() {
@@ -662,7 +710,8 @@ fn test_a_building_level_names_its_sprite_or_takes_its_types() {
 
 #[test]
 fn test_the_default_scenario_answers_for_every_slot() {
-    let engine = ScriptEngine::load(&[default_scenario()]).expect("the default scenario loads");
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()])
+        .expect("the default scenario loads");
     let scenario = engine.scenario().expect("a scenario was given");
 
     let setup = scenario.nation(2).expect("slot 2");
@@ -690,15 +739,15 @@ fn test_the_default_scenario_answers_for_every_slot() {
         0,
         "never mentioned"
     );
-    assert_eq!(
-        setup.starting_units,
-        [
-            "infantry_division",
-            "motorized_division",
-            "light_tank_division"
-        ]
-        .map(SimulationID::new_abstract_id)
-    );
+    let units = starting_units(&engine, 2, &["...", ".*.", "..."], 7).expect("slot 2");
+    assert!(!units.is_empty());
+    for (index, unit) in units.iter().enumerate() {
+        let mut before = units[..index].iter();
+        assert!(
+            before.all(|other| other.from_capital != unit.from_capital),
+            "{unit:?} has a tile of its own"
+        );
+    }
 }
 
 #[test]
@@ -707,7 +756,7 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
         r#"
         scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
         fn nation(slot) { #{ definition: "lone", name: "Lone", income: #{ food: 3 } } }
-        fn starting_units(slot) { ["scout"] }
+        fn starting_units(slot, view, rng) { [#{ unit: "scout", at: axial(0, 0) }] }
         "#,
     )
     .expect("loads");
@@ -740,6 +789,110 @@ fn test_what_a_scenario_leaves_out_takes_a_default() {
     assert_eq!(setup.nation.resources()[&Resource::Food].income(), Some(3));
 }
 
+#[test]
+fn test_a_slot_says_where_each_of_its_units_starts() {
+    let engine = load(
+        r#"
+        scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+        scenario.define_unit_template(#{ id: "guard", movement: 1, sight: 1, companies: 5 });
+        fn nation(slot) { #{ definition: "lone", name: "Lone" } }
+        fn starting_units(slot, view, rng) {
+            [
+                #{ unit: "guard", at: axial(0, 0) },
+                #{ unit: "scout", at: axial(2 - slot, -1) },
+                #{ unit: "scout", at: offset(-1, 1) }
+            ]
+        }
+        "#,
+    )
+    .expect("loads");
+    let start = |slot| {
+        let units = starting_units(&engine, slot, &["...", ".*.", "..."], 7).expect("answers");
+        let named = units.into_iter().map(|unit| {
+            let at = unit.from_capital;
+            (unit.template.name().to_string(), at.q(), at.r())
+        });
+        named.collect::<Vec<_>>()
+    };
+    let unit = |template: &str, q, r| (template.to_string(), q, r);
+    assert_eq!(
+        start(0),
+        [
+            unit("guard", 0, 0),
+            unit("scout", 2, -1),
+            unit("scout", -1, 1)
+        ]
+    );
+    assert_eq!(start(1)[1], unit("scout", 1, -1), "by slot");
+}
+
+#[test]
+fn test_a_scenario_sees_the_ground_from_the_capital() {
+    let engine = load(
+        r#"
+        scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+        fn nation(slot) { #{ definition: "lone", name: "Lone" } }
+        fn starting_units(slot, view, rng) {
+            let seen = [];
+            for tile in view.neighbors(axial(slot * 5, 0)) {
+                seen.push(`${tile.q},${tile.r} ${view.terrain(tile)} ${view.entry_cost(tile) ?? "-"}`);
+            }
+            seen.push(`${view.terrain(axial(0, 9))} ${view.entry_cost(axial(0, 9)) ?? "-"}`);
+            throw seen.reduce(|all, one| if all == () { one } else { `${all}; ${one}` })
+        }
+        "#,
+    )
+    .expect("loads");
+    let seen = |slot| {
+        failure(starting_units(
+            &engine,
+            slot,
+            &["..^n..", "~.*...", "......"],
+            7,
+        ))
+    };
+    let around = seen(0);
+    for told in [
+        "1,0 flat 1",
+        "1,-1 hills 2",
+        "0,-1 mountains 3",
+        "-1,0 flat 1",
+        "unknown -",
+    ] {
+        assert!(around.contains(told), "{told}: {around}");
+    }
+    // further than the map is wide: around it once, counted on from the capital all the same
+    let beyond = seen(1);
+    assert!(beyond.contains("4,0 shallow_water -"), "{beyond}");
+}
+
+#[test]
+fn test_what_a_slot_leaves_to_chance_is_the_seeds() {
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()]).expect("loads");
+    let planet = ["....", "~*^.", "...."];
+    let start = |slot, seed| {
+        let units = starting_units(&engine, slot, &planet, seed).expect("answers");
+        units.into_iter().map(|unit| unit.from_capital)
+    };
+    let beside = |from: CubeCoords| CubeCoords::from(OffsetCoords::new(1, 1)) + from;
+    let mut places = std::collections::BTreeSet::new();
+    for seed in 0..40 {
+        let units: Vec<_> = start(0, seed).collect();
+        assert_eq!(
+            start(0, seed).collect::<Vec<_>>(),
+            units,
+            "and nothing else"
+        );
+        let recon = OffsetCoords::from(beside(units[0]));
+        places.insert((recon.col(), recon.row()));
+    }
+    // the four of the six tiles around it that are neither water nor mountains
+    assert_eq!(places, [(1, 0), (2, 0), (1, 2), (2, 2)].into());
+    // with none, in the capital
+    let islet = starting_units(&engine, 0, &["~~~", "~*~", "~~~"], 7).expect("answers");
+    assert_eq!(islet[0].from_capital, CubeCoords::from_axial_coords(0, 0));
+}
+
 /// A settlement with `districts` of them, as the district rules are handed it.
 fn site(districts: u8) -> DistrictSite {
     DistrictSite {
@@ -753,7 +906,7 @@ fn site(districts: u8) -> DistrictSite {
 
 /// What a scenario's `fn district(settlement)` answers for `site`.
 fn district_terms(scenario: ScriptSource, site: &DistrictSite) -> Result<DistrictTerms, String> {
-    ScriptEngine::load(&[scenario])
+    ScriptEngine::load(&[common_module(), scenario])
         .expect("the scenario loads")
         .scenario()
         .unwrap()
@@ -841,7 +994,7 @@ fn test_a_district_hook_answering_wrong_fails_with_why() {
 
 /// What a scenario's `fn outpost(nation)` adds to the price of the outpost after `owned`.
 fn outpost_surcharge(scenario: ScriptSource, owned: u32) -> Result<ConstructionCosts, String> {
-    ScriptEngine::load(&[scenario])
+    ScriptEngine::load(&[common_module(), scenario])
         .expect("the scenario loads")
         .scenario()
         .unwrap()
@@ -894,11 +1047,11 @@ fn test_a_scenario_must_declare_both_hooks() {
         load(only_nation).err(),
         Some(ScriptError::MissingHook {
             script: SCRIPT_NAME.to_string(),
-            hook: "starting_units(slot)",
+            hook: "starting_units(slot, view, rng)",
         })
     );
     assert_eq!(
-        load("fn starting_units(slot) { [] }").err(),
+        load("fn starting_units(slot, view, rng) { [] }").err(),
         Some(ScriptError::MissingHook {
             script: SCRIPT_NAME.to_string(),
             hook: "nation(slot)",
@@ -939,7 +1092,7 @@ fn combat_with(figure: &str) -> String {
 
 #[test]
 fn test_the_default_scenario_says_what_fighting_comes_to() {
-    let engine = ScriptEngine::load(&[default_scenario()]).expect("loads");
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()]).expect("loads");
     let rules = engine.scenario().unwrap().combat_rules().expect("combat");
     assert_eq!(
         rules,
@@ -1089,7 +1242,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             r#"scenario.define_building_template(#{
                 id: "farm", levels: [#{ turns: 1, cost: #{ credits: -1 } }]
             })"#,
-            "level 1 of `farm`'s `cost.credits` must be from 0 to 65535, got -1",
+            "level 1 of `farm`'s `cost.credits` must be from 0 to 4294967295, got -1",
         ),
         (
             r#"scenario.define_building_template(#{ id: "mine", deposit: "gold", levels: [#{ turns: 1 }] })"#,
@@ -1385,37 +1538,62 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
 fn test_a_nation_answered_wrong_is_refused_for_its_slot() {
     for (hooks, expected) in [
         (
-            r#"fn nation(slot) { "Atlantis" } fn starting_units(slot) { [] }"#,
+            r#"fn nation(slot) { "Atlantis" } fn starting_units(slot, view, rng) { [] }"#,
             "`fn nation(slot)` must return a map, not string",
         ),
         (
             r#"fn nation(slot) { #{ definition: "a", name: "A", flag: "red" } }
-               fn starting_units(slot) { [] }"#,
+               fn starting_units(slot, view, rng) { [] }"#,
             "slot 1's nation has no `flag`",
         ),
         (
             r#"fn nation(slot) { #{ definition: "a", name: "A", stockpile: #{ electricity: 60 } } }
-               fn starting_units(slot) { [] }"#,
+               fn starting_units(slot, view, rng) { [] }"#,
             "slot 1's nation's `stockpile` holds electricity, which is never stored",
         ),
         (
             r#"fn nation(slot) { #{ definition: "a", name: "A" } }
-               fn starting_units(slot) { ["dragon"] }"#,
+               fn starting_units(slot, view, rng) { [#{ unit: "dragon", at: axial(0, 0) }] }"#,
             "slot 1 starts with `dragon`, which is no unit template the scenario defines",
         ),
         (
             r#"fn nation(slot) { #{ definition: "a", name: "A" } }
-               fn starting_units(slot) { "scout" }"#,
-            "`fn starting_units(slot)` must return an array of template IDs, not string",
+               fn starting_units(slot, view, rng) { ["scout"] }"#,
+            "slot 1's starting units must be maps like `#{ unit: \"guard\", at: axial(1, 0) }`, got scout",
+        ),
+        (
+            r#"scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+               fn nation(slot) { #{ definition: "a", name: "A" } }
+               fn starting_units(slot, view, rng) { [#{ unit: "scout" }] }"#,
+            "slot 1's starting unit needs `at`",
+        ),
+        (
+            r#"scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+               fn nation(slot) { #{ definition: "a", name: "A" } }
+               fn starting_units(slot, view, rng) { [#{ unit: "scout", at: #{ q: 1 } }] }"#,
+            "coordinates need an integer `r`, got",
+        ),
+        (
+            r#"scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+               fn nation(slot) { #{ definition: "a", name: "A" } }
+               fn starting_units(slot, view, rng) { [#{ unit: "scout", at: axial(0, 0), facing: "east" }] }"#,
+            "slot 1's starting unit has no `facing`; it takes unit, at",
+        ),
+        (
+            r#"fn nation(slot) { #{ definition: "a", name: "A" } }
+               fn starting_units(slot, view, rng) { "scout" }"#,
+            "`fn starting_units(slot, view, rng)` must return an array of starting units, not string",
         ),
         (
             r#"fn nation(slot) { if slot > 0 { throw "only one nation fits" } #{} }
-               fn starting_units(slot) { [] }"#,
+               fn starting_units(slot, view, rng) { [] }"#,
             "only one nation fits",
         ),
     ] {
         let engine = load(hooks).expect("the hooks are only called for a slot");
-        let message = failure(engine.scenario().unwrap().nation(1));
+        let nation = engine.scenario().unwrap().nation(1);
+        let answer = nation.and_then(|_| starting_units(&engine, 1, &["...", ".*.", "..."], 7));
+        let message = failure(answer);
         assert!(message.contains(expected), "{hooks}: {message}");
     }
 }
@@ -1451,7 +1629,7 @@ fn test_what_goes_wrong_is_told_with_its_file_and_the_line_in_it() {
     let files = [
         (
             "a.rhai",
-            "fn starting_units(slot) { [] }\nfn nation(slot) { named(slot) }",
+            "fn starting_units(slot, view, rng) { [] }\nfn nation(slot) { named(slot) }",
         ),
         (
             "b.rhai",
@@ -1475,11 +1653,12 @@ fn test_a_game_takes_one_scenario_beside_its_ai_script() {
         ScriptKind::Ai,
         [("ai.rhai", "fn plan(view, orders, rng) {}")],
     );
-    let engine = ScriptEngine::load(&[default_scenario(), ai]).expect("one of each");
+    let engine =
+        ScriptEngine::load(&[common_module(), default_scenario(), ai]).expect("one of each");
     assert!(engine.scenario().is_some());
 
     assert_eq!(
-        ScriptEngine::load(&[default_scenario(), default_scenario()]).err(),
+        ScriptEngine::load(&[common_module(), default_scenario(), default_scenario()]).err(),
         Some(ScriptError::Duplicate {
             script: SCRIPT_NAME.to_string(),
             kind: ScriptKind::Scenario,
@@ -1596,7 +1775,7 @@ fn test_a_nation_is_of_the_culture_it_names_or_of_the_only_one() {
         let source = format!(
             r#"{defined}
             fn nation(slot) {{ #{{ definition: "lone", name: "Lone" {says} }} }}
-            fn starting_units(slot) {{ [] }}"#
+            fn starting_units(slot, view, rng) {{ [] }}"#
         );
         let engine = load(&source).expect("it loads");
         let setup = engine.scenario().unwrap().nation(0);
@@ -1624,7 +1803,7 @@ fn test_a_capital_is_given_a_name_a_settlement_can_have() {
         let source = format!(
             r#"
             fn nation(slot) {{ #{{ definition: "lone", name: "Lone", capital: "{name}" }} }}
-            fn starting_units(slot) {{ [] }}
+            fn starting_units(slot, view, rng) {{ [] }}
             "#
         );
         let engine = load(&source).expect("it loads");
@@ -1681,7 +1860,7 @@ fn test_cultures_written_wrong_are_refused_with_why() {
 
 #[test]
 fn test_every_trait_of_the_default_scenario_does_something() {
-    let engine = ScriptEngine::load(&[default_scenario()]).unwrap();
+    let engine = ScriptEngine::load(&[common_module(), default_scenario()]).unwrap();
     let scenario = engine.scenario().unwrap();
     let traits: Vec<&Trait> = scenario.traits().collect();
     assert_eq!(traits.len(), 21);

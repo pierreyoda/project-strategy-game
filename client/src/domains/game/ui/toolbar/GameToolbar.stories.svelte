@@ -44,15 +44,15 @@
     ],
   };
 
-  // quantities are `u16` in the `core` crate, and people `u32`
+  // quantities are `u32` in the `core` crate, as people are
   const extremes: Record<StoredResource, ResourceStock> = {
-    credits: { quantity: 65535, income: 0, depletion: 0, limit: null },
+    credits: { quantity: 4294967295, income: 0, depletion: 0, limit: null },
     water: { quantity: 0, income: 0, depletion: 0, limit: null },
     food: { quantity: 0, income: 0, depletion: 1200, limit: null },
-    metals: { quantity: 65535, income: 120, depletion: 120, limit: null },
+    metals: { quantity: 1250000, income: 120000, depletion: 120000, limit: null },
     oil: { quantity: 9, income: 0, depletion: 0, limit: null },
     uranium: { quantity: 0, income: 0, depletion: 0, limit: null },
-    small_arms: { quantity: 57000, income: 4500, depletion: 0, limit: 65535 },
+    small_arms: { quantity: 570000, income: 45000, depletion: 0, limit: 600000 },
     vehicles: { quantity: 90, income: 0, depletion: 0, limit: 30 },
   };
   const extremesPeople: NationPeople = {

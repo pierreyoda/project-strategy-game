@@ -23,7 +23,7 @@ use super::{
 };
 
 /// So many lots of each good: bought above zero, sold below.
-pub type Lots = BTreeMap<Resource, i32>;
+pub type Lots = BTreeMap<Resource, i64>;
 
 /// How many turns of its prices a nation can look back on, the one being played included.
 pub const TURNS_KEPT: usize = 30;
@@ -49,8 +49,8 @@ impl Rate {
     }
 
     /// What usually costs `price`, at this rate: to the nearest credit, a half going up.
-    pub fn of(self, price: ResourceQuantity) -> u32 {
-        (u32::from(price) * u32::from(self.0) + 500) / 1000
+    pub fn of(self, price: ResourceQuantity) -> ResourceQuantity {
+        quantity((u64::from(price) * u64::from(self.0) + 500) / 1000)
     }
 }
 
@@ -150,18 +150,24 @@ impl MarketRules {
                 .goods
                 .get(&resource)
                 .ok_or(TradeRefusal::NotTraded(resource))?;
-            // more than anybody holds, and long to count
-            let amount = u32::from(good.lot).saturating_mul(count.unsigned_abs());
-            let amount =
-                ResourceQuantity::try_from(amount).map_err(|_| TradeRefusal::TooMany(resource))?;
+            let mut left = count.unsigned_abs();
+            // more than anybody holds
+            let amount = u64::from(good.lot)
+                .checked_mul(left)
+                .and_then(|amount| ResourceQuantity::try_from(amount).ok())
+                .ok_or(TradeRefusal::TooMany(resource))?;
             let mut rate = prices.rate_of(resource);
-            for _ in 0..count.unsigned_abs() {
-                quote.cost += if count > 0 {
-                    i64::from(rate.of(good.buy))
+            while left > 0 {
+                let (price, next) = if count > 0 {
+                    (i64::from(rate.of(good.buy)), self.moved(rate, 1))
                 } else {
-                    -i64::from(rate.of(good.sell))
+                    (-i64::from(rate.of(good.sell)), self.moved(rate, -1))
                 };
-                rate = self.moved(rate, count.signum());
+                // the rest all go at a price that moves no further, however many they are
+                let lots = if next == rate { left } else { 1 };
+                quote.cost = quote.cost.saturating_add(price.saturating_mul(lots as i64));
+                left -= lots;
+                rate = next;
             }
             let side = if count > 0 {
                 &mut quote.bought
@@ -383,7 +389,7 @@ pub fn trade(world: &mut WorldMut<'_>, nation: NationId, quote: &Quote) {
     for (&resource, &amount) in &quote.bought {
         stockpile.replenish(resource, amount);
     }
-    let credits = quantity(u32::try_from(quote.cost.unsigned_abs()).unwrap_or(u32::MAX));
+    let credits = quantity(quote.cost.unsigned_abs());
     if quote.cost > 0 {
         stockpile.consume(Resource::Credits, credits);
     } else {
@@ -422,7 +428,7 @@ mod tests {
         simulation::{
             ids::{NationId, SimulationID},
             nations::Nation,
-            resources::{Resource, ResourceDataStore},
+            resources::{Resource, ResourceDataStore, ResourceQuantity},
         },
     };
 
@@ -445,7 +451,7 @@ mod tests {
         }
     }
 
-    fn lots<const N: usize>(lots: [(Resource, i32); N]) -> Lots {
+    fn lots<const N: usize>(lots: [(Resource, i64); N]) -> Lots {
         lots.into()
     }
 
@@ -487,7 +493,7 @@ mod tests {
 
         fn trade<const N: usize>(
             &mut self,
-            traded: [(Resource, i32); N],
+            traded: [(Resource, i64); N],
         ) -> Result<(), CommandRejection> {
             let lots = lots(traded);
             self.session.submit(GameCommand::Trade { lots })
@@ -505,7 +511,7 @@ mod tests {
             self.session.world().nations().get(id).unwrap()
         }
 
-        fn held(&self) -> [u16; 4] {
+        fn held(&self) -> [ResourceQuantity; 4] {
             use Resource::{Credits, Metals, Oil, Vehicles};
             let purse = self.nation(self.first).resources();
             [Credits, Metals, Oil, Vehicles].map(|resource| purse.quantity_of(resource))
@@ -532,11 +538,11 @@ mod tests {
             .trade([(Resource::Metals, -7)])
             .expect("it holds them");
         // back down the way it came, at the price of selling
-        let earned: u32 = [1140, 1120, 1100, 1080, 1060, 1040, 1020]
+        let earned: ResourceQuantity = [1140, 1120, 1100, 1080, 1060, 1040, 1020]
             .map(|rate| Rate(rate).of(28))
             .iter()
             .sum();
-        assert_eq!(market.held(), [615 + earned as u16, 200, 90, 0]);
+        assert_eq!(market.held(), [615 + earned, 200, 90, 0]);
         assert_eq!(market.rate(Resource::Metals), 1000);
     }
 
@@ -586,7 +592,8 @@ mod tests {
             market.trade([(metals, -1), (Resource::Credits, 1)]),
             refused(TradeRefusal::NotTraded(Resource::Credits))
         );
-        for count in [i32::MAX, i32::MIN, 6554] {
+        let past_the_most = i64::from(ResourceQuantity::MAX) / 10 + 1;
+        for count in [i64::MAX, i64::MIN, past_the_most] {
             assert_eq!(
                 market.trade([(metals, count)]),
                 refused(TradeRefusal::TooMany(metals)),
@@ -629,6 +636,38 @@ mod tests {
         assert_eq!(quoted(300), rules.highest);
         assert_eq!(quoted(-40), rules.lowest);
         assert_eq!(quoted(-300), rules.lowest);
+    }
+
+    /// However many they are, a lot is paid for as if each had been traded after the last.
+    #[test]
+    fn test_a_price_that_goes_no_further_is_that_of_all_the_lots_left() {
+        let rules = rules();
+        for way in [1, -1] {
+            let mut prices = Prices::default();
+            let mut paid = 0;
+            for count in 1..=300 {
+                let one = rules.quote(&prices, &lots([(Resource::Metals, way)]));
+                let one = one.unwrap();
+                paid += one.cost;
+                prices = Prices::at(one.rates);
+                let together = rules
+                    .quote(&Prices::default(), &lots([(Resource::Metals, way * count)]))
+                    .unwrap();
+                assert_eq!(together.cost, paid, "{count} lots");
+                assert_eq!(Prices::at(together.rates), prices, "{count} lots");
+            }
+        }
+
+        // as much as a pile holds, and at once
+        let most = i64::from(ResourceQuantity::MAX);
+        let quote = rules.quote(&Prices::default(), &lots([(Resource::Vehicles, -most)]));
+        let quote = quote.unwrap();
+        assert_eq!(quote.sold[&Resource::Vehicles], ResourceQuantity::MAX);
+        // 40 at 15 credits and less, then 3 credits for each of the others
+        let first: i64 = (0..40)
+            .map(|lot| i64::from(Rate(1000 - 20 * lot).of(15)))
+            .sum();
+        assert_eq!(quote.cost, -first - 3 * (most - 40));
     }
 
     #[test]
@@ -718,7 +757,7 @@ mod tests {
             for _ in 0..12 {
                 let resource =
                     [Resource::Metals, Resource::Oil, Resource::Vehicles][below(3) as usize];
-                let count = below(121) as i32 - 60;
+                let count = i64::from(below(121)) - 60;
                 *held.entry(resource).or_default() += count;
                 deal(&mut prices, lots([(resource, count)]));
                 for _ in 0..below(20) {

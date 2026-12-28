@@ -33,7 +33,7 @@ use asterra_core::{
         people::{rules::Need, traits::Trait},
         power::Grid,
         recruiting::{ReplaceRefusal, Replacement},
-        resources::Resource,
+        resources::{Resource, ResourceQuantity},
         roads::planning::{RoadPlan, RoadRefusal},
     },
 };
@@ -128,6 +128,7 @@ pub enum ScriptKindWire {
     Ai,
     Scenario,
     Alerts,
+    Module,
 }
 
 impl From<ScriptSourceWire> for ScriptSource {
@@ -136,6 +137,7 @@ impl From<ScriptSourceWire> for ScriptSource {
             ScriptKindWire::Ai => ScriptKind::Ai,
             ScriptKindWire::Scenario => ScriptKind::Scenario,
             ScriptKindWire::Alerts => ScriptKind::Alerts,
+            ScriptKindWire::Module => ScriptKind::Module,
         };
         let files = value.files.into_iter().map(|file| (file.name, file.source));
         Self::new(value.name, kind, files)
@@ -279,7 +281,7 @@ pub enum CommandWire {
 
 /// Lots by the names the client knows the resources by.
 fn read_lots<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Lots, D::Error> {
-    BTreeMap::<String, i32>::deserialize(deserializer)?
+    BTreeMap::<String, i64>::deserialize(deserializer)?
         .into_iter()
         .map(|(name, lots)| {
             let resource = Resource::named(&name);
@@ -920,15 +922,15 @@ pub struct BuildingLevelWire {
     /// What the client draws the level with: a key into its art.
     pub sprite: String,
     /// What reaching the level costs: the construction for the first, an upgrade above.
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     pub turns: u16,
     /// Per turn, while it works at this level.
-    pub maintenance: BTreeMap<&'static str, u16>,
-    pub production: BTreeMap<&'static str, u16>,
+    pub maintenance: BTreeMap<&'static str, ResourceQuantity>,
+    pub production: BTreeMap<&'static str, ResourceQuantity>,
     /// The people it houses while it works at this level.
     pub housing: u32,
     /// What its nation has more room for while it works at this level.
-    pub stores: BTreeMap<&'static str, u16>,
+    pub stores: BTreeMap<&'static str, ResourceQuantity>,
     /// What an outpost does at this level; none for any other building.
     pub outpost: Option<OutpostLevelWire>,
 }
@@ -1002,7 +1004,7 @@ pub struct UnitTemplateWire {
     /// Whether it gets over mountains.
     pub climbs: bool,
     /// What one takes every turn.
-    pub upkeep: BTreeMap<&'static str, u16>,
+    pub upkeep: BTreeMap<&'static str, ResourceQuantity>,
     /// What raising one asks: `null` for one no settlement raises.
     pub recruitment: Option<RecruitmentWire>,
 }
@@ -1011,7 +1013,7 @@ pub struct UnitTemplateWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecruitmentWire {
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     pub people: u32,
     pub turns: u16,
 }
@@ -1054,21 +1056,21 @@ pub struct MarketWire {
 pub struct GoodWire {
     pub resource: &'static str,
     /// How much of it changes hands at once, and what that usually costs and brings in.
-    pub lot: u16,
-    pub buy: u16,
-    pub sell: u16,
+    pub lot: ResourceQuantity,
+    pub buy: ResourceQuantity,
+    pub sell: ResourceQuantity,
     /// Where its price is now, and where each of the last turns left it, the oldest first.
     pub rate: u16,
     pub past: Vec<u16>,
     /// How much more of it the nation can take in.
-    pub room: u16,
+    pub room: ResourceQuantity,
 }
 
 /// What a nation's units take of its next turn, like `projection::PayrollMeta` in the `core` crate.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PayrollWire {
-    pub paid: BTreeMap<&'static str, u16>,
+    pub paid: BTreeMap<&'static str, ResourceQuantity>,
     /// The units that went unpaid the last turn, and those the next one leaves nothing for.
     pub unpaid: Vec<u32>,
     pub short: Vec<u32>,
@@ -1110,7 +1112,7 @@ pub struct UnitOrdersWire {
     pub targets: Vec<TargetWire>,
     pub replacement: ReplacementWire,
     /// What disbanding it gives back, as far as there is room.
-    pub returned: BTreeMap<&'static str, u16>,
+    pub returned: BTreeMap<&'static str, ResourceQuantity>,
 }
 
 /// An enemy a unit has within reach: what would come of attacking it, or why it cannot be.
@@ -1160,7 +1162,7 @@ pub enum ReplacementWire {
     NoneLost,
     /// Its cost aside, which the client compares with what the nation holds.
     Offered {
-        cost: BTreeMap<&'static str, u16>,
+        cost: BTreeMap<&'static str, ResourceQuantity>,
         people: u32,
         /// The settlement they leave.
         settlement: u32,
@@ -1236,7 +1238,7 @@ impl From<Result<Replacement, ReplaceRefusal>> for ReplacementWire {
 #[serde(rename_all = "camelCase")]
 pub struct RoadsWire {
     /// What a tile costs on open plains.
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     /// How many times that it costs on hills, on ice or in a forest.
     pub rough: u16,
     pub tiles_per_turn: u8,
@@ -1263,7 +1265,7 @@ pub enum RoadRouteWire {
     Plan {
         path: Vec<u32>,
         tiles: u16,
-        cost: BTreeMap<&'static str, u16>,
+        cost: BTreeMap<&'static str, ResourceQuantity>,
         turns: u16,
         walk_before: u32,
         walk_after: u32,
@@ -1303,7 +1305,7 @@ impl From<Result<RoadPlan, RoadRefusal>> for RoadRouteWire {
 #[serde(rename_all = "camelCase")]
 pub struct OutpostsWire {
     /// What the next one costs on top of its template's price, or the `refusal` to have one more.
-    pub surcharge: Option<BTreeMap<&'static str, u16>>,
+    pub surcharge: Option<BTreeMap<&'static str, ResourceQuantity>>,
     pub refusal: Option<String>,
     /// Those still being built included, and what stands beside them.
     pub buildings: Vec<BuildingShareWire>,
@@ -1344,7 +1346,7 @@ pub struct SettlementHoldingsWire {
     /// The people it takes for one more: `null` when that takes its next level.
     pub more_districts_at: Option<u32>,
     /// What it takes itself next turn, its people and its buildings aside.
-    pub own: BTreeMap<&'static str, i32>,
+    pub own: BTreeMap<&'static str, i64>,
     /// Its buildings, those still being built included.
     pub buildings: Vec<BuildingShareWire>,
     /// Who runs it: `null` in a scenario without any mayors.
@@ -1404,7 +1406,7 @@ pub struct EffectWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildingFiguresWire {
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     pub turns: u16,
     /// Per turn, to the hundredth: 5.5 are 5, then 6.
     pub maintenance: BTreeMap<&'static str, f64>,
@@ -1420,13 +1422,13 @@ pub struct SettlementLevelWire {
     pub stage: u8,
     /// What being raised to it takes.
     pub people: u32,
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     pub turns: u16,
     /// What it gives: the people the settlement houses itself, and the most districts it can have.
     pub housing: u32,
     pub districts: DistrictCapWire,
     /// The electricity it draws each turn.
-    pub electricity: u16,
+    pub electricity: ResourceQuantity,
     /// The people it keeps when it raises units: `null` for a level that raises none.
     pub recruits_above: Option<u32>,
 }
@@ -1454,9 +1456,9 @@ pub struct PeopleWire {
     pub starving: bool,
     pub housing: HousingWire,
     /// What they eat and drink, whether or not there is enough of it.
-    pub meals: BTreeMap<&'static str, u16>,
+    pub meals: BTreeMap<&'static str, ResourceQuantity>,
     /// What they change of the turn: their taxes, less what they do eat and drink.
-    pub changes: BTreeMap<&'static str, i32>,
+    pub changes: BTreeMap<&'static str, i64>,
 }
 
 /// How many people a settlement houses, by what houses them.
@@ -1484,19 +1486,19 @@ pub struct DistrictWire {
 pub struct BuildingShareWire {
     pub id: u32,
     /// What it changes of the next turn, as `economy::Share` in the `core` crate counts it.
-    pub changes: BTreeMap<&'static str, i32>,
+    pub changes: BTreeMap<&'static str, i64>,
 }
 
 /// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GridWire {
-    pub supply: u32,
-    pub demand: u32,
+    pub supply: u64,
+    pub demand: u64,
     /// How much of `demand` is its settlements'.
-    pub settlements: u32,
+    pub settlements: u64,
     /// How much the balance changes by once the works under way complete.
-    pub coming: i32,
+    pub coming: i64,
     /// The buildings going without, which keep the turn from ending.
     pub short: Vec<u32>,
     /// The settlements going without.
@@ -1522,7 +1524,7 @@ pub struct DistrictOfferWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DistrictTermsWire {
-    pub cost: BTreeMap<&'static str, u16>,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
     pub turns: u16,
 }
 
@@ -1530,13 +1532,13 @@ pub struct DistrictTermsWire {
 #[serde(rename_all = "camelCase")]
 pub struct ResourceWire {
     pub resource: &'static str,
-    pub quantity: u16,
+    pub quantity: ResourceQuantity,
     /// Gained next turn, buildings' production included.
-    pub income: u16,
+    pub income: ResourceQuantity,
     /// Lost next turn, buildings' maintenance and units' upkeep included.
-    pub depletion: u16,
+    pub depletion: ResourceQuantity,
     /// The most there is room for: `null` without a limit.
-    pub limit: Option<u16>,
+    pub limit: Option<ResourceQuantity>,
 }
 
 impl MetaWire {

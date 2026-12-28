@@ -1,12 +1,15 @@
 use std::collections::BTreeMap;
 
-use asterra_core::simulation::{
-    market::Lots,
-    resources::{Resource, ResourceQuantity},
+use asterra_core::{
+    hex_map::coordinates::CubeCoords,
+    simulation::{
+        market::Lots,
+        resources::{Resource, ResourceQuantity},
+    },
 };
 use rhai::{Array, Dynamic, INT, ImmutableString, Map};
 
-use crate::api::ScriptResult;
+use crate::api::{ScriptResult, coords};
 
 /// What a script trades at the market, `#{ metals: 7, oil: -4 }`: so many lots of each good, bought above zero
 /// and sold below.
@@ -17,9 +20,7 @@ pub fn lots_from(map: &Map) -> ScriptResult<Lots> {
                 .ok_or_else(|| format!("a trade names `{name}`, which is no resource"))?;
             let lots = count
                 .as_int()
-                .ok()
-                .and_then(|count| i32::try_from(count).ok())
-                .ok_or_else(|| format!("a trade's `{name}` is no count of lots: {count}"))?;
+                .map_err(|_| format!("a trade's `{name}` is no count of lots: {count}"))?;
             Ok((resource, lots))
         })
         .collect()
@@ -170,6 +171,11 @@ impl<'a> Fields<'a> {
             .contains_key(key)
             .then(|| self.map(key))
             .transpose()
+    }
+
+    /// Coordinates, `axial(q, r)` or `offset(col, row)`: required.
+    pub fn coords(&self, key: &str) -> ScriptResult<CubeCoords> {
+        coords::from_map(&self.map(key)?)
     }
 
     /// Quantities of resources that are held, to pay or to start with: any but electricity, which is
@@ -446,7 +452,8 @@ mod tests {
 
     #[test]
     fn test_quantities_are_bounded_by_what_a_resource_quantity_holds() {
-        let bounds = costing([("credits", 0_i64.into()), ("metals", 65_535_i64.into())]);
+        let most = i64::from(ResourceQuantity::MAX);
+        let bounds = costing([("credits", 0_i64.into()), ("metals", most.into())]);
         assert_eq!(
             cost_of(&bounds).unwrap(),
             BTreeMap::from([
@@ -455,10 +462,12 @@ mod tests {
             ])
         );
 
-        for (value, shown) in [(65_536_i64, "65536"), (-1, "-1")] {
+        for value in [most + 1, -1] {
             assert_eq!(
                 refusal(cost_of(&costing([("metals", value.into())]))),
-                format!("a building template's `cost.metals` must be from 0 to 65535, got {shown}")
+                format!(
+                    "a building template's `cost.metals` must be from 0 to {most}, got {value}"
+                )
             );
         }
     }

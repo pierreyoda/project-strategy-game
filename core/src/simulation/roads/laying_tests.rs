@@ -28,7 +28,7 @@ use crate::{
         ids::{NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         nations::Nation,
-        resources::{Resource, ResourceDataStore},
+        resources::{Resource, ResourceDataStore, ResourceQuantity},
         settlements::Settlement,
         strength::Recovery,
     },
@@ -180,7 +180,7 @@ impl Field {
             .collect()
     }
 
-    fn held(&self) -> (u16, u16) {
+    fn held(&self) -> (ResourceQuantity, ResourceQuantity) {
         let nation = self.world().nations().get(self.first).unwrap();
         let [credits, metals] = [Resource::Credits, Resource::Metals]
             .map(|resource| nation.resources().quantity_of(resource));

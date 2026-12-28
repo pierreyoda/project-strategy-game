@@ -283,7 +283,7 @@ pub struct NationForecast {
 
 impl NationForecast {
     /// What a settlement or a building has to do with it: nothing for one without a share.
-    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i32> {
+    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i64> {
         self.shares
             .iter()
             .find(|share| share.consumer == consumer)
@@ -300,7 +300,7 @@ pub struct Share {
     /// for a building that is off, cut off or halts. A settlement's are its people's: their taxes, and what
     /// they eat and drink when there is enough of it. Its electricity is there too, what it asks for
     /// being counted served or not, as in `Grid::demand`.
-    pub changes: BTreeMap<Resource, i32>,
+    pub changes: BTreeMap<Resource, i64>,
 }
 
 impl Share {
@@ -311,7 +311,7 @@ impl Share {
         }
     }
 
-    fn add(&mut self, resource: Resource, change: i32) {
+    fn add(&mut self, resource: Resource, change: i64) {
         let total = self.changes.entry(resource).or_default();
         *total += change;
         if *total == 0 {
@@ -374,19 +374,19 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
             Consumer::Building(id) => id,
             Consumer::Settlement(id) => {
                 if let Some((household, missing, _)) = households.get(&id) {
-                    share.add(Resource::Credits, i32::from(household.taxes));
+                    share.add(Resource::Credits, i64::from(household.taxes));
                     if missing.is_empty() {
                         for (&resource, &amount) in &household.meals {
-                            share.add(resource, -i32::from(amount));
+                            share.add(resource, -i64::from(amount));
                         }
                     }
                 }
                 let demand = demand_of(world, id);
-                grid.settlements += u32::from(demand);
+                grid.settlements += u64::from(demand);
                 if !ledger.draw(demand) {
                     grid.dark.push(id);
                 }
-                share.add(Resource::Electricity, -i32::from(demand));
+                share.add(Resource::Electricity, -i64::from(demand));
                 shares.push(share);
                 continue;
             }
@@ -403,14 +403,14 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
             }
             Verdict::Halts(HaltCause::Unpowered) => {
                 grid.short.push(id);
-                share.add(Resource::Electricity, -i32::from(shift.power_demand));
+                share.add(Resource::Electricity, -i64::from(shift.power_demand));
                 shares.push(share);
                 continue;
             }
         }
         share.add(
             Resource::Electricity,
-            i32::from(shift.power_supply) - i32::from(shift.power_demand),
+            i64::from(shift.power_supply) - i64::from(shift.power_demand),
         );
         if let Some((.., housing)) = world
             .buildings()
@@ -434,14 +434,14 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         for (&resource, &amount) in &shift.maintenance {
             let entry = forecast.entry(resource).or_default();
             entry.spent = entry.spent.saturating_add(amount);
-            share.add(resource, -i32::from(amount));
+            share.add(resource, -i64::from(amount));
         }
         for (resource, amount) in made {
             if amount > 0 {
                 stockpile.replenish(resource, amount);
                 let entry = forecast.entry(resource).or_default();
                 entry.gained = entry.gained.saturating_add(amount);
-                share.add(resource, i32::from(amount));
+                share.add(resource, i64::from(amount));
             }
         }
         shares.push(share);

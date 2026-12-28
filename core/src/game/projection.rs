@@ -30,7 +30,7 @@ use crate::{
         },
         power::{Consumer, Grid},
         recruiting,
-        resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit},
+        resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit, ResourceQuantity},
         roads::planning::{self, RoadRules},
         settlements::{Settlement, SettlementLevel, SettlementStage},
         storage,
@@ -123,13 +123,13 @@ const FULL_SNAPSHOT_DIRTY_RATIO: f32 = 0.2;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResourceMeta {
     pub resource: Resource,
-    pub quantity: u16,
+    pub quantity: ResourceQuantity,
     /// Gained next turn: the nation's income, and what its buildings make (see `economy::forecast`).
-    pub income: u16,
+    pub income: ResourceQuantity,
     /// Lost next turn: the nation's depletion, its buildings' maintenance and its units' upkeep.
-    pub depletion: u16,
+    pub depletion: ResourceQuantity,
     /// The most of it the nation has room for next turn; `None` without a limit.
-    pub limit: Option<u16>,
+    pub limit: Option<ResourceQuantity>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -158,7 +158,7 @@ pub struct NationMeta {
 /// What a nation's units take of its next turn, all together.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PayrollMeta {
-    pub paid: BTreeMap<Resource, u16>,
+    pub paid: BTreeMap<Resource, ResourceQuantity>,
     /// Those that went unpaid the last turn, in ID order.
     pub unpaid: Vec<u32>,
     /// Those there will be nothing left for the next one, likewise.
@@ -246,7 +246,7 @@ pub struct SettlementHoldings {
     /// Its districts in tile order, those being laid out included.
     pub districts: Vec<DistrictMeta>,
     /// What it takes itself, its people and its buildings aside.
-    pub own: BTreeMap<Resource, i32>,
+    pub own: BTreeMap<Resource, i64>,
     /// Its buildings in ID order, those still being built included.
     pub buildings: Vec<BuildingShare>,
     /// Who runs it; none in a scenario without any mayors.
@@ -306,15 +306,15 @@ pub struct PeopleMeta {
     pub housed_by_districts: u32,
     pub housed_by_buildings: u32,
     /// What they eat and drink, whether or not there is enough of it.
-    pub meals: BTreeMap<Resource, u16>,
+    pub meals: BTreeMap<Resource, ResourceQuantity>,
     /// What they change of the turn: their taxes, less what they do eat and drink.
-    pub changes: BTreeMap<Resource, i32>,
+    pub changes: BTreeMap<Resource, i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingShare {
     pub id: u32,
-    pub changes: BTreeMap<Resource, i32>,
+    pub changes: BTreeMap<Resource, i64>,
 }
 
 /// The small, irregular part of a projection, which travels as JSON rather than as a buffer.
@@ -415,9 +415,9 @@ pub struct DepositsBuffers {
     /// `ResourceDeposit::level`: 1 to `DEPOSIT_LEVELS`, 0 once exhausted.
     pub levels: Vec<u8>,
     /// The stock left, zero for a deposit that springs back instead.
-    pub quantities: Vec<u16>,
+    pub quantities: Vec<ResourceQuantity>,
     /// What it recharges per turn, zero for a stock.
-    pub recharges: Vec<u16>,
+    pub recharges: Vec<ResourceQuantity>,
     /// `ResourceDeposit::turns_left`, or `NO_TURNS_LEFT`.
     pub turns_left: Vec<u16>,
 }
@@ -1155,7 +1155,7 @@ fn people_of(
     world: &World,
     id: SettlementId,
     forecast: &NationForecast,
-    changes: BTreeMap<Resource, i32>,
+    changes: BTreeMap<Resource, i64>,
 ) -> PeopleMeta {
     let Some(outlook) = forecast
         .people

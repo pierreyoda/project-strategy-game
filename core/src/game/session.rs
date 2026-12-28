@@ -542,7 +542,9 @@ mod tests {
             nations::Nation,
             people::rules::{Need, PeopleRules},
             power::Grid,
-            resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+            resources::{
+                Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit, ResourceQuantity,
+            },
             roads,
             settlements::{
                 DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
@@ -1646,7 +1648,11 @@ mod tests {
     const PLANT: &str = "plant";
     const DRILL: &str = "drill";
 
-    fn level(credits: u16, turns: u16, metals: u16) -> crate::simulation::buildings::BuildingLevel {
+    fn level(
+        credits: ResourceQuantity,
+        turns: u16,
+        metals: ResourceQuantity,
+    ) -> crate::simulation::buildings::BuildingLevel {
         crate::simulation::buildings::BuildingLevel {
             cost: [(Resource::Credits, credits)]
                 .into_iter()
@@ -1688,7 +1694,9 @@ mod tests {
     /// The first nation settled at (1, 1) - which claims the ring around it - holding `credits`. In
     /// that ring: water at (0, 1), metals at (2, 2), metals run dry at (1, 2), oil at (2, 0); (2, 1)
     /// and (1, 0) are plain land, both laid out as districts of the settlement.
-    fn builders_session(credits: u16) -> (GameSession, NationId, NationId, SettlementId) {
+    fn builders_session(
+        credits: ResourceQuantity,
+    ) -> (GameSession, NationId, NationId, SettlementId) {
         let (mut world, first, second, own, _) = two_nation_world();
         world.register_building_template(plant_template());
         world.register_building_template(drill_template());
@@ -1765,7 +1773,7 @@ mod tests {
             .buildings()[0]
     }
 
-    fn credits(session: &GameSession, nation: NationId) -> u16 {
+    fn credits(session: &GameSession, nation: NationId) -> ResourceQuantity {
         session
             .world()
             .nations()
@@ -2107,8 +2115,8 @@ mod tests {
     /// has, in `turns`; none past `most`.
     #[derive(Debug)]
     struct Districts {
-        credits: u16,
-        step: u16,
+        credits: ResourceQuantity,
+        step: ResourceQuantity,
         turns: u16,
         most: u8,
     }
@@ -2118,7 +2126,7 @@ mod tests {
             if site.districts >= self.most {
                 return Err(format!("{} is all it takes", self.most));
             }
-            let credits = self.credits + self.step * u16::from(site.districts);
+            let credits = self.credits + self.step * ResourceQuantity::from(site.districts);
             Ok(DistrictTerms {
                 cost: [(Resource::Credits, credits)].into(),
                 turns: self.turns,
@@ -2128,7 +2136,7 @@ mod tests {
 
     /// `builders_session`, with district terms of 30 credits and 10 more per district, in 2 turns,
     /// 4 districts at most: its settlement has 2.
-    fn districts_session(credits: u16) -> (GameSession, NationId, SettlementId) {
+    fn districts_session(credits: ResourceQuantity) -> (GameSession, NationId, SettlementId) {
         let (mut session, first, _, settlement) = builders_session(credits);
         session.world.set_district_rules(Box::new(Districts {
             credits: 30,
@@ -2610,7 +2618,10 @@ mod tests {
 
     /// `districts_session`, its settlements taking 2 districts as footholds and 3 as colonies,
     /// which takes 500 people, 40 credits and 2 turns, and draws 2 electricity rather than 1.
-    fn colony_session(credits: u16, base: u16) -> (GameSession, NationId, SettlementId) {
+    fn colony_session(
+        credits: ResourceQuantity,
+        base: ResourceQuantity,
+    ) -> (GameSession, NationId, SettlementId) {
         let (mut session, first, landfall) = districts_session(credits);
         session
             .world
@@ -2875,7 +2886,7 @@ mod tests {
         )
     }
 
-    fn held(session: &GameSession, nation: NationId, resource: Resource) -> u16 {
+    fn held(session: &GameSession, nation: NationId, resource: Resource) -> ResourceQuantity {
         session
             .world()
             .nations()
@@ -2885,7 +2896,12 @@ mod tests {
             .quantity_of(resource)
     }
 
-    fn give(session: &mut GameSession, nation: NationId, resource: Resource, amount: u16) {
+    fn give(
+        session: &mut GameSession,
+        nation: NationId,
+        resource: Resource,
+        amount: ResourceQuantity,
+    ) {
         let mut changes = TurnChanges::new();
         WorldMut::new(&mut session.world, &mut changes)
             .nation_mut(nation)
@@ -2899,7 +2915,7 @@ mod tests {
     }
 
     /// `builders_session`, with a workshop ordered on (2, 1).
-    fn workshop_session(credits: u16) -> (GameSession, NationId, BuildingId) {
+    fn workshop_session(credits: ResourceQuantity) -> (GameSession, NationId, BuildingId) {
         let (mut session, first, ..) = builders_session(credits);
         session
             .world
@@ -3104,7 +3120,7 @@ mod tests {
     fn shown_stocks(
         session: &GameSession,
         viewer: NationId,
-    ) -> std::collections::BTreeMap<Resource, (u16, i32)> {
+    ) -> std::collections::BTreeMap<Resource, (ResourceQuantity, i64)> {
         session
             .snapshot(viewer)
             .meta
@@ -3115,7 +3131,7 @@ mod tests {
             .resources
             .into_iter()
             .map(|meta| {
-                let change = i32::from(meta.income) - i32::from(meta.depletion);
+                let change = i64::from(meta.income) - i64::from(meta.depletion);
                 (meta.resource, (meta.quantity, change))
             })
             .collect()
@@ -3177,7 +3193,7 @@ mod tests {
             resolve_turn(&mut session);
             let after = shown_stocks(&session, first);
             for (resource, &(quantity, change)) in &before {
-                let came = i32::from(after[resource].0) - i32::from(quantity);
+                let came = i64::from(after[resource].0) - i64::from(quantity);
                 assert_eq!(came, change, "{resource:?}");
             }
             halted |= building(&session, building_at(&session, 2, 1)).halted();
@@ -3198,9 +3214,15 @@ mod tests {
 
     /// A free building of one level, a turn to build: it makes `supply` electricity for `upkeep`
     /// credits a turn, or draws `demand` of it to make a food.
-    fn electric_template(name: &str, supply: u16, demand: u16, upkeep: u16) -> BuildingTemplate {
-        let figures =
-            |figures: [(Resource, u16); 2]| figures.into_iter().filter(|&(_, n)| n > 0).collect();
+    fn electric_template(
+        name: &str,
+        supply: ResourceQuantity,
+        demand: ResourceQuantity,
+        upkeep: ResourceQuantity,
+    ) -> BuildingTemplate {
+        let figures = |figures: [(Resource, ResourceQuantity); 2]| {
+            figures.into_iter().filter(|&(_, n)| n > 0).collect()
+        };
         BuildingTemplate::new(
             SimulationID::new_abstract_id(name),
             name.to_string(),
@@ -3214,7 +3236,7 @@ mod tests {
                 ]),
                 production: figures([
                     (Resource::Electricity, supply),
-                    (Resource::Food, u16::from(demand > 0)),
+                    (Resource::Food, ResourceQuantity::from(demand > 0)),
                 ]),
                 housing: 0,
                 stores: Default::default(),
@@ -3227,7 +3249,10 @@ mod tests {
     /// `builders_session` with `base` electricity a turn, districts all around its settlement but on
     /// the water, and three buildings to stand on them: a solar plant making 3 for a credit, a mill
     /// drawing 2 and a lamp drawing 1.
-    fn electric_session(credits: u16, base: u16) -> (GameSession, NationId, SettlementId) {
+    fn electric_session(
+        credits: ResourceQuantity,
+        base: ResourceQuantity,
+    ) -> (GameSession, NationId, SettlementId) {
         let (mut session, first, _, settlement) = builders_session(credits);
         session
             .world
@@ -3246,7 +3271,7 @@ mod tests {
     }
 
     /// Footholds drawing `demand`, and nothing past them.
-    fn footholds_draw(session: &mut GameSession, demand: u16) {
+    fn footholds_draw(session: &mut GameSession, demand: ResourceQuantity) {
         session
             .world
             .set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
@@ -3255,7 +3280,7 @@ mod tests {
             }]));
     }
 
-    fn set_power_supply(session: &mut GameSession, nation: NationId, base: u16) {
+    fn set_power_supply(session: &mut GameSession, nation: NationId, base: ResourceQuantity) {
         let mut changes = TurnChanges::new();
         WorldMut::new(&mut session.world, &mut changes)
             .nation_mut(nation)
@@ -3541,12 +3566,67 @@ mod tests {
                 .collect();
             assert_eq!(expected.grid.short, went_without);
             for (resource, (quantity, change)) in before {
-                let came = i32::from(held(&session, first, resource)) - i32::from(quantity);
+                let came = i64::from(held(&session, first, resource)) - i64::from(quantity);
                 assert_eq!(came, change, "{resource:?}");
             }
             shortages.push(went_without.len());
         }
         assert_eq!(shortages, [1, 1, 2, 2]);
+    }
+
+    /// More than 16 bits hold, from what is dug up to what the viewer is shown.
+    #[test]
+    fn test_a_nation_counts_in_millions() {
+        const QUARRY: &str = "quarry";
+        let (mut session, first, landfall) = electric_session(3_000_000_000, 4_000_000_000);
+        footholds_draw(&mut session, 100_000);
+        supply(&mut session, first, Resource::Food, 70_000, 2_500_000_000);
+        session
+            .world
+            .register_building_template(BuildingTemplate::new(
+                SimulationID::new_abstract_id(QUARRY),
+                QUARRY.to_string(),
+                Some(Resource::Metals),
+                vec![level(1_000_000, 1, 80_000)],
+            ));
+        let mut vein = ResourceDataStorage::new();
+        vein.replenish(Resource::Metals, 200_000);
+        let vein = session.world.place_deposit(ResourceDeposit::new(
+            SimulationID::new_abstract_id("deposit_metals"),
+            at(1, 0),
+            vein,
+            2_000_000_000,
+        ));
+        construct(&mut session, QUARRY, 1, 0).unwrap();
+        assert_eq!(credits(&session, first), 2_999_000_000);
+
+        let mut left = Vec::new();
+        for _ in 0..4 {
+            let before = shown_stocks(&session, first);
+            resolve_turn(&mut session);
+            for (resource, (quantity, change)) in before {
+                let came = i64::from(held(&session, first, resource)) - i64::from(quantity);
+                let room = i64::from(ResourceQuantity::MAX - quantity);
+                assert_eq!(came, change.min(room), "{resource:?}");
+            }
+            let deposits = session.snapshot(first).deposits;
+            let at = deposits.ids.iter().position(|&id| id == vein.raw());
+            left.push(deposits.quantities[at.expect("on its own land")]);
+        }
+        assert_eq!(left, [200_000, 120_000, 40_000, 0]);
+        assert_eq!(held(&session, first, Resource::Metals), 200_000);
+        assert_eq!(
+            held(&session, first, Resource::Food),
+            ResourceQuantity::MAX,
+            "as much as there can be, and no wrapping"
+        );
+
+        let grid = grid(&session, first);
+        assert_eq!((grid.supply, grid.demand), (4_000_000_000, 100_000));
+        let holdings = session.snapshot(first).meta.settlements;
+        let holdings = holdings.iter().find(|known| known.id == landfall.raw());
+        let own = &holdings.unwrap().holdings.as_ref().unwrap().own;
+        assert_eq!(own[&Resource::Electricity], -100_000);
     }
 
     #[test]
@@ -3571,7 +3651,7 @@ mod tests {
             assert_eq!(settlements[0].id, landfall.raw());
             assert_eq!(settlements[0].name, "Landfall");
             let holdings = settlements[0].holdings.clone().expect("the viewer's own");
-            let total = |resource| -> i32 {
+            let total = |resource| -> i64 {
                 let shares = holdings.buildings.iter().map(|share| &share.changes);
                 shares
                     .chain([&holdings.own, &holdings.people.changes])
@@ -3582,10 +3662,10 @@ mod tests {
                 assert_eq!(total(resource), change, "{resource:?}");
             }
             let balance = grid(session, first).balance();
-            assert_eq!(i64::from(total(Resource::Electricity)), balance);
+            assert_eq!(total(Resource::Electricity), balance);
             holdings
         };
-        let share = |id: BuildingId, changes: &[(Resource, i32)]| BuildingShare {
+        let share = |id: BuildingId, changes: &[(Resource, i64)]| BuildingShare {
             id: id.raw(),
             changes: changes.iter().copied().collect(),
         };
@@ -3808,8 +3888,8 @@ mod tests {
         session: &mut GameSession,
         nation: NationId,
         resource: Resource,
-        stock: u16,
-        income: u16,
+        stock: ResourceQuantity,
+        income: ResourceQuantity,
     ) {
         let mut changes = TurnChanges::new();
         let mut world = WorldMut::new(&mut session.world, &mut changes);
@@ -4064,17 +4144,17 @@ mod tests {
             let own = shown.changes;
             assert_eq!(
                 own.get(&Resource::Credits).copied().unwrap_or(0),
-                i32::from(expected.taxes)
+                i64::from(expected.taxes)
             );
             let eaten = own.get(&Resource::Food).copied().unwrap_or(0);
-            let meal = i32::from(expected.meals[&Resource::Food]);
+            let meal = i64::from(expected.meals[&Resource::Food]);
             assert_eq!(eaten, if expected.starving { 0 } else { -meal });
 
             resolve_turn(&mut session);
             let came = i64::from(people_of(&session, landfall)) - i64::from(expected.people);
             assert_eq!(came, i64::from(expected.change));
             for (resource, (quantity, change)) in before {
-                let came = i32::from(held(&session, first, resource)) - i32::from(quantity);
+                let came = i64::from(held(&session, first, resource)) - i64::from(quantity);
                 assert_eq!(came, change, "{resource:?}");
             }
             changes.push(expected.change);

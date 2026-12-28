@@ -17,6 +17,7 @@ mod effects;
 mod orders;
 mod rng;
 mod scenario;
+mod surroundings;
 mod view;
 
 use rhai::{Engine, EvalAltResult, INT};
@@ -28,6 +29,7 @@ pub use common::Fields;
 pub use orders::Orders;
 pub use rng::ScriptRng;
 pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};
+pub use surroundings::Surroundings;
 pub use view::ScriptView;
 
 /// Register everything a script may call.
@@ -38,6 +40,7 @@ pub fn register(engine: &mut Engine) {
     orders::register(engine);
     rng::register(engine);
     scenario::register(engine);
+    surroundings::register(engine);
     view::register(engine);
 }
 

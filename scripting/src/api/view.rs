@@ -92,7 +92,7 @@ struct Knowledge {
     market: Option<Market>,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
     /// figure its player is shown. Only those that change.
-    income: BTreeMap<Resource, i32>,
+    income: BTreeMap<Resource, i64>,
     /// What its electricity comes to next turn, which is no stockpile and no part of `income`.
     power: Grid,
 }
@@ -519,7 +519,7 @@ impl ScriptView {
             .stocks
             .into_iter()
             .map(|(resource, forecast)| {
-                let change = i32::from(forecast.gained) - i32::from(forecast.spent);
+                let change = i64::from(forecast.gained) - i64::from(forecast.spent);
                 (resource, change)
             })
             .filter(|&(_, change)| change != 0)
@@ -768,13 +768,7 @@ pub fn register(engine: &mut Engine) {
             |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
                 let at = coords::from_map(&at)?;
                 let ground = view.0.terrain(at)?.zip(view.0.vegetation(at)?);
-                Ok(ground
-                    .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
-                    .filter(|&cost| cost != movement::IMPASSABLE)
-                    // the ground's own costs are whole points, all of them
-                    .map_or(Dynamic::UNIT, |cost| {
-                        INT::from(cost / movement::POINT).into()
-                    }))
+                Ok(entry_points(ground))
             },
         )
         .register_fn(
@@ -1012,7 +1006,7 @@ pub fn register(engine: &mut Engine) {
             view.0
                 .income
                 .iter()
-                .map(|(&resource, &change)| (resource.name().into(), INT::from(change).into()))
+                .map(|(&resource, &change)| (resource.name().into(), change.into()))
                 .collect()
         })
         // its electricity next turn: `coming` is what its works under way add to the balance once done,
@@ -1020,10 +1014,10 @@ pub fn register(engine: &mut Engine) {
         .register_get("power", |view: &mut ScriptView| -> Map {
             let grid = &view.0.power;
             let mut power = Map::new();
-            power.insert("supply".into(), INT::from(grid.supply).into());
-            power.insert("demand".into(), INT::from(grid.demand).into());
+            power.insert("supply".into(), (grid.supply as INT).into());
+            power.insert("demand".into(), (grid.demand as INT).into());
             power.insert("balance".into(), grid.balance().into());
-            power.insert("coming".into(), INT::from(grid.coming).into());
+            power.insert("coming".into(), grid.coming.into());
             power.insert("short".into(), ids(&grid.short));
             power.insert("dark".into(), ids(&grid.dark));
             power
@@ -1446,7 +1440,7 @@ fn ids(of: &[impl EntityIndex]) -> Dynamic {
     Dynamic::from_array(of.iter().map(|&of| id(of).into()).collect())
 }
 
-fn tile(coords: CubeCoords) -> Dynamic {
+pub fn tile(coords: CubeCoords) -> Dynamic {
     Dynamic::from_map(coords::to_map(coords))
 }
 
@@ -1472,7 +1466,18 @@ fn vegetation_name(vegetation: Option<Vegetation>) -> &'static str {
     }
 }
 
-fn terrain_name(terrain: Option<TerrainKind>) -> &'static str {
+/// The movement points it takes to enter a tile of this ground: `()` when nobody does, or it is not known.
+pub fn entry_points(ground: Option<(TerrainKind, Vegetation)>) -> Dynamic {
+    ground
+        .map(|(terrain, vegetation)| movement::entry_cost(terrain, vegetation))
+        .filter(|&cost| cost != movement::IMPASSABLE)
+        // the ground's own costs are whole points, all of them
+        .map_or(Dynamic::UNIT, |cost| {
+            INT::from(cost / movement::POINT).into()
+        })
+}
+
+pub fn terrain_name(terrain: Option<TerrainKind>) -> &'static str {
     match terrain {
         None => "unknown",
         Some(TerrainKind::DeepWater) => "deep_water",

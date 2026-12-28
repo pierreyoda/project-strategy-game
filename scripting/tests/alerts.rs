@@ -22,7 +22,7 @@ use asterra_core::{
         military::{self, Unit, UnitTemplate},
         nations::Nation,
         people::rules::PeopleRules,
-        resources::Resource,
+        resources::{Resource, ResourceQuantity},
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         strength::Recovery,
     },
@@ -36,14 +36,14 @@ use common::DEFAULT_ALERTS;
 
 /// People a settlement of these tests houses, and the electricity it draws.
 const HOUSED: u32 = 100;
-const DRAWN: u16 = 2;
+const DRAWN: ResourceQuantity = 2;
 
 fn at(col: i16, row: i16) -> CubeCoords {
     OffsetCoords::new(col, row).into()
 }
 
-fn on_the_grid(id: &str, levels: &[(u16, u16)]) -> BuildingTemplate {
-    let figures = |amount: u16| [(Resource::Electricity, amount)].into();
+fn on_the_grid(id: &str, levels: &[(ResourceQuantity, ResourceQuantity)]) -> BuildingTemplate {
+    let figures = |amount: ResourceQuantity| [(Resource::Electricity, amount)].into();
     BuildingTemplate::new(
         SimulationID::new_abstract_id(id),
         id.to_string(),
@@ -66,7 +66,10 @@ fn on_the_grid(id: &str, levels: &[(u16, u16)]) -> BuildingTemplate {
 
 /// A flat world where a nation has `base` electricity without a plant, and what `set_up` gives it. A plant
 /// makes 5 of it, then 9; a pump draws 1, then 3.
-fn world(base: u16, set_up: impl FnOnce(&mut WorldMut<'_>, NationId)) -> (World, NationId) {
+fn world(
+    base: ResourceQuantity,
+    set_up: impl FnOnce(&mut WorldMut<'_>, NationId),
+) -> (World, NationId) {
     let shape = RectangularHexMapShape::new(12, 10);
     let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
     for coords in shape.coords() {
@@ -201,11 +204,14 @@ fn test_electricity_is_low_with_one_left_or_less() {
 fn test_electricity_is_low_with_less_than_a_tenth_left() {
     // 2 left either way, which is more than the one that is low whatever is made
     let with = |settlements: i16| {
-        titles(&world(DRAWN * settlements as u16 + 2, |gate, nation| {
-            for col in 0..settlements {
-                settle(gate, nation, col, 10);
-            }
-        }))
+        titles(&world(
+            DRAWN * settlements as ResourceQuantity + 2,
+            |gate, nation| {
+                for col in 0..settlements {
+                    settle(gate, nation, col, 10);
+                }
+            },
+        ))
     };
     assert_eq!(with(9), [], "2 of 20");
     assert_eq!(with(10), [low()], "2 of 22");

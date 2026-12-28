@@ -104,8 +104,8 @@ const snapshot = (): WorldSnapshotData => ({
     ...none(),
     resources: new Uint8Array(),
     levels: new Uint8Array(),
-    quantities: new Uint16Array(),
-    recharges: new Uint16Array(),
+    quantities: new Uint32Array(),
+    recharges: new Uint32Array(),
     turnsLeft: new Uint16Array(),
   },
 });

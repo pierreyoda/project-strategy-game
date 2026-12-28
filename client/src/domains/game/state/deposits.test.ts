@@ -55,8 +55,8 @@ const deposits = (...rows: [number, number, number, number, number, number][]): 
   tiles: new Uint32Array(rows.map(([tile]) => tile)),
   resources: new Uint8Array(rows.map(([, resource]) => resource)),
   levels: new Uint8Array(rows.map(([, , level]) => level)),
-  quantities: new Uint16Array(rows.map(([, , , quantity]) => quantity)),
-  recharges: new Uint16Array(rows.map(([, , , , recharge]) => recharge)),
+  quantities: new Uint32Array(rows.map(([, , , quantity]) => quantity)),
+  recharges: new Uint32Array(rows.map(([, , , , recharge]) => recharge)),
   turnsLeft: new Uint16Array(rows.map(([, , , , , turnsLeft]) => turnsLeft)),
 });
 

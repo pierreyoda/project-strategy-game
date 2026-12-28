@@ -484,7 +484,9 @@ mod tests {
             military::{Unit, UnitTemplate},
             movement::{self, POINT},
             nations::Nation,
-            resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+            resources::{
+                Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit, ResourceQuantity,
+            },
             roads,
             settlements::{Settlement, SettlementLevel, SettlementLevels},
             storage::{self, Storage},
@@ -513,7 +515,11 @@ mod tests {
         SimulationID::new_abstract_id(id)
     }
 
-    fn level(outpost: Option<OutpostLevel>, power: u16, made: u16) -> BuildingLevel {
+    fn level(
+        outpost: Option<OutpostLevel>,
+        power: ResourceQuantity,
+        made: ResourceQuantity,
+    ) -> BuildingLevel {
         BuildingLevel {
             cost: [(Resource::Credits, 100)].into(),
             turns: 1,
@@ -540,9 +546,10 @@ mod tests {
 
     impl OutpostRules for Rising {
         fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String> {
-            match u16::try_from(owned) {
-                Ok(owned) if owned < 5 => Ok([(Resource::Credits, 50 * owned)].into()),
-                _ => Err("five are plenty".to_string()),
+            if owned < 5 {
+                Ok([(Resource::Credits, 50 * owned)].into())
+            } else {
+                Err("five are plenty".to_string())
             }
         }
     }
@@ -824,7 +831,7 @@ mod tests {
             cut_off(self.world(), self.first).contains(&building)
         }
 
-        fn held(&self, resource: Resource) -> u16 {
+        fn held(&self, resource: Resource) -> ResourceQuantity {
             let nation = self.world().nations().get(self.first).unwrap();
             nation.resources().quantity_of(resource)
         }
@@ -944,7 +951,7 @@ mod tests {
     #[test]
     fn test_each_outpost_makes_the_next_one_dearer_until_the_rules_say_no_more() {
         let mut field = Field::new();
-        for (built, col) in (0u16..5).zip(1..) {
+        for (built, col) in (0..5).zip(1..) {
             let before = field.held(Resource::Credits);
             field.order(POST, col, 1).expect("room for five");
             assert_eq!(before - field.held(Resource::Credits), 100 + 50 * built);
@@ -1785,7 +1792,7 @@ mod tests {
     }
 
     /// A mine that digs 5 metals a turn next to the settlement, and room for so many of them.
-    fn mining(room: u16) -> Field {
+    fn mining(room: ResourceQuantity) -> Field {
         let limits = [(Resource::Metals, room)].into();
         let mut field = Field::storing(limits, |_, _| TerrainKind::Flat, &[(4, 4)]);
         let first = field.first;
@@ -1799,7 +1806,7 @@ mod tests {
     }
 
     /// Play a turn, the change to the metals being the one its forecast told.
-    fn metals_after(field: &mut Field) -> u16 {
+    fn metals_after(field: &mut Field) -> ResourceQuantity {
         let held = field.held(Resource::Metals);
         let told = economy::forecast(field.world(), field.first).stocks[&Resource::Metals];
         field.play_turn();

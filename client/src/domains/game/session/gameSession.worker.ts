@@ -159,8 +159,8 @@ const readSnapshot = (view: {
   depositTiles: Uint32Array;
   depositResources: Uint8Array;
   depositLevels: Uint8Array;
-  depositQuantities: Uint16Array;
-  depositRecharges: Uint16Array;
+  depositQuantities: Uint32Array;
+  depositRecharges: Uint32Array;
   depositTurnsLeft: Uint16Array;
 }): WorldSnapshotData => ({
   // every getter copies out of the WASM memory: read each one exactly once
@@ -235,8 +235,8 @@ const readDeposits = (view: {
   depositTiles: Uint32Array;
   depositResources: Uint8Array;
   depositLevels: Uint8Array;
-  depositQuantities: Uint16Array;
-  depositRecharges: Uint16Array;
+  depositQuantities: Uint32Array;
+  depositRecharges: Uint32Array;
   depositTurnsLeft: Uint16Array;
 }): DepositsBuffers => ({
   ids: view.depositIds,
@@ -288,8 +288,8 @@ const readDelta = (view: {
   depositTiles: Uint32Array;
   depositResources: Uint8Array;
   depositLevels: Uint8Array;
-  depositQuantities: Uint16Array;
-  depositRecharges: Uint16Array;
+  depositQuantities: Uint32Array;
+  depositRecharges: Uint32Array;
   depositTurnsLeft: Uint16Array;
 }): WorldDeltaData => ({
   meta: parseMeta(view.meta),
@@ -383,6 +383,8 @@ const handle = async (request: GameSessionRequest) => {
     case "start": {
       const { GameSession } = await bridge;
       session?.free();
+      // gone, even if the next one is refused: a script to correct, and the game is started again
+      session = null;
       session = GameSession.newGame(JSON.stringify(request.settings));
       flushEvents(session);
       respond({

@@ -18,6 +18,9 @@ macro_rules! files {
     };
 }
 
+/// `scripts/common`: the modules the others import.
+pub const COMMON: Files = files!("common", "map.rhai");
+
 /// `scripts/ai/default`.
 pub const DEFAULT_AI: Files = files!(
     "ai/default",

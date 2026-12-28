@@ -198,7 +198,8 @@ impl Figure {
     /// Read off the turn's number rather than carried over from the last, so that there is nothing to
     /// keep, and a forecast cannot but agree with the turn it is of.
     pub fn on_turn(self, turn: GameTurnScalar) -> u32 {
-        let until = |turn: GameTurnScalar| self.0 * u64::from(turn) / 100;
+        // wide enough for the largest figure, however long the game
+        let until = |turn: GameTurnScalar| u128::from(self.0) * u128::from(turn) / 100;
         saturated(until(turn) - until(turn.saturating_sub(1)))
     }
 }
@@ -206,8 +207,8 @@ impl Figure {
 /// What comes or goes every turn, by resource.
 pub type Flow = BTreeMap<Resource, Figure>;
 
-fn saturated(whole: u64) -> u32 {
-    u32::try_from(whole).unwrap_or(u32::MAX)
+fn saturated(whole: impl TryInto<u32>) -> u32 {
+    whole.try_into().unwrap_or(u32::MAX)
 }
 
 /// Which figures something moves, and how: what a single source does, or all there are together.
@@ -231,7 +232,8 @@ impl Effects {
 
     /// The turns works take, as they leave them: one at least.
     pub fn turns(&self, project: Project, turns: u16) -> u16 {
-        quantity(self.moved(Stat::Turns(project), turns)).max(1)
+        let turns = self.moved(Stat::Turns(project), turns);
+        u16::try_from(turns).unwrap_or(u16::MAX).max(1)
     }
 
     /// A price, as they leave it.
@@ -252,7 +254,7 @@ impl Effects {
     ) -> Flow {
         quantities
             .iter()
-            .map(|(&resource, &amount)| (resource, self.on(stat(resource)).apply(amount.into())))
+            .map(|(&resource, &amount)| (resource, self.on(stat(resource)).apply(amount)))
             .collect()
     }
 }
@@ -278,7 +280,7 @@ impl<'a> Sum<&'a Self> for Effects {
 mod tests {
     use std::collections::BTreeSet;
 
-    use crate::simulation::resources::Resource;
+    use crate::{game::GameTurnScalar, simulation::resources::Resource};
 
     use super::{Effects, Modifier, Project, Stat};
 
@@ -354,6 +356,9 @@ mod tests {
         }
         let untouched = Modifier::default().apply(7);
         assert!((1..=200).all(|turn| untouched.on_turn(turn) == 7));
+        // however large, and however long the game has been
+        let most = Modifier::default().apply(u32::MAX);
+        assert_eq!(most.on_turn(GameTurnScalar::MAX), u32::MAX);
     }
 
     #[test]

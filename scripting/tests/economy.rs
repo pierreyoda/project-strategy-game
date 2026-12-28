@@ -29,7 +29,9 @@ use asterra_core::{
         nations::Nation,
         outposts::OutpostLevel,
         people::rules::PeopleRules,
-        resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+        resources::{
+            Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit, ResourceQuantity,
+        },
         roads::{self, planning::RoadRules},
         settlements::{
             DistrictCap, Settlement, SettlementLevel, SettlementLevels, SettlementStage,
@@ -56,7 +58,12 @@ fn probe(source: &str) -> ScriptSource {
     ScriptSource::new("probe", ScriptKind::Ai, [("probe.rhai", source)])
 }
 
-fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> BuildingLevel {
+fn level(
+    credits: ResourceQuantity,
+    turns: u16,
+    upkeep: ResourceQuantity,
+    made: (Resource, ResourceQuantity),
+) -> BuildingLevel {
     BuildingLevel {
         cost: [(Resource::Credits, credits)].into(),
         turns,
@@ -70,7 +77,7 @@ fn level(credits: u16, turns: u16, upkeep: u16, made: (Resource, u16)) -> Buildi
 }
 
 /// `level`, drawing `demand` electricity on top of its upkeep.
-fn drawing(demand: u16, mut level: BuildingLevel) -> BuildingLevel {
+fn drawing(demand: ResourceQuantity, mut level: BuildingLevel) -> BuildingLevel {
     if demand > 0 {
         level.maintenance.insert(Resource::Electricity, demand);
     }
@@ -110,12 +117,12 @@ impl DistrictRules for FlatDistricts {
 }
 
 /// `game_with`, the ring laid out as districts.
-fn game(credits: u16, deposit: bool) -> Game {
+fn game(credits: ResourceQuantity, deposit: bool) -> Game {
     game_with(credits, deposit, true)
 }
 
 /// `powered_game` where nothing draws electricity and there is none without a plant.
-fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
+fn game_with(credits: ResourceQuantity, deposit: bool, laid_out: bool) -> Game {
     powered_game(credits, deposit, laid_out, 0, 0)
 }
 
@@ -126,20 +133,26 @@ fn game_with(credits: u16, deposit: bool, laid_out: bool) -> Game {
 /// A mine is built in 2 turns for 100 credits and raised to level 2 in 1 for 150, upkeep 1 then 2;
 /// a plant is built in 1 for 300, upkeep 1; a district is laid out in 1 for 100. A mine draws `draw`
 /// electricity per level, a plant makes 2, and the scripted nation has `base` without one.
-fn powered_game(credits: u16, deposit: bool, laid_out: bool, draw: u16, base: u16) -> Game {
+fn powered_game(
+    credits: ResourceQuantity,
+    deposit: bool,
+    laid_out: bool,
+    draw: ResourceQuantity,
+    base: ResourceQuantity,
+) -> Game {
     game_offering(credits, deposit, laid_out, draw, base, vec![], None)
 }
 
 /// `powered_game` whose scenario offers `more` buildings, the scripted nation holding 100 of a
 /// resource and making `income` of it every turn.
 fn game_offering(
-    credits: u16,
+    credits: ResourceQuantity,
     deposit: bool,
     laid_out: bool,
-    draw: u16,
-    base: u16,
+    draw: ResourceQuantity,
+    base: ResourceQuantity,
     more: Vec<BuildingTemplate>,
-    income: Option<(Resource, u16)>,
+    income: Option<(Resource, ResourceQuantity)>,
 ) -> Game {
     let untouched = |_: &mut WorldMut<'_>, _: SettlementId| {};
     game_set_up(
@@ -159,12 +172,12 @@ fn game_offering(
 /// what the nation has.
 #[allow(clippy::too_many_arguments)]
 fn game_set_up(
-    credits: u16,
+    credits: ResourceQuantity,
     deposit: Option<(i16, i16)>,
     laid_out: bool,
-    (draw, base): (u16, u16),
+    (draw, base): (ResourceQuantity, ResourceQuantity),
     more: Vec<BuildingTemplate>,
-    income: Option<(Resource, u16)>,
+    income: Option<(Resource, ResourceQuantity)>,
     levels: SettlementLevels,
     set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
 ) -> Game {
@@ -185,12 +198,12 @@ fn game_set_up(
 #[allow(clippy::too_many_arguments)]
 fn game_ruled_by(
     rules: impl FnOnce(&mut World),
-    credits: u16,
+    credits: ResourceQuantity,
     deposit: Option<(i16, i16)>,
     laid_out: bool,
-    (draw, base): (u16, u16),
+    (draw, base): (ResourceQuantity, ResourceQuantity),
     more: Vec<BuildingTemplate>,
-    income: Option<(Resource, u16)>,
+    income: Option<(Resource, ResourceQuantity)>,
     levels: SettlementLevels,
     set_up: impl FnOnce(&mut WorldMut<'_>, SettlementId),
 ) -> Game {
@@ -943,7 +956,7 @@ fn test_an_industry_makes_room_for_what_its_people_want() {
 
 #[test]
 fn test_it_raises_its_settlement_once_enough_people_live_there() {
-    let raised_after = |people: u32, credits: u16, turns: usize| {
+    let raised_after = |people: u32, credits: ResourceQuantity, turns: usize| {
         let Game { mut session, .. } = game_set_up(
             credits,
             None,
@@ -1121,7 +1134,7 @@ fn test_it_sees_its_people_and_what_its_settlement_takes_next() {
 /// A camp that opens the land next to it, at 100 credits, and a depot that carries supply 3 points on, at
 /// 50: both built in a turn, for an upkeep of 1.
 fn camp_and_depot() -> Vec<BuildingTemplate> {
-    let outpost = |id: &str, credits: u16, does: OutpostLevel| {
+    let outpost = |id: &str, credits: ResourceQuantity, does: OutpostLevel| {
         BuildingTemplate::new(
             SimulationID::new_abstract_id(id),
             id.to_string(),
@@ -1176,7 +1189,7 @@ fn wanting_metals(supply: u8) -> SettlementLevels {
 
 /// The scripted nation with `credits`, `wanting_metals`: the only ones there are lie at `deposit`, beyond
 /// its land.
-fn game_beyond(credits: u16, supply: u8, deposit: (i16, i16)) -> Game {
+fn game_beyond(credits: ResourceQuantity, supply: u8, deposit: (i16, i16)) -> Game {
     game_set_up(
         credits,
         Some(deposit),
@@ -1451,7 +1464,12 @@ fn open_market(world: &mut World) {
 /// What the scripted nation traded, and whether it raised its settlement, over two turns: it has nothing to
 /// build, `credits` and the 100 of a resource an `income` comes with, and as many people as the colony takes,
 /// which costs 300 credits and `metals`.
-fn trades(credits: u16, metals: u16, income: (Resource, u16), market: bool) -> Vec<String> {
+fn trades(
+    credits: ResourceQuantity,
+    metals: ResourceQuantity,
+    income: (Resource, ResourceQuantity),
+    market: bool,
+) -> Vec<String> {
     let colony = SettlementLevel {
         people: 200,
         cost: [(Resource::Credits, 300), (Resource::Metals, metals)].into(),

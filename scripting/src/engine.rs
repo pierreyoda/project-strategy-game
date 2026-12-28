@@ -1,8 +1,8 @@
 //! The Rhai engine a game's scripts run in, its limits, and loading them.
 
-use std::{cell::RefCell, error::Error, fmt, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, error::Error, fmt, rc::Rc};
 
-use rhai::{Engine, EvalAltResult, module_resolvers::DummyModuleResolver};
+use rhai::{Engine, EvalAltResult, Position};
 
 use asterra_core::{
     game::rng::{GameRng, GameSeed, RngPurpose},
@@ -13,6 +13,7 @@ use crate::{
     alerts::{AlertScript, AlertScripts},
     api,
     controller::ScriptedController,
+    modules,
     scenario::Scenario,
     script::{Script, ScriptSource},
 };
@@ -43,11 +44,11 @@ pub const NATION: Hook = Hook {
     params: 1,
     signature: "nation(slot)",
 };
-/// What a slot starts with.
+/// The units a slot starts with, and where each stands.
 pub const STARTING_UNITS: Hook = Hook {
     name: "starting_units",
-    params: 1,
-    signature: "starting_units(slot)",
+    params: 3,
+    signature: "starting_units(slot, view, rng)",
 };
 /// What a settlement's next district costs and takes. Optional: a scenario without it has no
 /// districts, and so no buildings but extractors.
@@ -73,14 +74,17 @@ pub enum ScriptKind {
     /// disloyal general for instance.
     Ai,
     /// Says what a new game starts with: the templates, through the `scenario` handle its top level
-    /// is run with, then who lives in each slot and what they start with, through
-    /// `fn nation(slot)` and `fn starting_units(slot)`. Its rules for the rest of the game go in
+    /// is run with, then who lives in each slot, what they start with and where their units stand,
+    /// through `fn nation(slot)` and `fn starting_units(slot, view, rng)`. Its rules for the rest of the game go in
     /// optional hooks: what a district costs, through `fn district(settlement)`, and how the price of
     /// outposts rises, through `fn outpost(nation)`.
     Scenario,
     /// Says what the player is alerted to, through `fn alerts(view, alerts)`. A game takes any number
     /// of them, each adding its own.
     Alerts,
+    /// Is there for the others to import: `import "common/map" as map;` for the file `map.rhai` of the one
+    /// called `common`. Declares whatever it likes, and a game takes any number of them.
+    Module,
 }
 
 impl fmt::Display for ScriptKind {
@@ -89,6 +93,7 @@ impl fmt::Display for ScriptKind {
             Self::Ai => f.write_str("AI"),
             Self::Scenario => f.write_str("scenario"),
             Self::Alerts => f.write_str("alerts"),
+            Self::Module => f.write_str("module"),
         }
     }
 }
@@ -130,7 +135,7 @@ pub enum ScriptError {
     },
     /// A second script of a kind a game takes one of - for now. Automation, generals and nation
     /// AIs will each bring their own AI script, and the setup will then say which plays what. Of the
-    /// alerts scripts, a second one of the same name.
+    /// alerts scripts, and of the modules, a second one of the same name.
     Duplicate {
         script: String,
         kind: ScriptKind,
@@ -157,7 +162,7 @@ impl fmt::Display for ScriptError {
             }
             Self::Duplicate {
                 script,
-                kind: kind @ ScriptKind::Alerts,
+                kind: kind @ (ScriptKind::Alerts | ScriptKind::Module),
             } => {
                 write!(f, "two {kind} scripts are named `{script}`")
             }
@@ -186,10 +191,13 @@ pub struct Runtime {
     pub engine: Engine,
     pub limits: ScriptLimits,
     printed: Rc<RefCell<Vec<String>>>,
+    /// The modules there are, by what they are imported as.
+    modules: Rc<BTreeMap<String, Script>>,
 }
 
 impl Runtime {
-    fn new(limits: ScriptLimits) -> Self {
+    /// An engine, with the modules among the `sources` for the other scripts to import.
+    fn new(limits: ScriptLimits, sources: &[ScriptSource]) -> Result<Self, ScriptError> {
         let printed = Rc::new(RefCell::new(Vec::new()));
         let mut engine = Engine::new();
         engine
@@ -198,19 +206,31 @@ impl Runtime {
             .set_max_expr_depths(64, 32)
             .set_max_string_size(64 * 1024)
             .set_max_array_size(4096)
-            .set_max_map_size(1024)
-            // a script reads nothing it was not handed: no file, no module
-            .set_module_resolver(DummyModuleResolver::new());
+            .set_max_map_size(1024);
         let sink = Rc::clone(&printed);
         engine.on_print(move |text| sink.borrow_mut().push(text.to_string()));
         let sink = Rc::clone(&printed);
         engine.on_debug(move |text, _, _| sink.borrow_mut().push(text.to_string()));
         api::register(&mut engine);
-        Self {
+        let modules = modules::compile(&engine, sources, &modules::paths(sources))?;
+        let modules = Rc::new(modules);
+        // a script reads nothing it was not handed: no file, and no other module
+        engine.set_module_resolver(modules::Resolver::new(Rc::clone(&modules)));
+        let runtime = Self {
             engine,
             limits,
             printed,
+            modules,
+        };
+        // what running one comes to is found out here, before anything imports it
+        for (path, module) in runtime.modules.iter() {
+            let resolver = runtime.engine.module_resolver();
+            resolver
+                .resolve(&runtime.engine, None, path, Position::NONE)
+                .map_err(|error| runtime.describe(module, *error))?;
         }
+        runtime.take_printed();
+        Ok(runtime)
     }
 
     /// What the scripts printed since this was last called.
@@ -220,11 +240,27 @@ impl Runtime {
 
     /// What a script stopping on `error` amounts to, worded once for every kind of script.
     pub fn describe(&self, script: &Script, mut error: EvalAltResult) -> ScriptError {
-        // an error inside the script's own functions comes wrapped once per call it went through
-        let mut cause = &mut error;
-        while let EvalAltResult::ErrorInFunctionCall(_, _, inner, _) = cause {
-            cause = inner;
-        }
+        // an error inside the script's own functions, or a module's, comes wrapped once per call it went
+        // through, along with whose function that was
+        let mut whose = script;
+        let mut cause = loop {
+            error = match error {
+                // a closure is told to be of whoever calls it, not of whoever wrote it
+                EvalAltResult::ErrorInFunctionCall(name, _, inner, _) if name.contains('$') => {
+                    let mut scripts = std::iter::once(script).chain(self.modules.values());
+                    whose = scripts
+                        .find(|script| script.ast.iter_functions().any(|f| f.name == name))
+                        .unwrap_or(whose);
+                    *inner
+                }
+                EvalAltResult::ErrorInFunctionCall(_, source, inner, _)
+                | EvalAltResult::ErrorInModule(source, inner, _) => {
+                    whose = self.modules.get(source.as_str()).unwrap_or(script);
+                    *inner
+                }
+                cause => break cause,
+            };
+        };
         if let EvalAltResult::ErrorTooManyOperations(_) = cause {
             return ScriptError::Runaway {
                 script: script.name.clone(),
@@ -234,7 +270,7 @@ impl Runtime {
         let position = cause.take_position();
         ScriptError::Runtime {
             script: script.name.clone(),
-            message: script.located(cause, position),
+            message: whose.located(cause, position),
         }
     }
 }
@@ -260,16 +296,22 @@ impl ScriptEngine {
     /// A scenario's top level is run here too, so a template it defines wrong is refused before a
     /// planet is generated for nothing.
     pub fn load_with(sources: &[ScriptSource], limits: ScriptLimits) -> Result<Self, ScriptError> {
-        let runtime = Rc::new(Runtime::new(limits));
+        let runtime = Rc::new(Runtime::new(limits, sources)?);
+        let known = modules::paths(sources);
         let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
         for source in sources {
-            let script = Script::compile(&runtime.engine, source)?;
+            // compiled already, for the others to import
+            if source.kind == ScriptKind::Module {
+                continue;
+            }
+            let script = Script::compile(&runtime.engine, source, &known)?;
 
             let taken = match source.kind {
                 ScriptKind::Ai => ai.is_some(),
                 ScriptKind::Scenario => scenario.is_some(),
                 // told apart by their names, which their alerts go by
                 ScriptKind::Alerts => alerts.iter().any(|other| other.script.name == script.name),
+                ScriptKind::Module => false,
             };
             if taken {
                 return Err(ScriptError::Duplicate {
@@ -291,6 +333,7 @@ impl ScriptEngine {
                     script.require(&ALERTS)?;
                     alerts.push(AlertScript::new(script));
                 }
+                ScriptKind::Module => {}
             }
         }
         Ok(Self {

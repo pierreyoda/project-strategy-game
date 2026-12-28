@@ -1,8 +1,11 @@
 //! A script: the files it is written in, and what they compile to together.
 
-use std::{collections::BTreeMap, fmt::Display};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Display,
+};
 
-use rhai::{AST, Engine, Position};
+use rhai::{AST, ASTNode, Engine, Expr, Position, Stmt};
 
 use crate::engine::{Hook, ScriptError, ScriptKind};
 
@@ -21,7 +24,8 @@ pub struct ScriptSource {
     pub name: String,
     pub kind: ScriptKind,
     /// The files it is written in. They make a single script: a function of one can be called from
-    /// all of them, and their top levels are run one after the other, in this order.
+    /// all of them, and their top levels are run one after the other, in this order. Those of a module
+    /// script are the exception: each is a module of its own.
     pub files: Vec<ScriptFile>,
 }
 
@@ -50,6 +54,9 @@ impl ScriptSource {
 pub struct Script {
     pub name: String,
     pub ast: AST,
+    /// Its functions, and of its top level the imports alone: to call one of them with the modules it uses,
+    /// and without running all the rest again.
+    pub functions: AST,
     /// Each file, with the lines there are in those before it.
     files: Vec<(String, usize)>,
 }
@@ -57,10 +64,17 @@ pub struct Script {
 impl Script {
     /// Compile each file on its own - one that ends halfway through a function is refused, rather
     /// than running on into the next - and put them together.
-    pub fn compile(engine: &Engine, source: &ScriptSource) -> Result<Self, ScriptError> {
+    ///
+    /// Only the `modules` can be imported: one there is not is refused here, not on the turn it is missed.
+    pub fn compile(
+        engine: &Engine,
+        source: &ScriptSource,
+        modules: &BTreeSet<String>,
+    ) -> Result<Self, ScriptError> {
         let mut script = Self {
             name: source.name.clone(),
             ast: AST::empty(),
+            functions: AST::empty(),
             files: Vec::new(),
         };
         let mut declared = BTreeMap::new();
@@ -73,6 +87,9 @@ impl Script {
             let ast = engine.compile(numbered).map_err(|error| {
                 script.refusal(script.located(error.err_type(), error.position()))
             })?;
+            if let Some((message, position)) = refused_import(&ast, modules) {
+                return Err(script.refusal(script.located(message, position)));
+            }
             // Rhai refuses this within a file, but would keep the last one of two files, silently.
             // A closure is named after what it does, with a `$`: two of a name are the same
             for function in ast.iter_functions().filter(|f| !f.name.contains('$')) {
@@ -90,6 +107,13 @@ impl Script {
             lines += file.source.matches('\n').count() + 1;
         }
         script.ast.set_source(source.name.as_str());
+        let imports = script.ast.statements().iter();
+        let imports = imports.filter(|statement| matches!(statement, Stmt::Import(..)));
+        script.functions = AST::new_with_source(
+            imports.cloned(),
+            script.ast.shared_lib().clone(),
+            source.name.as_str(),
+        );
         Ok(script)
     }
 
@@ -135,6 +159,34 @@ impl Script {
     }
 }
 
+/// What is wrong with the imports of a file, if anything is, and where.
+fn refused_import(ast: &AST, modules: &BTreeSet<String>) -> Option<(String, Position)> {
+    let mut refused = None;
+    ast.walk(&mut |nodes| {
+        if let Some(ASTNode::Stmt(Stmt::Import(import, position))) = nodes.last() {
+            let message = match &import.0 {
+                Expr::StringConstant(path, _) if modules.contains(path.as_str()) => return true,
+                Expr::StringConstant(path, _) => {
+                    let modules: Vec<_> = modules.iter().map(String::as_str).collect();
+                    match modules.as_slice() {
+                        [] => format!("there is no module `{path}`, nor any other"),
+                        _ => format!(
+                            "there is no module `{path}`: there is {}",
+                            modules.join(", ")
+                        ),
+                    }
+                }
+                // one that depends on a variable has none to go by when a hook is called
+                _ => "an import names its module in full, like `import \"common/map\" as map;`"
+                    .to_string(),
+            };
+            refused = Some((message, *position));
+        }
+        refused.is_none()
+    });
+    refused
+}
+
 #[cfg(test)]
 mod tests {
     use rhai::Engine;
@@ -144,7 +196,7 @@ mod tests {
 
     fn compile(files: &[(&str, &str)]) -> Result<Script, ScriptError> {
         let source = ScriptSource::new("split", ScriptKind::Ai, files.iter().copied());
-        Script::compile(&Engine::new(), &source)
+        Script::compile(&Engine::new(), &source, &["common/map".to_string()].into())
     }
 
     fn refusal(files: &[(&str, &str)]) -> String {

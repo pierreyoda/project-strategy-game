@@ -173,7 +173,7 @@ impl Placement<'_> {
         let suitability = self.geology.suitability(self.kind, tile);
         let luck = 0.6 + 0.4 * self.rng.random::<f64>();
         let span = f64::from(self.kind_settings.richness_max - self.kind_settings.richness_min);
-        let richness = self.kind_settings.richness_min + (span * suitability * luck).round() as u16;
+        let richness = self.kind_settings.richness_min + (span * suitability * luck).round() as u32;
         self.ledger.lay(GeneratedDeposit {
             kind: self.kind,
             tile,
@@ -185,10 +185,10 @@ impl Placement<'_> {
 
 /// The richness of a deposit laid on purpose rather than by chance - a guarantee, a top-up: never
 /// under the middle of the kind's range, so that it is never a token.
-pub fn assured_richness(kind_settings: &KindSettings, suitability: f64) -> u16 {
+pub fn assured_richness(kind_settings: &KindSettings, suitability: f64) -> u32 {
     let median = kind_settings.richness_median();
     let span = f64::from(kind_settings.richness_max - median);
-    median + (span * suitability.clamp(0.0, 1.0)).round() as u16
+    median + (span * suitability.clamp(0.0, 1.0)).round() as u32
 }
 
 #[cfg(test)]

@@ -383,7 +383,10 @@ impl Settlement {
 mod tests {
     use crate::{
         hex_map::coordinates::OffsetCoords,
-        simulation::ids::{EntityIndex, NationId},
+        simulation::{
+            ids::{EntityIndex, NationId},
+            resources::ResourceQuantity,
+        },
     };
 
     use super::{
@@ -391,7 +394,7 @@ mod tests {
         SettlementStage, checked_name,
     };
 
-    fn drawing(power_demand: u16) -> SettlementLevel {
+    fn drawing(power_demand: ResourceQuantity) -> SettlementLevel {
         SettlementLevel {
             power_demand,
             ..SettlementLevel::default()

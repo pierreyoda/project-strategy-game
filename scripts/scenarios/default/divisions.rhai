@@ -35,7 +35,6 @@ scenario.define_unit_template(#{
     raised: #{ cost: #{ credits: 180, small_arms: 2250 }, people: 750, turns: 6 },
     disbanded: #{ small_arms: 1125 }
 });
-// It is there to see, and to be gone before the enemy gets to it.
 scenario.define_unit_template(#{
     id: "recon_division", movement: 5, sight: 4,
     companies: 4, attack: 2, defence: 3, recovery: 2,
@@ -57,7 +56,6 @@ scenario.define_unit_template(#{
     raised: #{ cost: #{ credits: 200, small_arms: 1800, vehicles: 30 }, people: 600, turns: 7 },
     disbanded: #{ small_arms: 900, vehicles: 15 }
 });
-// More vehicles than there is room for without a factory that makes them: see `outposts.rhai`.
 scenario.define_unit_template(#{
     id: "heavy_tank_division", movement: 2, sight: 2,
     companies: 5, attack: 6, defence: 4, recovery: 2, armored: true,

@@ -422,13 +422,13 @@ mod tests {
         hex_map::coordinates::OffsetCoords,
         simulation::{
             ids::{EntityIndex, NationId, SettlementId, SimulationID},
-            resources::Resource,
+            resources::{Resource, ResourceQuantity},
         },
     };
 
     use super::{Building, BuildingLevel, BuildingTemplate, Works};
 
-    fn level(turns: u16, metals: u16) -> BuildingLevel {
+    fn level(turns: u16, metals: ResourceQuantity) -> BuildingLevel {
         BuildingLevel {
             cost: Default::default(),
             turns,

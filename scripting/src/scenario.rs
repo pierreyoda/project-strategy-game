@@ -1,32 +1,37 @@
 //! A scenario: what a new game starts with.
 //!
 //! Not *where*: the nations generator sites the capitals and the borders, and the scenario answers,
-//! for each slot it placed, who lives there and what they start with. The world is written by the
-//! caller, never by the script - through `WorldMut`, like everything else.
+//! for each slot it placed, who lives there and what they start with - and where their units stand, counted
+//! from the capital, wherever that is. The world is written by the caller, never by the script - through
+//! `WorldMut`, like everything else.
 
 use std::{collections::BTreeSet, fmt, rc::Rc};
 
-use rhai::{Array, CallFnOptions, Dynamic, EvalAltResult, INT, Map, Scope};
+use rhai::{Array, Dynamic, EvalAltResult, FuncArgs, INT, Map, Scope};
 
-use asterra_core::simulation::{
-    buildings::BuildingTemplate,
-    combat::CombatRules,
-    districts::{DistrictRules, DistrictSite, DistrictTerms},
-    economy::ConstructionCosts,
-    ids::SimulationID,
-    market::MarketRules,
-    military::UnitTemplate,
-    nations::Nation,
-    outposts::OutpostRules,
-    people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
-    resources::{Resource, ResourceDataStore},
-    roads::planning::RoadRules,
-    settlements::{SettlementLevels, checked_name},
-    storage::Storage,
+use asterra_core::{
+    game::{rng::GameRng, state::World},
+    hex_map::coordinates::CubeCoords,
+    simulation::{
+        buildings::BuildingTemplate,
+        combat::CombatRules,
+        districts::{DistrictRules, DistrictSite, DistrictTerms},
+        economy::ConstructionCosts,
+        ids::SimulationID,
+        market::MarketRules,
+        military::UnitTemplate,
+        nations::Nation,
+        outposts::OutpostRules,
+        people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        resources::{Resource, ResourceDataStore},
+        roads::planning::RoadRules,
+        settlements::{SettlementLevels, checked_name},
+        storage::Storage,
+    },
 };
 
 use crate::{
-    api::{Definitions, Fields, ScenarioHandle, UnitDefinition},
+    api::{Definitions, Fields, ScenarioHandle, ScriptRng, Surroundings, UnitDefinition},
     engine::{DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
     script::Script,
 };
@@ -40,8 +45,14 @@ pub struct NationSetup {
     pub capital: Option<String>,
     /// The people its capital starts with.
     pub population: u32,
-    /// The templates of the units it starts with, in the order they are to be placed.
-    pub starting_units: Vec<SimulationID>,
+}
+
+/// A unit a nation starts with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StartingUnit {
+    pub template: SimulationID,
+    /// Where it is to stand, counted from the capital: the scenario does not know where that is.
+    pub from_capital: CubeCoords,
 }
 
 /// A scenario script, its top level run and its definitions collected.
@@ -156,18 +167,34 @@ impl Scenario {
 
     /// Who lives in `slot` - counted from 0, the local player's first - and what they start with.
     pub fn nation(&self, slot: usize) -> Result<NationSetup, ScriptError> {
-        let nation = self.call(&NATION, slot, "a map")?;
-        let roster = self.call(&STARTING_UNITS, slot, "an array of template IDs")?;
-        self.setup(slot, &nation, roster)
+        let nation = self.call(&NATION, (slot as INT,), "a map")?;
+        self.setup(slot, &nation)
             .map_err(|error| self.runtime.describe(&self.script, *error))
     }
 
-    fn setup(
+    /// The units a slot starts with, in the order they are to be placed: asked once its capital is on the
+    /// planet, for the scenario to see what lies around it. What it leaves to chance is drawn from `rng`.
+    pub fn starting_units(
         &self,
         slot: usize,
-        nation: &Map,
-        roster: Array,
-    ) -> Result<NationSetup, Box<EvalAltResult>> {
+        world: &World,
+        capital: CubeCoords,
+        rng: GameRng,
+    ) -> Result<Vec<StartingUnit>, ScriptError> {
+        let args = (
+            slot as INT,
+            Surroundings::new(world, capital),
+            ScriptRng::new(rng),
+        );
+        let roster: Array = self.call(&STARTING_UNITS, args, "an array of starting units")?;
+        let units = roster.into_iter();
+        units
+            .map(|unit| self.starting_unit(slot, unit))
+            .collect::<Result<_, _>>()
+            .map_err(|error| self.runtime.describe(&self.script, *error))
+    }
+
+    fn setup(&self, slot: usize, nation: &Map) -> Result<NationSetup, Box<EvalAltResult>> {
         let what = format!("slot {slot}'s nation");
         let fields = Fields::new(
             &what,
@@ -211,26 +238,37 @@ impl Scenario {
             format!("{what}'s `capital` is no name for a settlement: {refusal}")
         })?;
 
-        let starting_units = roster
-            .into_iter()
-            .map(|unit| {
-                let id = unit.clone().into_string().map_err(|_| {
-                    format!("slot {slot}'s starting units must be template IDs, got {unit}")
-                })?;
-                if !self.definitions.units.iter().any(|known| known.id == id) {
-                    return Err(format!(
-                        "slot {slot} starts with `{id}`, which is no unit template the scenario defines"
-                    ));
-                }
-                Ok(SimulationID::new_abstract_id(&id))
-            })
-            .collect::<Result<_, String>>()?;
-
         Ok(NationSetup {
             nation: setup,
             capital: capital.map(str::to_string),
             population: fields.optional_number("population")?.unwrap_or(0),
-            starting_units,
+        })
+    }
+
+    /// A unit a slot starts with, `#{ unit: "guard", at: axial(1, 0) }`.
+    fn starting_unit(
+        &self,
+        slot: usize,
+        unit: Dynamic,
+    ) -> Result<StartingUnit, Box<EvalAltResult>> {
+        let unit = unit.try_cast_result::<Map>().map_err(|unit| {
+            format!(
+                "slot {slot}'s starting units must be maps like `#{{ unit: \"guard\", at: axial(1, 0) }}`, \
+                 got {unit}"
+            )
+        })?;
+        let what = format!("slot {slot}'s starting unit");
+        let fields = Fields::new(&what, &unit, &["unit", "at"])?;
+        let id = fields.text("unit")?;
+        if !self.definitions.units.iter().any(|known| known.id == id) {
+            return Err(format!(
+                "slot {slot} starts with `{id}`, which is no unit template the scenario defines"
+            )
+            .into());
+        }
+        Ok(StartingUnit {
+            template: SimulationID::new_abstract_id(&id),
+            from_capital: fields.coords("at")?,
         })
     }
 
@@ -260,21 +298,20 @@ impl Scenario {
         Ok(Some(named))
     }
 
-    /// Call a hook with a slot, and check it returned a `T`, described as `expected`.
+    /// Call a hook, and check it returned a `T`, described as `expected`.
     ///
     /// The top level is not run again: the definitions are in.
     fn call<T: Clone + 'static>(
         &self,
         hook: &Hook,
-        slot: usize,
+        args: impl FuncArgs,
         expected: &str,
     ) -> Result<T, ScriptError> {
-        let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
-            CallFnOptions::new().eval_ast(false),
+        let result = self.runtime.engine.call_fn::<Dynamic>(
             &mut Scope::new(),
-            &self.script.ast,
+            &self.script.functions,
             hook.name,
-            (slot as INT,),
+            args,
         );
         // like at load: there is no turn log yet
         self.runtime.take_printed();
@@ -317,10 +354,9 @@ impl Rule {
         site: Map,
         read: impl FnOnce(&Map) -> Result<T, Box<EvalAltResult>>,
     ) -> Result<T, String> {
-        let result = self.runtime.engine.call_fn_with_options::<Dynamic>(
-            CallFnOptions::new().eval_ast(false),
+        let result = self.runtime.engine.call_fn::<Dynamic>(
             &mut Scope::new(),
-            &self.script.ast,
+            &self.script.functions,
             self.hook.name,
             (site,),
         );

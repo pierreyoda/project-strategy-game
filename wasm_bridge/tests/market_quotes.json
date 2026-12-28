@@ -95,6 +95,20 @@
       "lots": { "small_arms": 24, "vehicles": 15 },
       "cost": 2625,
       "after": { "small_arms": 1480, "vehicles": 1300 }
+    },
+    {
+      "what": "a hundred million lots, almost all at the highest",
+      "rates": {},
+      "lots": { "vehicles": 100000000 },
+      "cost": 32999988890,
+      "after": { "vehicles": 3000 }
+    },
+    {
+      "what": "four billion metals, almost all at the lowest",
+      "rates": {},
+      "lots": { "metals": -400000000 },
+      "cost": -2400000443,
+      "after": { "metals": 200 }
     }
   ]
 }

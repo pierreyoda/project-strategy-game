@@ -16,8 +16,10 @@ asterra_core = { path = "../core" }
 rand = { version = "0.10.5", default-features = false }
 # - `no_time`: a script that can read the clock is a script that does not replay;
 # - no default features: they seed `ahash` from the OS at runtime, which neither replays nor builds for
-#   wasm32-unknown-unknown without a `getrandom` backend. Seeded at compile time instead.
+#   wasm32-unknown-unknown without a `getrandom` backend. Seeded at compile time instead;
+# - `internals`: to tell the imports of a script from the rest of it (`Script::compile`).
 rhai = { version = "1.27.0", default-features = false, features = [
     "std",
     "no_time",
+    "internals",
 ] }

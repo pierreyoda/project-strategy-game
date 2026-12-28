@@ -9,6 +9,8 @@
 //! to shout as it goes, while this one returns after every slice of work and lets its caller decide
 //! what to do next.
 
+use std::collections::{HashSet, VecDeque};
+
 use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 
 use asterra_core::{
@@ -17,12 +19,12 @@ use asterra_core::{
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
         projection::{Projection, WorldDelta, WorldSnapshot},
-        rng::GameSeed,
+        rng::{GameRng, GameSeed, RngPurpose},
         session::GameSession as CoreSession,
         state::{World, WorldMut},
         turn::{StepBudget, TurnProgress},
     },
-    hex_map::{HexMap, shape::RectangularHexMapShape},
+    hex_map::{HexMap, coordinates::CubeCoords, shape::RectangularHexMapShape},
     simulation::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
@@ -49,7 +51,7 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules,
-    ScriptedOutpostRules,
+    ScriptedOutpostRules, StartingUnit,
 };
 
 use crate::wire::{
@@ -211,7 +213,10 @@ impl GameSession {
         world.paint_terrain(surface.terrain());
         world.paint_vegetation(&vegetation);
         lay_deposits(&mut world, &deposits, &deposit_settings);
-        set_up_world(&mut world, &nations, content, settings.seed.into());
+        let seed: GameSeed = settings.seed.into();
+        let capitals = set_up_world(&mut world, &nations, content, seed);
+        place_starting_units(&mut world, &scripts, &capitals, seed)
+            .map_err(|error| JsError::new(&error))?;
 
         let local_player = NationId::from_index(0);
         let mut inner = CoreSession::new(world, settings.seed as u64, local_player);
@@ -720,12 +725,12 @@ impl WorldSnapshotView {
     }
 
     #[wasm_bindgen(getter, js_name = depositQuantities)]
-    pub fn deposit_quantities(&self) -> Vec<u16> {
+    pub fn deposit_quantities(&self) -> Vec<u32> {
         self.inner.deposits.quantities.clone()
     }
 
     #[wasm_bindgen(getter, js_name = depositRecharges)]
-    pub fn deposit_recharges(&self) -> Vec<u16> {
+    pub fn deposit_recharges(&self) -> Vec<u32> {
         self.inner.deposits.recharges.clone()
     }
 
@@ -1002,12 +1007,12 @@ impl WorldDeltaView {
     }
 
     #[wasm_bindgen(getter, js_name = depositQuantities)]
-    pub fn deposit_quantities(&self) -> Vec<u16> {
+    pub fn deposit_quantities(&self) -> Vec<u32> {
         self.inner.deposits.quantities.clone()
     }
 
     #[wasm_bindgen(getter, js_name = depositRecharges)]
-    pub fn deposit_recharges(&self) -> Vec<u16> {
+    pub fn deposit_recharges(&self) -> Vec<u32> {
         self.inner.deposits.recharges.clone()
     }
 
@@ -1126,14 +1131,14 @@ impl StartingContent {
 }
 
 /// Write the starting content into the world, where the nations generator placed each nation: its
-/// capital, its turn-1 territory, and its starting units around the capital. What a settlement is called,
-/// who runs it and what they are called in turn is drawn from `seed`, the playthrough's.
+/// capital and its turn-1 territory. What a settlement is called, who runs it and what they are called in turn
+/// is drawn from `seed`, the playthrough's. Returns each nation with where its capital is.
 fn set_up_world(
     world: &mut World,
     generated: &GeneratedNations,
     content: StartingContent,
     seed: GameSeed,
-) {
+) -> Vec<(NationId, CubeCoords)> {
     for template in content.unit_templates {
         world.register_unit_template(template);
     }
@@ -1182,6 +1187,7 @@ fn set_up_world(
     // the capitals the scenario names itself: no other is called the same, those founded before included
     let setups = content.nations.iter();
     let reserved: Vec<String> = setups.filter_map(|setup| setup.capital.clone()).collect();
+    let mut capitals = Vec::new();
     for (index, setup) in content.nations.into_iter().enumerate() {
         let nation_name = setup.nation.name().to_string();
         let nation = world.register_nation(setup.nation);
@@ -1206,27 +1212,101 @@ fn set_up_world(
                 tile.artificial_mut().set_owner(Some(nation));
             }
         }
-        // one unit per tile: the capital, then the tiles next to it, each unit on the first left that it can
-        // walk on - a roster longer than there is room around the capital is cut short
-        let mut sites = vec![start.capital()];
-        sites.extend(world.shape().neighbors(start.capital()));
-        // the scenario only starts a nation with templates it defines
-        let units: Vec<Unit> = setup
-            .starting_units
-            .iter()
-            .filter_map(|template| {
-                let template = world.unit_template(template)?;
-                let site = sites.iter().position(|&coords| {
-                    let ground = world.tile(coords).map(|tile| tile.natural().terrain());
-                    ground.is_some_and(|kind| movement::is_open_to(template.climbs(), kind))
-                })?;
-                Some(Unit::recruit(template, nation, sites.remove(site)))
-            })
-            .collect();
-        for unit in units {
-            world.place_unit(unit);
+        capitals.push((nation, start.capital()));
+    }
+    capitals
+}
+
+/// Place the units each nation starts with, where the scenario has them, once every capital stands: no unit
+/// starts on a rival's. What the scenario leaves to chance is drawn from `seed`, the playthrough's.
+fn place_starting_units(
+    world: &mut World,
+    scripts: &ScriptEngine,
+    capitals: &[(NationId, CubeCoords)],
+    seed: GameSeed,
+) -> Result<(), String> {
+    let Some(scenario) = scripts.scenario() else {
+        return Ok(());
+    };
+    for (slot, &(nation, capital)) in capitals.iter().enumerate() {
+        let rng = GameRng::new(seed, RngPurpose::StartingUnits(nation));
+        let roster = scenario
+            .starting_units(slot, world, capital, rng)
+            .map_err(|error| error.to_string())?;
+        for (index, unit) in roster.iter().enumerate() {
+            // the scenario only starts a nation with templates it defines
+            let Some(template) = world.unit_template(&unit.template) else {
+                continue;
+            };
+            let to_come = &roster[index + 1..];
+            if let Some(site) = starting_site(world, capital, unit, template.climbs(), to_come) {
+                let unit = Unit::recruit(template, nation, site);
+                world.place_unit(unit);
+            }
         }
     }
+    Ok(())
+}
+
+/// Where a unit a nation starts with stands: where its scenario says, counted from the `capital`.
+///
+/// A scenario cannot know what the planet has there. On water, on a mountain it does not climb, across the
+/// sea, or where something stands already, it starts on the nearest tile to it that is free and that it can
+/// walk to from the capital - the closest to the capital of those as near. The tiles the units `to_come` ask
+/// for are left to them. `None` when there is no room at all: a roster too long is cut short.
+fn starting_site(
+    world: &World,
+    capital: CubeCoords,
+    unit: &StartingUnit,
+    climbs: bool,
+    to_come: &[StartingUnit],
+) -> Option<CubeCoords> {
+    let shape = world.shape();
+    let asked = |unit: &StartingUnit| {
+        let coords = capital + unit.from_capital;
+        // beyond the poles, there is no tile to bring it back to
+        shape.wrap(coords).unwrap_or(coords)
+    };
+    let wanted = asked(unit);
+    let seats = world.settlements().iter().map(|(_, seat)| seat.position());
+    let taken: HashSet<CubeCoords> = to_come
+        .iter()
+        .map(asked)
+        .filter(|&coords| coords != wanted)
+        .chain(seats.filter(|&coords| coords != capital))
+        .chain(world.units().iter().map(|(_, unit)| unit.position()))
+        .collect();
+    let is_open = |coords| {
+        let ground = world.tile(coords).map(|tile| tile.natural().terrain());
+        ground.is_some_and(|kind| movement::is_open_to(climbs, kind))
+    };
+
+    // everywhere it can walk to, spreading out from the capital, until where it is wanted is reached
+    let mut nearest = None;
+    let mut seen = HashSet::from([capital]);
+    let mut frontier = VecDeque::from([capital]);
+    while let Some(here) = frontier.pop_front() {
+        if is_open(here) && !taken.contains(&here) {
+            let index = world.tile_index(here);
+            let far = (
+                shape.distance(wanted, here),
+                shape.distance(capital, here),
+                index,
+            );
+            if nearest.is_none_or(|(nearest, _)| far < nearest) {
+                nearest = Some((far, here));
+            }
+            if here == wanted {
+                break;
+            }
+        }
+        for next in shape.neighbors(here) {
+            if is_open(next) && seen.insert(next) {
+                frontier.push_back(next);
+            }
+        }
+    }
+    nearest.map(|(_, site)| site)
 }
 
 /// Write the generated deposits into the world, each on its tile.
@@ -1293,6 +1373,7 @@ mod tests {
             ai::ControllerSlot,
             journal::TurnChanges,
             projection::unit_states,
+            rng::{GameRng, RngPurpose},
             session::{GameSession as CoreSession, LoggedCommand},
             state::{World, WorldMut},
         },
@@ -1307,21 +1388,22 @@ mod tests {
         simulation::{
             fog::TileVisibility,
             ids::{EntityIndex, NationId, SimulationID, WithSimulationID},
-            military::Unit,
+            military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
             resources::{Resource, ResourceDataStore},
             settlements::Settlement,
+            strength::Recovery,
         },
     };
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
-    use asterra_scripting::{ScriptEngine, ScriptSource};
+    use asterra_scripting::{ScriptEngine, ScriptSource, StartingUnit};
 
     use crate::wire::{MapLayoutWire, NewGameSettings};
 
     use super::{
         GameSession, GeneratedWorld, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION,
-        default_scripts,
+        default_scripts, starting_site,
     };
 
     /// A script, as the client sends it.
@@ -1333,9 +1415,56 @@ mod tests {
         serde_json::json!({ "name": name, "kind": kind, "files": files })
     }
 
+    /// The modules the default scripts import, as the client sends them.
+    fn common_module() -> serde_json::Value {
+        script("common", "module", default_scripts::COMMON)
+    }
+
     /// The default scenario, as the client sends it.
     fn default_scenario() -> serde_json::Value {
         script("default", "scenario", default_scripts::DEFAULT_SCENARIO)
+    }
+
+    /// The default scenario, but for what a nation starts with: three divisions, in its capital and beside
+    /// it, however the default one is tuned.
+    fn three_divisions_each() -> serde_json::Value {
+        let files = default_scripts::DEFAULT_SCENARIO
+            .iter()
+            .map(|&(name, source)| {
+                let source = match source.split_once("fn starting_units(") {
+                    Some((before, _)) => format!(
+                        r#"{before}fn starting_units(slot, view, rng) {{
+                        [
+                            #{{ unit: "infantry_division", at: axial(0, 0) }},
+                            #{{ unit: "motorized_division", at: axial(1, 0) }},
+                            #{{ unit: "light_tank_division", at: axial(1, -1) }}
+                        ]
+                    }}"#
+                    ),
+                    None => source.to_string(),
+                };
+                (name, source)
+            });
+        let files: Vec<_> = files.collect();
+        let files: Vec<_> = files
+            .iter()
+            .map(|(name, source)| (*name, source.as_str()))
+            .collect();
+        script("default", "scenario", &files)
+    }
+
+    /// The units the default scenario starts the local player with, on flat land.
+    fn default_roster() -> Vec<StartingUnit> {
+        let settings: NewGameSettings =
+            serde_json::from_str(&settings(serde_json::json!({}))).expect("valid settings");
+        let sources = settings.scripts.into_iter().map(ScriptSource::from);
+        let scripts = ScriptEngine::load(&sources.collect::<Vec<_>>()).expect("the scripts load");
+        let world = drawn(&["......"; 5], [(1, 2), (4, 2)]);
+        let capital = OffsetCoords::new(1, 2).into();
+        let rng = GameRng::new(7, RngPurpose::StartingUnits(NationId::from_index(0)));
+        let scenario = scripts.scenario().expect("a scenario");
+        let roster = scenario.starting_units(0, &world, capital, rng);
+        roster.expect("the scenario answers")
     }
 
     /// A new game's settings: a map small enough to assert over, big enough to have land and
@@ -1346,7 +1475,7 @@ mod tests {
             "columns": 24,
             "rows": 16,
             "nations": 2,
-            "scripts": [default_scenario()],
+            "scripts": [common_module(), default_scenario()],
         });
         let (Some(settings_map), Some(overrides)) =
             (settings.as_object_mut(), overrides.as_object())
@@ -1388,7 +1517,7 @@ mod tests {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "seed": seed,
             "nations": 3,
-            "scripts": [default_scenario(), default_ai(), default_alerts()],
+            "scripts": [common_module(), three_divisions_each(), default_ai(), default_alerts()],
         })))
         .expect("the settings are valid");
         for _ in 0..turns {
@@ -1482,6 +1611,7 @@ mod tests {
         "#;
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "scripts": [
+                common_module(),
                 default_scenario(),
                 script("probe", "alerts", &[("probe.rhai", source)]),
             ],
@@ -1563,7 +1693,7 @@ mod tests {
         };
 
         let settings = settings(serde_json::json!({
-            "scripts": [default_scenario(), default_ai()],
+            "scripts": [common_module(), default_scenario(), default_ai()],
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let ai = NationId::from_index(1);
@@ -1651,18 +1781,14 @@ mod tests {
             let tile = world.tile(settlement.position()).expect("on the map");
             assert_eq!(tile.artificial().settlement(), Some(capital));
             assert_eq!(tile.artificial().owner(), Some(id));
-            // the roster: one of each division, one in the capital, none sharing a tile, all on land
+            // the whole roster, none sharing a tile, all on land
             let positions: Vec<_> = world
                 .units()
                 .iter()
                 .filter(|(_, unit)| unit.owner() == id)
                 .map(|(_, unit)| unit.position())
                 .collect();
-            assert_eq!(positions.len(), 3, "three divisions");
-            assert!(
-                positions.contains(&settlement.position()),
-                "one stands in the capital"
-            );
+            assert_eq!(positions.len(), default_roster().len());
             for (index, position) in positions.iter().enumerate() {
                 assert!(!positions[..index].contains(position), "one unit per tile");
                 let tile = world.tile(*position).expect("on the map");
@@ -1677,6 +1803,242 @@ mod tests {
             .count();
         assert!(owned > 2, "{owned} owned tiles");
         assert!(owned < world.tiles_count() / 2, "{owned} owned tiles");
+    }
+
+    /// A world drawn with a character a tile - `.` flat, `~` water, `^` mountains - with capitals of two
+    /// nations: the first's, which the tests start units from, and its rival's.
+    fn drawn(rows: &[&str], capitals: [(i16, i16); 2]) -> World {
+        let shape = RectangularHexMapShape::new(rows[0].len() as i16, rows.len() as i16);
+        let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+        for coords in shape.coords() {
+            tiles.insert(coords, HexMapTile::from_properties(120));
+        }
+        let mut world = World::new(shape, HexMap::from_tiles(tiles));
+        let kinds = rows.iter().flat_map(|row| row.chars());
+        let kinds = kinds.map(|drawn| match drawn {
+            '~' => TerrainKind::ShallowWater,
+            '^' => TerrainKind::Mountains,
+            _ => TerrainKind::Flat,
+        });
+        world.paint_terrain(&kinds.collect::<Vec<_>>());
+        for (index, (col, row)) in capitals.into_iter().enumerate() {
+            let id = SimulationID::new_abstract_id(&format!("nation_{index}"));
+            let nation = world.register_nation(Nation::new(id, format!("Nation {index}")));
+            let seat = Settlement::found(
+                format!("Capital {index}"),
+                nation,
+                OffsetCoords::new(col, row).into(),
+            );
+            WorldMut::new(&mut world, &mut TurnChanges::new()).insert_settlement(seat);
+        }
+        world
+    }
+
+    #[test]
+    fn test_a_unit_starts_where_it_is_asked_or_as_near_as_it_can_walk_to() {
+        let at = |(col, row)| CubeCoords::from(OffsetCoords::new(col, row));
+        let capital = (3, 2);
+        let asking = |site| StartingUnit {
+            template: SimulationID::new_abstract_id("scout"),
+            from_capital: at(site) - at(capital),
+        };
+        let mut world = drawn(
+            &[
+                "......~..~",
+                "......~..~",
+                ".....^~..~",
+                "......~..~",
+                "......~..~",
+            ],
+            [capital, (1, 2)],
+        );
+        let site = |world: &World, asked, climbs, to_come: &[(i16, i16)]| {
+            let to_come: Vec<_> = to_come.iter().map(|&site| asking(site)).collect();
+            starting_site(world, at(capital), &asking(asked), climbs, &to_come)
+                .map(OffsetCoords::from)
+                .map(|site| (site.col(), site.row()))
+        };
+        for (asked, climbs, to_come, expected, why) in [
+            (capital, false, &[][..], capital, "on its capital"),
+            ((1, 4), false, &[], (1, 4), "anywhere it can walk to"),
+            (
+                (5, 2),
+                true,
+                &[],
+                (5, 2),
+                "on a mountain, for one that climbs",
+            ),
+            (
+                (5, 2),
+                false,
+                &[],
+                (4, 2),
+                "beside it for any other, on the capital's side",
+            ),
+            (
+                (5, 2),
+                false,
+                &[(4, 2)],
+                (4, 1),
+                "a tile asked for later is left",
+            ),
+            (
+                (4, 2),
+                false,
+                &[(4, 2)],
+                (4, 2),
+                "but for whoever asks first",
+            ),
+            (
+                (8, 2),
+                false,
+                &[],
+                (0, 2),
+                "never across water, the map being round",
+            ),
+            ((3, -3), false, &[], (2, 0), "nor beyond the pole"),
+            ((1, 2), false, &[], (2, 2), "nor in a rival's capital"),
+        ] {
+            assert_eq!(
+                site(&world, asked, climbs, to_come),
+                Some(expected),
+                "{why}"
+            );
+        }
+
+        let template = UnitTemplate::new(
+            SimulationID::new_abstract_id("scout"),
+            "scout".to_string(),
+            2,
+            2,
+            3,
+            Recovery::All,
+        );
+        let owner = world.nations().iter().next().unwrap().0;
+        world.place_unit(Unit::recruit(&template, owner, at(capital)));
+        assert_eq!(
+            site(&world, capital, false, &[]),
+            Some((2, 1)),
+            "one unit a tile: the next stands beside it"
+        );
+
+        let mut islet = drawn(&["~~~~~~", "~~~.~~", "~.~~~~"], [(3, 1), (1, 2)]);
+        let from = at((3, 1));
+        assert_eq!(
+            starting_site(&islet, from, &asking((5, 2)), false, &[]),
+            Some(from)
+        );
+        islet.place_unit(Unit::recruit(&template, owner, from));
+        assert_eq!(
+            starting_site(&islet, from, &asking((5, 2)), false, &[]),
+            None,
+            "no room left"
+        );
+    }
+
+    #[test]
+    fn test_a_new_game_places_its_units_from_each_capital() {
+        let source = r#"
+            scenario.define_unit_template(#{ id: "scout", movement: 2, sight: 1, companies: 3 });
+            fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
+            fn starting_units(slot, view, rng) {
+                [
+                    #{ unit: "scout", at: axial(0, 0) },
+                    #{ unit: "scout", at: axial(2, -1) },
+                    #{ unit: "scout", at: axial(-3 - slot, 2) }
+                ]
+            }
+        "#;
+        let (mut there, mut moved) = (0, 0);
+        for seed in 0..12 {
+            let session = GameSession::new_game(&settings(serde_json::json!({
+                "seed": seed,
+                "scripts": [script("scouts", "scenario", &[("scouts.rhai", source)])],
+            })))
+            .expect("the settings are valid");
+            let world = session.inner.world();
+            let shape = world.shape();
+            let is_open = |coords| {
+                let ground = world.tile(coords).map(|tile| tile.natural().terrain());
+                ground.is_some_and(|kind| movement::is_open_to(false, kind))
+            };
+            for (slot, (id, _)) in world.nations().iter().enumerate() {
+                let mut seats = world.settlements().iter();
+                let own = seats.find(|(_, seat)| seat.owner() == id);
+                let seat = own.expect("a capital").1.position();
+                let units = world.units().iter().filter(|(_, unit)| unit.owner() == id);
+                let units: Vec<_> = units.map(|(_, unit)| unit.position()).collect();
+                assert_eq!(units.len(), 3, "seed {seed}: room for all");
+                // the ground it can walk to, found the slow way
+                let mut land = std::collections::HashSet::from([seat]);
+                loop {
+                    let around = land.iter().flat_map(|&tile| shape.neighbors(tile));
+                    let more: Vec<_> = around.filter(|&tile| is_open(tile)).collect();
+                    let before = land.len();
+                    land.extend(more);
+                    if land.len() == before {
+                        break;
+                    }
+                }
+                for (unit, (q, r)) in
+                    units
+                        .into_iter()
+                        .zip([(0, 0), (2, -1), (-3 - slot as i16, 2)])
+                {
+                    assert!(land.contains(&unit), "seed {seed}: {unit:?}");
+                    let wanted = seat + CubeCoords::from_axial_coords(q, r);
+                    let wanted = shape.wrap(wanted).filter(|tile| land.contains(tile));
+                    match wanted {
+                        Some(wanted) => assert_eq!(unit, wanted, "seed {seed}, slot {slot}"),
+                        None => moved += 1,
+                    }
+                    there += u32::from(wanted.is_some());
+                }
+            }
+        }
+        assert!(
+            there > 0 && moved > 0,
+            "or it checked nothing: {there}, {moved}"
+        );
+        println!("PLACED {there} exact, {moved} moved");
+    }
+
+    #[test]
+    fn test_an_ai_script_imports_the_same_module_as_the_scenario() {
+        let source = r#"
+            import "common/map" as map;
+            fn plan(view, orders, rng) {
+                for unit in view.units {
+                    let next = map::random_neighbor(view, unit.tile, rng, |tile| {
+                        view.entry_cost(tile) != () && view.terrain(tile) != "mountains"
+                    });
+                    if next != () {
+                        orders.move_unit(unit.id, [next]);
+                    }
+                }
+            }
+        "#;
+        let mut session = GameSession::new_game(&settings(serde_json::json!({
+            "scripts": [
+                common_module(),
+                default_scenario(),
+                script("strolling", "ai", &[("plan.rhai", source)]),
+            ],
+        })))
+        .expect("the settings are valid");
+        let places = |session: &GameSession| -> Vec<_> {
+            let units = session.inner.world().units().iter();
+            let rivals = units.filter(|(_, unit)| unit.owner() == NationId::from_index(1));
+            rivals.map(|(_, unit)| unit.position()).collect()
+        };
+        let before = places(&session);
+        resolve_turn(&mut session);
+        let after = places(&session);
+        assert!(!before.is_empty() && before.len() == after.len());
+        let shape = session.inner.world().shape();
+        for (from, to) in before.into_iter().zip(after) {
+            assert_eq!(shape.distance(from, to), 1, "one step each");
+        }
     }
 
     #[test]
@@ -1697,7 +2059,8 @@ mod tests {
                 let kind = kind(unit.position());
                 assert!(movement::is_open_to(false, kind), "seed {seed}: {kind:?}");
             }
-            assert_eq!(world.units().len(), 6, "seed {seed}: room for all of them");
+            let both = 2 * default_roster().len();
+            assert_eq!(world.units().len(), both, "seed {seed}: room for all");
         }
         assert!(beside_mountains > 0, "or it checked nothing");
     }
@@ -1935,11 +2298,14 @@ mod tests {
     /// The cases are the client's too, which works a deal out as it is made up: see `state/market.test.ts`.
     #[test]
     fn test_a_trade_comes_to_what_the_client_makes_it() {
-        use asterra_core::simulation::market::{Good, Lots, MarketRules, Prices, Rate};
+        use asterra_core::simulation::{
+            market::{Good, Lots, MarketRules, Prices, Rate},
+            resources::ResourceQuantity,
+        };
 
         let shared: serde_json::Value =
             serde_json::from_str(include_str!("../tests/market_quotes.json")).unwrap();
-        let figure = |of: &serde_json::Value, key: &str| -> u16 {
+        let figure = |of: &serde_json::Value, key: &str| -> ResourceQuantity {
             of[key].as_u64().unwrap().try_into().unwrap()
         };
         let market = &shared["market"];
@@ -1948,7 +2314,7 @@ mod tests {
             let [lot, buy, sell] = ["lot", "buy", "sell"].map(|key| figure(good, key));
             (resource, Good { lot, buy, sell })
         });
-        let rate = |key| Rate::from_thousandths(figure(market, key));
+        let rate = |key| Rate::from_thousandths(figure(market, key) as u16);
         let rules = MarketRules {
             goods: goods.collect(),
             step: rate("step"),
@@ -1965,10 +2331,7 @@ mod tests {
         let by_resource = |figures: &serde_json::Value| -> Lots {
             let figures = figures.as_object().unwrap().iter();
             figures
-                .map(|(name, figure)| {
-                    let figure = figure.as_i64().unwrap().try_into().unwrap();
-                    (Resource::named(name).unwrap(), figure)
-                })
+                .map(|(name, figure)| (Resource::named(name).unwrap(), figure.as_i64().unwrap()))
                 .collect()
         };
         for case in shared["cases"].as_array().unwrap() {
@@ -1979,7 +2342,7 @@ mod tests {
                 .unwrap();
             assert_eq!(quote.cost, case["cost"].as_i64().unwrap(), "{case}");
             let after = quote.rates.into_iter();
-            let after = after.map(|(good, rate)| (good, i32::from(rate.thousandths())));
+            let after = after.map(|(good, rate)| (good, i64::from(rate.thousandths())));
             assert_eq!(
                 after.collect::<Lots>(),
                 by_resource(&case["after"]),
@@ -2086,7 +2449,7 @@ mod tests {
             fn nation(slot) {
                 #{ definition: `nation_${slot}`, name: `Nation ${slot}`, income: #{ electricity: 2 } }
             }
-            fn starting_units(slot) { [] }
+            fn starting_units(slot, view, rng) { [] }
         "#;
         let settings = settings(serde_json::json!({
             "scripts": [script("dim", "scenario", &[("dim.rhai", source)])],
@@ -2278,7 +2641,7 @@ mod tests {
                     population: 800, stockpile: #{ credits: 34 }
                 }
             }
-            fn starting_units(slot) { ["guard"] }
+            fn starting_units(slot, view, rng) { [#{ unit: "guard", at: axial(0, 0) }] }
         "#;
         let settings = settings(serde_json::json!({
             "scripts": [script("guards", "scenario", &[("guards.rhai", source)])],
@@ -2364,7 +2727,7 @@ mod tests {
             });
             scenario.define_mayors(#{ traits: [["ability"]] });
             fn nation(slot) { #{ definition: `nation_${slot}`, name: `Nation ${slot}` } }
-            fn starting_units(slot) { [] }
+            fn starting_units(slot, view, rng) { [] }
         "#;
         let settings = settings(serde_json::json!({
             "scripts": [script("forge", "scenario", &[("forge.rhai", source)])],
@@ -2474,7 +2837,9 @@ mod tests {
 
     #[test]
     fn test_a_settlement_founded_mid_game_has_a_name_and_a_mayor_of_its_own() {
-        let mut session = start_game();
+        let scripts = serde_json::json!([common_module(), three_divisions_each()]);
+        let settings = settings(serde_json::json!({ "scripts": scripts }));
+        let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         // the second of the player's divisions, which starts next to the capital
         order(
             &mut session,
@@ -2509,7 +2874,7 @@ mod tests {
                     if slot == 1 {{ nation.capital = "Landfall"; }}
                     nation
                 }}
-                fn starting_units(slot) {{ [] }}
+                fn starting_units(slot, view, rng) {{ [] }}
                 "#
             );
             let scenario = script("named", "scenario", &[("named.rhai", &source)]);
@@ -2621,13 +2986,14 @@ mod tests {
                 "recon_division"
             ]
         );
-        // its own three, each a different kind, each with a fresh turn's points
+        // its own, as the scenario lists them, each with a fresh turn's points
         let kinds = snapshot.unit_kinds();
         let left = snapshot.unit_movement_left();
-        assert_eq!(kinds.len(), 3);
-        let mut sorted = kinds.clone();
-        sorted.sort_unstable();
-        assert_eq!(sorted, [1, 2, 3], "infantry, light tanks and motorized");
+        let named = |kind: &u8| templates[*kind as usize]["id"].as_str().unwrap();
+        let own: Vec<&str> = kinds.iter().map(named).collect();
+        let roster = default_roster();
+        let roster: Vec<&str> = roster.iter().map(|unit| unit.template.name()).collect();
+        assert_eq!(own, roster);
         for (kind, points) in kinds.iter().zip(left) {
             assert_eq!(
                 u64::from(points / movement::POINT),
@@ -2682,6 +3048,7 @@ mod tests {
         "#;
         let settings: NewGameSettings = serde_json::from_str(&settings(serde_json::json!({
             "scripts": [
+                common_module(),
                 default_scenario(),
                 default_alerts(),
                 script("rival", "ai", &[("plan.rhai", source)]),

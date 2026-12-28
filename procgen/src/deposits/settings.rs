@@ -73,13 +73,13 @@ pub struct KindSettings {
     /// Minimum distance between two cluster seeds of this kind, in hexes.
     pub seed_spacing: u32,
     /// Range of a deposit's richness: its stock, or its recharge per turn for water.
-    pub richness_min: u16,
-    pub richness_max: u16,
+    pub richness_min: u32,
+    pub richness_max: u32,
 }
 
 impl KindSettings {
     /// The richness halfway through the range: the least a guaranteed deposit holds.
-    pub fn richness_median(&self) -> u16 {
+    pub fn richness_median(&self) -> u32 {
         self.richness_min + (self.richness_max - self.richness_min) / 2
     }
 }

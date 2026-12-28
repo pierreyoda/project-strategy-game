@@ -55,7 +55,7 @@ pub struct GeneratedDeposit {
     kind: DepositKind,
     tile: TileIndex,
     /// Its stock - or for water, which springs back, its recharge per turn.
-    richness: u16,
+    richness: u32,
     origin: DepositOrigin,
 }
 
@@ -68,7 +68,7 @@ impl GeneratedDeposit {
         self.tile
     }
 
-    pub fn richness(&self) -> u16 {
+    pub fn richness(&self) -> u32 {
         self.richness
     }
 

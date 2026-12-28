@@ -49,6 +49,8 @@ pub enum RngPurpose {
     /// One stream per tile, so that what a settlement founded on one is called never depends on how many
     /// were before.
     PlaceName(TileIndex),
+    /// One stream per nation, for its scenario to place the units it starts with.
+    StartingUnits(NationId),
 }
 
 impl RngPurpose {
@@ -72,6 +74,7 @@ impl RngPurpose {
             Self::Attack(number) => (9, number),
             Self::LeaderName(number) => (10, number),
             Self::PlaceName(tile) => (11, tile),
+            Self::StartingUnits(nation) => (12, nation.index() as u32),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }
@@ -160,6 +163,9 @@ mod tests {
             draws(7, RngPurpose::PlanetGeneration),
             draws(7, RngPurpose::WorldGeneration)
         );
+        let units = |index| RngPurpose::StartingUnits(NationId::from_index(index));
+        assert_ne!(draws(7, units(0)), draws(7, units(1)));
+        assert_ne!(draws(7, units(0)), draws(7, ai(0)));
         let mayor = |index| RngPurpose::Mayor(SettlementId::from_index(index));
         assert_ne!(draws(7, mayor(0)), draws(7, mayor(1)));
         assert_ne!(draws(7, mayor(0)), draws(7, ai(0)));

@@ -428,7 +428,7 @@ struct Rising;
 
 impl OutpostRules for Rising {
     fn surcharge(&self, owned: u32) -> Result<ConstructionCosts, String> {
-        Ok([(Resource::Credits, 40 * owned as u16)].into())
+        Ok([(Resource::Credits, 40 * owned)].into())
     }
 }
 
@@ -961,7 +961,7 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
     assert_eq!(
         told,
         [
-            r#"#{"metals": #{"buy": 52, "lot": 10, "room": 65535, "sell": 28}, "oil": #{"buy": 40, "lot": 5, "room": 10, "sell": 10}}"#,
+            r#"#{"metals": #{"buy": 52, "lot": 10, "room": 4294967295, "sell": 28}, "oil": #{"buy": 40, "lot": 5, "room": 10, "sell": 10}}"#,
             r#"#{"credits": 365, "metals": -70, "oil": 10}"#,
             "|||",
             "1",

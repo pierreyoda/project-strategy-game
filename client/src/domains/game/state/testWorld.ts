@@ -399,8 +399,8 @@ export const snapshotOf = (
       tiles: new Uint32Array(mined.map(({ index }) => index)),
       resources: new Uint8Array(mined.map(({ row: [resource] }) => RESOURCES.indexOf(resource))),
       levels: new Uint8Array(mined.map(({ row: [, depositLevel] }) => depositLevel)),
-      quantities: new Uint16Array(mined.map(({ row: [, depositLevel] }) => depositLevel * 100)),
-      recharges: new Uint16Array(mined.length),
+      quantities: new Uint32Array(mined.map(({ row: [, depositLevel] }) => depositLevel * 100)),
+      recharges: new Uint32Array(mined.length),
       turnsLeft: new Uint16Array(mined.length).fill(0xffff),
     },
   };

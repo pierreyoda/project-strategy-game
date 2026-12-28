@@ -84,7 +84,7 @@ impl PeopleRules {
     pub fn taxes(&self, people: u32, effects: &Effects) -> ResourceQuantity {
         let paying = effects.on(Stat::Taxes).apply(people).hundredths();
         let taxes = paying.checked_div(100 * u64::from(self.per_credit));
-        quantity(taxes.map_or(0, |taxes| taxes as u32))
+        quantity(taxes.unwrap_or(0))
     }
 
     /// What so many people eat and drink in a turn, under `effects`: whole units, for each to have its
@@ -99,7 +99,7 @@ impl PeopleRules {
         .map(|(resource, per_unit)| {
             let eating = effects.on(Stat::Meals(resource)).apply(people).hundredths();
             let meals = eating.div_ceil(100 * u64::from(per_unit));
-            (resource, quantity(meals as u32))
+            (resource, quantity(meals))
         })
         .filter(|&(_, amount)| amount > 0)
         .collect()

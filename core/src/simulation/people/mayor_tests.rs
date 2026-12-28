@@ -34,7 +34,9 @@ use crate::{
         fog::TileVisibility,
         ids::{BuildingId, NationId, SettlementId, SimulationID},
         nations::Nation,
-        resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
+        resources::{
+            Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit, ResourceQuantity,
+        },
         settlements::{Settlement, SettlementLevel, SettlementLevels},
     },
 };
@@ -87,8 +89,8 @@ fn template(name: &str, deposit: Option<Resource>, levels: Vec<BuildingLevel>) -
 }
 
 fn level<const N: usize, const M: usize>(
-    maintenance: [(Resource, u16); N],
-    production: [(Resource, u16); M],
+    maintenance: [(Resource, ResourceQuantity); N],
+    production: [(Resource, ResourceQuantity); M],
 ) -> BuildingLevel {
     BuildingLevel {
         cost: [(Resource::Credits, 200), (Resource::Metals, 50)].into(),
@@ -269,7 +271,7 @@ impl Town {
         panic!("the turn never finished");
     }
 
-    fn held(&self) -> BTreeMap<Resource, u16> {
+    fn held(&self) -> BTreeMap<Resource, ResourceQuantity> {
         let resources = self.world().nations().get(self.nation).unwrap().resources();
         [
             Resource::Credits,
@@ -396,7 +398,7 @@ fn test_every_turn_is_what_was_forecast_and_nothing_is_lost_to_rounding() {
     for turn in 0..20 {
         let forecast = town.forecast();
         taxes += forecast.people[0].taxes;
-        let expected: BTreeMap<Resource, u16> = town
+        let expected: BTreeMap<Resource, ResourceQuantity> = town
             .held()
             .into_iter()
             .map(|(resource, held)| {
@@ -408,9 +410,9 @@ fn test_every_turn_is_what_was_forecast_and_nothing_is_lost_to_rounding() {
         town.end_turn();
         assert_eq!(town.held(), expected, "turn {turn}");
     }
-    let made = |resource| i32::from(town.held()[&resource]) - i32::from(start[&resource]);
+    let made = |resource| i64::from(town.held()[&resource]) - i64::from(start[&resource]);
     // 13.2 credits less 4 a turn, the taxes aside; 6 metals less 2
-    assert_eq!(made(Resource::Credits) - i32::from(taxes), 264 - 80);
+    assert_eq!(made(Resource::Credits) - i64::from(taxes), 264 - 80);
     assert_eq!(made(Resource::Metals), 20 * (6 - 2));
 }
 

@@ -46,9 +46,12 @@ export type NewGameSettings = {
 export type ScriptSource = {
   /** What the script is called in errors and in the turn log. */
   name: string;
-  /** Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. */
-  kind: "ai" | "scenario" | "alerts";
-  /** The files it is written in, put together in this order. */
+  /**
+   * Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. A `module` has none:
+   * it is there for the others to import.
+   */
+  kind: "ai" | "scenario" | "alerts" | "module";
+  /** The files it is written in, put together in this order. Those of a `module` are each imported on their own. */
   files: readonly ScriptFile[];
 };
 
@@ -892,9 +895,9 @@ export type DepositsBuffers = {
   /** 1 to `DEPOSIT_LEVELS`, 0 once exhausted. */
   levels: Uint8Array;
   /** The stock left, 0 for a deposit that springs back instead. */
-  quantities: Uint16Array;
+  quantities: Uint32Array;
   /** What it recharges per turn, 0 for a stock. */
-  recharges: Uint16Array;
+  recharges: Uint32Array;
   /** Turns its stock lasts at the rate it is drawn from, `NO_TURNS_LEFT` while nothing draws on it. */
   turnsLeft: Uint16Array;
 };

@@ -17,28 +17,28 @@ use super::{
 /// Wider than a `ResourceQuantity`: it adds up what a whole nation makes and asks for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ledger {
-    supply: u32,
-    asked: u32,
-    served: u32,
+    supply: u64,
+    asked: u64,
+    served: u64,
 }
 
 impl Ledger {
     /// A turn started with `base`: what the nation has without a plant.
     pub fn new(base: ResourceQuantity) -> Self {
         Self {
-            supply: u32::from(base),
+            supply: base.into(),
             ..Self::default()
         }
     }
 
     pub fn supply(&mut self, made: ResourceQuantity) {
-        self.supply += u32::from(made);
+        self.supply += u64::from(made);
     }
 
     /// Ask for `demand`. Returns whether there is enough left for all of it: less serves nothing,
     /// and leaves what there is to whatever asks next.
     pub fn draw(&mut self, demand: ResourceQuantity) -> bool {
-        let demand = u32::from(demand);
+        let demand = u64::from(demand);
         self.asked += demand;
         let enough = self.served + demand <= self.supply;
         if enough {
@@ -51,14 +51,14 @@ impl Ledger {
 /// What a nation's electricity comes to next turn, as things stand.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grid {
-    pub supply: u32,
+    pub supply: u64,
     /// What its settlements and its buildings ask for, served or not. One switched off, being
     /// built, or whose upkeep cannot be paid asks for nothing.
-    pub demand: u32,
+    pub demand: u64,
     /// How much of `demand` is its settlements'.
-    pub settlements: u32,
+    pub settlements: u64,
     /// How much the balance changes by once the works under way complete, all else being equal.
-    pub coming: i32,
+    pub coming: i64,
     /// The buildings going without, in the order they are settled in. Switched off, none of them
     /// asks for anything, and everything else runs as it would have: that is what clears it.
     pub short: Vec<BuildingId>,
@@ -68,7 +68,7 @@ pub struct Grid {
 
 impl Grid {
     pub fn balance(&self) -> i64 {
-        i64::from(self.supply) - i64::from(self.demand)
+        self.supply as i64 - self.demand as i64
     }
 
     pub(super) fn close(&mut self, ledger: &Ledger) {
@@ -121,18 +121,18 @@ fn is_plant(world: &World, id: BuildingId) -> bool {
 
 /// How much a nation's balance changes by once every works under way on its buildings and its
 /// settlements completes. A building switched off stays off, and counts for nothing.
-pub fn coming(world: &World, nation: NationId) -> i32 {
-    let raised: i32 = world
+pub fn coming(world: &World, nation: NationId) -> i64 {
+    let raised: i64 = world
         .settlements()
         .iter()
         .filter(|(_, settlement)| settlement.owner() == nation && settlement.works().is_some())
         .filter_map(|(id, _)| {
             let (_, next) = world.next_settlement_level(id)?;
             let now = world.settlement_level(id)?;
-            Some(i32::from(now.power_demand) - i32::from(next.power_demand))
+            Some(i64::from(now.power_demand) - i64::from(next.power_demand))
         })
         .sum();
-    let built: i32 = world
+    let built: i64 = world
         .buildings()
         .iter()
         .filter(|(_, building)| {
@@ -144,7 +144,7 @@ pub fn coming(world: &World, nation: NationId) -> i32 {
             let net = |level| {
                 let level = world.building_figures(template, level, building.settlement());
                 level.map_or(0, |level| {
-                    i32::from(level.power_supply()) - i32::from(level.power_demand())
+                    i64::from(level.power_supply()) - i64::from(level.power_demand())
                 })
             };
             Some(net(building.level() + 1) - net(building.level()))
@@ -155,6 +155,8 @@ pub fn coming(world: &World, nation: NationId) -> i32 {
 
 #[cfg(test)]
 mod tests {
+    use crate::simulation::resources::ResourceQuantity;
+
     use super::Ledger;
 
     #[test]
@@ -171,10 +173,11 @@ mod tests {
 
     #[test]
     fn test_a_ledger_holds_more_than_any_one_building_makes() {
-        let mut ledger = Ledger::new(u16::MAX);
-        ledger.supply(u16::MAX);
-        assert!(ledger.draw(u16::MAX));
-        assert!(ledger.draw(u16::MAX));
+        let most = ResourceQuantity::MAX;
+        let mut ledger = Ledger::new(most);
+        ledger.supply(most);
+        assert!(ledger.draw(most));
+        assert!(ledger.draw(most));
         assert!(!ledger.draw(1));
     }
 }

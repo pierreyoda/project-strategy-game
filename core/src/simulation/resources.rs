@@ -4,11 +4,11 @@ use crate::hex_map::coordinates::CubeCoords;
 
 use super::{effects::Figure, ids::SimulationID, storage::Storage};
 
-pub type ResourceQuantity = u16;
+pub type ResourceQuantity = u32;
 
 /// So many units, or the most a quantity holds.
-pub fn quantity(units: u32) -> ResourceQuantity {
-    ResourceQuantity::try_from(units).unwrap_or(ResourceQuantity::MAX)
+pub fn quantity(units: impl Into<u64>) -> ResourceQuantity {
+    ResourceQuantity::try_from(units.into()).unwrap_or(ResourceQuantity::MAX)
 }
 
 /// `Ord` as well as `Hash`: resources are iterated during turn resolution, and a resolution whose
@@ -256,13 +256,13 @@ impl ResourceDeposit {
 
     /// From 1 to `DEPOSIT_LEVELS`, its amount against its scale in equal steps; 0 once exhausted.
     pub fn level(&self) -> u8 {
-        let amount = u32::from(self.amount());
+        let amount = u64::from(self.amount());
         if amount == 0 {
             return 0;
         }
-        let steps = u32::from(DEPOSIT_LEVELS);
+        let steps = u64::from(DEPOSIT_LEVELS);
         (amount * steps)
-            .div_ceil(u32::from(self.scale))
+            .div_ceil(u64::from(self.scale))
             .clamp(1, steps) as u8
     }
 
@@ -300,7 +300,15 @@ impl ResourceDeposit {
 mod tests {
     use crate::simulation::resources::Resource;
 
-    use super::{ResourceDataStorage, ResourceDataStore, ResourceQuantity};
+    use super::{ResourceDataStorage, ResourceDataStore, ResourceQuantity, quantity};
+
+    #[test]
+    fn test_a_quantity_is_as_much_as_it_holds_at_most() {
+        assert_eq!(quantity(70_000u32), 70_000);
+        let most = u64::from(ResourceQuantity::MAX);
+        assert_eq!(quantity(most), ResourceQuantity::MAX);
+        assert_eq!(quantity(most + 1), ResourceQuantity::MAX, "no wrapping");
+    }
 
     #[test]
     fn test_a_deposit_level_is_read_against_its_scale_and_falls_as_it_is_worked() {
@@ -342,6 +350,11 @@ mod tests {
         assert_eq!(deposit(0, Some(700)).level(), 3);
         assert_eq!(deposit(0, Some(700)).amount(), 700);
         assert_eq!(deposit(500, None).resource(), Some(Resource::Metals));
+        assert_eq!(
+            deposit(ResourceQuantity::MAX, None).level(),
+            DEPOSIT_LEVELS,
+            "beyond its scale"
+        );
     }
 
     #[test]

@@ -4,13 +4,14 @@ mod common;
 
 use std::{fs, path::Path};
 
-use common::{DEFAULT_AI, DEFAULT_ALERTS, DEFAULT_SCENARIO, Files};
+use common::{COMMON, DEFAULT_AI, DEFAULT_ALERTS, DEFAULT_SCENARIO, Files};
 
 /// The client bundles every script file of a folder, in alphabetical order. One left out of the tests'
 /// lists would be played with, and never tested.
 #[test]
 fn test_the_tests_have_every_file_the_client_bundles_in_the_same_order() {
-    let lists: [(&str, Files); 3] = [
+    let lists: [(&str, Files); 4] = [
+        ("common", COMMON),
         ("ai/default", DEFAULT_AI),
         ("alerts/default", DEFAULT_ALERTS),
         ("scenarios/default", DEFAULT_SCENARIO),

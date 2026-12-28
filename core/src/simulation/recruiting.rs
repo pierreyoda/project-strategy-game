@@ -27,7 +27,7 @@ use super::{
     ids::{NationId, SettlementId, UnitId},
     military::{Recruitment, Unit, UnitTemplate},
     movement,
-    resources::{Resource, ResourceDataStorage},
+    resources::{Resource, ResourceDataStorage, ResourceQuantity, quantity},
     storage::{self, Storage},
 };
 
@@ -215,8 +215,9 @@ pub fn replacement_for(world: &World, unit: &Unit) -> Result<Replacement, Replac
         .ok_or(ReplaceRefusal::TooFewPeople {
             missing: people.saturating_sub(most),
         })?;
-    let share =
-        |(&resource, &amount): (&Resource, &u16)| (resource, amount.div_ceil(u16::from(companies)));
+    let share = |(&resource, &amount): (&Resource, &ResourceQuantity)| {
+        (resource, amount.div_ceil(companies.into()))
+    };
     Ok(Replacement {
         cost: whole.cost.iter().map(share).collect(),
         people,
@@ -227,15 +228,17 @@ pub fn replacement_for(world: &World, unit: &Unit) -> Result<Replacement, Replac
 /// What a nation has back of a unit it disbands, room aside: the more companies it lost, the less there is.
 pub fn left_by(world: &World, unit: &Unit) -> Storage {
     let strength = unit.strength();
-    let [remaining, companies] = [strength.remaining(), strength.companies()].map(u32::from);
+    let [remaining, companies] = [strength.remaining(), strength.companies()].map(u64::from);
     let whole = world
         .unit_template(unit.template())
         .map(UnitTemplate::returned);
     whole
         .into_iter()
         .flatten()
-        // no more than the whole of it, which fits
-        .map(|(&resource, &amount)| (resource, (u32::from(amount) * remaining / companies) as _))
+        .map(|(&resource, &amount)| {
+            let left = u64::from(amount) * remaining / companies;
+            (resource, quantity(left))
+        })
         .filter(|&(_, amount)| amount > 0)
         .collect()
 }
@@ -253,7 +256,7 @@ pub fn disband(world: &mut WorldMut<'_>, unit: UnitId) -> Storage {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Payroll {
     /// What those that can be paid take between them.
-    pub paid: BTreeMap<Resource, u16>,
+    pub paid: BTreeMap<Resource, ResourceQuantity>,
     /// Those there is too little left for, in ID order.
     pub unpaid: Vec<UnitId>,
 }
@@ -338,7 +341,7 @@ mod tests {
             military::{Recruitment, Unit, UnitTemplate, damage_unit},
             movement::POINT,
             nations::Nation,
-            resources::{Resource, ResourceDataStore},
+            resources::{Resource, ResourceDataStore, ResourceQuantity},
             settlements::{Settlement, SettlementLevel, SettlementLevels},
             strength::{Damage, Recovery},
         },
@@ -363,7 +366,7 @@ mod tests {
         OffsetCoords::new(col, row).into()
     }
 
-    fn template(id: &str, upkeep: u16) -> UnitTemplate {
+    fn template(id: &str, upkeep: ResourceQuantity) -> UnitTemplate {
         UnitTemplate::new(named(id), id.to_string(), 3, 2, 4, Recovery::All)
             .kept_for([(Resource::Credits, upkeep)].into())
     }
@@ -378,7 +381,11 @@ mod tests {
     }
 
     impl Field {
-        fn new(terrain: impl Fn(i16, i16) -> TerrainKind, credits: u16, draws: u16) -> Self {
+        fn new(
+            terrain: impl Fn(i16, i16) -> TerrainKind,
+            credits: ResourceQuantity,
+            draws: ResourceQuantity,
+        ) -> Self {
             let shape = RectangularHexMapShape::new(12, 9);
             let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
             for coords in shape.coords() {
@@ -449,7 +456,7 @@ mod tests {
             })
         }
 
-        fn credits(&self) -> u16 {
+        fn credits(&self) -> ResourceQuantity {
             let nation = self.world().nations().get(self.first).unwrap();
             nation.resources().quantity_of(Resource::Credits)
         }
@@ -467,15 +474,15 @@ mod tests {
         fn play_turn(&mut self) -> Vec<GameEvent> {
             let forecast = economy::forecast(self.world(), self.first);
             let told = forecast.stocks.get(&Resource::Credits);
-            let change = told.map_or(0, |told| i32::from(told.gained) - i32::from(told.spent));
-            let held = i32::from(self.credits());
+            let change = told.map_or(0, |told| i64::from(told.gained) - i64::from(told.spent));
+            let held = i64::from(self.credits());
             self.session.drain_events();
             self.session.begin_turn().expect("nothing holds it back");
             while !matches!(
                 self.session.step(StepBudget::default()),
                 TurnProgress::Done { .. }
             ) {}
-            assert_eq!(i32::from(self.credits()), held + change, "as forecast");
+            assert_eq!(i64::from(self.credits()), held + change, "as forecast");
             let mut events = self.session.drain_events();
             events.retain(|event| match event {
                 GameEvent::UnitRaised { nation, .. } | GameEvent::UnitUnpaid { nation, .. } => {

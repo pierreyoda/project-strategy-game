@@ -59,7 +59,7 @@
     autocomplete="off"
     aria-label="{name} in this deal: bought above zero, sold below"
     class={[
-      "h-7 w-17 rounded-sm border border-transparent bg-transparent text-center font-display text-lg font-semibold tabular-nums outline-none",
+      "field-sizing-content h-7 min-w-17 shrink-0 grow rounded-sm border border-transparent bg-transparent text-center font-display text-lg font-semibold tabular-nums outline-none",
       "hover:border-line-strong focus:border-accent focus:bg-surface-sunken",
       lots === 0 && "text-fg-subtle",
     ]}

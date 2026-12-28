@@ -17,7 +17,7 @@ use crate::{
         fog::TileVisibility,
         ids::NationId,
         movement::{self, IMPASSABLE, ROAD_COST},
-        resources::ResourceQuantity,
+        resources::quantity,
     },
 };
 
@@ -404,8 +404,7 @@ impl RoadSurvey {
         if price > 0 {
             plan.cost = self.rules.cost.clone();
             for amount in plan.cost.values_mut() {
-                let total = u32::from(*amount).saturating_mul(price);
-                *amount = ResourceQuantity::try_from(total).unwrap_or(ResourceQuantity::MAX);
+                *amount = quantity(u64::from(*amount) * u64::from(price));
             }
         }
         plan.turns = self
