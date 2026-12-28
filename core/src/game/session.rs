@@ -15,7 +15,7 @@ use crate::{
         journal::{ChangeJournal, StateVersion},
         projection::{self, Projection, WorldSnapshot},
         rng::GameSeed,
-        state::{World, WorldMut},
+        state::{Outcome, World, WorldMut},
         turn::{StepBudget, TurnPhase, TurnProgress, TurnState},
     },
     simulation::{
@@ -81,15 +81,6 @@ impl fmt::Display for TurnRefusal {
             }
         }
     }
-}
-
-/// How a game ended.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Outcome {
-    /// The only nation still standing.
-    pub winner: NationId,
-    /// The turn the last of the others fell on.
-    pub turn: GameTurnScalar,
 }
 
 /// An accepted command, with what it needs to be replayed in the right place.
@@ -170,10 +161,7 @@ impl GameSession {
 
     /// How the game ended, once it has: no order is taken any more, and no turn begins.
     pub fn outcome(&self) -> Option<Outcome> {
-        let winner = self.world.winner()?;
-        let fallen = self.world.nations().iter();
-        let turn = fallen.filter_map(|(_, nation)| nation.fell_on()).max()?;
-        Some(Outcome { winner, turn })
+        self.world.outcome()
     }
 
     pub fn command_log(&self) -> &[LoggedCommand] {
@@ -382,7 +370,7 @@ impl GameSession {
 
         for command in &planned {
             // one of the orders won the game: those left are no mistake
-            if self.world.winner().is_some() {
+            if self.world.outcome().is_some() {
                 break;
             }
             // the AI goes through the very same validation a player does: a command it gets wrong
@@ -406,7 +394,7 @@ impl GameSession {
     /// Whether a nation has nothing left to play for.
     fn is_out(&self, nation: NationId) -> bool {
         let fallen = self.world.nations().get(nation);
-        fallen.is_some_and(Nation::has_fallen) || self.world.winner().is_some()
+        fallen.is_some_and(Nation::has_fallen) || self.world.outcome().is_some()
     }
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.

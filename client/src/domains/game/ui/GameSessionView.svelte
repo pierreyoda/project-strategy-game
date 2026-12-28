@@ -138,6 +138,7 @@
     settlement: settlement?.id ?? null,
     page: game.settlementPage,
     unit: game.selected?.id ?? null,
+    tile: framing?.tile ?? null,
   });
 
   /** Go where an alert leads. A panel already open closes, as with its figure in the toolbar. */
@@ -151,6 +152,9 @@
         break;
       case "unit":
         void game.selectUnit(place.unit);
+        framing = { tile: place.tile, insetLeft: settlement ? dockWidth : 0 };
+        break;
+      case "tile":
         framing = { tile: place.tile, insetLeft: settlement ? dockWidth : 0 };
         break;
     }

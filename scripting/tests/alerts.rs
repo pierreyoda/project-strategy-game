@@ -18,6 +18,7 @@ use asterra_core::{
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         combat::{self, Armor, ByOdds, CombatRules, Cover, Shortage},
+        conquest::{self, Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         military::{self, Unit, UnitTemplate},
         nations::Nation,
@@ -480,6 +481,94 @@ fn test_what_an_attack_came_to_is_told_in_a_few_words() {
     );
 }
 
+/// Whatever is taken is left as it was.
+#[derive(Debug)]
+struct Unscathed;
+
+impl ConquestRules for Unscathed {
+    fn aftermath(&self, _: &TakenSettlement) -> Result<Aftermath, String> {
+        Ok(Aftermath {
+            leaving: 0,
+            buildings: BuildingsFate::Kept,
+        })
+    }
+}
+
+#[test]
+fn test_a_settlement_lost_is_told_of_for_a_turn_and_no_longer_than_it_is_lost() {
+    let (mut world, nation) = world(20, |world, nation| {
+        for (name, col) in [("Landfall", 2), ("Northgate", 6)] {
+            let seat = Settlement::found(name.to_string(), nation, at(col, 4));
+            let seat = world.insert_settlement(seat);
+            world.set_population(seat, 10);
+        }
+    });
+    world.set_combat_rules(fighting(1, false), 7);
+    world.set_conquest_rules(Box::new(Unscathed));
+    let rival = world.register_nation(Nation::new(
+        SimulationID::new_abstract_id("rival"),
+        "Rival".to_string(),
+    ));
+    let stand_on = |world: &mut World, owner, tile| {
+        let id = SimulationID::new_abstract_id("infantry");
+        let infantry = UnitTemplate::new(id, "infantry".to_string(), 2, 2, 8, Recovery::All);
+        let unit = Unit::recruit(&infantry, owner, tile);
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let unit = gate.insert_unit(unit);
+        conquest::take_ground(&mut gate, unit, &mut EventBuffer::new());
+        gate.remove_unit(unit);
+    };
+    let begin_turn = |world: &mut World| {
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        military::begin_turn(&mut gate, nation, &mut EventBuffer::new());
+    };
+
+    stand_on(&mut world, rival, at(2, 4));
+    stand_on(&mut world, rival, at(6, 4));
+    let world = (world, nation);
+    assert_eq!(alerts(&world), [], "told as its turn begins");
+    let (mut world, _) = world;
+    begin_turn(&mut world);
+    let lost = |names: &[(&str, i16)]| Alert {
+        id: "default/settlement_lost".to_string(),
+        level: AlertLevel::Critical,
+        icon: "settlement".to_string(),
+        title: if names.len() == 1 {
+            "Settlement lost"
+        } else {
+            "Settlements lost"
+        }
+        .to_string(),
+        figure: Some(names.len().to_string()),
+        text: None,
+        rows: names
+            .iter()
+            .map(|(name, _)| AlertRow {
+                subject: AlertSubject::Text(name.to_string()),
+                note: None,
+                figure: None,
+            })
+            .collect(),
+        opens: names
+            .iter()
+            .map(|&(_, col)| AlertPlace::Tile(at(col, 4)))
+            .collect(),
+    };
+    let told = (world, nation);
+    assert_eq!(alerts(&told), [lost(&[("Landfall", 2), ("Northgate", 6)])]);
+
+    // one is taken back
+    let (mut world, _) = told;
+    stand_on(&mut world, nation, at(2, 4));
+    let told = (world, nation);
+    assert_eq!(alerts(&told), [lost(&[("Northgate", 6)])]);
+    let (mut world, _) = told;
+    begin_turn(&mut world);
+    assert_eq!(alerts(&(world, nation)), []);
+}
+
 #[test]
 fn test_an_alert_may_say_no_more_than_what_it_is() {
     let report = raise(r#"#{ id: "idle", level: "notice", icon: "movement", title: "Idle" }"#);
@@ -538,7 +627,7 @@ fn test_an_alert_written_wrong_is_refused_with_why() {
         ),
         (
             with("opens: [#{ unit: 1, page: \"people\" }]"),
-            "a place alert `odd` opens is a `panel`, a `unit`, or a `settlement` and its `page`",
+            "a place alert `odd` opens is a `panel`, a `unit`, a `tile`, or a `settlement` and its `page`",
         ),
         (
             with("rows: [#{ settlement: -1 }]"),
@@ -554,7 +643,7 @@ fn test_an_alert_written_wrong_is_refused_with_why() {
         ),
         (
             with("opens: [#{ settlement: 1 }]"),
-            "a place alert `odd` opens is a `panel`, a `unit`, or a `settlement` and its `page`",
+            "a place alert `odd` opens is a `panel`, a `unit`, a `tile`, or a `settlement` and its `page`",
         ),
     ] {
         let report = raise(&alert);

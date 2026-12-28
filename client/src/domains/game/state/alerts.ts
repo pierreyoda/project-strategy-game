@@ -30,7 +30,9 @@ export type AlertRowView = {
 export type AlertPlaceView =
   | { type: "panel"; panel: AlertPanel }
   | { type: "settlement"; settlement: number; page: SettlementPage; name: string }
-  | { type: "unit"; unit: number; tile: number; name: string };
+  | { type: "unit"; unit: number; tile: number; name: string }
+  /** Called after the settlement that stands there, if any does. */
+  | { type: "tile"; tile: number; name: string | null };
 
 export type AlertView = Pick<AlertMeta, "id" | "level" | "icon" | "title" | "figure" | "text"> & {
   rows: readonly AlertRowView[];
@@ -63,6 +65,8 @@ const placeKey = (place: AlertPlace): string => {
       return `${place.settlement} ${place.page}`;
     case "unit":
       return `unit ${place.unit}`;
+    case "tile":
+      return `tile ${place.col} ${place.row}`;
   }
 };
 
@@ -125,6 +129,12 @@ const placeOf = (world: WorldState, place: AlertPlace): AlertPlaceView | null =>
     const unit = world.units.get(place.unit);
     return unit?.owner === world.meta.viewer ? { ...place, tile: unit.tile, name: unitTypeName(unit.type) } : null;
   }
+  if (place.type === "tile") {
+    const tile = place.row * world.columns + place.col;
+    const standing = [...world.settlements.values()].find((settlement) => settlement.tile === tile);
+    const name = world.meta.settlements.find(({ id }) => id === standing?.id)?.name ?? null;
+    return { type: "tile", tile, name };
+  }
   // only the viewer's own have pages to open
   const settlement = world.meta.settlements.find(({ id, holdings }) => id === place.settlement && holdings);
   return settlement ? { ...place, name: settlement.name } : null;
@@ -152,6 +162,8 @@ export type OpenPlaces = {
   page: SettlementPage;
   /** The one selected. */
   unit: number | null;
+  /** The one the map was last sent to. */
+  tile: number | null;
 };
 
 const isOpen = (place: AlertPlaceView, open: OpenPlaces): boolean => {
@@ -162,6 +174,8 @@ const isOpen = (place: AlertPlaceView, open: OpenPlaces): boolean => {
       return place.settlement === open.settlement && place.page === open.page;
     case "unit":
       return place.unit === open.unit;
+    case "tile":
+      return place.tile === open.tile;
   }
 };
 

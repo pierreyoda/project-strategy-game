@@ -230,7 +230,7 @@ pub fn apply(
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
     let state = world.world();
-    if state.winner().is_some() {
+    if state.outcome().is_some() {
         return Err(CommandRejection::GameOver);
     }
     if state.nations().get(issuer).is_some_and(Nation::has_fallen) {

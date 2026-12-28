@@ -12,7 +12,7 @@ use crate::{
     game::{
         GameTurnScalar,
         journal::{StateVersion, TurnChanges},
-        state::{TileIndex, World},
+        state::{Outcome, TileIndex, World},
     },
     simulation::{
         buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
@@ -336,6 +336,8 @@ pub struct SnapshotMeta {
     pub unit_templates: Vec<UnitTemplateMeta>,
     /// The scenario's figures for combat, the game's rules likewise; `None` when it has none.
     pub combat: Option<CombatRules>,
+    /// How the game ended; `None` while it goes on.
+    pub outcome: Option<Outcome>,
 }
 
 /// Everything the viewer can see, from scratch.
@@ -1292,5 +1294,6 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
             })
             .collect(),
         combat: world.combat_rules().cloned(),
+        outcome: world.outcome(),
     }
 }

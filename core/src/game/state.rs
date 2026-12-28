@@ -54,6 +54,15 @@ use crate::{
     },
 };
 
+/// How a game ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// The only nation still standing.
+    pub winner: NationId,
+    /// The turn the last of the others fell on.
+    pub turn: GameTurnScalar,
+}
+
 /// Row-major index of a tile, in the order of `RectangularHexMapShape::coords`.
 ///
 /// This is the index the client's buffers are laid out along, and the one the journal records.
@@ -278,15 +287,17 @@ impl World {
         &self.settlements
     }
 
-    /// Who won, once every nation but one has fallen. A nation that was alone from the start won nothing.
-    pub fn winner(&self) -> Option<NationId> {
-        let mut standing = self
-            .nations
-            .iter()
-            .filter(|(_, nation)| !nation.has_fallen());
-        let (last, _) = standing.next()?;
-        let alone = standing.next().is_none() && self.nations.len() > 1;
-        alone.then_some(last)
+    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let nations = self.nations.iter();
+        let turn = nations.filter_map(|(_, nation)| nation.fell_on()).max()?;
+        let nations = self.nations.iter();
+        let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
+        let (winner, _) = standing.next()?;
+        standing
+            .next()
+            .is_none()
+            .then_some(Outcome { winner, turn })
     }
 
     /// A nation's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.

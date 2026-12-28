@@ -36,6 +36,7 @@ pub use alerts::{
 pub use controller::ScriptedController;
 pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits};
 pub use scenario::{
-    NationSetup, Scenario, ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
+    NationSetup, Scenario, ScriptedConquestRules, ScriptedDistrictRules, ScriptedOutpostRules,
+    StartingUnit,
 };
 pub use script::{ScriptFile, ScriptSource};

@@ -47,6 +47,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: null,
+  outcome: null,
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });

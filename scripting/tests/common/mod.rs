@@ -45,6 +45,7 @@ pub const DEFAULT_ALERTS: Files = files!(
     "divisions.rhai",
     "electricity.rhai",
     "people.rhai",
+    "settlements.rhai",
 );
 
 /// `scripts/scenarios/default`.
@@ -52,6 +53,7 @@ pub const DEFAULT_SCENARIO: Files = files!(
     "scenarios/default",
     "buildings.rhai",
     "combat.rhai",
+    "conquest.rhai",
     "cultures.rhai",
     "divisions.rhai",
     "leaders.rhai",

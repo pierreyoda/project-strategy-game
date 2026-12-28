@@ -160,6 +160,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: COMBAT,
+  outcome: null,
 };
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */

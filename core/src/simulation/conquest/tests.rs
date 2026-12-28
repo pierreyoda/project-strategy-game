@@ -6,8 +6,8 @@ use crate::{
         ai::{ControllerSlot, NationController, NationView},
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
-        session::{GameSession, Outcome, TurnRefusal},
-        state::{World, WorldMut},
+        session::{GameSession, TurnRefusal},
+        state::{Outcome, World, WorldMut},
         turn::{StepBudget, TurnProgress},
     },
     hex_map::{
@@ -589,9 +589,9 @@ fn test_a_nation_alone_from_the_start_has_won_nothing() {
     let mut world = World::new(shape, HexMap::from_tiles(HexMapStorage::new()));
     let nation = |name: &str| Nation::new(named(name), name.to_string());
     let alone = world.register_nation(nation("alone"));
-    assert_eq!(world.winner(), None);
+    assert_eq!(world.outcome(), None);
     // nor has one of two that never had a settlement to lose
     world.register_nation(nation("other"));
-    assert_eq!(world.winner(), None);
+    assert_eq!(world.outcome(), None);
     assert!(!world.nations().get(alone).unwrap().has_fallen());
 }

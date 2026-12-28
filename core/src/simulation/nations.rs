@@ -5,6 +5,7 @@ use crate::{
 
 use super::{
     combat::AttacksSuffered,
+    conquest::Losses,
     ids::{LeaderId, SettlementId, SimulationID},
     market::Prices,
     roads::works::RoadWorks,
@@ -31,6 +32,8 @@ pub struct Nation {
     prices: Prices,
     /// What its units came under.
     attacks_suffered: AttacksSuffered,
+    /// The settlements it lost.
+    losses: Losses,
     /// The turn it lost its last settlement on: it is out of the game since.
     fell_on: Option<GameTurnScalar>,
 }
@@ -50,6 +53,7 @@ impl Nation {
             road_works: Vec::new(),
             prices: Prices::default(),
             attacks_suffered: AttacksSuffered::default(),
+            losses: Losses::default(),
             fell_on: None,
         }
     }
@@ -138,6 +142,14 @@ impl Nation {
 
     pub fn prices_mut(&mut self) -> &mut Prices {
         &mut self.prices
+    }
+
+    pub fn losses(&self) -> &Losses {
+        &self.losses
+    }
+
+    pub fn losses_mut(&mut self) -> &mut Losses {
+        &mut self.losses
     }
 
     pub fn attacks_suffered(&self) -> &AttacksSuffered {

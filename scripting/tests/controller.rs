@@ -1125,3 +1125,40 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
     let left = session.world().units().get(target).unwrap().strength();
     assert_eq!(left.lost(), 1);
 }
+
+#[test]
+fn test_a_script_is_told_of_what_rivals_have_on_ground_it_explored() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            for seat in view.foreign_settlements {
+                print(`${seat.name} ${seat.stage} ${seat.owner} ${seat.tile == offset(8, 5)}`);
+            }
+            for outpost in view.foreign_outposts {
+                print(`${outpost.template} ${outpost.level} ${outpost.tile == offset(9, 6)}`);
+            }
+            print(`${view.settlements_lost.len()} lost`);
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, _| {
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        // one next to a scout, and one nobody has seen
+        for (name, col, row) in [("Near", 8, 5), ("Far", 2, 1)] {
+            let seat = Settlement::found(name.to_string(), player, at(col, row));
+            gate.insert_settlement(seat);
+        }
+        let camp = SimulationID::new_abstract_id("camp");
+        for (col, row) in [(9, 6), (2, 3)] {
+            let order = Building::order(camp.clone(), player, Seat::Alone, at(col, row), 1);
+            gate.insert_building(order);
+        }
+    });
+    let events = end_turn(&mut session);
+    assert_eq!(
+        logged_by(ai, &events),
+        ["Near foothold 0 true", "camp 0 true", "0 lost"],
+        "{events:?}"
+    );
+}

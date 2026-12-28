@@ -100,6 +100,9 @@ export type Deal = Partial<Record<StoredResource, number>>;
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
   kind:
+    /** One nation is left: there is nothing more to order. */
+    | "gameOver"
+    | "fallen"
     | "notYourTurn"
     | "unknownEntity"
     | "unknownDefinition"
@@ -127,11 +130,22 @@ export type CommandRejection = {
 };
 
 /** Why a turn did not begin, like `TurnRefusal` in the `core` crate. */
-export type TurnRefusal = {
-  kind: "gridShort";
-  /** The buildings that would go without electricity: switched off, the turn can end. */
-  buildings: number[];
-  message: string;
+export type TurnRefusal =
+  | {
+      kind: "gridShort";
+      /** The buildings that would go without electricity: switched off, the turn can end. */
+      buildings: number[];
+      message: string;
+    }
+  /** There is no next turn. */
+  | { kind: "gameOver"; message: string };
+
+/** How a game ended, like `OutcomeWire` in the `wasm_bridge` crate. */
+export type Outcome = {
+  /** The only nation still standing. */
+  winner: number;
+  /** The one the last of the others fell on. */
+  turn: number;
 };
 
 /** What an attack did to one side of it, like `SideWire` in the `wasm_bridge` crate. */
@@ -191,6 +205,13 @@ export type GameEvent =
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
   | { type: "outpostCutOff"; nation: number; building: number }
   | { type: "outpostResupplied"; nation: number; building: number }
+  /** `nation` took it from `from`, with all that goes with it. */
+  | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number }
+  | { type: "outpostTaken"; nation: number; from: number; building: number; tile: number }
+  /** A nation lost its last settlement, to `by`: it is out of the game. */
+  | { type: "nationFell"; nation: number; by: number }
+  /** Every other nation fell: the game is over. */
+  | { type: "gameWon"; nation: number }
   | { type: "buildingDemolished"; nation: number; building: number }
   /** The works to raise it to `stage` were ordered. */
   | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
@@ -618,6 +639,8 @@ export type ProjectionMeta = {
   unitTemplates: UnitTemplateMeta[];
   /** What the player is told of the rules of combat, `null` in a scenario without any. */
   combat: CombatMeta | null;
+  /** `null` while the game goes on. */
+  outcome: Outcome | null;
   /** What there is to alert the viewer to, in the order its scripts raised them. */
   alerts: AlertMeta[];
   /** What the alerts scripts printed, and the errors they stopped on. */
@@ -724,7 +747,9 @@ export type AlertFigure = { type: "amount"; value: number; of: number | null } |
 export type AlertPlace =
   | { type: "panel"; panel: AlertPanel }
   | { type: "settlement"; settlement: number; page: SettlementPage }
-  | { type: "unit"; unit: number };
+  | { type: "unit"; unit: number }
+  /** A place on the map, whatever is there. */
+  | { type: "tile"; col: number; row: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
 export type AlertPanel = "electricity";

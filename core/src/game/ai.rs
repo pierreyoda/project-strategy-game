@@ -27,6 +27,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate},
         combat::{self, AttackRefusal, Attacked, Forecast},
+        conquest::LostSettlement,
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         effects::Effects,
@@ -207,6 +208,31 @@ impl<'a> NationView<'a> {
             .nations()
             .get(self.nation)
             .map_or(&[], |nation| nation.attacks_suffered().told())
+    }
+
+    /// The settlements this nation lost since its last turn, but for those it has back.
+    pub fn settlements_lost(&self) -> impl Iterator<Item = &LostSettlement> {
+        let nation = self.world.nations().get(self.nation);
+        let lost = nation.map_or(&[][..], |nation| nation.losses().told());
+        lost.iter().filter(|lost| !self.owns(lost.settlement))
+    }
+
+    /// The settlements of the others on ground this nation explored, as its map shows them: whose each is now,
+    /// for one never goes anywhere.
+    pub fn known_foreign_settlements(&self) -> impl Iterator<Item = (SettlementId, &Settlement)> {
+        self.world.settlements().iter().filter(|(_, seat)| {
+            seat.owner() != self.nation
+                && self.visibility(seat.position()) != TileVisibility::Unexplored
+        })
+    }
+
+    /// Their outposts, likewise.
+    pub fn known_foreign_outposts(&self) -> impl Iterator<Item = (BuildingId, &Building)> {
+        self.world.buildings().iter().filter(|(_, building)| {
+            building.is_outpost()
+                && building.owner() != self.nation
+                && self.visibility(building.position()) != TileVisibility::Unexplored
+        })
     }
 
     /// The enemies next to one of this nation's units, with what would come of attacking each, by the very

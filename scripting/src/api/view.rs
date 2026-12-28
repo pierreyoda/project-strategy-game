@@ -18,6 +18,7 @@ use asterra_core::{
     simulation::{
         buildings::{BuildingFigures, BuildingTemplate},
         combat::{Attacked, Chance, Forecast},
+        conquest::LostSettlement,
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
         effects::{Effects, Flow},
@@ -66,6 +67,11 @@ struct Knowledge {
     /// What came of the attacks on its units since its last turn.
     units_attacked: Vec<AttackedUnit>,
     foreign_units: Vec<ForeignUnit>,
+    /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
+    foreign_settlements: Vec<ForeignSettlement>,
+    foreign_outposts: Vec<ForeignOutpost>,
+    /// The settlements it lost since its last turn.
+    settlements_lost: Vec<LostSettlement>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
     /// Its own buildings that belong to a settlement, its works under way included.
@@ -343,6 +349,25 @@ struct OwnDistrict {
 }
 
 #[derive(Debug)]
+struct ForeignSettlement {
+    id: SettlementId,
+    tile: CubeCoords,
+    owner: NationId,
+    name: ImmutableString,
+    stage: SettlementStage,
+}
+
+#[derive(Debug)]
+struct ForeignOutpost {
+    id: BuildingId,
+    tile: CubeCoords,
+    owner: NationId,
+    template: ImmutableString,
+    /// 0 while it is being built.
+    level: u8,
+}
+
+#[derive(Debug)]
 struct ForeignUnit {
     id: UnitId,
     tile: CubeCoords,
@@ -462,6 +487,27 @@ impl ScriptView {
             })
             .collect();
 
+        let foreign_settlements = view
+            .known_foreign_settlements()
+            .map(|(id, seat)| ForeignSettlement {
+                id,
+                tile: seat.position(),
+                owner: seat.owner(),
+                name: seat.name().into(),
+                stage: seat.stage(),
+            })
+            .collect();
+        let foreign_outposts = view
+            .known_foreign_outposts()
+            .map(|(id, outpost)| ForeignOutpost {
+                id,
+                tile: outpost.position(),
+                owner: outpost.owner(),
+                template: template_name(outpost.template()),
+                level: outpost.level(),
+            })
+            .collect();
+
         let mut deposits = BTreeMap::new();
         for (id, deposit) in view.known_deposits() {
             let (Some(index), Some(resource)) =
@@ -534,6 +580,9 @@ impl ScriptView {
             settlements,
             units_attacked,
             foreign_units,
+            foreign_settlements,
+            foreign_outposts,
+            settlements_lost: view.settlements_lost().cloned().collect(),
             deposits,
             buildings,
             outposts,
@@ -690,6 +739,29 @@ pub fn register(engine: &mut Engine) {
                 .iter()
                 .map(ForeignUnit::to_dynamic)
                 .collect()
+        })
+        .register_get("foreign_settlements", |view: &mut ScriptView| -> Array {
+            // on ground it explored, whether it is watching or not
+            let settlements = view.0.foreign_settlements.iter();
+            settlements.map(ForeignSettlement::to_dynamic).collect()
+        })
+        .register_get("foreign_outposts", |view: &mut ScriptView| -> Array {
+            let outposts = view.0.foreign_outposts.iter();
+            outposts.map(ForeignOutpost::to_dynamic).collect()
+        })
+        .register_get("settlements_lost", |view: &mut ScriptView| -> Array {
+            // those a rival took since the nation's last turn, but for those it has back
+            let shape = view.0.shape;
+            let lost = view.0.settlements_lost.iter();
+            lost.map(|lost| {
+                let mut settlement = Map::new();
+                settlement.insert("id".into(), id(lost.settlement).into());
+                settlement.insert("name".into(), lost.name.as_str().into());
+                settlement.insert("tile".into(), tile(coords_in(shape, lost.tile)));
+                settlement.insert("to".into(), id(lost.to).into());
+                Dynamic::from_map(settlement)
+            })
+            .collect()
         })
         .register_get("units_attacked", |view: &mut ScriptView| -> Array {
             // those that came under attack since the nation's last turn, with what it came to
@@ -1403,6 +1475,30 @@ fn level_figures(level: &SettlementLevel) -> Map {
     figures.insert("districts".into(), Dynamic::from_map(districts));
     figures.insert("electricity".into(), INT::from(level.power_demand).into());
     figures
+}
+
+impl ForeignSettlement {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut settlement = Map::new();
+        settlement.insert("id".into(), id(self.id).into());
+        settlement.insert("tile".into(), tile(self.tile));
+        settlement.insert("owner".into(), id(self.owner).into());
+        settlement.insert("name".into(), self.name.clone().into());
+        settlement.insert("stage".into(), self.stage.name().into());
+        Dynamic::from_map(settlement)
+    }
+}
+
+impl ForeignOutpost {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut outpost = Map::new();
+        outpost.insert("id".into(), id(self.id).into());
+        outpost.insert("tile".into(), tile(self.tile));
+        outpost.insert("owner".into(), id(self.owner).into());
+        outpost.insert("template".into(), self.template.clone().into());
+        outpost.insert("level".into(), INT::from(self.level).into());
+        Dynamic::from_map(outpost)
+    }
 }
 
 impl ForeignUnit {

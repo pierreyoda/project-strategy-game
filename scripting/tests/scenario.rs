@@ -1058,6 +1058,15 @@ fn aftermath(scenario: ScriptSource) -> Result<Aftermath, String> {
 }
 
 #[test]
+fn test_a_settlement_taken_in_the_default_scenario_is_kept_but_hurt() {
+    let expected = Aftermath {
+        leaving: 30,
+        buildings: BuildingsFate::Kept,
+    };
+    assert_eq!(aftermath(default_scenario()), Ok(expected));
+}
+
+#[test]
 fn test_a_capture_hook_is_optional_handed_the_settlement_and_checked() {
     let engine = load(HOOKS).unwrap();
     assert!(engine.scenario().unwrap().conquest_rules().is_none());

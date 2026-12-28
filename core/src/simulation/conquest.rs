@@ -65,6 +65,36 @@ impl BuildingsFate {
     }
 }
 
+/// A settlement a nation lost to a rival.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LostSettlement {
+    pub settlement: SettlementId,
+    /// As it was called then.
+    pub name: String,
+    pub tile: TileIndex,
+    /// The nation that took it.
+    pub to: NationId,
+}
+
+/// The settlements a nation lost: those since its turn began, and those from the turn before it to that point,
+/// which are what its player - or its script - is told of all through the turn. Like `combat::AttacksSuffered`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Losses {
+    told: Vec<LostSettlement>,
+    since: Vec<LostSettlement>,
+}
+
+impl Losses {
+    pub fn told(&self) -> &[LostSettlement] {
+        &self.told
+    }
+
+    /// Its turn begins: what happened since the last one is what there is to tell.
+    pub fn turn_begins(&mut self) {
+        self.told = std::mem::take(&mut self.since);
+    }
+}
+
 /// The tiles of the settlements `nation` could take: entering one stops a unit of its for the turn.
 ///
 /// As things stand, for an order. What a nation knows of it is `seats_seen_by`.
@@ -196,6 +226,14 @@ fn take_settlement(
         world.set_population(id, taken.population - leaving as u32);
     }
     world.replace_mayor(id);
+    if let Some(bereft) = world.nation_mut(from) {
+        bereft.losses_mut().since.push(LostSettlement {
+            settlement: id,
+            name: name.clone(),
+            tile,
+            to: nation,
+        });
+    }
 
     events.push(GameEvent::SettlementTaken {
         nation,
@@ -256,7 +294,8 @@ fn fall(world: &mut WorldMut<'_>, nation: NationId, by: NationId, events: &mut E
         nation.fall(turn);
     }
     events.push(GameEvent::NationFell { nation, by });
-    if let Some(nation) = world.world().winner() {
+    if let Some(outcome) = world.world().outcome() {
+        let nation = outcome.winner;
         events.push(GameEvent::GameWon { nation });
     }
 }

@@ -18,6 +18,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: null,
+  outcome: null,
 };
 
 const noUnits = () => ({

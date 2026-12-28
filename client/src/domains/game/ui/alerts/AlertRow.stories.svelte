@@ -11,7 +11,7 @@
     component: AlertRow,
     tags: ["autodocs"],
     args: {
-      open: { panels: [], settlement: null, page: "districts", unit: null },
+      open: { panels: [], settlement: null, page: "districts", unit: null, tile: null },
       onFollow: fn(),
       onPutAway: fn(),
     },
@@ -51,7 +51,7 @@
 <!-- With the first settlement open, the next click goes to the second. -->
 <Story
   name="Between two settlements"
-  args={{ alerts: [FULL], open: { panels: [], settlement: 1, page: "people", unit: null } }}
+  args={{ alerts: [FULL], open: { panels: [], settlement: 1, page: "people", unit: null, tile: null } }}
   template={wide}
   play={explain(/full/)}
 />

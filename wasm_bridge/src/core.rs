@@ -50,8 +50,8 @@ use asterra_procgen::{
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
 use asterra_scripting::{
-    AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules,
-    ScriptedOutpostRules, StartingUnit,
+    AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
+    ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
 };
 
 use crate::wire::{
@@ -1081,6 +1081,8 @@ struct StartingContent {
     district_rules: Option<ScriptedDistrictRules>,
     /// How the price of outposts rises; none, and it does not.
     outpost_rules: Option<ScriptedOutpostRules>,
+    /// What becomes of a settlement that is taken; none, and nothing ever is.
+    conquest_rules: Option<ScriptedConquestRules>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -1114,6 +1116,7 @@ impl StartingContent {
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
             outpost_rules: scenario.outpost_rules(),
+            conquest_rules: scenario.conquest_rules(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
@@ -1150,6 +1153,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.outpost_rules {
         world.set_outpost_rules(Box::new(rules));
+    }
+    if let Some(rules) = content.conquest_rules {
+        world.set_conquest_rules(Box::new(rules));
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
@@ -1387,7 +1393,7 @@ mod tests {
         },
         simulation::{
             fog::TileVisibility,
-            ids::{EntityIndex, NationId, SimulationID, WithSimulationID},
+            ids::{EntityIndex, NationId, SimulationID, UnitId, WithSimulationID},
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
@@ -3101,6 +3107,7 @@ mod tests {
         .map(|unit| world.place_unit(unit).raw());
         world.set_settlement_levels(content.settlement_levels);
         world.set_combat_rules(content.combat_rules.expect("it has combat"), 7);
+        world.set_conquest_rules(Box::new(content.conquest_rules.expect("it has capture")));
         for template in content.unit_templates {
             world.register_unit_template(template);
         }
@@ -3134,6 +3141,61 @@ mod tests {
     fn orders_of(session: &GameSession, unit: u32) -> serde_json::Value {
         let orders = session.unit_orders(0, unit).ok().flatten();
         serde_json::from_str(&orders.expect("the viewer's own")).unwrap()
+    }
+
+    #[test]
+    fn test_the_client_takes_a_settlement_wins_and_is_told_so() {
+        let (mut session, [_, tanks, _]) = battle();
+        assert_eq!(
+            meta_of(&session.snapshot(0).meta())["outcome"],
+            serde_json::Value::Null
+        );
+        session.drain_events().ok();
+        // the tanks go as near as they can, turn after turn, around the rival's division
+        let (us, tanks) = (NationId::from_index(0), UnitId::from_index(tanks as usize));
+        let town = CubeCoords::from(OffsetCoords::new(8, 4));
+        for _ in 0..6 {
+            let world = session.inner.world();
+            let shape = world.shape();
+            let reach = movement::reachable(world, us, tanks).expect("they are ours");
+            let left = |&tile: &u32| shape.distance(world.tile_coords(tile).unwrap(), town);
+            let nearest = *reach.tiles.iter().min_by_key(|&tile| left(tile)).unwrap();
+            let path: Vec<_> = reach
+                .path_to(nearest)
+                .unwrap()
+                .into_iter()
+                .map(|tile| OffsetCoords::from(world.tile_coords(tile).unwrap()))
+                .map(|tile| serde_json::json!({ "col": tile.col(), "row": tile.row() }))
+                .collect();
+            order(
+                &mut session,
+                serde_json::json!({ "type": "moveUnit", "unit": tanks.raw(), "path": path }),
+            );
+            if session.inner.outcome().is_some() {
+                break;
+            }
+            resolve_turn(&mut session);
+        }
+        let meta = meta_of(&session.snapshot(0).meta());
+        assert_eq!(meta["outcome"]["winner"], 0);
+        assert_eq!(meta["outcome"]["turn"], meta["turn"]);
+        let events = session.drain_events().ok().unwrap();
+        for told in ["settlementTaken", "nationFell", "gameWon"] {
+            assert!(events.contains(&format!(r#""type":"{told}""#)), "{events}");
+        }
+        assert_eq!(
+            session.begin_turn().ok(),
+            Some(Some(
+                r#"{"kind":"gameOver","message":"the game is over"}"#.to_string()
+            ))
+        );
+        let late = serde_json::json!({ "type": "disbandUnit", "unit": tanks.raw() }).to_string();
+        assert_eq!(
+            session.submit(&late).ok(),
+            Some(Some(
+                r#"{"kind":"gameOver","message":"the game is over"}"#.to_string()
+            ))
+        );
     }
 
     /// The same in every build: this runs in WASM too, and the fights are written down.

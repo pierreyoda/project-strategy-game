@@ -868,10 +868,20 @@ pub struct MetaWire {
     pub unit_templates: Vec<UnitTemplateWire>,
     /// What the client says of the rules of combat; `null` in a scenario without any.
     pub combat: Option<CombatWire>,
+    /// How the game ended; `null` while it goes on.
+    pub outcome: Option<OutcomeWire>,
     /// What there is to alert the viewer to, in the order its scripts raised them.
     pub alerts: Vec<AlertWire>,
     /// What the alerts scripts printed, and the errors they stopped on.
     pub alerts_log: Vec<String>,
+}
+
+/// How a game ended, like `Outcome` in the `core` crate.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct OutcomeWire {
+    /// The only nation still standing.
+    pub winner: u16,
+    pub turn: u32,
 }
 
 /// Something worth the player's attention, like `Alert` in the `scripting` crate.
@@ -933,6 +943,7 @@ pub enum AlertPlaceWire {
     Panel { panel: &'static str },
     Settlement { settlement: u32, page: &'static str },
     Unit { unit: u32 },
+    Tile { col: i16, row: i16 },
 }
 
 impl From<&Alert> for AlertWire {
@@ -990,6 +1001,13 @@ impl From<&AlertPlace> for AlertPlaceWire {
                 },
             },
             AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },
+            AlertPlace::Tile(tile) => {
+                let tile = OffsetCoords::from(tile);
+                Self::Tile {
+                    col: tile.col(),
+                    row: tile.row(),
+                }
+            }
             AlertPlace::Settlement { settlement, page } => Self::Settlement {
                 settlement: settlement.raw(),
                 page: match page {
@@ -1681,6 +1699,10 @@ impl MetaWire {
                 })
                 .collect(),
             combat: value.combat.as_ref().map(CombatWire::from),
+            outcome: value.outcome.map(|outcome| OutcomeWire {
+                winner: outcome.winner.raw(),
+                turn: outcome.turn,
+            }),
             alerts: alerts.alerts.iter().map(AlertWire::from).collect(),
             alerts_log: alerts.log,
         }
