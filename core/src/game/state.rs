@@ -290,7 +290,9 @@ impl World {
     /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
     pub fn outcome(&self) -> Option<Outcome> {
         let nations = self.nations.iter();
-        let turn = nations.filter_map(|(_, nation)| nation.fell_on()).max()?;
+        let turn = nations
+            .filter_map(|(_, nation)| Some(nation.fallen()?.turn))
+            .max()?;
         let nations = self.nations.iter();
         let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
         let (winner, _) = standing.next()?;

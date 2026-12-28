@@ -17,6 +17,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
         combat::CombatRules,
+        conquest::Fall,
         districts::{self, DistrictTerms},
         economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast},
         fog::TileVisibility,
@@ -138,6 +139,8 @@ pub struct NationMeta {
     pub name: String,
     /// Its capital, once the viewer knows where it stands.
     pub capital: Option<u32>,
+    /// How it fell, which everyone is told; `None` while it stands.
+    pub fallen: Option<Fall>,
     /// Stockpiles, only for the viewer: what another nation holds is not public knowledge.
     pub resources: Vec<ResourceMeta>,
     /// What its electricity comes to next turn, which is no stockpile. Only for the viewer, likewise.
@@ -1226,6 +1229,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                         .capital()
                         .map(|capital| capital.raw())
                         .filter(|&capital| settlements.iter().any(|known| known.id == capital)),
+                    fallen: nation.fallen().cloned(),
                     resources: Vec::new(),
                     grid: None,
                     district_offers: Vec::new(),

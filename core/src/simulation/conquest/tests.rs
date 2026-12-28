@@ -1,6 +1,9 @@
 //! A division of the first nation's at the gates of what the second has.
 
-use super::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement};
+use super::{
+    Aftermath, BuildingsFate, ConquestRules, Prize, PrizeOf, PrizeRefusal, TakenSettlement,
+    prizes_of,
+};
 use crate::{
     game::{
         ai::{ControllerSlot, NationController, NationView},
@@ -31,7 +34,7 @@ use crate::{
             names::{Culture, LeaderNames},
             traits::{Trait, TraitKind},
         },
-        settlements::Settlement,
+        settlements::{Settlement, SettlementLevel, SettlementLevels},
         strength::{Damage, Recovery},
     },
 };
@@ -106,6 +109,10 @@ impl Front {
 
     /// The two of them and `others`, which have nothing yet.
     fn among(rules: Option<Always>, others: &[&str]) -> Self {
+        Self::on(SettlementLevel::default(), rules, others)
+    }
+
+    fn on(level: SettlementLevel, rules: Option<Always>, others: &[&str]) -> Self {
         let shape = RectangularHexMapShape::new(20, 9);
         let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
         for coords in shape.coords() {
@@ -128,6 +135,7 @@ impl Front {
             let template = BuildingTemplate::new(named(id), id.to_string(), None, levels);
             world.register_building_template(template);
         }
+        world.set_settlement_levels(SettlementLevels::new(vec![level]));
         world.set_combat_rules(fighting(), 23);
         if let Some(rules) = rules {
             world.set_conquest_rules(Box::new(rules));
@@ -304,6 +312,7 @@ fn test_a_division_that_enters_a_settlement_takes_it_there_and_then() {
         from: front.them,
         settlement: front.seat,
         tile,
+        left: 300,
     }));
     let log = |nation, message: String| GameEvent::Log {
         nation: Some(nation),
@@ -312,6 +321,94 @@ fn test_a_division_that_enters_a_settlement_takes_it_there_and_then() {
     let taken = format!("Seat 6 was taken. 300 of its people left. {named} runs it from now on.");
     assert!(events.contains(&log(front.us, taken)), "{events:?}");
     assert!(events.contains(&log(front.them, "Seat 6 was lost to ours.".to_string())));
+}
+
+#[test]
+fn test_what_is_taken_supplies_its_new_owner_there_and_then() {
+    let supplying = SettlementLevel {
+        supply: Some(3),
+        ..SettlementLevel::default()
+    };
+    let mut front = Front::on(supplying, Some(Always(Some(HURT))), &[]);
+    let last = front.settle(front.them, (1, 1), 500);
+    let unit = front.place(front.us, (8, 4));
+    front.end_turn();
+    let supplies = |front: &Front, nation, tile| front.world().supplies(nation, at(tile));
+    assert!(!supplies(&front, front.us, (8, 4)), "far from home");
+    assert!(supplies(&front, front.them, SEAT));
+
+    front.go(unit, &[(7, 4), SEAT]).unwrap();
+    assert!(supplies(&front, front.us, SEAT));
+    assert!(
+        supplies(&front, front.us, (8, 4)),
+        "as far as the settlement does"
+    );
+    assert!(!supplies(&front, front.them, SEAT));
+    let theirs = front.world().settlements().get(last).unwrap().position();
+    assert!(
+        front.world().supplies(front.them, theirs),
+        "what they have left does"
+    );
+}
+
+#[test]
+fn test_a_unit_is_told_what_it_can_take_and_what_would_become_of_it() {
+    let mut front = Front::new();
+    let camp = front.build(CAMP, Seat::Alone, (9, 6), 1);
+    let unit = front.place(front.us, (8, 4));
+    let tile = |front: &Front, at_| front.world().tile_index(at(at_)).unwrap();
+    let as_it_stands = Aftermath {
+        leaving: 0,
+        buildings: BuildingsFate::Kept,
+    };
+    let prizes = |front: &Front| prizes_of(front.world(), front.us, unit);
+    let whole = [
+        Prize {
+            tile: tile(&front, SEAT),
+            of: PrizeOf::Settlement(front.seat),
+            terms: Ok(HURT),
+        },
+        Prize {
+            tile: tile(&front, (9, 6)),
+            of: PrizeOf::Outpost(camp),
+            terms: Ok(as_it_stands),
+        },
+    ];
+    assert_eq!(prizes(&front), whole);
+    assert_eq!(prizes_of(front.world(), front.them, unit), [], "not theirs");
+
+    // too worn to hold anything
+    front.suppress(unit, 6);
+    let refused = whole.map(|prize| Prize {
+        terms: Err(PrizeRefusal::TooFewCompanies(3)),
+        ..prize
+    });
+    assert_eq!(prizes(&front), refused);
+    let told = PrizeRefusal::TooFewCompanies(3).to_string();
+    assert_eq!(told, "it takes a division with 3 active companies");
+
+    // the scenario's own reasons are passed on, and one without the rules has nothing to take
+    let mut front = Front::under(Some(Always(None)));
+    let unit = front.place(front.us, (8, 4));
+    let [prize] = &prizes_of(front.world(), front.us, unit)[..] else {
+        panic!("the settlement alone");
+    };
+    assert!(matches!(prize.terms, Err(PrizeRefusal::Rules(_))));
+    let mut front = Front::under(None);
+    let unit = front.place(front.us, (8, 4));
+    assert_eq!(prizes_of(front.world(), front.us, unit), []);
+}
+
+#[test]
+fn test_what_can_be_taken_on_unexplored_ground_is_not_given_away() {
+    let mut front = Front::new();
+    let mut unit = Unit::recruit(&division(), front.us, at((8, 4)));
+    unit.start_turn(4 * POINT);
+    let unit = front.write(|world| world.insert_unit(unit));
+    let prizes = |front: &Front| prizes_of(front.world(), front.us, unit).len();
+    assert_eq!(prizes(&front), 0, "it has not looked around yet");
+    front.session.look_around();
+    assert_eq!(prizes(&front), 1);
 }
 
 #[test]

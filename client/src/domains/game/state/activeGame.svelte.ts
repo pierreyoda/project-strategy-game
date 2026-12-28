@@ -52,6 +52,7 @@ import {
   replacementOf,
   targetOn,
 } from "./combat";
+import { type Capture, type PrizeView, captureNoteOf, captureOf, flaggedTilesOf, prizeOn } from "./conquest";
 import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
   type Lens,
@@ -74,6 +75,7 @@ import {
   unitSupplyOf,
 } from "./outposts";
 import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
+import { type Ending, endingOf } from "./ending";
 import { type NationPeople, nationPeopleOf } from "./people";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
@@ -257,6 +259,10 @@ export type ActiveGame = {
   readonly targets: readonly MapTarget[];
   /** The attack the pointer is on, for the card beside the enemy: none while the sheet is open on the same one. */
   readonly pointedAttack: AttackView | null;
+  /** The tiles of what the selected unit can take by going there. */
+  readonly prizes: readonly number[];
+  /** What there is to take on the hovered tile, or why the unit cannot. */
+  readonly pointedPrize: PrizeView | null;
   /** The attack open in the sheet, `null` while it is closed. */
   readonly attack: AttackView | null;
   closeAttack: () => void;
@@ -285,6 +291,13 @@ export type ActiveGame = {
    * from its very start.
    */
   readonly slowTurn: boolean;
+  /** Whether the game is over: there is nothing more to order. */
+  readonly over: boolean;
+  /** How it ended for the viewer, `null` while they are in it. */
+  readonly ending: Ending | null;
+  /** Whether that is on the screen: until the player puts it away, and again when they ask for it. */
+  readonly endingShown: boolean;
+  showEnding: (shown: boolean) => void;
   readonly starting: boolean;
   readonly error: string | null;
   readonly log: readonly GameLogEntry[];
@@ -403,6 +416,7 @@ type KeptView = {
   marketOpen: boolean;
   deal: Deal;
   lens: Lens;
+  endingSeen: boolean;
   skipped: readonly number[];
   justExhausted: readonly number[];
 };
@@ -427,6 +441,7 @@ export const createActiveGame = (): ActiveGame => {
     marketOpen,
     deal: madeUp,
     lens,
+    endingSeen,
     skipped: [...skipped],
     justExhausted: [...justExhausted],
   }));
@@ -476,6 +491,7 @@ export const createActiveGame = (): ActiveGame => {
   let hoveredIndex = $state<number | null>(null);
   let supplyPreview = $state.raw<{ tile: number; tiles: Uint32Array } | null>(null);
   let lens = $state.raw<Lens>(kept?.lens ?? NO_LENS);
+  let endingSeen = $state(kept?.endingSeen ?? false);
   /** Only read when a map is shown: nothing follows it. */
   let camera: CameraPlace | null = kept?.camera ?? null;
 
@@ -484,6 +500,7 @@ export const createActiveGame = (): ActiveGame => {
   const settlement = $derived(openId !== null && world && meta ? settlementViewOf(world, openId) : null);
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
+  const ending = $derived(endingOf(meta));
   const market = $derived(marketOf(meta));
   const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
   const roadTool = createRoadTool({
@@ -510,6 +527,13 @@ export const createActiveGame = (): ActiveGame => {
   /** The latest supply preview asked for, or given up: likewise. */
   let previewRequest = 0;
   let nextNote = 0;
+  /** What the viewer took, told on the map once the projection that goes with it is applied. */
+  let captures: Capture[] = [];
+
+  const note = (written: Pick<MapNote, "words" | "trail" | "glow">) => {
+    const now = performance.now();
+    notes = [...notes.filter((standing) => !isOver(standing, now)), { id: nextNote++, since: now, ...written }];
+  };
 
   const record = (entries: GameLogEntry[]) => {
     if (entries.length > 0) {
@@ -538,6 +562,10 @@ export const createActiveGame = (): ActiveGame => {
     const target = world && meta && hoveredIndex !== null ? targetOn(world, currentOrders, hoveredIndex) : null;
     return target === attack?.target.id ? null : attackOn(target);
   });
+  const prizes = $derived(world && meta && !roadTool.on ? flaggedTilesOf(currentOrders) : []);
+  const pointedPrize = $derived(
+    world && meta && !roadTool.on && hoveredIndex !== null ? prizeOn(world, currentOrders, hoveredIndex) : null,
+  );
 
   const select = (unit: number | null) => {
     selectedUnit = unit;
@@ -598,6 +626,16 @@ export const createActiveGame = (): ActiveGame => {
     if (selectedUnit !== null && !world.units.has(selectedUnit)) {
       // it fell: another may take its ID
       select(null);
+    }
+    if (openId !== null && world.settlements.get(openId)?.owner !== viewer) {
+      // a rival has it
+      openId = null;
+    }
+    captures.forEach((capture) => note(captureNoteOf(applied.state, capture)));
+    captures = [];
+    if (meta.outcome) {
+      // what has ended is all there is to see
+      marketOpen = false;
     }
     // settlements are sparse: rebuilding the list costs less than tracking which ones moved
     entities = mapEntitiesOf(applied.state);
@@ -665,9 +703,11 @@ export const createActiveGame = (): ActiveGame => {
           if (event.type === "depositExhausted" && event.nation === viewer) {
             justExhausted.add(event.deposit);
           } else if (event.type === "unitAttacked" && event.attacker.nation === viewer) {
-            const now = performance.now();
-            const standing = notes.filter((note) => !isOver(note, now));
-            notes = [...standing, { id: nextNote++, since: now, ...fightNoteOf(event) }];
+            note({ ...fightNoteOf(event), glow: null });
+          }
+          const capture = world && captureOf(world, event);
+          if (capture) {
+            captures.push(capture);
           }
         }
         break;
@@ -719,6 +759,8 @@ export const createActiveGame = (): ActiveGame => {
     deposits = [];
     select(null);
     notes = [];
+    captures = [];
+    endingSeen = false;
     forgetPreview();
     roadTool.close();
     hoveredIndex = null;
@@ -905,6 +947,12 @@ export const createActiveGame = (): ActiveGame => {
     get pointedAttack() {
       return pointedAttack;
     },
+    get prizes() {
+      return prizes;
+    },
+    get pointedPrize() {
+      return pointedPrize;
+    },
     get attack() {
       return attack;
     },
@@ -935,6 +983,16 @@ export const createActiveGame = (): ActiveGame => {
     get slowTurn() {
       return slowTurn;
     },
+    get over() {
+      return meta?.outcome != null;
+    },
+    get ending() {
+      return ending;
+    },
+    get endingShown() {
+      return ending !== null && !endingSeen;
+    },
+    showEnding: (shown: boolean) => (endingSeen = !shown),
     get starting() {
       return starting;
     },
@@ -974,8 +1032,10 @@ export const createActiveGame = (): ActiveGame => {
           // still the same turn
           exhausted.forEach((deposit) => justExhausted.add(deposit));
           record([{ kind: "turnRefused", refusal: outcome.refusal }]);
-          gridOpen = true;
-          marketOpen = false;
+          if (outcome.refusal.kind === "gridShort") {
+            gridOpen = true;
+            marketOpen = false;
+          }
           return;
         }
         // whatever kept the turn from ending is settled
@@ -1207,7 +1267,9 @@ export const createActiveGame = (): ActiveGame => {
     deselectUnit: () => select(null),
     closeAttack: () => (attacked = null),
     escape: () => {
-      if (marketOpen) {
+      if (ending && !endingSeen) {
+        endingSeen = true;
+      } else if (marketOpen) {
         marketOpen = false;
       } else if (gridOpen) {
         gridOpen = false;

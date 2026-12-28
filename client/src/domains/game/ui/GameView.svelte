@@ -11,6 +11,7 @@
   import MapNotesRenderer from "../../map/components/MapNotesRenderer.svelte";
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
+  import PrizesRenderer from "../../map/components/PrizesRenderer.svelte";
   import RoadPlanRenderer from "../../map/components/RoadPlanRenderer.svelte";
   import TileConstructionTurnsOverlay from "../../map/components/TileConstructionTurnsOverlay.svelte";
   import TilePictureRenderer from "../../map/components/TilePictureRenderer.svelte";
@@ -25,6 +26,7 @@
   import type { PlanetNations } from "../../map/procgen/planetGenerator";
   import type { RoadSketch } from "../../map/roadSketch";
   import type { PixiContext } from "../../../shared/pixi";
+  import { nationColor } from "../nations";
   import type { ReachableData } from "../session/protocol";
   import type { CameraPlace } from "../state/activeGame.svelte";
   import type { MapTarget } from "../state/combat";
@@ -42,6 +44,7 @@
   /** And for the enemies within reach, and what is written on the map. */
   const NO_TARGETS: readonly MapTarget[] = [];
   const NO_NOTES: readonly MapNote[] = [];
+  const NO_PRIZES: readonly number[] = [];
 
   type GameViewProps = {
     map: HexMapData;
@@ -108,8 +111,12 @@
     targets?: readonly MapTarget[];
     /** The attack the pointer is on, or open in the sheet, from a tile to another: an arrow between them. */
     pointedAttack?: { from: number; to: number } | null;
-    /** What there is to say of the enemy pointed at, beside it on the map. */
-    attackCard?: Snippet | null;
+    /** The tiles of what the selected unit can take, flagged. */
+    prizes?: readonly number[];
+    /** The one the pointer is on, and the tile the unit would come from. */
+    pointedPrize?: { from: number; to: number } | null;
+    /** What there is to say of what is pointed at, an enemy or something to take, beside it on the map. */
+    pointedCard?: Snippet | null;
     /** What is written on the map for a moment. */
     notes?: readonly MapNote[];
     /** The nation being played, whose colour the reach takes. */
@@ -163,7 +170,9 @@
     previewPath = null,
     targets = NO_TARGETS,
     pointedAttack = null,
-    attackCard = null,
+    prizes = NO_PRIZES,
+    pointedPrize = null,
+    pointedCard = null,
     notes = NO_NOTES,
     viewer = null,
     supplyPreview = null,
@@ -176,6 +185,8 @@
     onPicture,
   }: GameViewProps = $props();
 
+  /** The attack may be the one open in the sheet, away from the pointer. */
+  const pointed = $derived(pointedPrize ?? pointedAttack);
   const muted = $derived(lens.kind !== "none");
   const resourceLens = $derived(lens.kind === "resources");
   const overlayShown = $derived(lens.kind === "political" ? "territory" : lens.kind === "supply" ? "supply" : null);
@@ -410,6 +421,9 @@
       />
     {/if}
     <AttackTargetsRenderer {pixi} {map} {layout} {targets} pointed={pointedAttack} />
+    {#if viewer !== null}
+      <PrizesRenderer {pixi} {map} {layout} {prizes} pointed={pointedPrize?.to ?? null} color={nationColor(viewer)} />
+    {/if}
     <MapNotesRenderer {pixi} {map} {layout} {notes} />
     {#if lens.kind === "resources"}
       <DepositLensRenderer {pixi} {map} {layout} deposits={filteredDeposits(deposits, lens.filter)} />
@@ -420,9 +434,9 @@
     {#if nations}
       <NationsOverlayRenderer {pixi} {map} {nations} {layout} />
     {/if}
-    {#if camera && attackCard && pointedAttack}
-      <BesideTile app={pixi.app} {camera} {map} {layout} tile={pointedAttack.to} clearOf={pointedAttack.from}>
-        {@render attackCard()}
+    {#if camera && pointedCard && pointed}
+      <BesideTile app={pixi.app} {camera} {map} {layout} tile={pointed.to} clearOf={pointed.from}>
+        {@render pointedCard()}
       </BesideTile>
     {/if}
   {/if}

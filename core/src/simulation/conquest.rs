@@ -8,11 +8,18 @@
 //!
 //! What goes with a settlement or an outpost is `handover`'s to say.
 
-use std::{collections::BTreeSet, fmt::Debug};
+use std::{
+    collections::BTreeSet,
+    fmt::{self, Debug},
+};
 
-use crate::game::{
-    events::{EventBuffer, GameEvent},
-    state::{TileIndex, World, WorldMut},
+use crate::{
+    game::{
+        GameTurnScalar,
+        events::{EventBuffer, GameEvent},
+        state::{TileIndex, World, WorldMut},
+    },
+    hex_map::coordinates::CubeCoords,
 };
 
 use super::{
@@ -20,6 +27,7 @@ use super::{
     fog::TileVisibility,
     handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
+    logistics, movement,
     settlements::{Settlement, SettlementStage},
 };
 
@@ -95,6 +103,127 @@ impl Losses {
     }
 }
 
+/// How a nation fell.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fall {
+    pub turn: GameTurnScalar,
+    /// Its last settlement, as it was called, and the nation that took it.
+    pub seat: String,
+    pub by: NationId,
+}
+
+/// Something of a rival's a unit can end its move on this turn, and so take.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Prize {
+    pub tile: TileIndex,
+    pub of: PrizeOf,
+    /// What would become of it, or why the unit cannot take it.
+    pub terms: Result<Aftermath, PrizeRefusal>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PrizeOf {
+    Settlement(SettlementId),
+    Outpost(BuildingId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PrizeRefusal {
+    /// The unit has fewer companies fit to fight than it takes to hold the ground: this many.
+    TooFewCompanies(u8),
+    /// It just fell back: it holds nothing before its next turn.
+    FellBack,
+    /// The scenario's rules.
+    Rules(String),
+}
+
+impl fmt::Display for PrizeRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooFewCompanies(least) => {
+                write!(f, "it takes a division with {least} active companies")
+            }
+            Self::FellBack => write!(f, "the division just fell back"),
+            Self::Rules(reason) => write!(f, "{reason}"),
+        }
+    }
+}
+
+/// What `viewer`'s `unit` could take this turn by going there, by tile: only on the ground its nation explored,
+/// for nothing else is within its reach.
+pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
+    let Some((rules, reach)) = world
+        .combat_rules()
+        .filter(|_| world.conquest_rules().is_some())
+        .zip(movement::reachable(world, viewer, unit))
+    else {
+        return Vec::new();
+    };
+    let Some(unit) = world.units().get(unit) else {
+        return Vec::new();
+    };
+    let holds = if unit.has_fallen_back() {
+        Err(PrizeRefusal::FellBack)
+    } else if !combat::is_holding(world, unit) {
+        Err(PrizeRefusal::TooFewCompanies(rules.zone_companies))
+    } else {
+        Ok(())
+    };
+    let here = world.tile_index(unit.position());
+    let ahead = reach.tiles.into_iter().filter(|&tile| Some(tile) != here);
+    ahead
+        .filter_map(|tile| {
+            let of = prize_on(world, viewer, world.tile_coords(tile)?)?;
+            let terms = match (&holds, of) {
+                (Err(refusal), _) => Err(refusal.clone()),
+                (Ok(()), PrizeOf::Settlement(id)) => {
+                    let (_, aftermath) = aftermath_of(world, id)?;
+                    aftermath.map_err(PrizeRefusal::Rules)
+                }
+                // it changes hands as it stands
+                (Ok(()), PrizeOf::Outpost(_)) => Ok(Aftermath {
+                    leaving: 0,
+                    buildings: BuildingsFate::Kept,
+                }),
+            };
+            Some(Prize { tile, of, terms })
+        })
+        .collect()
+}
+
+/// What a rival of `nation`'s has on a tile that can be taken: its settlement, or its outpost.
+fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<PrizeOf> {
+    let ground = world.tile(coords)?.artificial();
+    let seat = ground.settlement().filter(|&id| {
+        let seat = world.settlements().get(id);
+        seat.is_some_and(|seat| seat.owner() != nation)
+    });
+    if let Some(seat) = seat {
+        return Some(PrizeOf::Settlement(seat));
+    }
+    let outpost = ground.buildings().iter().copied().find(|&id| {
+        let building = world.buildings().get(id);
+        building.is_some_and(|building| building.is_outpost() && building.owner() != nation)
+    });
+    outpost.map(PrizeOf::Outpost)
+}
+
+/// A settlement as the scenario's rules weigh it, and what they make of it being taken.
+fn aftermath_of(
+    world: &World,
+    id: SettlementId,
+) -> Option<(TakenSettlement, Result<Aftermath, String>)> {
+    let (seat, rules) = world.settlements().get(id).zip(world.conquest_rules())?;
+    let nation = world.nations().get(seat.owner());
+    let taken = TakenSettlement {
+        settlement: id,
+        stage: seat.stage(),
+        capital: nation.is_some_and(|nation| nation.capital() == Some(id)),
+        population: world.population_of(seat),
+    };
+    Some((taken, rules.aftermath(&taken)))
+}
+
 /// The tiles of the settlements `nation` could take: entering one stops a unit of its for the turn.
 ///
 /// As things stand, for an order. What a nation knows of it is `seats_seen_by`.
@@ -132,6 +261,9 @@ fn seats_of_rivals(
 
 /// Have a unit take the settlement or the outpost it stands on, if a rival has one there and it holds the
 /// ground.
+///
+/// Both nations' supply is worked out again there and then: what is taken supplies its new owner, and the unit
+/// that took it first of all.
 pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuffer) {
     let state = world.world();
     if state.conquest_rules().is_none() {
@@ -144,28 +276,16 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
     else {
         return;
     };
-    let nation = unit.owner();
-    let Some((tile, ground)) = state
-        .tile_index(unit.position())
-        .zip(state.tile(unit.position()))
-    else {
-        return;
-    };
-    let artificial = ground.artificial();
-    let seat = artificial.settlement().filter(|&id| {
-        let seat = state.settlements().get(id);
-        seat.is_some_and(|seat| seat.owner() != nation)
-    });
-    if let Some(settlement) = seat {
-        take_settlement(world, settlement, nation, tile, events);
-        return;
-    }
-    let outpost = artificial.buildings().iter().copied().find(|&id| {
-        let building = state.buildings().get(id);
-        building.is_some_and(|building| building.is_outpost() && building.owner() != nation)
-    });
-    if let Some(outpost) = outpost {
-        take_outpost(world, outpost, nation, tile, events);
+    let (nation, position) = (unit.owner(), unit.position());
+    let prize = prize_on(state, nation, position);
+    match state.tile_index(position).zip(prize) {
+        Some((tile, PrizeOf::Settlement(settlement))) => {
+            take_settlement(world, settlement, nation, tile, events);
+        }
+        Some((tile, PrizeOf::Outpost(outpost))) => {
+            take_outpost(world, outpost, nation, tile, events);
+        }
+        None => {}
     }
 }
 
@@ -187,6 +307,7 @@ fn take_outpost(
         building: id,
         tile,
     });
+    logistics::resupply_nations(world, &[nation, from], events);
 }
 
 fn take_settlement(
@@ -197,18 +318,12 @@ fn take_settlement(
     events: &mut EventBuffer,
 ) {
     let state = world.world();
-    let Some((seat, rules)) = state.settlements().get(id).zip(state.conquest_rules()) else {
+    let Some((seat, (taken, aftermath))) = state.settlements().get(id).zip(aftermath_of(state, id))
+    else {
         return;
     };
     let (from, name) = (seat.owner(), seat.name().to_string());
-    let old_nation = state.nations().get(from);
-    let taken = TakenSettlement {
-        settlement: id,
-        stage: seat.stage(),
-        capital: old_nation.is_some_and(|nation| nation.capital() == Some(id)),
-        population: state.population_of(seat),
-    };
-    let aftermath = match rules.aftermath(&taken) {
+    let aftermath = match aftermath {
         Ok(aftermath) => aftermath,
         Err(reason) => {
             events.push(GameEvent::Log {
@@ -222,8 +337,10 @@ fn take_settlement(
     handover::settlement(world, id, nation);
     drop_works(world, id, aftermath.buildings);
     let leaving = u64::from(taken.population) * u64::from(aftermath.leaving.min(100)) / 100;
+    // no more than there are, out of 100
+    let leaving = leaving as u32;
     if leaving > 0 {
-        world.set_population(id, taken.population - leaving as u32);
+        world.set_population(id, taken.population - leaving);
     }
     world.replace_mayor(id);
     if let Some(bereft) = world.nation_mut(from) {
@@ -240,6 +357,7 @@ fn take_settlement(
         from,
         settlement: id,
         tile,
+        left: leaving,
     });
     let state = world.world();
     let left = match leaving {
@@ -263,15 +381,27 @@ fn take_settlement(
     });
     let old_nation = world.world().nations().get(from);
     if old_nation.is_some_and(|nation| nation.settlements().is_empty()) {
-        fall(world, from, nation, events);
+        let turn = world.world().turn();
+        let seat = name;
+        fall(
+            world,
+            from,
+            Fall {
+                turn,
+                seat,
+                by: nation,
+            },
+            events,
+        );
     }
+    logistics::resupply_nations(world, &[nation, from], events);
 }
 
 /// Take a nation that lost its last settlement out of the game: its units disband for nothing, and its outposts
 /// go, with what stands next to them.
-fn fall(world: &mut WorldMut<'_>, nation: NationId, by: NationId, events: &mut EventBuffer) {
+fn fall(world: &mut WorldMut<'_>, nation: NationId, fall: Fall, events: &mut EventBuffer) {
     let state = world.world();
-    let turn = state.turn();
+    let by = fall.by;
     let units = state.units().iter();
     let units: Vec<UnitId> = units
         .filter(|(_, unit)| unit.owner() == nation)
@@ -291,7 +421,7 @@ fn fall(world: &mut WorldMut<'_>, nation: NationId, by: NationId, events: &mut E
         world.remove_building(building);
     }
     if let Some(nation) = world.nation_mut(nation) {
-        nation.fall(turn);
+        nation.fall(fall);
     }
     events.push(GameEvent::NationFell { nation, by });
     if let Some(outcome) = world.world().outcome() {

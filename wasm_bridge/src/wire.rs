@@ -27,6 +27,7 @@ use asterra_core::{
     simulation::{
         buildings::{BuildingFigures, HaltCause},
         combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
+        conquest::{BuildingsFate, Prize, PrizeOf},
         effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         market::{Lots, Market, Rate},
@@ -575,6 +576,8 @@ pub enum EventWire {
         from: u16,
         settlement: u32,
         tile: u32,
+        /// How many of its people are gone.
+        left: u32,
     },
     #[serde(rename_all = "camelCase")]
     OutpostTaken {
@@ -770,11 +773,13 @@ impl From<&GameEvent> for EventWire {
                 from,
                 settlement,
                 tile,
+                left,
             } => Self::SettlementTaken {
                 nation: nation.raw(),
                 from: from.raw(),
                 settlement: settlement.raw(),
                 tile: *tile,
+                left: *left,
             },
             GameEvent::OutpostTaken {
                 nation,
@@ -1146,6 +1151,8 @@ pub struct NationWire {
     pub name: String,
     /// The settlement it rules from: `null` until the viewer knows of it.
     pub capital: Option<u32>,
+    /// `null` while it stands.
+    pub fallen: Option<FallWire>,
     pub resources: Vec<ResourceWire>,
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
@@ -1158,6 +1165,15 @@ pub struct NationWire {
     pub roads: Option<RoadsWire>,
     /// The viewer's only, likewise, and `null` in a scenario without one.
     pub market: Option<MarketWire>,
+}
+
+/// How a nation fell, like `conquest::Fall` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+pub struct FallWire {
+    pub turn: u32,
+    /// Its last settlement, as it was called, and the nation that took it.
+    pub seat: String,
+    pub by: u16,
 }
 
 /// The market as a nation has it, like `market::Market` in the `core` crate. Rates, and how far they go, are
@@ -1231,6 +1247,8 @@ impl From<&CombatRules> for CombatWire {
 pub struct UnitOrdersWire {
     /// The enemies next to it, in sight.
     pub targets: Vec<TargetWire>,
+    /// What it can take this turn by going there, by tile.
+    pub prizes: Vec<PrizeWire>,
     pub replacement: ReplacementWire,
     /// What disbanding it gives back, as far as there is room.
     pub returned: BTreeMap<&'static str, ResourceQuantity>,
@@ -1243,6 +1261,49 @@ pub struct TargetWire {
     pub unit: u32,
     pub forecast: Option<ForecastWire>,
     pub refusal: Option<&'static str>,
+}
+
+/// Something of a rival's a unit can take, like `conquest::Prize` in the `core` crate: what would become of it,
+/// or why it cannot be.
+#[derive(Clone, Debug, Serialize)]
+pub struct PrizeWire {
+    pub tile: u32,
+    /// The settlement, or else the outpost.
+    pub settlement: Option<u32>,
+    pub outpost: Option<u32>,
+    pub aftermath: Option<AftermathWire>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct AftermathWire {
+    /// Out of 100 of its people.
+    pub leaving: u8,
+    /// Whether its buildings go with it.
+    pub razed: bool,
+}
+
+impl From<Prize> for PrizeWire {
+    fn from(value: Prize) -> Self {
+        let (settlement, outpost) = match value.of {
+            PrizeOf::Settlement(id) => (Some(id.raw()), None),
+            PrizeOf::Outpost(id) => (None, Some(id.raw())),
+        };
+        let (aftermath, refusal) = match value.terms {
+            Ok(aftermath) => (Some(aftermath), None),
+            Err(refusal) => (None, Some(refusal.to_string())),
+        };
+        Self {
+            tile: value.tile,
+            settlement,
+            outpost,
+            aftermath: aftermath.map(|aftermath| AftermathWire {
+                leaving: aftermath.leaving,
+                razed: aftermath.buildings == BuildingsFate::Razed,
+            }),
+            refusal,
+        }
+    }
 }
 
 /// Like `combat::Forecast` in the `core` crate. Every chance is in percent.
@@ -1716,6 +1777,11 @@ impl From<&NationMeta> for NationWire {
             name: value.name.clone(),
             capital: value.capital,
             resources: value.resources.iter().map(ResourceWire::from).collect(),
+            fallen: value.fallen.as_ref().map(|fall| FallWire {
+                turn: fall.turn,
+                seat: fall.seat.clone(),
+                by: fall.by.raw(),
+            }),
             grid: value.grid.as_ref().map(GridWire::from),
             district_offers: value
                 .district_offers

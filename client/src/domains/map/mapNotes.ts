@@ -14,6 +14,8 @@ export type MapNote = {
   words: readonly { tile: number; lines: readonly NoteLine[] }[];
   /** From a tile to another: the way something has just gone, drawn as an arrow. */
   trail: { from: number; to: number } | null;
+  /** Tiles that light up in a color, under what stands on them: land that has just changed hands. */
+  glow: { tiles: readonly number[]; color: number } | null;
 };
 
 /** How long a note stays as it is, then takes to fade, in milliseconds. */

@@ -28,6 +28,7 @@ use asterra_core::{
     simulation::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
+        conquest,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
@@ -55,8 +56,8 @@ use asterra_scripting::{
 };
 
 use crate::wire::{
-    CommandWire, EventWire, MapLayoutWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire,
-    TargetWire, TurnRefusalWire, UnitOrdersWire, named,
+    CommandWire, EventWire, MapLayoutWire, MetaWire, NewGameSettings, PrizeWire, RejectionWire,
+    RoadRouteWire, TargetWire, TurnRefusalWire, UnitOrdersWire, named,
 };
 
 /// Terrain of a tile the viewer has never explored.
@@ -329,6 +330,10 @@ impl GameSession {
             targets: combat::targets_of(world, viewer, id)
                 .into_iter()
                 .map(TargetWire::from)
+                .collect(),
+            prizes: conquest::prizes_of(world, viewer, id)
+                .into_iter()
+                .map(PrizeWire::from)
                 .collect(),
             replacement: recruiting::replacement_for(world, unit).into(),
             returned: named(&recruiting::left_by(world, unit)),
@@ -3151,6 +3156,9 @@ mod tests {
             serde_json::Value::Null
         );
         session.drain_events().ok();
+        let prizes = |session: &GameSession| orders_of(session, tanks)["prizes"].clone();
+        assert_eq!(prizes(&session), serde_json::json!([]), "out of reach");
+        let mut offered = Vec::new();
         // the tanks go as near as they can, turn after turn, around the rival's division
         let (us, tanks) = (NationId::from_index(0), UnitId::from_index(tanks as usize));
         let town = CubeCoords::from(OffsetCoords::new(8, 4));
@@ -3167,6 +3175,11 @@ mod tests {
                 .map(|tile| OffsetCoords::from(world.tile_coords(tile).unwrap()))
                 .map(|tile| serde_json::json!({ "col": tile.col(), "row": tile.row() }))
                 .collect();
+            offered.extend(
+                orders_of(&session, tanks.raw())["prizes"]
+                    .as_array()
+                    .cloned(),
+            );
             order(
                 &mut session,
                 serde_json::json!({ "type": "moveUnit", "unit": tanks.raw(), "path": path }),
@@ -3179,6 +3192,14 @@ mod tests {
         let meta = meta_of(&session.snapshot(0).meta());
         assert_eq!(meta["outcome"]["winner"], 0);
         assert_eq!(meta["outcome"]["turn"], meta["turn"]);
+        let prize = serde_json::json!({
+            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null,
+            "aftermath": { "leaving": 30, "razed": false }, "refusal": null,
+        });
+        assert_eq!(offered.concat(), [prize]);
+        let fallen = serde_json::json!({ "turn": meta["turn"], "seat": "Town", "by": 0 });
+        assert_eq!(meta["nations"][1]["fallen"], fallen);
+        assert_eq!(meta["nations"][0]["fallen"], serde_json::Value::Null);
         let events = session.drain_events().ok().unwrap();
         for told in ["settlementTaken", "nationFell", "gameWon"] {
             assert!(events.contains(&format!(r#""type":"{told}""#)), "{events}");
@@ -3224,6 +3245,7 @@ mod tests {
         assert_eq!(
             orders_of(&session, infantry),
             serde_json::json!({
+                "prizes": [],
                 "replacement": { "type": "noneLost" },
                 "returned": { "small_arms": 1_500 },
                 "targets": [{
@@ -3546,7 +3568,9 @@ mod tests {
             "which is no stockpile: see the grid"
         );
         assert!(
-            meta.contains(r#""id":1,"name":"Nation 2","capital":null,"resources":[]"#),
+            meta.contains(
+                r#""id":1,"name":"Nation 2","capital":null,"fallen":null,"resources":[]"#
+            ),
             "{meta}"
         );
     }

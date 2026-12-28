@@ -205,8 +205,8 @@ export type GameEvent =
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
   | { type: "outpostCutOff"; nation: number; building: number }
   | { type: "outpostResupplied"; nation: number; building: number }
-  /** `nation` took it from `from`, with all that goes with it. */
-  | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number }
+  /** `nation` took it from `from`, with all that goes with it. `left` of its people are gone. */
+  | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number; left: number }
   | { type: "outpostTaken"; nation: number; from: number; building: number; tile: number }
   /** A nation lost its last settlement, to `by`: it is out of the game. */
   | { type: "nationFell"; nation: number; by: number }
@@ -309,6 +309,8 @@ export type NationMeta = {
   name: string;
   /** The settlement it rules from, by its ID: `null` until the viewer knows of it. */
   capital: number | null;
+  /** How it fell, which everyone is told: `null` while it stands. */
+  fallen: FallMeta | null;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
   /** Its electricity. Only ever there for the viewer, likewise. */
@@ -327,6 +329,9 @@ export type NationMeta = {
   /** The market as it has it: `null` in a scenario without one. Only ever there for the viewer, likewise. */
   market: MarketMeta | null;
 };
+
+/** How a nation fell, like `FallWire` in the `wasm_bridge` crate: `seat` was its last settlement, and `by` took it. */
+export type FallMeta = { turn: number; seat: string; by: number };
 
 /**
  * The market as a nation has it, like `MarketWire` in the `wasm_bridge` crate. Rates, and how far they go, are in
@@ -664,6 +669,8 @@ export type CombatMeta = {
 export type UnitOrders = {
   /** The enemies next to it, in sight. */
   targets: UnitTarget[];
+  /** What it can take this turn by going there. */
+  prizes: UnitPrize[];
   replacement: Replacement;
   /** What disbanding it gives back, as far as there is room. */
   returned: ResourceAmounts;
@@ -673,6 +680,17 @@ export type UnitOrders = {
 export type UnitTarget = { unit: number } & (
   { forecast: AttackForecast; refusal: null } | { forecast: null; refusal: string }
 );
+
+/**
+ * Something of a rival's a unit can take, its settlement or else its outpost, like `PrizeWire`: what would become of
+ * it, or why it cannot be.
+ */
+export type UnitPrize = { tile: number; settlement: number | null; outpost: number | null } & (
+  { aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string }
+);
+
+/** `leaving` is out of 100 of its people, and `razed` whether its buildings go with it. */
+export type Aftermath = { leaving: number; razed: boolean };
 
 /** What would come of an attack, like `Forecast` in the `core` crate. Every chance is in percent. */
 export type AttackForecast = {

@@ -343,6 +343,7 @@ export const snapshotOf = (
           id: VIEWER,
           name: "Viewer",
           capital,
+          fallen: null,
           resources,
           districtOffers,
           grid,

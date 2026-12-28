@@ -16,6 +16,8 @@
   import AttackCard from "./attack/AttackCard.svelte";
   import AttackSheet from "./attack/AttackSheet.svelte";
   import BuildPanel from "./BuildPanel.svelte";
+  import CaptureCard from "./conquest/CaptureCard.svelte";
+  import EndingCard from "./conquest/EndingCard.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
@@ -170,7 +172,7 @@
       game.escape();
       return;
     }
-    if (event.repeat || isTyping(event.target) || !game.world) {
+    if (event.repeat || isTyping(event.target) || !game.world || game.endingShown) {
       return;
     }
     if (isMarketKey(event)) {
@@ -235,8 +237,12 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-{#snippet attackCard()}
-  {#if game.pointedAttack}<AttackCard attack={game.pointedAttack} />{/if}
+{#snippet pointedCard()}
+  {#if game.pointedAttack}
+    <AttackCard attack={game.pointedAttack} />
+  {:else if game.pointedPrize}
+    <CaptureCard prize={game.pointedPrize} />
+  {/if}
 {/snippet}
 
 <div class="relative flex h-screen flex-col">
@@ -252,8 +258,8 @@
     />
   {/if}
 
-  <!-- out of reach, keyboard included, while the trading desk is over it -->
-  <div class="relative min-h-0 flex-1" inert={game.marketOpen}>
+  <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
+  <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
     {#if game.map && game.world}
       <GameView
         map={game.map}
@@ -272,7 +278,9 @@
         previewPath={game.previewPath}
         targets={game.targets}
         pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
-        attackCard={game.pointedAttack ? attackCard : null}
+        prizes={game.prizes}
+        pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
+        pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
         notes={game.notes}
         supplyPreview={game.supplyPreview}
         supplyMarks={game.supplyMarks}
@@ -428,11 +436,11 @@
               </span>
             {:else if game.roadTool?.on}
               <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
-            {:else if game.selected}
+            {:else if game.selected && !game.over}
               <span class="text-fg-muted">
                 Right-click a highlighted tile to move the unit{game.targets.length > 0
                   ? ", an enemy to attack it"
-                  : ""}
+                  : ""}{game.prizes.length > 0 ? ", a flag to take what is there" : ""}
                 · Click it again for its tile{settlement || game.inspected ? "" : " · Esc to deselect"}
               </span>
             {:else if hovered}
@@ -492,19 +500,25 @@
 
         <div class="controls">
           <!-- one in the place of the other, for the corner to keep its width: the inspector stands against it -->
-          <div class="turn">
-            <Button
-              variant="primary"
-              size="sm"
-              icon="turn"
-              class={{ invisible: game.slowTurn }}
-              disabled={!game.world}
-              onclick={() => void game.endTurn()}
-            >
-              End turn
-            </Button>
-            <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>Interrupt</Button>
-          </div>
+          {#if game.over}
+            <Button size="sm" onclick={() => game.showEnding(true)}>Result</Button>
+          {:else}
+            <div class="turn">
+              <Button
+                variant="primary"
+                size="sm"
+                icon="turn"
+                class={{ invisible: game.slowTurn }}
+                disabled={!game.world}
+                onclick={() => void game.endTurn()}
+              >
+                End turn
+              </Button>
+              <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>
+                Interrupt
+              </Button>
+            </div>
+          {/if}
           <Button size="sm" disabled={game.starting || game.slowTurn} onclick={startNewGame}>New game</Button>
         </div>
       </div>
@@ -512,7 +526,7 @@
   </div>
 
   {#if game.market && game.marketOpen}
-    <div class="market">
+    <div class="over">
       <MarketDesk
         market={game.market}
         stocks={game.stocks}
@@ -523,6 +537,12 @@
         onDeal={() => void game.makeDeal()}
         onClose={() => game.closeMarket()}
       />
+    </div>
+  {/if}
+
+  {#if game.ending && game.endingShown}
+    <div class="over">
+      <EndingCard ending={game.ending} onMap={() => game.showEnding(false)} onNewGame={startNewGame} />
     </div>
   {/if}
 </div>
@@ -660,7 +680,7 @@
   }
 
   /* over everything but the toolbar, which is as tall as this leaves */
-  .market {
+  .over {
     @apply absolute inset-x-0 top-12 bottom-0 z-20;
   }
 

@@ -37,7 +37,7 @@ describe("the turn log", () => {
   });
 
   it("tells of what is taken to those it is about, and of nations falling to everyone", () => {
-    const taken = { type: "settlementTaken", settlement: 1, tile: 4 } as const;
+    const taken = { type: "settlementTaken", settlement: 1, tile: 4, left: 300 } as const;
     // the simulation's own line names the settlement
     expect(lineOf({ ...taken, nation: VIEWER, from: RIVAL })).toBeNull();
     expect(lineOf({ ...taken, nation: RIVAL, from: VIEWER })).toBeNull();

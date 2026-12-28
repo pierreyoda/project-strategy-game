@@ -4,12 +4,15 @@
 
   import { type PixiContext, tokenColor } from "../../../shared/pixi";
   import { entityCoords } from "../entities";
-  import { type HexLayout, hexCenter, pathCenters, wrapBounds } from "../hexLayout";
+  import { type HexLayout, hexCenter, hexCorners, pathCenters, wrapBounds } from "../hexLayout";
   import type { HexMapData } from "../hexMap";
   import { type MapNote, type NoteLine, type NoteTone, isOver, noteAlpha } from "../mapNotes";
 
   /** Over everything else on the map: it is there for a moment. See `GameView`. */
   const NOTES_Z_INDEX = 13;
+  /** What lights up is the ground: under what stands on it, over its deposits. */
+  const GLOW_Z_INDEX = 4;
+  const GLOW_ALPHA = 0.45;
   const TONE_TOKENS: Record<NoteTone, string> = {
     danger: "--color-danger",
     warning: "--color-warning",
@@ -88,6 +91,15 @@
     return trail.poly([...at(last, -0.7 * head), ...at(last + head), ...at(last, 0.7 * head)]).fill(color);
   };
 
+  const drawGlow = ({ tiles, color }: NonNullable<MapNote["glow"]>): Graphics => {
+    const lit = new Graphics();
+    for (const tile of tiles) {
+      const { x, y } = hexCenter(layout, entityCoords(map.columns, tile));
+      lit.poly(hexCorners(layout).map((corner, i) => corner + (i % 2 === 0 ? x : y)));
+    }
+    return lit.fill(color);
+  };
+
   $effect(() => {
     const now = performance.now();
     const current = notes.filter((note) => !isOver(note, now));
@@ -95,6 +107,7 @@
       return;
     }
     const layer = pixi.world.addChild(new Container({ label: "notes", zIndex: NOTES_Z_INDEX }));
+    const ground = pixi.world.addChild(new Container({ label: "notes-glow", zIndex: GLOW_Z_INDEX }));
     const { period } = wrapBounds(layout, map);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const drawn = current.map((note) => {
@@ -113,16 +126,24 @@
           written.push({ words, bottom: center.y + WORDS_Y * layout.size });
         }
       }
-      return { note, container, written };
+      const glow = ground.addChild(new Container());
+      if (note.glow) {
+        for (const x of [0, period]) {
+          glow.addChild(new Container({ x })).addChild(drawGlow(note.glow));
+        }
+      }
+      return { note, container, glow, written };
     });
 
     const update = () => {
       const time = performance.now();
       const scale = 1 / pixi.world.scale.x;
-      for (const { note, container, written } of drawn) {
+      for (const { note, container, glow, written } of drawn) {
         const alpha = noteAlpha(note, time);
         container.alpha = alpha;
         container.visible = alpha > 0;
+        glow.alpha = GLOW_ALPHA * alpha;
+        glow.visible = alpha > 0;
         const risen = still ? 1 : 1 - (1 - Math.min((time - note.since) / RISE.during, 1)) ** 3;
         for (const { words, bottom } of written) {
           words.scale = scale;
@@ -136,6 +157,7 @@
     return () => {
       pixi.app.ticker.remove(update);
       layer.destroy({ children: true });
+      ground.destroy({ children: true });
     };
   });
 </script>

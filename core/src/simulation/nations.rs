@@ -1,11 +1,8 @@
-use crate::{
-    game::GameTurnScalar,
-    simulation::resources::{ResourceDataStorage, ResourceQuantity},
-};
+use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
 use super::{
     combat::AttacksSuffered,
-    conquest::Losses,
+    conquest::{Fall, Losses},
     ids::{LeaderId, SettlementId, SimulationID},
     market::Prices,
     roads::works::RoadWorks,
@@ -34,8 +31,8 @@ pub struct Nation {
     attacks_suffered: AttacksSuffered,
     /// The settlements it lost.
     losses: Losses,
-    /// The turn it lost its last settlement on: it is out of the game since.
-    fell_on: Option<GameTurnScalar>,
+    /// How it lost its last settlement: it is out of the game since.
+    fall: Option<Fall>,
 }
 
 impl Nation {
@@ -54,7 +51,7 @@ impl Nation {
             prices: Prices::default(),
             attacks_suffered: AttacksSuffered::default(),
             losses: Losses::default(),
-            fell_on: None,
+            fall: None,
         }
     }
 
@@ -66,17 +63,17 @@ impl Nation {
         &self.name
     }
 
-    /// The turn it fell on; `None` while it stands. One that never had a settlement did not lose its last.
-    pub fn fell_on(&self) -> Option<GameTurnScalar> {
-        self.fell_on
+    /// How it fell; `None` while it stands. One that never had a settlement did not lose its last.
+    pub fn fallen(&self) -> Option<&Fall> {
+        self.fall.as_ref()
     }
 
     pub fn has_fallen(&self) -> bool {
-        self.fell_on.is_some()
+        self.fall.is_some()
     }
 
-    pub(super) fn fall(&mut self, turn: GameTurnScalar) {
-        self.fell_on = Some(turn);
+    pub(super) fn fall(&mut self, fall: Fall) {
+        self.fall = Some(fall);
         self.road_works.clear();
     }
 

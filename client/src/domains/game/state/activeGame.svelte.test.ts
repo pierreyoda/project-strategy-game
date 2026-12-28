@@ -5,6 +5,7 @@ import {
   type AlertMeta,
   type CommandRejection,
   type GameCommand,
+  type ProjectionMeta,
   RoadGround,
   type RoadRoute,
   type SettlementMeta,
@@ -398,6 +399,7 @@ describe("attacking", () => {
     snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, row);
     unitOrders = (unit) => ({
       targets: unit === OWN ? [{ unit: RIVALS, forecast, refusal: null }] : [],
+      prizes: [],
       replacement: { type: "refused", reason: "the unit is out of supply" },
       returned: { small_arms: 15 },
     });
@@ -499,6 +501,99 @@ describe("attacking", () => {
     await click(CAPITAL);
     await game.orderReplacement();
     expect(submitted).toStrictEqual([{ type: "replaceCompany", unit: OWN }]);
+  });
+});
+
+describe("taking settlements, and the end of the game", () => {
+  let game: ActiveGame;
+  const NORTHGATE = PLAIN;
+  const withTown = (owner: number): TestTile[] =>
+    ROW.map((tile, index) => (index === NORTHGATE ? { owner, settlement: true } : tile));
+  const TOWNS: SettlementMeta[] = [LANDFALL, { id: 1, name: "Northgate", holdings: null }];
+  const taken = { type: "settlementTaken", settlement: 1, tile: NORTHGATE, left: 360 } as const;
+  const show = (settlements: SettlementMeta[], tiles: TestTile[], meta: Partial<ProjectionMeta> = {}) => {
+    const shown = snapshotOf(COLUMNS, { settlements }, tiles);
+    snapshot = { ...shown, meta: { ...shown.meta, ...meta } };
+  };
+
+  beforeEach(async () => {
+    show(TOWNS, withTown(RIVAL));
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+  afterEach(() => {
+    unitOrders = () => null;
+    turnRefusal = null;
+  });
+
+  it("flags what the selected unit can take, and tells of the one pointed at", async () => {
+    const aftermath = { leaving: 30, razed: false };
+    unitOrders = () => ({
+      targets: [],
+      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, aftermath, refusal: null }],
+      replacement: { type: "noneLost" },
+      returned: {},
+    });
+    game.hoverTile({ col: NORTHGATE, row: 0 });
+    expect([game.prizes, game.pointedPrize], "no unit selected").toStrictEqual([[], null]);
+    await game.selectOrInspect({ col: CAPITAL, row: 0 });
+    expect(game.prizes).toStrictEqual([NORTHGATE]);
+    expect(game.pointedPrize).toMatchObject({ name: "Northgate", aftermath });
+    game.hoverTile(null);
+    expect(game.pointedPrize).toBeNull();
+  });
+
+  it("writes what the viewer takes on the map, once the land is theirs", async () => {
+    listener({ type: "events", events: [{ ...taken, nation: VIEWER, from: RIVAL }] });
+    expect(game.notes, "not yet").toStrictEqual([]);
+    show(TOWNS, withTown(VIEWER));
+    await game.endTurn();
+    expect(game.notes).toHaveLength(1);
+    expect(game.notes[0]).toMatchObject({ words: [{ tile: NORTHGATE }], glow: { tiles: [NORTHGATE] } });
+    await game.endTurn();
+    expect(game.notes, "written once").toHaveLength(1);
+  });
+
+  it("closes the dock of a settlement that is lost", async () => {
+    game.openSettlement(CAPITAL);
+    await game.endTurn();
+    expect(game.settlement?.name, "still theirs").toBe("Landfall");
+    show(
+      [{ ...LANDFALL, holdings: null }],
+      ROW.map((tile, index) => (index === CAPITAL ? { owner: RIVAL, settlement: true } : tile)),
+    );
+    await game.endTurn();
+    expect(game.settlement).toBeNull();
+    show([LANDFALL], ROW);
+    await game.endTurn();
+    expect(game.settlement, "nor does it open again once taken back").toBeNull();
+  });
+
+  it("shows how the game ended until it is put away, and again when asked", async () => {
+    expect([game.over, game.ending, game.endingShown]).toStrictEqual([false, null, false]);
+    game.openSettlement(CAPITAL);
+    show([LANDFALL], ROW, { outcome: { winner: VIEWER, turn: 9 } });
+    await game.endTurn();
+    expect([game.over, game.endingShown]).toStrictEqual([true, true]);
+    expect(game.ending).toMatchObject({ won: true, turn: 9 });
+
+    game.escape();
+    expect([game.endingShown, game.settlement?.name], "first of all").toStrictEqual([false, "Landfall"]);
+    await game.endTurn();
+    expect(game.endingShown, "put away for good").toBe(false);
+    game.showEnding(true);
+    expect(game.endingShown).toBe(true);
+
+    show([LANDFALL], ROW);
+    await game.startNewGame();
+    expect([game.over, game.endingShown]).toStrictEqual([false, false]);
+  });
+
+  it("does not send the player to the grid when the turn cannot end for the game being over", async () => {
+    turnRefusal = { kind: "gameOver", message: "the game is over" };
+    await game.endTurn();
+    expect(game.gridOpen).toBe(false);
   });
 });
 
