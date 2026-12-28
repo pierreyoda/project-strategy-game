@@ -131,6 +131,9 @@ pub enum CommandRejection {
     UnknownDefinition(SimulationID),
     /// The entity exists, but belongs to someone else.
     NotYours(EntityRef),
+    /// It is the issuer's, or the whole nation's when there is none to name, but whoever gave the order commands
+    /// only part of it: see `Charge`.
+    OutOfCharge(Option<EntityRef>),
     IllegalMove {
         reason: &'static str,
     },
@@ -187,6 +190,10 @@ impl std::fmt::Display for CommandRejection {
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
             Self::NotYours(entity) => write!(f, "{entity} belongs to another nation"),
+            Self::OutOfCharge(Some(entity)) => write!(f, "{entity} is in someone else's charge"),
+            Self::OutOfCharge(None) => {
+                write!(f, "only what runs the whole nation can order it")
+            }
             Self::IllegalMove { reason } => write!(f, "illegal move: {reason}"),
             Self::TileOccupied => write!(f, "the tile is already occupied"),
             Self::NameRefused(refusal) => write!(f, "no name: {refusal}"),
@@ -543,24 +550,15 @@ fn construct_building(
                 return Err(CommandRejection::MissingDeposit { resource });
             }
         }
-        let settlement = match district {
-            Some(district) => {
-                let settlement = district.settlement();
-                if state
-                    .settlements()
-                    .get(settlement)
-                    .is_none_or(|seat| seat.owner() != issuer)
-                {
-                    return Err(CommandRejection::NotYours(EntityRef::Settlement(
-                        settlement,
-                    )));
-                }
-                settlement
-            }
-            None => state
-                .nearest_settlement(issuer, position)
-                .ok_or(CommandRejection::NoSettlement)?,
-        };
+        let settlement = state
+            .settlement_building_on(issuer, position)
+            .ok_or(CommandRejection::NoSettlement)?;
+        let seat = state.settlements().get(settlement);
+        if seat.is_none_or(|seat| seat.owner() != issuer) {
+            return Err(CommandRejection::NotYours(EntityRef::Settlement(
+                settlement,
+            )));
+        }
         // as that settlement has it, whose building it will be
         let level = state
             .building_figures(definition, 1, Some(settlement))

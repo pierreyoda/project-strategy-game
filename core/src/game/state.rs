@@ -311,6 +311,22 @@ impl World {
             .map(|(id, _)| id)
     }
 
+    /// The settlement of a nation's a building ordered on a tile is for: that of the district it stands on, or
+    /// else the nearest.
+    pub fn settlement_building_on(
+        &self,
+        nation: NationId,
+        tile: CubeCoords,
+    ) -> Option<SettlementId> {
+        let district = self
+            .tile(tile)
+            .and_then(|tile| tile.artificial().district());
+        district.map_or_else(
+            || self.nearest_settlement(nation, tile),
+            |district| Some(district.settlement()),
+        )
+    }
+
     pub fn units(&self) -> &EntityStore<UnitId, Unit> {
         &self.units
     }

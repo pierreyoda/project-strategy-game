@@ -10,6 +10,7 @@ use crate::{
     game::{
         GameTurnScalar,
         ai::{ControllerSlot, MAX_PLANNING_STEPS, NationView},
+        charge::Charge,
         commands::{self, CommandRejection, GameCommand},
         events::{EventBuffer, GameEvent},
         journal::{ChangeJournal, StateVersion},
@@ -353,9 +354,12 @@ impl GameSession {
     /// Let one AI nation plan, for the `step`th time this turn, and apply what it came up with. Returns
     /// whether it is done.
     fn step_ai(&mut self, nation: NationId, step: u32, budget: StepBudget) -> bool {
-        let (planned, needs_more) = match self.controllers.get_mut(&nation) {
+        let (planned, needs_more, charge) = match self.controllers.get_mut(&nation) {
             Some(ControllerSlot::Ai(controller)) => {
-                let view = NationView::at_step(&self.world, nation, step);
+                let charge = controller.charge().clone();
+                let view = NationView::new(&self.world, nation)
+                    .at_step(step)
+                    .for_charge(&charge);
                 let planned = controller.plan(&view, budget);
                 let mut said = controller.take_log();
                 if controller.needs_more_steps() && step >= MAX_PLANNING_STEPS {
@@ -370,9 +374,9 @@ impl GameSession {
                         message,
                     });
                 }
-                (planned, controller.needs_more_steps())
+                (planned, controller.needs_more_steps(), charge)
             }
-            _ => (Vec::new(), false),
+            _ => (Vec::new(), false, Charge::default()),
         };
 
         let heard = self.events.len();
@@ -384,7 +388,9 @@ impl GameSession {
             }
             // the AI goes through the very same validation a player does: a command it gets wrong
             // is a bug report, not a world quietly corrupted
-            if let Err(rejection) = self.apply_command(command, nation) {
+            let refused = charge.refusal(&self.world, nation, command);
+            let applied = refused.map_or_else(|| self.apply_command(command, nation), Err);
+            if let Err(rejection) = applied {
                 self.events.push(GameEvent::CommandRejected {
                     nation,
                     reason: rejection.to_string(),

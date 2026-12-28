@@ -107,6 +107,7 @@ export type CommandRejection = {
     | "unknownEntity"
     | "unknownDefinition"
     | "notYours"
+    | "outOfCharge"
     | "illegalMove"
     | "tileOccupied"
     | "nameRefused"

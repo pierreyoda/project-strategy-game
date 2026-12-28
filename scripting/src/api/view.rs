@@ -26,7 +26,7 @@ use asterra_core::{
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         market::{Market, Quote},
-        military::Recruitment,
+        military::{Recruitment, Unit},
         movement::{self, Reachable},
         outposts::OutpostLevel,
         people::rules::{Need, Outlook},
@@ -37,7 +37,7 @@ use asterra_core::{
             self, Exits,
             planning::{RoadPlan, RoadSurvey},
         },
-        settlements::{SettlementLevel, SettlementStage},
+        settlements::{Settlement, SettlementLevel, SettlementStage},
         storage::Storage,
         strength::Strength,
     },
@@ -70,6 +70,9 @@ struct Knowledge {
     /// What came of the attacks on its units since its last turn.
     units_attacked: Vec<AttackedUnit>,
     foreign_units: Vec<ForeignUnit>,
+    /// What the nation has too, in someone else's charge.
+    fellow_units: Vec<ForeignUnit>,
+    fellow_settlements: Vec<ForeignSettlement>,
     /// What was kept for it since the game began; `None` for a script nothing is kept for.
     kept: Option<Kept>,
     /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
@@ -515,27 +518,12 @@ impl ScriptView {
                 }
             })
             .collect();
-        let foreign_units = view
-            .visible_foreign_units()
-            .map(|(id, unit)| ForeignUnit {
-                id,
-                tile: unit.position(),
-                owner: unit.owner(),
-                template: template_name(unit.template()),
-                strength: unit.strength(),
-            })
-            .collect();
-
-        let foreign_settlements = view
-            .known_foreign_settlements()
-            .map(|(id, seat)| ForeignSettlement {
-                id,
-                tile: seat.position(),
-                owner: seat.owner(),
-                name: seat.name().into(),
-                stage: seat.stage(),
-            })
-            .collect();
+        let foreign_units = view.visible_foreign_units().map(ForeignUnit::new).collect();
+        let fellow_units = view.fellow_units().map(ForeignUnit::new).collect();
+        let foreign_settlements = view.known_foreign_settlements();
+        let foreign_settlements = foreign_settlements.map(ForeignSettlement::new).collect();
+        let fellow_settlements = view.fellow_settlements();
+        let fellow_settlements = fellow_settlements.map(ForeignSettlement::new).collect();
         let foreign_outposts = view
             .known_foreign_outposts()
             .map(|(id, outpost)| ForeignOutpost {
@@ -620,6 +608,8 @@ impl ScriptView {
             settlements,
             units_attacked,
             foreign_units,
+            fellow_units,
+            fellow_settlements,
             kept,
             foreign_settlements,
             foreign_outposts,
@@ -789,6 +779,19 @@ pub fn register(engine: &mut Engine) {
                 .iter()
                 .map(ForeignUnit::to_dynamic)
                 .collect()
+        })
+        .register_get("fellow_units", |view: &mut ScriptView| -> Array {
+            // the nation's too, for a script that commands part of it: those in someone else's charge, to
+            // count with and not to order around
+            view.0
+                .fellow_units
+                .iter()
+                .map(ForeignUnit::to_dynamic)
+                .collect()
+        })
+        .register_get("fellow_settlements", |view: &mut ScriptView| -> Array {
+            let settlements = view.0.fellow_settlements.iter();
+            settlements.map(ForeignSettlement::to_dynamic).collect()
         })
         .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
             // what the last `plan` left with `orders.remember`: `()` under any other name
@@ -1541,6 +1544,16 @@ fn level_figures(level: &SettlementLevel) -> Map {
 }
 
 impl ForeignSettlement {
+    fn new((id, seat): (SettlementId, &Settlement)) -> Self {
+        Self {
+            id,
+            tile: seat.position(),
+            owner: seat.owner(),
+            name: seat.name().into(),
+            stage: seat.stage(),
+        }
+    }
+
     fn to_dynamic(&self) -> Dynamic {
         let mut settlement = Map::new();
         settlement.insert("id".into(), id(self.id).into());
@@ -1575,6 +1588,16 @@ impl SeenUnit {
 }
 
 impl ForeignUnit {
+    fn new((id, unit): (UnitId, &Unit)) -> Self {
+        Self {
+            id,
+            tile: unit.position(),
+            owner: unit.owner(),
+            template: template_name(unit.template()),
+            strength: unit.strength(),
+        }
+    }
+
     fn to_dynamic(&self) -> Dynamic {
         Dynamic::from_map(self.figures())
     }

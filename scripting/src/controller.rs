@@ -8,6 +8,7 @@ use asterra_ai::sightings::Sightings;
 use asterra_core::{
     game::{
         ai::{NationController, NationView},
+        charge::Charge,
         commands::GameCommand,
         events::GameEvent,
         rng::GameRng,
@@ -22,8 +23,8 @@ use crate::{
     script::Script,
 };
 
-/// Plays for a nation with an AI script's `plan`: the whole of an AI nation for now, the part of a
-/// human one handed over to automation or a disloyal general later.
+/// Plays for a nation with an AI script's `plan`: the whole of it for now, the part in its charge once some of
+/// a nation is handed over, to automation or to a disloyal general.
 ///
 /// The script is handed what its nation knows and a place to put its orders; it never holds the
 /// world. Its orders go through `commands::apply` like a player's, and what it printed - or the
@@ -32,6 +33,7 @@ pub struct ScriptedController {
     runtime: Rc<Runtime>,
     script: Rc<Script>,
     nation: NationId,
+    charge: Charge,
     rng: ScriptRng,
     log: Vec<String>,
     /// What its script asked to remember.
@@ -53,12 +55,18 @@ impl ScriptedController {
             runtime,
             script,
             nation,
+            charge: Charge::default(),
             rng: ScriptRng::new(rng),
             log: Vec::new(),
             memory: Memory::default(),
             sightings: Sightings::default(),
             looks_again: false,
         }
+    }
+
+    /// The same, for part of its nation.
+    pub fn with_charge(self, charge: Charge) -> Self {
+        Self { charge, ..self }
     }
 }
 
@@ -75,6 +83,10 @@ impl fmt::Debug for ScriptedController {
 impl NationController for ScriptedController {
     fn name(&self) -> &str {
         &self.script.name
+    }
+
+    fn charge(&self) -> &Charge {
+        &self.charge
     }
 
     /// Run the script's `plan` to completion.

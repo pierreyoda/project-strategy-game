@@ -15,15 +15,20 @@
 //! **NB** A controller is not only for the nations nobody plays. A human nation will have parts of
 //! it played by one too: automation the player hands units over to, or a disloyal general acting on
 //! their own. What keeps a controller honest holds the same there - a view of what the nation knows,
-//! orders judged as the nation's. What does not exist yet is the slot: `ControllerSlot` is one per
-//! nation, `Human` *or* `Ai`, and only AI nations get a planning phase. See D9 in
-//! `docs/architecture/scripting.md`.
+//! orders judged as the nation's - and its `Charge` says which part it was handed. What does not exist yet is
+//! the slot: `ControllerSlot` is one per nation, `Human` *or* `Ai`, and only AI nations get a planning phase.
+//! See D9 in `docs/architecture/scripting.md`.
 
 use std::fmt::Debug;
 
 use crate::{
     game::{
-        commands::GameCommand, events::GameEvent, rng::GameRng, state::World, turn::StepBudget,
+        charge::{Charge, WHOLE_NATION},
+        commands::GameCommand,
+        events::GameEvent,
+        rng::GameRng,
+        state::World,
+        turn::StepBudget,
     },
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
@@ -53,7 +58,8 @@ use crate::{
     },
 };
 
-/// What one nation is allowed to know of the world.
+/// What one nation is allowed to know of the world, and what of it is a controller's to command: all of it,
+/// unless it is `for_charge`.
 ///
 /// Borrowed for the duration of a planning step, so a controller cannot squirrel it away and read
 /// it later, after the world moved on.
@@ -61,21 +67,29 @@ use crate::{
 pub struct NationView<'a> {
     world: &'a World,
     nation: NationId,
+    charge: &'a Charge,
     step: u32,
 }
 
 impl<'a> NationView<'a> {
     pub fn new(world: &'a World, nation: NationId) -> Self {
-        Self::at_step(world, nation, 1)
-    }
-
-    /// What a controller that asked to go on is shown: the world as its orders so far left it.
-    pub fn at_step(world: &'a World, nation: NationId, step: u32) -> Self {
         Self {
             world,
             nation,
-            step,
+            charge: &WHOLE_NATION,
+            step: 1,
         }
+    }
+
+    /// What a controller that asked to go on is shown: the world as its orders so far left it.
+    pub fn at_step(self, step: u32) -> Self {
+        Self { step, ..self }
+    }
+
+    /// What a controller of part of the nation is shown: all that the nation knows, but as its own only what
+    /// is in its charge.
+    pub fn for_charge(self, charge: &'a Charge) -> Self {
+        Self { charge, ..self }
     }
 
     /// How many times this nation's controller has planned this turn, this one included.
@@ -209,15 +223,25 @@ impl<'a> NationView<'a> {
     ///
     /// Built for this nation, like everything else here: unexplored ground counts as impassable.
     pub fn reachable(&self, unit: UnitId) -> Option<Reachable> {
-        movement::reachable(self.world, self.nation, unit)
+        let is_ours = self.charge.units.has(unit);
+        is_ours.then(|| movement::reachable(self.world, self.nation, unit))?
     }
 
     /// This nation's own units.
     pub fn own_units(&self) -> impl Iterator<Item = (UnitId, &Unit)> {
-        self.world
-            .units()
-            .iter()
-            .filter(move |(_, unit)| unit.owner() == self.nation)
+        self.units_of_the_nation()
+            .filter(|&(id, _)| self.charge.units.has(id))
+    }
+
+    /// Those it has as well, but which are in someone else's charge.
+    pub fn fellow_units(&self) -> impl Iterator<Item = (UnitId, &Unit)> {
+        self.units_of_the_nation()
+            .filter(|&(id, _)| !self.charge.units.has(id))
+    }
+
+    fn units_of_the_nation(&self) -> impl Iterator<Item = (UnitId, &Unit)> {
+        let units = self.world.units().iter();
+        units.filter(|(_, unit)| unit.owner() == self.nation)
     }
 
     /// What came of the attacks on this nation's units since its last turn, a unit after the other.
@@ -232,7 +256,10 @@ impl<'a> NationView<'a> {
     pub fn settlements_lost(&self) -> impl Iterator<Item = &LostSettlement> {
         let nation = self.world.nations().get(self.nation);
         let lost = nation.map_or(&[][..], |nation| nation.losses().told());
-        lost.iter().filter(|lost| !self.owns(lost.settlement))
+        lost.iter().filter(|lost| {
+            let mut kept = self.settlements_of_the_nation();
+            kept.all(|(id, _)| id != lost.settlement)
+        })
     }
 
     /// Whether a nation is out of the game, which everyone is told of.
@@ -262,23 +289,35 @@ impl<'a> NationView<'a> {
     /// The enemies next to one of this nation's units, with what would come of attacking each, by the very
     /// figures its order will be fought by, or why it cannot.
     pub fn targets_of(&self, unit: UnitId) -> Vec<(UnitId, Result<Forecast, AttackRefusal>)> {
+        if !self.charge.units.has(unit) {
+            return Vec::new();
+        }
         combat::targets_of(self.world, self.nation, unit)
     }
 
     /// What replacing one of the companies a unit of this nation's lost takes, if it can be.
-    pub fn replacement_for(&self, unit: UnitId) -> Option<Replacement> {
-        let unit = self.world.units().get(unit)?;
-        (unit.owner() == self.nation)
+    pub fn replacement_for(&self, id: UnitId) -> Option<Replacement> {
+        let unit = self.world.units().get(id)?;
+        (unit.owner() == self.nation && self.charge.units.has(id))
             .then(|| recruiting::replacement_for(self.world, unit).ok())
             .flatten()
     }
 
     /// This nation's own settlements.
     pub fn own_settlements(&self) -> impl Iterator<Item = (SettlementId, &Settlement)> {
-        self.world
-            .settlements()
-            .iter()
-            .filter(move |(_, settlement)| settlement.owner() == self.nation)
+        self.settlements_of_the_nation()
+            .filter(|&(id, _)| self.charge.settlements.has(id))
+    }
+
+    /// Those it has as well, but which are in someone else's charge.
+    pub fn fellow_settlements(&self) -> impl Iterator<Item = (SettlementId, &Settlement)> {
+        self.settlements_of_the_nation()
+            .filter(|&(id, _)| !self.charge.settlements.has(id))
+    }
+
+    fn settlements_of_the_nation(&self) -> impl Iterator<Item = (SettlementId, &Settlement)> {
+        let settlements = self.world.settlements().iter();
+        settlements.filter(|(_, settlement)| settlement.owner() == self.nation)
     }
 
     /// The districts of one of this nation's settlements, with their tiles, those being laid out
@@ -355,19 +394,17 @@ impl<'a> NationView<'a> {
         self.world.effects_on(settlement)
     }
 
-    fn owns(&self, settlement: SettlementId) -> bool {
-        self.world
-            .settlements()
-            .get(settlement)
-            .is_some_and(|settlement| settlement.owner() == self.nation)
+    fn owns(&self, id: SettlementId) -> bool {
+        let settlement = self.world.settlements().get(id);
+        settlement.is_some_and(|settlement| settlement.owner() == self.nation)
+            && self.charge.settlements.has(id)
     }
 
     /// This nation's own buildings, its works under way included.
     pub fn own_buildings(&self) -> impl Iterator<Item = (BuildingId, &Building)> {
-        self.world
-            .buildings()
-            .iter()
-            .filter(move |(_, building)| building.owner() == self.nation)
+        self.world.buildings().iter().filter(move |(_, building)| {
+            building.owner() == self.nation && self.charge.has_building_of(building.settlement())
+        })
     }
 
     /// The tiles this nation owns: its own land, known to it whether it is watching or not.
@@ -443,6 +480,11 @@ pub const MAX_PLANNING_STEPS: u32 = 100;
 pub trait NationController: Debug {
     /// What this controller is, for logs and for the turn's progress report.
     fn name(&self) -> &str;
+
+    /// What it commands: its orders for anything else are refused, and its views show nothing else as its own.
+    fn charge(&self) -> &Charge {
+        &WHOLE_NATION
+    }
 
     /// Plan, within the step's budget.
     ///

@@ -5,6 +5,7 @@ mod common;
 use asterra_core::{
     game::{
         ai::ControllerSlot,
+        charge::{Charge, Share},
         commands::GameCommand,
         events::{EventBuffer, GameEvent},
         journal::TurnChanges,
@@ -26,7 +27,7 @@ use asterra_core::{
         districts::District,
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
-        ids::{NationId, SimulationID, UnitId},
+        ids::{NationId, SettlementId, SimulationID, UnitId},
         market::{Good, MarketRules, Rate},
         military::{self, Recruitment, Unit, UnitTemplate},
         nations::Nation,
@@ -1277,4 +1278,110 @@ fn test_a_script_is_told_where_it_last_saw_a_unit() {
     assert_eq!(said[0], ["scout 4 true 0 true false"]);
     assert_eq!(said[1], ["scout 4 true 1 false false"]);
     assert_eq!(said[2], ["scout 4 true 2 false false"]);
+}
+
+/// Two towns of the scripted nation, "Camp" with a scout of its on its district and "Town" to the west, and what
+/// plays it given a charge out of them and the two scouts.
+fn in_charge_of(
+    script: &str,
+    charge: impl FnOnce([SettlementId; 2], [UnitId; 2]) -> Charge,
+) -> Game {
+    let mut towns = Vec::new();
+    let mut game = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        for (name, seat, district) in [("Camp", at(9, 6), at(8, 6)), ("Town", at(3, 6), at(3, 7))] {
+            let town = gate.insert_settlement(Settlement::found(name.to_string(), ai, seat));
+            let ground = gate.tile_mut(district).unwrap().artificial_mut();
+            ground.set_owner(Some(ai));
+            ground.set_district(Some(District::laid_out(town)));
+            towns.push(town);
+        }
+    });
+    let source = ScriptSource::new(SCRIPT_NAME, ScriptKind::Ai, [("test.rhai", script)]);
+    let engine = ScriptEngine::load(&[source]).expect("it loaded once");
+    let controller = engine.controller_for(game.ai, SEED).expect("an AI script");
+    let controller = controller.with_charge(charge([towns[0], towns[1]], game.scouts));
+    let slot = ControllerSlot::Ai(Box::new(controller));
+    game.session.set_controller(game.ai, slot);
+    game
+}
+
+#[test]
+fn test_a_script_in_charge_of_part_of_a_nation_orders_that_part_alone() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let mine = view.settlements[0];
+            let other = view.fellow_settlements[0];
+            print(`${view.settlements.len()} ${mine.name}, ${view.fellow_settlements.len()} ${other.name}`);
+            let scout = view.units[0];
+            let fellow = view.fellow_units[0];
+            print(`${view.units.len()} and ${view.fellow_units.len()}, ${fellow.tile == offset(9, 7)}`);
+            // its own to order
+            orders.move_unit(scout.id, [offset(7, 6)]);
+            orders.construct_building("hut", offset(8, 6));
+            // and not
+            orders.move_unit(fellow.id, [offset(9, 8)]);
+            orders.construct_building("hut", offset(3, 7));
+            orders.upgrade_settlement(other.id);
+            orders.build_outpost("hut", offset(7, 7));
+            orders.trade(#{ metals: 1 });
+        }
+    "#;
+    let Game {
+        mut session,
+        ai,
+        scouts,
+        ..
+    } = in_charge_of(script, |[camp, _], [first, _]| Charge {
+        settlements: Share::Only([camp].into()),
+        units: Share::Only([first].into()),
+    });
+
+    let events = end_turn(&mut session);
+
+    assert_eq!(logged_by(ai, &events), ["1 Camp, 1 Town", "1 and 1, true"]);
+    assert_eq!(position(&session, scouts[0]), at(7, 6));
+    assert_eq!(position(&session, scouts[1]), at(9, 7));
+    let huts: Vec<_> = session.world().buildings().iter().collect();
+    assert_eq!(huts.len(), 1);
+    assert_eq!(huts[0].1.position(), at(8, 6));
+    let reasons = rejections(&events);
+    let reasons: Vec<_> = reasons
+        .iter()
+        .map(|event| match event {
+            GameEvent::CommandRejected { reason, .. } => reason.as_str(),
+            _ => "",
+        })
+        .collect();
+    let whole = "only what runs the whole nation can order it";
+    assert_eq!(reasons.len(), 5, "{reasons:?}");
+    assert!(
+        reasons[..3]
+            .iter()
+            .all(|reason| reason.ends_with("is in someone else's charge")),
+        "{reasons:?}"
+    );
+    assert_eq!(reasons[3..], [whole, whole]);
+}
+
+#[test]
+fn test_a_script_in_charge_of_units_alone_has_no_settlement_nor_building() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            print(`${view.units.len()} ${view.settlements.len()} ${view.fellow_settlements.len()}`);
+            print(`${view.buildings.len()}`);
+            if view.turn == 1 { orders.construct_building("hut", offset(8, 6)); }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = in_charge_of(script, |_, _| Charge {
+        settlements: Share::Only([].into()),
+        units: Share::All,
+    });
+    let events = end_turn(&mut session);
+    assert_eq!(logged_by(ai, &events), ["2 0 2", "0"]);
+    assert_eq!(rejections(&events).len(), 1);
 }

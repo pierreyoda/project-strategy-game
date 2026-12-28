@@ -361,7 +361,8 @@ impl ScriptEngine {
         self.alerts
     }
 
-    /// A controller playing the whole of `nation` with the AI script, if the game was given one.
+    /// A controller playing the whole of `nation` with the AI script, if the game was given one, or part of it
+    /// `with_charge`.
     ///
     /// It draws from the nation's own random stream, the one the stub controller would have had. A
     /// nation played by several controllers - its AI and a general, say - will need one stream per

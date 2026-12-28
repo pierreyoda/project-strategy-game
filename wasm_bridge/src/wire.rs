@@ -376,6 +376,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::UnknownEntity(_) => "unknownEntity",
             CommandRejection::UnknownDefinition(_) => "unknownDefinition",
             CommandRejection::NotYours(_) => "notYours",
+            CommandRejection::OutOfCharge(_) => "outOfCharge",
             CommandRejection::IllegalMove { .. } => "illegalMove",
             CommandRejection::TileOccupied => "tileOccupied",
             CommandRejection::NameRefused(_) => "nameRefused",
