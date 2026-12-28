@@ -1206,21 +1206,21 @@ fn set_up_world(
                 tile.artificial_mut().set_owner(Some(nation));
             }
         }
-        // one unit per tile: the capital, then its land neighbours, nearest first - a roster longer
-        // than there is land around the capital is cut short
+        // one unit per tile: the capital, then the tiles next to it, each unit on the first left that it can
+        // walk on - a roster longer than there is room around the capital is cut short
         let mut sites = vec![start.capital()];
-        sites.extend(world.shape().neighbors(start.capital()).filter(|&coords| {
-            world
-                .tile(coords)
-                .is_some_and(|tile| !tile.natural().terrain().is_water())
-        }));
+        sites.extend(world.shape().neighbors(start.capital()));
         // the scenario only starts a nation with templates it defines
         let units: Vec<Unit> = setup
             .starting_units
             .iter()
-            .zip(sites)
-            .filter_map(|(template, site)| {
-                Some(Unit::recruit(world.unit_template(template)?, nation, site))
+            .filter_map(|template| {
+                let template = world.unit_template(template)?;
+                let site = sites.iter().position(|&coords| {
+                    let ground = world.tile(coords).map(|tile| tile.natural().terrain());
+                    ground.is_some_and(|kind| movement::is_open_to(template.climbs(), kind))
+                })?;
+                Some(Unit::recruit(template, nation, sites.remove(site)))
             })
             .collect();
         for unit in units {
@@ -1300,6 +1300,7 @@ mod tests {
             HexMap, HexMapStorage,
             coordinates::{CubeCoords, OffsetCoords},
             shape::RectangularHexMapShape,
+            terrain::TerrainKind,
             tile::HexMapTile,
             vegetation::Vegetation,
         },
@@ -1676,6 +1677,29 @@ mod tests {
             .count();
         assert!(owned > 2, "{owned} owned tiles");
         assert!(owned < world.tiles_count() / 2, "{owned} owned tiles");
+    }
+
+    #[test]
+    fn test_no_division_starts_on_a_mountain_next_to_its_capital() {
+        let mut beside_mountains = 0;
+        for seed in 0..12 {
+            let session = GameSession::new_game(&settings(serde_json::json!({ "seed": seed })))
+                .expect("the settings are valid");
+            let world = session.inner.world();
+            let kind = |coords| world.tile(coords).unwrap().natural().terrain();
+            for (_, seat) in world.settlements().iter() {
+                let shape = world.shape();
+                let mut around = shape.neighbors(seat.position());
+                let peak = around.any(|coords| kind(coords) == TerrainKind::Mountains);
+                beside_mountains += u32::from(peak);
+            }
+            for (_, unit) in world.units().iter() {
+                let kind = kind(unit.position());
+                assert!(movement::is_open_to(false, kind), "seed {seed}: {kind:?}");
+            }
+            assert_eq!(world.units().len(), 6, "seed {seed}: room for all of them");
+        }
+        assert!(beside_mountains > 0, "or it checked nothing");
     }
 
     #[test]
@@ -2589,9 +2613,12 @@ mod tests {
         assert_eq!(
             types,
             [
+                "heavy_tank_division",
                 "infantry_division",
                 "light_tank_division",
-                "motorized_division"
+                "motorized_division",
+                "mountaineer_division",
+                "recon_division"
             ]
         );
         // its own three, each a different kind, each with a fresh turn's points
@@ -2600,7 +2627,7 @@ mod tests {
         assert_eq!(kinds.len(), 3);
         let mut sorted = kinds.clone();
         sorted.sort_unstable();
-        assert_eq!(sorted, [0, 1, 2]);
+        assert_eq!(sorted, [1, 2, 3], "infantry, light tanks and motorized");
         for (kind, points) in kinds.iter().zip(left) {
             assert_eq!(
                 u64::from(points / movement::POINT),
@@ -2620,8 +2647,8 @@ mod tests {
             );
             assert_eq!((suppressed[index], lost[index]), (0, 0));
         }
-        let infantry = templates[0]["companies"].as_u64();
-        assert_eq!(infantry, Some(8), "the default scenario's infantry");
+        let infantry = templates.iter().find(|t| t["type"] == "infantry_division");
+        assert_eq!(infantry.unwrap()["companies"].as_u64(), Some(8));
     }
 
     #[test]
@@ -2880,11 +2907,14 @@ mod tests {
                 "zoneCompanies": 3, "noAttack": 2, "suppressed": 3, "losing": 4, "loses": 2,
             })
         );
-        let tank_template = &meta["unitTemplates"][1];
-        assert_eq!(
-            ["attack", "defence", "armored"].map(|key| tank_template[key].to_string()),
-            ["5", "3", "true"]
-        );
+        let figures = |r#type: &str| {
+            let mut templates = meta["unitTemplates"].as_array().unwrap().iter();
+            let template = templates.find(|template| template["type"] == r#type);
+            ["attack", "defence", "armored", "climbs"]
+                .map(|key| template.expect("the scenario has it")[key].to_string())
+        };
+        assert_eq!(figures("light_tank_division"), ["5", "3", "true", "false"]);
+        assert_eq!(figures("mountaineer_division"), ["3", "2", "false", "true"]);
     }
 
     #[test]

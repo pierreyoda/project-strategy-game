@@ -52,7 +52,7 @@ scenario.define_outpost_template(#{
 // off keeps what it holds, and takes no more in; pulled down, what no longer fits is lost.
 //
 // The equipment there is room for without a factory is an infantry division's small arms and a light tank
-// division's vehicles.
+// division's vehicles: a heavy one's take a vehicle factory.
 scenario.define_storage(#{ oil: 100, small_arms: 3000, vehicles: 30 });
 scenario.define_building_template(#{
     id: "oil_silo",

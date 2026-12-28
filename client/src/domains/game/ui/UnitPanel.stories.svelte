@@ -85,7 +85,7 @@
   name="Has attacked, a vehicle short"
   args={{
     selected: worn(
-      { hasAttacked: true, movementLeft: 1, strength: { companies: 5, suppressed: 1, lost: 1 } },
+      { hasAttacked: true, movementLeft: 0, strength: { companies: 5, suppressed: 1, lost: 1 } },
       { ...REPLACEMENT, lacking: [{ resource: "vehicles", missing: 1, turns: 2, noRoom: false }] },
     ),
   }}

@@ -58,6 +58,7 @@
         <span class="fact"><Icon name="movement" size="xs" label="movement" />{choice.movement}</span>
         <span class="fact"><Icon name="map" size="xs" label="sight" />{choice.sight}</span>
         <span class="inline-flex gap-1"><Amounts amounts={choice.upkeep} sign={-1} /> / turn</span>
+        {#if choice.climbs}<span>Crosses mountains</span>{/if}
       </span>
       <span class="figures">
         <Amounts amounts={choice.cost} />

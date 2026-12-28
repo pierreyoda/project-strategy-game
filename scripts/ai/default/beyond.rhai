@@ -29,8 +29,9 @@ fn together(first, second) {
 }
 
 // How many half points it takes to get to one of `goals` from the tiles around them, up to `most` whole
-// ones: by tile, over ground it knows and along the roads there are.
-fn half_points_to(view, goals, most) {
+// ones: by tile, over ground it knows and along the roads there are. Supply gets `over_mountains`; a unit
+// does not, and only gets next to a goal that is one.
+fn half_points_to(view, goals, most, over_mountains) {
     let halves = #{};
     // the tiles found so far, by the half points it takes from them
     let rings = [];
@@ -50,7 +51,8 @@ fn half_points_to(view, goals, most) {
             halves[key(tile)] = spent;
             // to come from further, this tile has to be entered
             for next in view.neighbors(tile) {
-                if halves.contains(key(next)) || view.entry_cost(next) == () {
+                if halves.contains(key(next)) || view.entry_cost(next) == ()
+                    || (!over_mountains && view.terrain(next) == "mountains") {
                     continue;
                 }
                 let from_there = spent + (2.0 * view.step_cost(next, tile)).to_int();
@@ -154,7 +156,7 @@ fn way_to(view, resource, range) {
         if distance == () || distance > range + 1 {
             continue;
         }
-        let halves = half_points_to(view, goal.around, range);
+        let halves = half_points_to(view, goal.around, range, true);
         for tile in view.supply {
             let left = halves[key(tile)];
             if left != () && (best == () || left < fewest) && could_stand(view, sites, tile) {

@@ -979,6 +979,39 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
 }
 
 #[test]
+fn test_the_default_ai_sends_its_units_around_mountains_and_its_supply_over_them() {
+    let plan = r#"
+        fn plan(view, orders, rng) {
+            let west = key(offset(7, 6));
+            for over_mountains in [true, false] {
+                let across = half_points_to(view, [offset(9, 6)], 16, over_mountains);
+                let onto = half_points_to(view, [offset(8, 6)], 16, over_mountains);
+                print(`${across[west]} ${onto[west]}`);
+            }
+        }
+    "#;
+    let files: Vec<_> = DEFAULT_AI
+        .iter()
+        .map(|&(name, source)| (name, if name == "plan.rhai" { plan } else { source }))
+        .collect();
+    let Game {
+        mut session, ai, ..
+    } = game_of(&files, ScriptLimits::default(), |world, _, _| {
+        // a range all the way down the map, under the first scout
+        let kinds: Vec<_> = (0..120)
+            .map(|index| match index % 12 {
+                8 => TerrainKind::Mountains,
+                _ => TerrainKind::Flat,
+            })
+            .collect();
+        world.paint_terrain(&kinds);
+    });
+    let events = end_turn(&mut session);
+    // onto the peak for three points, then one more; and next to it at the closest
+    assert_eq!(logged_by(ai, &events), ["8 6", " 6"], "{events:?}");
+}
+
+#[test]
 fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
     let script = r#"
         fn plan(view, orders, rng) {
@@ -1001,7 +1034,7 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
                 }
             }
             let guard = view.unit_templates.find(|template| template.id == "guard");
-            print(`${guard.attack} ${guard.defence} ${guard.armored}`);
+            print(`${guard.attack} ${guard.defence} ${guard.armored} ${guard.climbs}`);
         }
     "#;
     let guard = || {
@@ -1085,7 +1118,7 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
              \"defender_loses\": [#{\"companies\": 1, \"percent\": 100}], \"destroyed\": 0, \
              \"falls_back\": 0, \"odds\": 2, \"overruns\": 0}"
                 .to_string(),
-            "6 2 true".to_string(),
+            "6 2 true false".to_string(),
         ]
     );
     assert_eq!(rejections(&events).len(), 1, "{events:?}");

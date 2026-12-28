@@ -72,7 +72,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         .unit_templates()
         .map(|template| {
             format!(
-                "{} {} {} {} {:?} {}/{}{}",
+                "{} {} {} {} {:?} {}/{}{}{}",
                 template.r#type(),
                 template.movement(),
                 template.sight(),
@@ -84,7 +84,8 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                     " armored"
                 } else {
                     ""
-                }
+                },
+                if template.climbs() { " climbs" } else { "" }
             )
         })
         .collect();
@@ -92,8 +93,11 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         units,
         [
             "infantry_division 2 2 8 UpTo(3) 2/2",
+            "mountaineer_division 2 3 6 UpTo(2) 3/2 climbs",
+            "recon_division 5 4 4 UpTo(2) 2/3",
             "motorized_division 4 3 5 UpTo(2) 4/3",
-            "light_tank_division 3 2 5 UpTo(2) 5/3 armored"
+            "light_tank_division 3 2 5 UpTo(2) 5/3 armored",
+            "heavy_tank_division 2 2 5 UpTo(2) 6/4 armored"
         ]
     );
     // what each takes every turn, and what raising one asks
@@ -123,6 +127,18 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
             (
                 credits(2),
+                vec![(Resource::Credits, 180), (arms, 2_250)],
+                750,
+                6
+            ),
+            (
+                credits(1),
+                vec![(Resource::Credits, 120), (arms, 1_200), (vehicles, 8)],
+                400,
+                4
+            ),
+            (
+                credits(2),
                 vec![(Resource::Credits, 165), (arms, 2_400), (vehicles, 15)],
                 800,
                 6
@@ -133,8 +149,23 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
                 600,
                 7
             ),
+            (
+                credits(4),
+                vec![(Resource::Credits, 300), (arms, 1_500), (vehicles, 40)],
+                500,
+                8
+            ),
         ]
     );
+    // a company is replaced for a whole share of all that
+    for template in scenario.unit_templates() {
+        let companies = u32::from(template.companies());
+        let raised = template.recruitment().unwrap();
+        let amounts = raised.cost.values().map(|&amount| u32::from(amount));
+        for amount in amounts.chain([raised.people]) {
+            assert_eq!(amount % companies, 0, "{}", template.r#type());
+        }
+    }
     // small arms go by the people who carry them, three each
     for template in scenario.unit_templates() {
         let raised = template.recruitment().unwrap();

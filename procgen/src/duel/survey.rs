@@ -683,8 +683,9 @@ impl DuelSurvey {
             .filter(|&index| owner(index).is_some())
             .collect();
         self.contested_scarce = share_of(&scarce, &|index| {
-            let [a, b] = [0, 1].map(|side| f64::from(marches[side].costs[index as usize]));
-            a.max(b) <= CONTESTED * a.min(b)
+            let costs = [0, 1].map(|side| marches[side].costs[index as usize]);
+            let [a, b] = costs.map(f64::from);
+            !costs.contains(&UNREACHED) && a.max(b) <= CONTESTED * a.min(b)
         });
     }
 

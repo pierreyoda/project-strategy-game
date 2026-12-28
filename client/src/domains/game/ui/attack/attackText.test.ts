@@ -52,8 +52,9 @@ describe("what is said of an attack", () => {
   });
 
   it("is what else weighs on it, when anything does", () => {
-    expect(remarksOf(FORECAST)).toStrictEqual([]);
-    const remarks = remarksOf({ ...FORECAST, worn: 3, cornered: true, overruns: 10 });
+    expect(remarksOf(FORECAST, 0)).toStrictEqual([]);
+    expect(remarksOf(FORECAST, 1)).toStrictEqual(["It moves no more this turn once it has attacked."]);
+    const remarks = remarksOf({ ...FORECAST, worn: 3, cornered: true, overruns: 10 }, 0);
     expect(remarks).toHaveLength(3);
     expect(remarks[0]).toContain("cost it 3 companies: 3 more to the odds of driving it off.");
     expect(refusalText("the unit has attacked already this turn")).toBe("The unit has attacked already this turn.");

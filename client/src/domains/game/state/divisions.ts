@@ -38,7 +38,10 @@ export const unitPayOf = (
 };
 
 /** A division a settlement can raise, as its template defines it. */
-export type DivisionChoice = Pick<UnitTemplateMeta, "type" | "movement" | "sight" | "companies" | "upkeep"> & {
+export type DivisionChoice = Pick<
+  UnitTemplateMeta,
+  "type" | "movement" | "sight" | "companies" | "climbs" | "upkeep"
+> & {
   /** What `raiseUnit` names it by. */
   template: string;
   cost: ResourceAmounts;
@@ -81,7 +84,7 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
     recruits: recruits === null ? null : { count: recruits, kept: level.recruitsAbove ?? 0 },
     from: recruits === null && nextLevel && nextLevel.recruitsAbove !== null ? nextLevel.stage : null,
     choices: meta.unitTemplates
-      .flatMap(({ id, type, movement, sight, companies, upkeep, recruitment }) =>
+      .flatMap(({ id, type, movement, sight, companies, climbs, upkeep, recruitment }) =>
         recruitment
           ? [
               {
@@ -90,6 +93,7 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
                 movement,
                 sight,
                 companies,
+                climbs,
                 upkeep,
                 ...recruitment,
                 missing: Math.max(recruitment.people - (recruits ?? 0), 0),

@@ -64,7 +64,7 @@ describe("whether a unit still has something to do", () => {
 
   it("goes by where it can go, then by whom it can attack", () => {
     expect(acts({})).toBe(true);
-    expect(acts({ movementLeft: 1, unitState: UnitState.HasAttacked })).toBe(true);
+    expect(acts({ movementLeft: 1 }, [ROW[0], {}, {}, {}, {}, {}]), "somewhere to go").toBe(true);
     expect(acts({ unitState: UnitState.HasAttacked })).toBe(false);
     expect(acts({ turnsUnsupplied: 1 })).toBe(true);
     expect(acts({ turnsUnsupplied: 2 }), "out of supply for too long").toBe(false);

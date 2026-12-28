@@ -261,6 +261,7 @@ struct UnitTemplateData {
     attack: u8,
     defence: u8,
     armored: bool,
+    climbs: bool,
     upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     raised: Option<Recruitment>,
@@ -560,6 +561,7 @@ impl ScriptView {
                     attack: template.attack(),
                     defence: template.defence(),
                     armored: template.is_armored(),
+                    climbs: template.climbs(),
                     upkeep: template.upkeep().clone(),
                     raised: template.recruitment().cloned(),
                     disbanded: template.returned().clone(),
@@ -761,8 +763,8 @@ pub fn register(engine: &mut Engine) {
         })
         .register_fn(
             "entry_cost",
-            // the movement points it takes to enter it off a road, for a unit and for supply: `()` for water,
-            // and for a tile it has not explored
+            // the movement points it takes to enter it off a road, for supply and for a unit that can: `()`
+            // for water, and for a tile it has not explored. Only a unit whose template `climbs` enters mountains
             |view: &mut ScriptView, at: Map| -> ScriptResult<Dynamic> {
                 let at = coords::from_map(&at)?;
                 let ground = view.0.terrain(at)?.zip(view.0.vegetation(at)?);
@@ -1138,6 +1140,7 @@ impl UnitTemplateData {
         template.insert("attack".into(), INT::from(self.attack).into());
         template.insert("defence".into(), INT::from(self.defence).into());
         template.insert("armored".into(), self.armored.into());
+        template.insert("climbs".into(), self.climbs.into());
         template.insert("upkeep".into(), amounts(&self.upkeep));
         let raised = self.raised.as_ref().map_or(Dynamic::UNIT, |terms| {
             let mut raised = Map::new();

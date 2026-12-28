@@ -175,7 +175,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
   ),
   vehicles: resource(
     "vehicles",
-    "What motorized and light tank [[division|divisions]] are raised with. Made out of [[metals]] by a vehicle factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more. The [[market]] trades them, at a price.",
+    "What every [[division]] but infantry and mountaineers is raised with, heavy tanks with the most. Made out of [[metals]] by a vehicle factory, beside a fort, an [[outpost]]. There is room for only so many: full, the factory leaves its metals alone. Each one makes room for more. The [[market]] trades them, at a price.",
   ),
   shortage: {
     id: "shortage",
@@ -219,7 +219,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "division",
     summary: conceptText(
-      "Raised in a [[settlement]] from a colony up, out of its [[population]], with [[small_arms|small arms]], and [[vehicles]] for all but the infantry. Its companies [[attack]] and hold ground. Suppressed, one does neither until it recovers, a few a turn; lost, it has to be replaced, one a turn. Disbanded, a division gives back half the equipment it has left. Its [[upkeep]] is paid last.",
+      "Raised in a [[settlement]] from a colony up, out of its [[population]], with [[small_arms|small arms]], and [[vehicles]] for all but infantry and mountaineers. Only mountaineers get over mountains. Its companies [[attack]] and hold ground. Suppressed, one does neither until it recovers, a few a turn; lost, it has to be replaced, one a turn. Disbanded, a division gives back half the equipment it has left. Its [[upkeep]] is paid last.",
     ),
   },
   attack: {
@@ -228,7 +228,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Mechanic",
     icon: "attack",
     summary: conceptText(
-      "A [[division]] can attack an enemy next to it once a turn, whether it moved or not. The odds set what its companies count for against the enemy's: 0 between equals, 3 at three to one. Forests, hills, mountains, settlements, forts and being [[dug-in|dug in]] lower them, and tanks raise them on open ground. Chance then moves what comes of it by up to 2 either way.",
+      "A [[division]] can attack an enemy next to it once a turn, after moving or not, and moves no more once it has. The odds set what its companies count for against the enemy's: 0 between equals, 3 at three to one. Forests, hills, mountains, settlements, forts and being [[dug-in|dug in]] lower them, and tanks raise them on open ground. Chance then moves what comes of it by up to 2 either way.",
     ),
   },
   "zone-of-control": {

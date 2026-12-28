@@ -51,7 +51,7 @@
   const { attacker, target } = $derived(attack);
   const forecast = $derived(attack.forecast);
   const refusal = $derived(attack.refusal === null ? unavailable : refusalText(attack.refusal));
-  const remarks = $derived(forecast ? remarksOf(forecast) : []);
+  const remarks = $derived(forecast ? remarksOf(forecast, attacker.movementLeft) : []);
 </script>
 
 {#snippet side(unit: UnitView, counts: string, figure: number | null)}

@@ -67,6 +67,8 @@ pub struct UnitTemplateMeta {
     pub attack: u8,
     pub defence: u8,
     pub armored: bool,
+    /// Whether it gets over mountains.
+    pub climbs: bool,
     /// What one takes every turn.
     pub upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
@@ -1284,6 +1286,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                 attack: template.attack(),
                 defence: template.defence(),
                 armored: template.is_armored(),
+                climbs: template.climbs(),
                 upkeep: template.upkeep().clone(),
                 recruitment: template.recruitment().cloned(),
             })
