@@ -415,6 +415,11 @@ impl Building {
         self.works = Some(Works::new(turns));
     }
 
+    /// Give up the works under way: it stays at the level it has.
+    pub fn drop_works(&mut self) {
+        self.works = None;
+    }
+
     /// One turn of works. Returns whether they completed, which is when the level goes up.
     pub fn advance_works(&mut self) -> bool {
         if !self.works.as_mut().is_some_and(Works::advance) {

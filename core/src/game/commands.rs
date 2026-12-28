@@ -17,6 +17,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate, Seat},
         combat::{self, AttackRefusal},
+        conquest,
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
@@ -332,6 +333,7 @@ fn move_unit(
     if let Some(stopped) = stopped {
         let who = match stopped {
             StoppedBy::Fort => "A rival's fort",
+            StoppedBy::Settlement => "A rival's settlement",
             StoppedBy::Unit => "A rival's division",
         };
         events.push(GameEvent::Log {
@@ -339,6 +341,7 @@ fn move_unit(
             message: format!("{who} stops the unit on its way."),
         });
     }
+    conquest::take_ground(world, unit, events);
     Ok(())
 }
 

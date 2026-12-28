@@ -18,7 +18,7 @@ use crate::{
         coordinates::CubeCoords, terrain::TerrainKind, tile::HexMapTile, vegetation::Vegetation,
     },
     simulation::{
-        combat,
+        combat, conquest,
         fog::TileVisibility,
         ids::{NationId, UnitId},
         military::UnitTemplate,
@@ -126,6 +126,8 @@ pub struct Obstacles {
     strongholds: BTreeSet<TileIndex>,
     /// Those where an enemy's zone of control does, likewise.
     zones: BTreeSet<TileIndex>,
+    /// Those of a rival's settlements, likewise.
+    seats: BTreeSet<TileIndex>,
 }
 
 impl Obstacles {
@@ -140,17 +142,20 @@ impl Obstacles {
             occupied: occupied_tiles(world, unit),
             strongholds: against(outposts::strongholds_against),
             zones: against(combat::zones_against),
+            seats: against(conquest::seats_against),
         }
     }
 
     /// As its nation knows them: a fort on ground it never explored is not in, and any other is, for
-    /// whether a rival's fort works is not its to know; and neither is the zone of a unit out of its sight.
+    /// whether a rival's fort works is not its to know; and neither is the zone of a unit out of its sight, nor
+    /// a settlement on ground it never explored.
     fn known(world: &World, viewer: NationId, unit: UnitId) -> Self {
         Self {
             climbs: climbs(world, unit),
             occupied: occupied_tiles(world, unit),
             strongholds: outposts::known_strongholds(world, viewer),
             zones: combat::known_zones(world, viewer),
+            seats: conquest::seats_seen_by(world, viewer, viewer),
         }
     }
 
@@ -172,12 +177,15 @@ impl Obstacles {
             occupied,
             strongholds: against(outposts::strongholds_seen_by),
             zones: against(combat::zones_seen_by),
+            seats: against(conquest::seats_seen_by),
         }
     }
 
     /// What makes a unit entering a tile stop there for the turn, if anything does.
     pub fn stop(&self, tile: TileIndex) -> Option<StoppedBy> {
-        if self.strongholds.contains(&tile) {
+        if self.seats.contains(&tile) {
+            Some(StoppedBy::Settlement)
+        } else if self.strongholds.contains(&tile) {
             Some(StoppedBy::Fort)
         } else if self.zones.contains(&tile) {
             Some(StoppedBy::Unit)
@@ -191,6 +199,8 @@ impl Obstacles {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoppedBy {
     Fort,
+    /// The one it entered.
+    Settlement,
     /// An enemy whose zone of control it entered.
     Unit,
 }
@@ -218,8 +228,8 @@ fn occupied_tiles(world: &World, except: UnitId) -> HashSet<TileIndex> {
 /// be taken. The wrapped coordinates of the tile entered come with the cost.
 ///
 /// A step needs something left and costs what the road or the ground takes, capped by what is: a unit
-/// can always finish on the hill it reached rather than stand one point short of it. Next to a rival's
-/// fort, or to an enemy that holds the ground around it, it costs all of it.
+/// can always finish on the hill it reached rather than stand one point short of it. Into a rival's
+/// settlement, next to its fort, or to an enemy that holds the ground around it, it costs all of it.
 pub fn step_cost(
     world: &World,
     obstacles: &Obstacles,

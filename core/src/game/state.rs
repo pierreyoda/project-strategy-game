@@ -27,6 +27,7 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingFigures, BuildingTemplate},
         combat::CombatRules,
+        conquest::ConquestRules,
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         effects::{Effects, Stat},
@@ -96,6 +97,8 @@ pub struct World {
     /// The scenario's rule for how the price of outposts rises; none, and it does not. Behaviour,
     /// likewise.
     outpost_rules: Option<Box<dyn OutpostRules>>,
+    /// What becomes of a settlement that is taken; none, and nothing is ever taken.
+    conquest_rules: Option<Box<dyn ConquestRules>>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -146,6 +149,7 @@ impl World {
             mayor_rules: None,
             district_rules: None,
             outpost_rules: None,
+            conquest_rules: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
@@ -638,6 +642,15 @@ impl World {
         self.outpost_rules = Some(rules);
     }
 
+    /// Have settlements and outposts change hands. Setup only.
+    pub fn set_conquest_rules(&mut self, rules: Box<dyn ConquestRules>) {
+        self.conquest_rules = Some(rules);
+    }
+
+    pub fn conquest_rules(&self) -> Option<&dyn ConquestRules> {
+        self.conquest_rules.as_deref()
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -814,7 +827,7 @@ impl<'a> WorldMut<'a> {
         let (position, owner) = (settlement.position(), settlement.owner());
         let id = self.world.settlements.insert(settlement);
         self.changes.mark_settlement(id);
-        self.appoint_mayor(id, owner);
+        self.appoint_mayor(id, owner, RngPurpose::Mayor(id));
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
@@ -827,11 +840,24 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    fn appoint_mayor(&mut self, id: SettlementId, owner: NationId) {
+    /// Have someone of its nation's take over a settlement: whoever ran it is gone.
+    pub fn replace_mayor(&mut self, id: SettlementId) {
+        let Some(settlement) = self.settlement_mut(id) else {
+            return;
+        };
+        let (owner, former) = (settlement.owner(), settlement.leader());
+        settlement.set_leader(None);
+        self.appoint_mayor(id, owner, RngPurpose::Successor(self.world.leaders_named));
+        if let Some(former) = former {
+            self.world.leaders.remove(former);
+        }
+    }
+
+    fn appoint_mayor(&mut self, id: SettlementId, owner: NationId, drawn: RngPurpose) {
         let Some((rules, seed)) = &self.world.mayor_rules else {
             return;
         };
-        let traits = rules.draw_traits(*seed, id, self.world.traits.values());
+        let traits = rules.draw_traits(*seed, drawn, self.world.traits.values());
         let mayor = self.insert_leader(owner, traits);
         if let Some(settlement) = self.world.settlements.get_mut(id) {
             settlement.set_leader(mayor);

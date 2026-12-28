@@ -65,6 +65,12 @@ pub const OUTPOST: Hook = Hook {
     params: 1,
     signature: "outpost(nation)",
 };
+/// What becomes of a settlement a rival takes. Optional: a scenario without it has nothing change hands.
+pub const CAPTURED: Hook = Hook {
+    name: "captured",
+    params: 1,
+    signature: "captured(settlement)",
+};
 
 /// What a script is for, which decides the hooks it has to declare.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -76,8 +82,9 @@ pub enum ScriptKind {
     /// Says what a new game starts with: the templates, through the `scenario` handle its top level
     /// is run with, then who lives in each slot, what they start with and where their units stand,
     /// through `fn nation(slot)` and `fn starting_units(slot, view, rng)`. Its rules for the rest of the game go in
-    /// optional hooks: what a district costs, through `fn district(settlement)`, and how the price of
-    /// outposts rises, through `fn outpost(nation)`.
+    /// optional hooks: what a district costs, through `fn district(settlement)`, how the price of outposts
+    /// rises, through `fn outpost(nation)`, and what becomes of a settlement that is taken, through
+    /// `fn captured(settlement)`.
     Scenario,
     /// Says what the player is alerted to, through `fn alerts(view, alerts)`. A game takes any number
     /// of them, each adding its own.

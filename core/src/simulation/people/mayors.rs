@@ -5,7 +5,7 @@ use rand::RngExt;
 
 use crate::{
     game::rng::{GameRng, GameSeed, RngPurpose},
-    simulation::ids::{SettlementId, SimulationID},
+    simulation::ids::SimulationID,
 };
 
 use super::traits::{Trait, TraitKind};
@@ -20,15 +20,15 @@ pub struct MayorRules {
 impl MayorRules {
     /// The traits of a settlement's mayor, drawn from `pool`.
     ///
-    /// From a stream of the settlement's own: whoever is appointed anywhere, and in whatever order, the
-    /// same seed gives its mayor the same traits, and shifts no other draw of the game.
+    /// From a stream of their own, `purpose` being `Mayor` or `Successor`: whoever else is appointed, the same
+    /// seed gives them the same traits, and shifts no other draw of the game.
     pub fn draw_traits<'a>(
         &self,
         seed: GameSeed,
-        settlement: SettlementId,
+        purpose: RngPurpose,
         pool: impl Iterator<Item = &'a Trait> + Clone,
     ) -> Vec<SimulationID> {
-        let mut rng = GameRng::new(seed, RngPurpose::Mayor(settlement));
+        let mut rng = GameRng::new(seed, purpose);
         let mut traits: Vec<&Trait> = Vec::with_capacity(self.traits.len());
         for kinds in &self.traits {
             let open = pool.clone().filter(|drawn| {
@@ -60,10 +60,13 @@ fn draw<'a>(rng: &mut GameRng, open: impl Iterator<Item = &'a Trait> + Clone) ->
 mod tests {
     use std::collections::BTreeMap;
 
-    use crate::simulation::{
-        effects::Effects,
-        ids::{EntityIndex, SettlementId, SimulationID},
-        people::traits::{Trait, TraitKind},
+    use crate::{
+        game::rng::RngPurpose,
+        simulation::{
+            effects::Effects,
+            ids::{EntityIndex, SettlementId, SimulationID},
+            people::traits::{Trait, TraitKind},
+        },
     };
 
     use super::MayorRules;
@@ -103,7 +106,7 @@ mod tests {
 
     fn mayor(seed: u64, settlement: usize) -> Vec<SimulationID> {
         let settlement = SettlementId::from_index(settlement);
-        rules().draw_traits(seed, settlement, pool().iter())
+        rules().draw_traits(seed, RngPurpose::Mayor(settlement), pool().iter())
     }
 
     fn named(traits: &[SimulationID]) -> Vec<&str> {
@@ -157,7 +160,7 @@ mod tests {
         let rules = MayorRules {
             traits: vec![vec![TraitKind::Custom], vec![TraitKind::Lifestyle]],
         };
-        let mayor = rules.draw_traits(1, SettlementId::from_index(0), pool().iter());
+        let mayor = rules.draw_traits(1, RngPurpose::Successor(0), pool().iter());
         assert_eq!(named(&mayor), ["ascetic"]);
     }
 }

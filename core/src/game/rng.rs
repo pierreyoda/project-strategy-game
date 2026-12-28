@@ -51,6 +51,9 @@ pub enum RngPurpose {
     PlaceName(TileIndex),
     /// One stream per nation, for its scenario to place the units it starts with.
     StartingUnits(NationId),
+    /// One stream per leader who takes over from another, by their number like for their name: a settlement's
+    /// second mayor is not its first one again.
+    Successor(u32),
 }
 
 impl RngPurpose {
@@ -75,6 +78,7 @@ impl RngPurpose {
             Self::LeaderName(number) => (10, number),
             Self::PlaceName(tile) => (11, tile),
             Self::StartingUnits(nation) => (12, nation.index() as u32),
+            Self::Successor(number) => (13, number),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }

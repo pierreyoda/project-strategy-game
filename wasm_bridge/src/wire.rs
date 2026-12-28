@@ -536,6 +536,21 @@ pub enum EventWire {
     #[serde(rename_all = "camelCase")]
     OutpostResupplied { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
+    SettlementTaken {
+        nation: u16,
+        /// The nation that had it.
+        from: u16,
+        settlement: u32,
+        tile: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    OutpostTaken {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+    },
+    #[serde(rename_all = "camelCase")]
     BuildingDemolished { nation: u16, building: u32 },
     #[serde(rename_all = "camelCase")]
     SettlementUpgradeStarted {
@@ -690,6 +705,28 @@ impl From<&GameEvent> for EventWire {
             GameEvent::OutpostResupplied { nation, building } => Self::OutpostResupplied {
                 nation: nation.raw(),
                 building: building.raw(),
+            },
+            GameEvent::SettlementTaken {
+                nation,
+                from,
+                settlement,
+                tile,
+            } => Self::SettlementTaken {
+                nation: nation.raw(),
+                from: from.raw(),
+                settlement: settlement.raw(),
+                tile: *tile,
+            },
+            GameEvent::OutpostTaken {
+                nation,
+                from,
+                building,
+                tile,
+            } => Self::OutpostTaken {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
             },
             GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
                 nation: nation.raw(),

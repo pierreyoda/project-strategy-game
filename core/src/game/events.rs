@@ -113,6 +113,20 @@ pub enum GameEvent {
         nation: NationId,
         building: BuildingId,
     },
+    /// A nation took a rival's settlement, with all that goes with it. `tile` is where it stands.
+    SettlementTaken {
+        nation: NationId,
+        from: NationId,
+        settlement: SettlementId,
+        tile: TileIndex,
+    },
+    /// Likewise, of an outpost.
+    OutpostTaken {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+    },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {
         nation: NationId,

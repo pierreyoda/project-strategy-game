@@ -793,6 +793,13 @@ fn zones(world: &World, nation: NationId, seen: impl Fn(TileIndex) -> bool) -> B
         .collect()
 }
 
+/// Whether a unit holds the ground it stands on, by the rules of this world: without any, none does.
+pub fn is_holding(world: &World, unit: &Unit) -> bool {
+    world
+        .combat_rules()
+        .is_some_and(|rules| holds_ground(rules, unit))
+}
+
 /// Whether a unit has a zone of control: one that just fell back has none until a new turn begins.
 fn holds_ground(rules: &CombatRules, unit: &Unit) -> bool {
     unit.strength().active() >= rules.zone_companies && !unit.has_fallen_back()

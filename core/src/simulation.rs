@@ -4,6 +4,7 @@
 
 pub mod buildings;
 pub mod combat;
+pub mod conquest;
 pub mod districts;
 pub mod economy;
 pub mod effects;

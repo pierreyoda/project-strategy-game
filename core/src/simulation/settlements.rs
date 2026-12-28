@@ -344,6 +344,12 @@ impl Settlement {
         true
     }
 
+    /// Give up all it was at: its works, and the unit it was raising, with the people who had joined it.
+    pub fn drop_works(&mut self) {
+        self.works = None;
+        self.raising = None;
+    }
+
     pub fn raising(&self) -> Option<&Raising> {
         self.raising.as_ref()
     }
