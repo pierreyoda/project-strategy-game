@@ -274,6 +274,15 @@ impl World {
         &self.settlements
     }
 
+    /// A nation's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.
+    pub fn nearest_settlement(&self, nation: NationId, tile: CubeCoords) -> Option<SettlementId> {
+        self.settlements
+            .iter()
+            .filter(|(_, settlement)| settlement.owner() == nation)
+            .min_by_key(|(id, settlement)| (self.shape.distance(settlement.position(), tile), *id))
+            .map(|(id, _)| id)
+    }
+
     pub fn units(&self) -> &EntityStore<UnitId, Unit> {
         &self.units
     }

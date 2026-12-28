@@ -84,6 +84,18 @@ impl Nation {
         self.settlements.push(settlement);
     }
 
+    /// Take a settlement out of its hands. If it was the capital, `next` is the capital from now on.
+    pub(super) fn remove_settlement(
+        &mut self,
+        settlement: SettlementId,
+        next: Option<SettlementId>,
+    ) {
+        self.settlements.retain(|&own| own != settlement);
+        if self.capital == Some(settlement) {
+            self.capital = next;
+        }
+    }
+
     pub fn resources(&self) -> &ResourceDataStorage {
         &self.resources
     }

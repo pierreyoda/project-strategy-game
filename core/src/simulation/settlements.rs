@@ -291,6 +291,11 @@ impl Settlement {
         self.owner
     }
 
+    /// Put it in another nation's hands: `handover` sees to all that goes with it.
+    pub(super) fn set_owner(&mut self, owner: NationId) {
+        self.owner = owner;
+    }
+
     pub fn position(&self) -> CubeCoords {
         self.position
     }

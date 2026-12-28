@@ -180,7 +180,7 @@ fn heir(
 
 /// The tiles an outpost holds for its nation: its own and those it opened, unless they were someone's
 /// already.
-fn held_by(world: &World, outpost: BuildingId, position: CubeCoords) -> Vec<CubeCoords> {
+pub fn held_by(world: &World, outpost: BuildingId, position: CubeCoords) -> Vec<CubeCoords> {
     world
         .tiles_within(position, OUTPOST_REACH)
         .into_iter()

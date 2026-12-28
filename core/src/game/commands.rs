@@ -540,9 +540,9 @@ fn construct_building(
                 }
                 settlement
             }
-            None => {
-                nearest_settlement(state, issuer, position).ok_or(CommandRejection::NoSettlement)?
-            }
+            None => state
+                .nearest_settlement(issuer, position)
+                .ok_or(CommandRejection::NoSettlement)?,
         };
         // as that settlement has it, whose building it will be
         let level = state
@@ -1064,17 +1064,6 @@ impl From<TradeRefusal> for CommandRejection {
             refusal => Self::TradeRefused(refusal),
         }
     }
-}
-
-/// The issuer's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.
-fn nearest_settlement(state: &World, issuer: NationId, tile: CubeCoords) -> Option<SettlementId> {
-    let shape = state.shape();
-    state
-        .settlements()
-        .iter()
-        .filter(|(_, settlement)| settlement.owner() == issuer)
-        .min_by_key(|(id, settlement)| (shape.distance(settlement.position(), tile), *id))
-        .map(|(id, _)| id)
 }
 
 /// Refuse a bill the issuer cannot pay in full: it is checked before a single resource is spent.
