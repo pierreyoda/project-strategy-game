@@ -11,9 +11,9 @@ fn holding(view, goals, units, scouts, survey) {
         goal.ways = view.ways_to([goal.tile], 2 * weights::farthest(), false);
         goal
     });
-    let groups = assign(goals, units, |goal, unit| suits(goal, unit, survey.divisions[unit.template]));
     let spare = scouts;
-    for group in groups {
+    let groups = [];
+    for group in assign(goals, units, |goal, unit| suits(goal, unit, survey.divisions[unit.template])) {
         if group.task.pressure > 0 && group.units.is_empty() && !spare.is_empty() {
             let called = spare.filter(|scout| group.task.ways.at(scout.tile) != ());
             if !called.is_empty() {
@@ -21,6 +21,8 @@ fn holding(view, goals, units, scouts, survey) {
                 spare.retain(|scout| scout.id != called[0].id);
             }
         }
+        // what a loop changes in the items of a list does not stay in it
+        groups.push(group);
     }
     groups
 }

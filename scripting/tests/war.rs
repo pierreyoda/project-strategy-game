@@ -495,6 +495,24 @@ fn test_divisions_come_back_when_a_rival_comes_for_their_town() {
 }
 
 #[test]
+fn test_a_scout_stays_in_a_town_in_danger_that_nobody_else_can_hold() {
+    let tanks = || Side {
+        units: &[("heavy_tank_division", 8, 5), ("heavy_tank_division", 7, 7)],
+        ..Side::default()
+    };
+    let mut game = staged(&PLAIN, at_home(&[("recon_division", 7, 5)]), tanks());
+    for stops in whereabouts(&mut game, 3) {
+        assert_eq!(stops, [at(6, 5)], "in town");
+    }
+    // with a division for that, it is free to go
+    let ours = at_home(&[("infantry_division", 6, 5), ("recon_division", 5, 5)]);
+    let mut game = staged(&PLAIN, ours, tanks());
+    let stops = whereabouts(&mut game, 1).remove(0);
+    assert_eq!(stops[0], at(6, 5));
+    assert_ne!(stops[1], at(5, 5));
+}
+
+#[test]
 fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
     let ours = Side {
         towns: &[(6, 5, SettlementStage::Colony, 2_900)],
