@@ -23,12 +23,18 @@ use asterra_core::{
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         districts::{District, DistrictRules, DistrictSite, DistrictTerms},
+        effects::{Modifier, Stat},
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         market::{Good, MarketRules, Rate},
         military::{Unit, UnitTemplate},
         nations::Nation,
         outposts::OutpostLevel,
-        people::rules::PeopleRules,
+        people::{
+            mayors::MayorRules,
+            names::{Culture, LeaderNames},
+            rules::PeopleRules,
+            traits::{Trait, TraitKind},
+        },
         resources::{
             Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit, ResourceQuantity,
         },
@@ -41,7 +47,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptKind, ScriptLimits, ScriptSource};
 
-use common::DEFAULT_AI;
+use common::{DEFAULT_AI, ai_modules};
 
 const SEED: GameSeed = 20_261_103;
 
@@ -74,6 +80,11 @@ fn level(
         outpost: None,
         sprite: String::new(),
     }
+}
+
+/// An AI script, with the modules it may import.
+fn with_modules(script: ScriptSource) -> Vec<ScriptSource> {
+    ai_modules().into_iter().chain([script]).collect()
 }
 
 /// `level`, drawing `demand` electricity on top of its upkeep.
@@ -294,11 +305,11 @@ fn game_ruled_by(
     world.set_district_rules(Box::new(FlatDistricts));
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &[ScriptSource::new(
+        &with_modules(ScriptSource::new(
             "default_ai",
             ScriptKind::Ai,
             DEFAULT_AI.iter().copied(),
-        )],
+        )),
         ScriptLimits::default(),
     )
     .expect("the default AI loads");
@@ -1540,4 +1551,117 @@ fn test_it_sells_the_metals_it_has_to_spare_for_its_next_level() {
     assert_eq!(trades(100, 50, income, true), ["{Metals: -4}", "raised"]);
     // it needs all of them, and has nothing else it would sell
     assert!(trades(100, 100, income, true).is_empty());
+}
+
+/// Where the scripted nation's second settlement stands, away from the first.
+const SECOND: (i16, i16) = (3, 3);
+
+/// A second settlement for the scripted nation, with the ring around it its own and `districts` laid out there.
+fn settle_again(gate: &mut WorldMut<'_>, districts: &[(i16, i16)]) -> SettlementId {
+    let (_, first) = gate.world().settlements().iter().next().unwrap();
+    let ai = first.owner();
+    let seat = at(SECOND.0, SECOND.1);
+    let second = gate.insert_settlement(Settlement::found("Second".to_string(), ai, seat));
+    for tile in gate.world().tiles_within(seat, 1) {
+        let tile = gate.world().tile_coords(tile).unwrap();
+        let ground = gate.tile_mut(tile).unwrap().artificial_mut();
+        ground.set_owner(Some(ai));
+    }
+    for &(col, row) in districts {
+        let ground = gate.tile_mut(at(col, row)).unwrap().artificial_mut();
+        ground.set_district(Some(District::laid_out(second)));
+    }
+    second
+}
+
+/// Give the scripted nation that second settlement under a mayor who doubles the credits it makes: its first one,
+/// founded before anyone had a mayor, has none.
+fn settle_a_merchant(world: &mut World) {
+    world.register_trait(Trait {
+        id: SimulationID::new_abstract_id("merchant"),
+        name: "Merchant".to_string(),
+        kind: TraitKind::Ability,
+        effects: [(Stat::Production(Resource::Credits), Modifier::percent(100))]
+            .into_iter()
+            .collect(),
+        excludes: Vec::new(),
+        weight: 1,
+    });
+    let traits = vec![vec![TraitKind::Ability]];
+    world.set_mayor_rules(MayorRules { traits }, SEED);
+    let names = |name: &str| vec![name.to_string()];
+    let culture = Culture {
+        id: SimulationID::new_abstract_id("settlers"),
+        places: names("Landfall"),
+        leaders: LeaderNames {
+            women: names("Ada"),
+            men: names("Ada"),
+            last: names("Reyes"),
+        },
+    };
+    world.set_cultures([culture], SEED);
+    let (_, first) = world.settlements().iter().next().unwrap();
+    let ai = first.owner();
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(world, &mut changes);
+    let nation = gate.nation_mut(ai).unwrap();
+    nation.set_culture(Some(SimulationID::new_abstract_id("settlers")));
+    settle_again(&mut gate, &[(3, 2), (3, 4)]);
+}
+
+#[test]
+fn test_with_two_settlements_an_industry_goes_where_it_makes_the_most() {
+    let Game {
+        mut session, ai, ..
+    } = game_ruled_by(
+        settle_a_merchant,
+        10_000,
+        None,
+        true,
+        (0, 2),
+        industries(),
+        None,
+        SettlementLevels::default(),
+        |_, _| {},
+    );
+    let built = built_over(&mut session, ai, 2);
+    assert_eq!(names(&built), ["workshop", "recycling_plant"]);
+    let shape = session.world().shape();
+    let (seat, first) = (at(SECOND.0, SECOND.1), at(SETTLEMENT.0, SETTLEMENT.1));
+    assert_eq!(shape.distance(built[0].1, seat), 1, "under the merchant");
+    assert_eq!(shape.distance(built[1].1, first), 1, "all the same there");
+}
+
+#[test]
+fn test_each_settlement_keeps_room_for_homes_of_its_own() {
+    // one district each: a habitat takes the first one's, and houses nobody of the second
+    let game = |habitat_there: bool| {
+        let Game {
+            mut session, ai, ..
+        } = game_set_up(
+            10_000,
+            None,
+            false,
+            (0, 5),
+            industries_and(habitat()),
+            None,
+            levels(1, 100),
+            |gate, foothold| {
+                standing(gate, foothold, "habitat");
+                let second =
+                    settle_again(gate, &[(3, 2), (3, 4)][..if habitat_there { 2 } else { 1 }]);
+                gate.set_population(second, 50);
+                if habitat_there {
+                    let ai = gate.world().settlements().get(second).unwrap().owner();
+                    let template = SimulationID::new_abstract_id("habitat");
+                    let mut homes = Building::order(template, ai, second, at(3, 4), 1);
+                    homes.advance_works();
+                    gate.insert_building(homes);
+                }
+            },
+        );
+        orders_over(&mut session, ai, 2)
+    };
+    assert_eq!(game(false), [""; 0], "kept for a habitat");
+    assert_eq!(game(true)[0], "construct workshop");
 }

@@ -109,6 +109,7 @@ const meta: ProjectionMeta = {
   version: 1,
   turn: 5,
   viewer: VIEWER,
+  wholeMap: false,
   activeNation: VIEWER,
   nations: [],
   settlements: [],
@@ -160,6 +161,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: COMBAT,
+  outcome: null,
 };
 
 /** A tile of a test's world, land in sight that nobody owns unless it says otherwise. */
@@ -306,6 +308,8 @@ export type TestViewer = {
   market?: MarketMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
+  /** Whether the whole map is shown, as the debug menu asks for. */
+  wholeMap?: boolean;
 };
 
 /**
@@ -327,6 +331,7 @@ export const snapshotOf = (
     market,
     alerts = [],
     alertsLog = [],
+    wholeMap = false,
   }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
@@ -342,6 +347,7 @@ export const snapshotOf = (
           id: VIEWER,
           name: "Viewer",
           capital,
+          fallen: null,
           resources,
           districtOffers,
           grid,
@@ -355,6 +361,7 @@ export const snapshotOf = (
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
       alerts,
       alertsLog,
+      wholeMap,
     },
     columns,
     rows: tiles.length / columns,

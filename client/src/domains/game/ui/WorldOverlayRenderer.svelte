@@ -7,7 +7,7 @@
   import { nationColor } from "../nations";
   import { NO_NATION, type ReachableData, TileVisibility } from "../session/protocol";
   import { type SupplyMark, isSupplied } from "../state/outposts";
-  import type { WorldState } from "../state/worldState";
+  import { type WorldState, shownAs } from "../state/worldState";
 
   /** The unseen is drawn in the background's own color rather than in black, which would look like a hole. */
   const FOG_COLOR = 0x05070c;
@@ -68,13 +68,13 @@
    */
   const knownOwner = (world: WorldState, col: number, row: number): number | null => {
     const index = row * world.columns + col;
-    return world.visibility[index] === TileVisibility.Unexplored ? null : world.tileOwner[index];
+    return shownAs(world, index) === TileVisibility.Unexplored ? null : world.tileOwner[index];
   };
 
   /** Whether a tile is in the viewer's supply, `null` likewise. */
   const knownSupply = (world: WorldState, col: number, row: number): boolean | null => {
     const index = row * world.columns + col;
-    return world.visibility[index] === TileVisibility.Unexplored ? null : isSupplied(world, index);
+    return shownAs(world, index) === TileVisibility.Unexplored ? null : isSupplied(world, index);
   };
 
   const paintRow = (drawn: DrawnOverlay, world: WorldState, layout: HexLayout, row: number) => {
@@ -87,7 +87,7 @@
     const inner = corners.map((corner) => corner * (1 - borderWidth / (Math.sqrt(3) * layout.size)));
     for (let col = 0; col < world.columns; col++) {
       const index = row * world.columns + col;
-      const visibility = world.visibility[index];
+      const visibility = shownAs(world, index);
       const owner = world.tileOwner[index];
       const sphere = world.tileSphere[index];
       const { x, y } = hexCenter(layout, { col, row });

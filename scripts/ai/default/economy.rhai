@@ -36,9 +36,9 @@ fn economy(view, orders, rng, templates, upkeep) {
         }
     }
     // one works at a time: a nation that builds everything at once pays for all of it at once. Those cut
-    // off wait for supply, and nothing else waits for them
+    // off wait for supply, and nothing else waits for them; nor for a fort, which its army pays for
     for building in view.buildings + view.outposts {
-        if building.works != () && !building.cut_off {
+        if building.works != () && !building.cut_off && !is_fort(template_of(templates, building)) {
             return;
         }
     }
@@ -80,10 +80,8 @@ fn economy(view, orders, rng, templates, upkeep) {
 
     // what to build on a district
     let wanted = ();
-    let industrious = false;
-    for template in offered(view) {
-        industrious = industrious || is_industry(template);
-    }
+    let settlement = ();
+    let industrious = offered(view).some(|template| is_industry(template));
     // one of each first, then more of what it has
     for only_new in [true, false] {
         // short of electricity for its first of a kind, it goes for a plant rather than for more
@@ -98,16 +96,13 @@ fn economy(view, orders, rng, templates, upkeep) {
         if extracting == "ordered" {
             return;
         }
-        let industry = if land.room > land.reserved {
-            industry_to_build(view, upkeep, land, built, only_new)
-        } else {
-            #{ template: (), short: false }
-        };
+        let industry = industry_to_build(view, upkeep, land, built, only_new);
         wanted = industry.template;
+        settlement = industry.settlement;
         short = raising == "short" || extracting == "short" || industry.short;
     }
     let ordered = if wanted != () {
-        place(view, orders, rng, upkeep, land, wanted, ())
+        place(view, orders, rng, upkeep, land, wanted, settlement)
     } else if short || !industrious {
         power_up(view, orders, rng, upkeep, templates, land, false)
     } else {

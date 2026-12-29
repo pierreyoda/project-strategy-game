@@ -31,7 +31,7 @@ import {
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
 import { type Shortfall, lackingOf, stocksOf } from "./stocks";
-import type { WorldState } from "./worldState";
+import { type WorldState, shownAs } from "./worldState";
 
 /** A nation, as a tile panel names and colours it. */
 export type TileNation = { nation: number; name: string; color: number };
@@ -103,6 +103,7 @@ export type TileDetails = {
   forest?: boolean;
   /** In meters, as last seen. */
   elevation: number;
+  /** As the map draws it, see `shownAs`. */
   visibility: TileVisibility;
   owner: TileNation | null;
   /** The nation whose sphere of influence the tile lies in, when it belongs to none. */
@@ -336,7 +337,7 @@ export const tileDetailsOf = (world: WorldState, index: number): TileDetails => 
     terrainName: isExplored(terrain) ? groundName(terrain, forest) : "Unexplored",
     forest,
     elevation: world.elevations[index],
-    visibility: world.visibility[index] as TileVisibility,
+    visibility: shownAs(world, index),
     owner: nationOf(world, world.tileOwner[index]),
     sphere: nationOf(world, world.tileSphere[index]),
     settlement: settlement

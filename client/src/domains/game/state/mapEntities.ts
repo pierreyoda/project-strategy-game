@@ -13,7 +13,7 @@ import { isDisabled } from "./buildings";
 import { canStillAct } from "./combat";
 import { cutOffOf } from "./outposts";
 import { roadsOf } from "./roads";
-import type { WorldState } from "./worldState";
+import { type WorldState, shownAs } from "./worldState";
 
 /**
  * What the map renderer draws of a world, as the `map` domain wants it.
@@ -63,7 +63,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         ghost,
         disabled,
         // seen at work: what the viewer last saw of a tile in the fog says nothing of what goes on there
-        emits: !ghost && !disabled && world.visibility[tile] === TileVisibility.Visible && !covered.has(tile),
+        emits: !ghost && !disabled && shownAs(world, tile) === TileVisibility.Visible && !covered.has(tile),
       });
     }
   }

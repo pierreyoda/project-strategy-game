@@ -18,6 +18,7 @@ const meta: ProjectionMeta = {
   version: 1,
   turn: 1,
   viewer: 0,
+  wholeMap: false,
   activeNation: 0,
   nations: [],
   settlements: [],
@@ -26,6 +27,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: null,
+  outcome: null,
 };
 
 const none = () => ({ ids: new Uint32Array(), tiles: new Uint32Array(), owners: new Uint16Array() });

@@ -11,6 +11,7 @@ path = "src/lib.rs"
 
 [dependencies]
 # internal:
+asterra_ai = { path = "../ai" }
 asterra_core = { path = "../core" }
 # external:
 rand = { version = "0.10.5", default-features = false }

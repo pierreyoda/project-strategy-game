@@ -16,6 +16,7 @@ use asterra_core::hex_map::{
 use asterra_core::simulation::{
     buildings::BuildingTemplate,
     combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
+    conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
     districts::{DistrictRules, DistrictSite, DistrictTerms},
     economy::ConstructionCosts,
     effects::{Effects, Modifier, Project, Stat},
@@ -412,7 +413,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
             (
                 "logistics_node",
-                vec![(carrying(5), 1), (carrying(8), 2), (carrying(10), 3)]
+                vec![(carrying(5), 0), (carrying(8), 1), (carrying(10), 2)]
             ),
             (
                 "observation_post",
@@ -1011,7 +1012,7 @@ fn test_the_default_scenario_makes_each_outpost_dearer_than_the_last() {
     );
     assert_eq!(
         outpost_surcharge(default_scenario(), 3),
-        Ok([(Resource::Credits, 150), (Resource::Metals, 60)].into())
+        Ok([(Resource::Credits, 75), (Resource::Metals, 30)].into())
     );
 }
 
@@ -1036,6 +1037,70 @@ fn test_an_outpost_hook_is_optional_refuses_by_throwing_and_is_checked() {
     ] {
         let hook = format!("{HOOKS} fn outpost(nation) {{ {body} }}");
         let message = outpost_surcharge(scenario(&hook), 2).unwrap_err();
+        assert!(message.contains(expected), "{body}: {message}");
+    }
+}
+
+/// What becomes of a town of 6000, its nation's capital, under a scenario's `fn captured(settlement)`.
+fn aftermath(scenario: ScriptSource) -> Result<Aftermath, String> {
+    ScriptEngine::load(&[common_module(), scenario])
+        .expect("the scenario loads")
+        .scenario()
+        .unwrap()
+        .conquest_rules()
+        .expect("it declares the hook")
+        .aftermath(&TakenSettlement {
+            settlement: SettlementId::from_index(0),
+            stage: SettlementStage::Town,
+            capital: true,
+            population: 6_000,
+        })
+}
+
+#[test]
+fn test_a_settlement_taken_in_the_default_scenario_is_kept_but_hurt() {
+    let expected = Aftermath {
+        leaving: 30,
+        buildings: BuildingsFate::Kept,
+    };
+    assert_eq!(aftermath(default_scenario()), Ok(expected));
+}
+
+#[test]
+fn test_a_capture_hook_is_optional_handed_the_settlement_and_checked() {
+    let engine = load(HOOKS).unwrap();
+    assert!(engine.scenario().unwrap().conquest_rules().is_none());
+
+    let hook = |body: &str| scenario(&format!("{HOOKS} fn captured(settlement) {{ {body} }}"));
+    let [kept, razed] = [BuildingsFate::Kept, BuildingsFate::Razed];
+    for (body, leaving, buildings) in [
+        ("#{}", 0, kept),
+        (r#"#{ leaving: 30, buildings: "kept" }"#, 30, kept),
+        (r#"#{ leaving: 100, buildings: "razed" }"#, 100, razed),
+        (
+            "#{ leaving: if settlement.capital { settlement.population / 100 } else { 1 } }",
+            60,
+            kept,
+        ),
+    ] {
+        let expected = Aftermath { leaving, buildings };
+        assert_eq!(aftermath(hook(body)), Ok(expected), "{body}");
+    }
+    for (body, expected) in [
+        ("throw `no ${settlement.stage} is`", "no town is"),
+        ("3", "`fn captured(settlement)` must return a map, not i64"),
+        (
+            "#{ looting: 2 }",
+            "what becomes of a captured settlement has no `looting`; it takes leaving, buildings",
+        ),
+        ("#{ leaving: 101 }", "`leaving` is out of 100, not 101"),
+        ("#{ leaving: -1 }", "`leaving` is out of range: -1"),
+        (
+            r#"#{ buildings: "sold" }"#,
+            "`buildings` are kept or razed, not `sold`",
+        ),
+    ] {
+        let message = aftermath(hook(body)).unwrap_err();
         assert!(message.contains(expected), "{body}: {message}");
     }
 }

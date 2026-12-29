@@ -48,7 +48,17 @@ vi.mock("../session/hotReload", async (original) => {
 describe("a hot reload leaves the view as it was", () => {
   let game: ActiveGame;
   const place = { x: 120, y: 80, zoom: 2 };
-  const shown = ({ selected, inspected, settlement, lens, gridOpen, marketOpen, deal, camera }: ActiveGame) => ({
+  const shown = ({
+    selected,
+    inspected,
+    settlement,
+    lens,
+    gridOpen,
+    marketOpen,
+    deal,
+    camera,
+    wholeMap,
+  }: ActiveGame) => ({
     selected: selected?.tile,
     skipped: selected?.skipped,
     inspected: inspected?.details.index,
@@ -58,6 +68,7 @@ describe("a hot reload leaves the view as it was", () => {
     marketOpen,
     deal,
     camera,
+    wholeMap,
   });
 
   beforeEach(async () => {
@@ -72,6 +83,7 @@ describe("a hot reload leaves the view as it was", () => {
     game.toggleMarket();
     game.putInDeal("metals", 7);
     game.placeCamera(place);
+    await game.toggleWholeMap();
   });
 
   const AS_IT_WAS = {
@@ -84,6 +96,7 @@ describe("a hot reload leaves the view as it was", () => {
     marketOpen: true,
     deal: { metals: 7 },
     camera: place,
+    wholeMap: true,
   };
 
   it("with the code swapped in place", async () => {

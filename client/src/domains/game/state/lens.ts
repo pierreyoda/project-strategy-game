@@ -8,7 +8,7 @@
 
 import type { DepositResource, MapDeposit } from "../../map/deposits";
 import { NO_NATION, type NationMeta, TileVisibility } from "../session/protocol";
-import type { WorldState } from "./worldState";
+import { type WorldState, shownAs } from "./worldState";
 
 export const LENS_KINDS = ["resources", "political", "supply"] as const;
 export type LensKind = (typeof LENS_KINDS)[number];
@@ -75,7 +75,7 @@ export const knownNations = (world: WorldState, viewer: number): NationMeta[] =>
   const known = new Set<number>([viewer]);
   for (let index = 0; index < world.tileOwner.length; index++) {
     const owner = world.tileOwner[index];
-    if (owner !== NO_NATION && world.visibility[index] !== TileVisibility.Unexplored) {
+    if (owner !== NO_NATION && shownAs(world, index) !== TileVisibility.Unexplored) {
       known.add(owner);
     }
     const sphere = world.tileSphere[index];

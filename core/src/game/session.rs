@@ -9,20 +9,23 @@ use std::{collections::BTreeMap, fmt};
 use crate::{
     game::{
         GameTurnScalar,
-        ai::{ControllerSlot, NationView},
+        ai::{ControllerSlot, MAX_PLANNING_STEPS, NationView},
+        charge::Charge,
         commands::{self, CommandRejection, GameCommand},
         events::{EventBuffer, GameEvent},
         journal::{ChangeJournal, StateVersion},
-        projection::{self, Projection, WorldSnapshot},
+        projection::{self, Projection, Viewer, WorldSnapshot},
         rng::GameSeed,
-        state::{World, WorldMut},
+        state::{Outcome, World, WorldMut},
         turn::{StepBudget, TurnPhase, TurnProgress, TurnState},
     },
     simulation::{
         economy,
         effects::Stat,
         ids::{BuildingId, EntityIndex, NationId},
-        logistics, market, military, outposts,
+        logistics, market, military,
+        nations::Nation,
+        outposts,
         people::rules::Outlook,
         recruiting,
         resources::ResourceDataStore,
@@ -56,6 +59,8 @@ pub struct GameSession {
 /// Why a turn cannot be ended as things stand.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TurnRefusal {
+    /// One nation is left: there is no next turn.
+    GameOver,
     /// The player left more switched on than there is electricity for: these buildings would go
     /// without. Which ones to switch off instead is theirs to choose.
     GridShort { buildings: Vec<BuildingId> },
@@ -64,6 +69,7 @@ pub enum TurnRefusal {
 impl fmt::Display for TurnRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::GameOver => write!(f, "the game is over"),
             Self::GridShort { buildings } if buildings.len() == 1 => {
                 write!(f, "a building would go without electricity")
             }
@@ -154,6 +160,11 @@ impl GameSession {
         self.local_player
     }
 
+    /// How the game ended, once it has: no order is taken any more, and no turn begins.
+    pub fn outcome(&self) -> Option<Outcome> {
+        self.world.outcome()
+    }
+
     pub fn command_log(&self) -> &[LoggedCommand] {
         &self.command_log
     }
@@ -201,10 +212,14 @@ impl GameSession {
     /// is already being resolved: that is how an interrupted turn is resumed, whatever was ordered
     /// meanwhile - what goes without electricity then halts, like an AI's.
     ///
-    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`.
+    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`. A game that is over has
+    /// no next turn, whatever is done.
     pub fn begin_turn(&mut self) -> Result<(), TurnRefusal> {
         if self.turn_state.is_some() {
             return Ok(());
+        }
+        if self.outcome().is_some() {
+            return Err(TurnRefusal::GameOver);
         }
         // a nation left to a controller plans once the turn has begun: refused, it never would
         let played = !self
@@ -249,13 +264,16 @@ impl GameSession {
             match phase {
                 // the player's orders applied as they were given: there is nothing left to commit
                 TurnPhase::PlayerCommit => state.finish_phase(),
+                // fallen to one that played before it, or with nobody left to play against: the turn still
+                // ends like any other
+                TurnPhase::AiPlanning { nation } if self.is_out(nation) => state.finish_phase(),
                 TurnPhase::AiPlanning { nation } => {
                     // once, however many steps its plan takes
                     if state.cursor() == 0 {
                         self.begin_turn_of(nation);
-                        state.advance_cursor(1);
                     }
-                    if self.step_ai(nation, budget) {
+                    state.advance_cursor(1);
+                    if self.step_ai(nation, state.cursor() as u32, budget) {
                         state.finish_phase();
                     }
                 }
@@ -306,8 +324,8 @@ impl GameSession {
     }
 
     /// Everything the viewer can see, from scratch.
-    pub fn snapshot(&self, viewer: NationId) -> WorldSnapshot {
-        projection::snapshot(&self.world, viewer, self.journal.version())
+    pub fn snapshot(&self, viewer: impl Into<Viewer>) -> WorldSnapshot {
+        projection::snapshot(&self.world, viewer.into(), self.journal.version())
     }
 
     /// What the viewer has to be sent to catch up with `since`.
@@ -315,7 +333,11 @@ impl GameSession {
     /// Returns a full snapshot when `since` is too old to catch up from, or when so much changed
     /// that a delta would cost more. That choice is made here rather than client-side so that there
     /// is exactly one rule for it.
-    pub fn project(&self, viewer: NationId, since: StateVersion) -> Projection {
+    ///
+    /// Whether the whole map is shown is no change of the world: a viewer that turns it on or off starts over
+    /// from a snapshot.
+    pub fn project(&self, viewer: impl Into<Viewer>, since: StateVersion) -> Projection {
+        let viewer = viewer.into();
         match self.journal.changes_since(since) {
             Some(changes) if projection::delta_is_worth_it(&self.world, &changes) => {
                 Projection::Delta(projection::delta(&self.world, viewer, &changes))
@@ -333,33 +355,52 @@ impl GameSession {
         commands::apply(command, issuer, &mut world, &mut self.events)
     }
 
-    /// Let one AI nation plan, and apply what it came up with. Returns whether it is done.
-    fn step_ai(&mut self, nation: NationId, budget: StepBudget) -> bool {
-        let (planned, needs_more) = match self.controllers.get_mut(&nation) {
+    /// Let one AI nation plan, for the `step`th time this turn, and apply what it came up with. Returns
+    /// whether it is done.
+    fn step_ai(&mut self, nation: NationId, step: u32, budget: StepBudget) -> bool {
+        let (planned, needs_more, charge) = match self.controllers.get_mut(&nation) {
             Some(ControllerSlot::Ai(controller)) => {
-                let view = NationView::new(&self.world, nation);
+                let charge = controller.charge().clone();
+                let view = NationView::new(&self.world, nation)
+                    .at_step(step)
+                    .for_charge(&charge);
                 let planned = controller.plan(&view, budget);
-                for message in controller.take_log() {
+                let mut said = controller.take_log();
+                if controller.needs_more_steps() && step >= MAX_PLANNING_STEPS {
+                    said.push(format!(
+                        "still not done after {step} steps: the turn goes on without it"
+                    ));
+                }
+                for message in said {
                     self.events.push(GameEvent::ControllerLog {
                         nation,
                         controller: controller.name().to_string(),
                         message,
                     });
                 }
-                (planned, controller.needs_more_steps())
+                (planned, controller.needs_more_steps(), charge)
             }
-            _ => (Vec::new(), false),
+            _ => (Vec::new(), false, Charge::default()),
         };
 
+        let heard = self.events.len();
+        let mut carried_out = 0;
         for command in &planned {
+            // one of the orders won the game: those left are no mistake
+            if self.world.outcome().is_some() {
+                break;
+            }
             // the AI goes through the very same validation a player does: a command it gets wrong
             // is a bug report, not a world quietly corrupted
-            if let Err(rejection) = self.apply_command(command, nation) {
+            let refused = charge.refusal(&self.world, nation, command);
+            let applied = refused.map_or_else(|| self.apply_command(command, nation), Err);
+            if let Err(rejection) = applied {
                 self.events.push(GameEvent::CommandRejected {
                     nation,
                     reason: rejection.to_string(),
                 });
             } else {
+                carried_out += 1;
                 self.command_log.push(LoggedCommand {
                     turn: self.world.turn(),
                     nation,
@@ -367,12 +408,32 @@ impl GameSession {
                 });
             }
         }
-        !needs_more
+        if let Some(ControllerSlot::Ai(controller)) = self.controllers.get_mut(&nation) {
+            controller.hear(self.events.since(heard));
+        }
+        let is_stuck = !planned.is_empty() && carried_out == 0;
+        if !needs_more || is_stuck || step >= MAX_PLANNING_STEPS || self.is_out(nation) {
+            return true;
+        }
+        // it plans on with what its units now see
+        self.recompute_fog_of(nation);
+        false
+    }
+
+    /// Whether a nation has nothing left to play for.
+    fn is_out(&self, nation: NationId) -> bool {
+        let fallen = self.world.nations().get(nation);
+        fallen.is_some_and(Nation::has_fallen) || self.world.outcome().is_some()
     }
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.
     fn step_economy(&mut self, state: &mut TurnState, budget: StepBudget) -> bool {
-        let nations: Vec<NationId> = self.world.nations().ids().collect();
+        // one that fell has nothing left to run
+        let nations = self.world.nations().iter();
+        let nations: Vec<NationId> = nations
+            .filter(|(_, nation)| !nation.has_fallen())
+            .map(|(id, _)| id)
+            .collect();
         let start = state.cursor();
         let end = (start + budget.work_units as usize).min(nations.len());
         for &nation in &nations[start.min(nations.len())..end] {
@@ -508,16 +569,19 @@ pub fn fill_with_stub_ai(session: &mut GameSession) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
+    use std::{
+        collections::VecDeque,
+        sync::{Arc, Mutex},
+    };
 
     use crate::{
         game::{
-            ai::{ControllerSlot, NationController, NationView},
+            ai::{ControllerSlot, MAX_PLANNING_STEPS, NationController, NationView},
             commands::{CommandRejection, GameCommand},
             events::GameEvent,
             genesis::{Homeland, WorldGenesis},
             journal::TurnChanges,
-            projection::{self, BuildingShare, NO_NATION, Projection, tile_flags},
+            projection::{self, BuildingShare, NO_NATION, Projection, Viewer, tile_flags},
             rng::GameSeed,
             state::{World, WorldMut},
             turn::{StepBudget, TurnProgress},
@@ -998,6 +1062,93 @@ mod tests {
         assert!(rejected, "an illegal AI order must surface as a rejection");
     }
 
+    /// What a controller was shown each time it planned: the step, where its unit was, and what it knew of
+    /// (5, 6).
+    type Shown = Vec<(u32, CubeCoords, TileVisibility)>;
+
+    /// A controller that has its unit go through some tiles, one a step.
+    #[derive(Debug)]
+    struct Stroller {
+        path: VecDeque<(i16, i16)>,
+        /// Whether it asks for another step even with nowhere to go.
+        never_done: bool,
+        shown: Arc<Mutex<Shown>>,
+    }
+
+    impl NationController for Stroller {
+        fn name(&self) -> &str {
+            "stroller"
+        }
+
+        fn plan(&mut self, view: &NationView<'_>, _: StepBudget) -> Vec<GameCommand> {
+            let (id, unit) = view.own_units().next().expect("its unit");
+            let shown = (view.step(), unit.position(), view.visibility(at(5, 6)));
+            self.shown.lock().unwrap().push(shown);
+            let step = self
+                .path
+                .pop_front()
+                .map(|(col, row)| GameCommand::MoveUnit {
+                    unit: id,
+                    path: vec![at(col, row)],
+                });
+            step.into_iter().collect()
+        }
+
+        fn needs_more_steps(&self) -> bool {
+            self.never_done || !self.path.is_empty()
+        }
+    }
+
+    /// The unit of (8, 6) going through some tiles: what its controller was shown, and what came of it.
+    fn stroll(path: &[(i16, i16)], never_done: bool) -> (Shown, Vec<GameEvent>) {
+        let (mut session, _, second, _, _) = two_nation_session();
+        let shown = Arc::new(Mutex::new(Shown::new()));
+        let stroller = Stroller {
+            path: path.iter().copied().collect(),
+            never_done,
+            shown: shown.clone(),
+        };
+        session.set_controller(second, ControllerSlot::Ai(Box::new(stroller)));
+        resolve_turn(&mut session);
+        let shown = shown.lock().unwrap().clone();
+        (shown, session.drain_events())
+    }
+
+    #[test]
+    fn test_a_controller_plans_on_with_what_its_orders_came_to() {
+        let (shown, events) = stroll(&[(7, 6), (6, 6), (6, 6)], false);
+        assert_eq!(
+            shown,
+            [
+                (1, at(8, 6), TileVisibility::Unexplored),
+                (2, at(7, 6), TileVisibility::Unexplored),
+                (3, at(6, 6), TileVisibility::Visible),
+            ]
+        );
+        let refused = events
+            .iter()
+            .filter(|event| matches!(event, GameEvent::CommandRejected { .. }));
+        assert_eq!(refused.count(), 1, "the last one goes nowhere");
+    }
+
+    #[test]
+    fn test_a_controller_whose_orders_are_all_refused_does_not_go_on() {
+        let (shown, _) = stroll(&[(2, 2), (7, 6)], false);
+        assert_eq!(shown.len(), 1);
+    }
+
+    #[test]
+    fn test_a_controller_never_done_does_not_keep_the_turn_from_ending() {
+        let (shown, events) = stroll(&[(7, 6)], true);
+        assert_eq!(shown.len(), MAX_PLANNING_STEPS as usize);
+        let said = events.iter().find_map(|event| match event {
+            GameEvent::ControllerLog { message, .. } => Some(message.as_str()),
+            _ => None,
+        });
+        let expected = "still not done after 100 steps: the turn goes on without it";
+        assert_eq!(said, Some(expected));
+    }
+
     /// A controller that plans nothing and says so.
     #[derive(Debug)]
     struct TalkativeController;
@@ -1121,6 +1272,54 @@ mod tests {
             rival_snapshot.visibility[watched],
             TileVisibility::Unexplored as u8
         );
+    }
+
+    #[test]
+    fn test_the_whole_map_shows_what_the_viewer_never_saw_and_changes_nothing_of_what_it_knows() {
+        let (session, first, _, own, rival) = two_nation_session();
+        let shown = session.snapshot(Viewer {
+            nation: first,
+            whole_map: true,
+        });
+        assert_eq!(shown.unit_ids, vec![own.raw(), rival.raw()]);
+        let there = session.world().tile_index(at(8, 6)).unwrap() as usize;
+        let ground = session.world().tile(at(8, 6)).unwrap();
+        assert_eq!(shown.elevations[there], ground.elevation());
+
+        // what it really sees is still told, for the client to know what can be ordered there
+        let known = session.snapshot(first);
+        assert_eq!(shown.visibility, known.visibility);
+        assert_eq!(known.unit_ids, vec![own.raw()]);
+        assert!(shown.meta.whole_map && !known.meta.whole_map);
+        // and what a rival keeps to itself, it still does
+        assert!(shown.meta.nations[1].resources.is_empty());
+    }
+
+    #[test]
+    fn test_a_delta_of_the_whole_map_follows_the_units_out_of_sight() {
+        let (mut session, first, _, _, rival) = two_nation_session();
+        let since = session.version();
+        session.write(|world| world.unit_mut(rival).unwrap().set_position(at(7, 6)));
+        session.journal.commit();
+
+        let whole = Viewer {
+            nation: first,
+            whole_map: true,
+        };
+        let Projection::Delta(delta) = session.project(whole, since) else {
+            panic!("one unit moved: a delta does");
+        };
+        assert_eq!(delta.unit_ids, vec![rival.raw()]);
+        assert_eq!(
+            delta.unit_tiles,
+            vec![session.world().tile_index(at(7, 6)).unwrap()]
+        );
+        assert!(delta.units_removed.is_empty());
+
+        let Projection::Delta(delta) = session.project(first, since) else {
+            panic!("likewise");
+        };
+        assert!(delta.unit_ids.is_empty(), "out of its sight");
     }
 
     /// `two_nation_world` with the west half of the map in the first nation's sphere of influence
@@ -3818,7 +4017,7 @@ mod tests {
         let (mut session, first, _, own, _) = two_nation_session();
         let mut changes = TurnChanges::new();
         WorldMut::new(&mut session.world, &mut changes).remove_unit(own);
-        let delta = projection::delta(session.world(), first, &changes);
+        let delta = projection::delta(session.world(), first.into(), &changes);
         assert_eq!(delta.units_removed, [own.raw()]);
     }
 

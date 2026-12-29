@@ -6,6 +6,8 @@
 // each test crate has its own copy of this module, and few use all of it
 #![allow(dead_code)]
 
+use asterra_scripting::{ScriptKind, ScriptSource};
+
 /// The files of a script: the name and the source of each.
 pub type Files = &'static [(&'static str, &'static str)];
 
@@ -21,11 +23,34 @@ macro_rules! files {
 /// `scripts/common`: the modules the others import.
 pub const COMMON: Files = files!("common", "map.rhai");
 
+/// `scripts/ai/common`: the modules an AI's behaviour is made of.
+pub const AI_COMMON: Files = files!(
+    "ai/common",
+    "arming.rhai",
+    "battle.rhai",
+    "goals.rhai",
+    "groups.rhai",
+    "lines.rhai",
+    "moves.rhai",
+    "scouting.rhai",
+    "sites.rhai",
+    "threat.rhai",
+    "weights.rhai",
+    "works.rhai",
+);
+
+/// The modules the default AI imports, for it to be loaded with.
+pub fn ai_modules() -> [ScriptSource; 2] {
+    [("common", COMMON), ("ai/common", AI_COMMON)]
+        .map(|(name, files)| ScriptSource::new(name, ScriptKind::Module, files.iter().copied()))
+}
+
 /// `scripts/ai/default`.
 pub const DEFAULT_AI: Files = files!(
     "ai/default",
     "beyond.rhai",
     "buildings.rhai",
+    "chest.rhai",
     "economy.rhai",
     "land.rhai",
     "market.rhai",
@@ -34,7 +59,7 @@ pub const DEFAULT_AI: Files = files!(
     "plan.rhai",
     "power.rhai",
     "roads.rhai",
-    "scouting.rhai",
+    "seats.rhai",
     "worth.rhai",
 );
 
@@ -45,6 +70,7 @@ pub const DEFAULT_ALERTS: Files = files!(
     "divisions.rhai",
     "electricity.rhai",
     "people.rhai",
+    "settlements.rhai",
 );
 
 /// `scripts/scenarios/default`.
@@ -52,6 +78,7 @@ pub const DEFAULT_SCENARIO: Files = files!(
     "scenarios/default",
     "buildings.rhai",
     "combat.rhai",
+    "conquest.rhai",
     "cultures.rhai",
     "divisions.rhai",
     "leaders.rhai",

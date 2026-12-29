@@ -15,6 +15,7 @@ use asterra_core::{
     simulation::{
         buildings::BuildingTemplate,
         combat::CombatRules,
+        conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
         districts::{DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         ids::SimulationID,
@@ -32,7 +33,7 @@ use asterra_core::{
 
 use crate::{
     api::{Definitions, Fields, ScenarioHandle, ScriptRng, Surroundings, UnitDefinition},
-    engine::{DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
+    engine::{CAPTURED, DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
     script::Script,
 };
 
@@ -154,6 +155,12 @@ impl Scenario {
     /// declares none.
     pub fn outpost_rules(&self) -> Option<ScriptedOutpostRules> {
         self.rule(&OUTPOST).map(ScriptedOutpostRules)
+    }
+
+    /// What becomes of a settlement that is taken, through its `fn captured(settlement)`: nothing ever is, if
+    /// it declares none.
+    pub fn conquest_rules(&self) -> Option<ScriptedConquestRules> {
+        self.rule(&CAPTURED).map(ScriptedConquestRules)
     }
 
     /// A hook of the scenario's for the game to ask, if it declares it.
@@ -432,6 +439,44 @@ impl OutpostRules for ScriptedOutpostRules {
         nation.insert("outposts".into(), INT::from(owned).into());
         self.0.ask(nation, |terms| {
             Fields::new("an outpost's surcharge", terms, &["cost"])?.stocks("cost")
+        })
+    }
+}
+
+/// What becomes of a settlement a rival takes, as a scenario's `fn captured(settlement)` says: the
+/// `ConquestRules` a game is set up with.
+///
+/// The hook is handed `#{ stage, capital, population }`, as `fn district(settlement)` is, and returns
+/// `#{ leaving, buildings }`: how many of its people leave, out of 100, none unless it says; and whether its
+/// buildings are `"kept"`, as they are unless it says, or `"razed"`. It `throw`s why the settlement cannot be
+/// taken.
+#[derive(Debug)]
+pub struct ScriptedConquestRules(Rule);
+
+impl ConquestRules for ScriptedConquestRules {
+    fn aftermath(&self, taken: &TakenSettlement) -> Result<Aftermath, String> {
+        let mut settlement = Map::new();
+        settlement.insert("stage".into(), taken.stage.name().into());
+        settlement.insert("capital".into(), taken.capital.into());
+        settlement.insert("population".into(), INT::from(taken.population).into());
+        self.0.ask(settlement, |terms| {
+            let what = "what becomes of a captured settlement";
+            let fields = Fields::new(what, terms, &["leaving", "buildings"])?;
+            let leaving = fields.optional_number("leaving")?.unwrap_or(0);
+            if leaving > 100 {
+                return Err(format!("{what}'s `leaving` is out of 100, not {leaving}").into());
+            }
+            let buildings = match fields.optional_text("buildings")? {
+                Some(name) => BuildingsFate::ALL
+                    .into_iter()
+                    .find(|fate| fate.name() == name)
+                    .ok_or_else(|| {
+                        let known = BuildingsFate::ALL.map(BuildingsFate::name).join(" or ");
+                        format!("{what}'s `buildings` are {known}, not `{name}`")
+                    })?,
+                None => BuildingsFate::Kept,
+            };
+            Ok(Aftermath { leaving, buildings })
         })
     }
 }

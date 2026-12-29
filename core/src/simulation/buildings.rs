@@ -331,6 +331,16 @@ impl Building {
         self.owner
     }
 
+    /// Put it in another nation's hands, as it stands: `handover` sees to all that goes with it.
+    pub(super) fn set_owner(&mut self, owner: NationId) {
+        self.owner = owner;
+    }
+
+    /// Have it belong to another settlement from now on.
+    pub(super) fn set_settlement(&mut self, settlement: SettlementId) {
+        self.seat = Seat::Settlement(settlement);
+    }
+
     /// The settlement it belongs to; an outpost has none, nor has what stands next to one.
     pub fn settlement(&self) -> Option<SettlementId> {
         match self.seat {
@@ -403,6 +413,11 @@ impl Building {
     pub fn start_upgrade(&mut self, turns: u16) {
         debug_assert!(self.works.is_none(), "one level at a time");
         self.works = Some(Works::new(turns));
+    }
+
+    /// Give up the works under way: it stays at the level it has.
+    pub fn drop_works(&mut self) {
+        self.works = None;
     }
 
     /// One turn of works. Returns whether they completed, which is when the level goes up.

@@ -150,6 +150,17 @@ describe("an alert about divisions", () => {
   });
 });
 
+describe("a place on the map an alert leads to", () => {
+  it("is called after the settlement there, a rival's as well", () => {
+    const at = (col: number): AlertPlace => ({ type: "tile", col, row: 0 });
+    const [view] = shown([alert("lost", { level: "critical", opens: [at(3), at(1)] })]);
+    expect(view.places).toStrictEqual([
+      { type: "tile", tile: 3, name: "Abroad" },
+      { type: "tile", tile: 1, name: null },
+    ]);
+  });
+});
+
 describe("where a click on an alert goes", () => {
   const at = (settlement: number, name: string): AlertPlaceView => ({
     type: "settlement",
@@ -160,7 +171,7 @@ describe("where a click on an alert goes", () => {
   const landfall = at(LANDFALL, "Landfall");
   const northgate = at(NORTHGATE, "Northgate");
   const grid: AlertPlaceView = { type: "panel", panel: "electricity" };
-  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null };
+  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null, tile: null };
 
   it("is the first place, then each of the others, then the first again", () => {
     const places = [landfall, northgate];
@@ -185,6 +196,13 @@ describe("where a click on an alert goes", () => {
     expect(placesAhead(places, closed)[0]).toBe(places[0]);
     expect(placesAhead(places, { ...closed, unit: 3 })[0]).toBe(places[1]);
     expect(placesAhead(places, { ...closed, unit: 5 })[0]).toBe(places[0]);
+  });
+
+  it("is one place on the map after the other, from where the last click went", () => {
+    const place = (tile: number): AlertPlaceView => ({ type: "tile", tile, name: null });
+    const places = [place(3), place(5)];
+    expect(placesAhead(places, closed)[0]).toBe(places[0]);
+    expect(placesAhead(places, { ...closed, tile: 3 })[0]).toBe(places[1]);
   });
 
   it("is always the same with a single place, and nowhere without any", () => {

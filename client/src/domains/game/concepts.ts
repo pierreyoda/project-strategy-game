@@ -80,6 +80,8 @@ export type GameConceptId =
   | "outpost"
   | "division"
   | "attack"
+  | "capture"
+  | "victory"
   | "zone-of-control"
   | "dug-in"
   | "upkeep"
@@ -210,7 +212,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Building",
     icon: "outpost",
     summary: conceptText(
-      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. Some buildings go with one, on a tile next to it. Each outpost a [[nation]] has makes the next dearer.",
+      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. An enemy can [[capture]] it. Some buildings go with one, on a tile next to it. Each outpost a [[nation]] has makes the next dearer.",
     ),
   },
   division: {
@@ -229,6 +231,24 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     icon: "attack",
     summary: conceptText(
       "A [[division]] can attack an enemy next to it once a turn, after moving or not, and moves no more once it has. The odds set what its companies count for against the enemy's: 0 between equals, 3 at three to one. Forests, hills, mountains, settlements, forts and being [[dug-in|dug in]] lower them, and tanks raise them on open ground. Chance then moves what comes of it by up to 2 either way.",
+    ),
+  },
+  capture: {
+    id: "capture",
+    title: "Capture",
+    kind: "Mechanic",
+    icon: "territory",
+    summary: conceptText(
+      "A [[division]] with three companies or more fit to fight takes the enemy [[settlement]] it enters, which ends its move, with the land and buildings around. All works there are lost, some of its [[population]] leaves, and it gets another [[mayor]]. An [[outpost]] is taken as it stands.",
+    ),
+  },
+  victory: {
+    id: "victory",
+    title: "Victory",
+    kind: "Mechanic",
+    icon: "territory",
+    summary: conceptText(
+      "A [[nation]] that loses its last [[settlement]] is out of the game, with its divisions and its [[outpost|outposts]]. The last nation left wins.",
     ),
   },
   "zone-of-control": {
@@ -279,7 +299,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "settlement",
     summary: conceptText(
-      "Where a [[nation]]'s [[population]] lives. With enough of it, a foothold can be raised to a colony, a town, then a city: more [[housing]], for more [[electricity]] every turn. Its level and its people let it have more districts, on the tiles next to it, then on those around them.",
+      "Where a [[nation]]'s [[population]] lives. With enough of it, a foothold can be raised to a colony, a town, then a city: more [[housing]], for more [[electricity]] every turn. Its level and its people let it have more districts, on the tiles next to it, then on those around them. An enemy that enters it [[capture|takes it]].",
     ),
   },
   "fission-reactor": {
@@ -312,7 +332,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Nation",
     kind: "World",
     summary: conceptText(
-      "A player, human or not: its [[settlement|settlements]], units, stockpiles and [[stability]].",
+      "A player, human or not: its [[settlement|settlements]], units, stockpiles and [[stability]]. The last one left has the [[victory]].",
     ),
   },
 };

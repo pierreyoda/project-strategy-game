@@ -4,10 +4,12 @@
 
 pub mod buildings;
 pub mod combat;
+pub mod conquest;
 pub mod districts;
 pub mod economy;
 pub mod effects;
 pub mod fog;
+pub mod handover;
 pub mod ids;
 pub mod infrastructure;
 pub mod logistics;
@@ -26,3 +28,4 @@ pub mod settlements;
 pub mod storage;
 pub mod store;
 pub mod strength;
+pub mod theatre;

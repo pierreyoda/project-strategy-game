@@ -76,6 +76,21 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
       return event.nation === viewer ? "An outpost was cut off: out of supply, it no longer works." : null;
     case "outpostResupplied":
       return event.nation === viewer ? "An outpost is back in supply." : null;
+    // to the two it is about, the simulation says so by name
+    case "settlementTaken":
+      return event.nation === viewer || event.from === viewer
+        ? null
+        : `${nationName(nations, event.nation)} took a settlement from ${nationName(nations, event.from)}.`;
+    // where a rival has its outposts is its own to know
+    case "outpostTaken":
+      if (event.nation === viewer) {
+        return `An outpost of ${nationName(nations, event.from)} was taken.`;
+      }
+      return event.from === viewer ? `An outpost was lost to ${nationName(nations, event.nation)}.` : null;
+    case "nationFell":
+      return `${nationName(nations, event.nation)} has fallen: it lost its last settlement.`;
+    case "gameWon":
+      return `${nationName(nations, event.nation)} has won: no other nation is left.`;
     case "buildingDemolished":
       return event.nation === viewer ? "A building was demolished." : null;
     case "settlementUpgradeStarted":

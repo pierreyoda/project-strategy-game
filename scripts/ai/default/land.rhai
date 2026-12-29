@@ -1,13 +1,18 @@
 // Where it can build.
 
+// The key a tile is kept under in a set of tiles.
+fn key(tile) {
+    `${tile.q},${tile.r}`
+}
+
 // The land it can build on:
-// - `sites`, the deposits it can extract, the richest first;
+// - `sites`, the deposits it can extract, the richest first, and the settlement of what is built there;
 // - `free`, the districts laid out with nothing on them, by settlement;
 // - `open`, the tiles a settlement could lay its next one out on, by settlement;
 // - `claims`, the deposits on nobody's land it would claim by laying one out on them, by settlement;
-// - `room`, how many more buildings its districts can take in all, those to lay out included;
-// - `reserved`, how many of those are kept for what its people will want and it has none of yet;
-// - `cramped`, whether some settlement's districts could never house enough people for its next level.
+// - `rooms`, by settlement: how many more buildings its districts can take in all, those to lay out included, as `left`;
+//   how many of those are kept for what its people will want and it has none of yet, as `reserved`; and whether its
+//   districts could never house enough people for its next level, as `cramped`.
 fn land_of(view, templates) {
     let extracted = #{};
     for template in offered(view) {
@@ -33,7 +38,7 @@ fn land_of(view, templates) {
         }
         let deposit = view.deposit(tile);
         if deposit != () && deposit.level > 0 && extracted.contains(deposit.resource) {
-            sites.push(#{ tile: tile, deposit: deposit });
+            sites.push(#{ tile: tile, deposit: deposit, settlement: seat_for(view, tile) });
         }
         plain[key(tile)] = true;
     }
@@ -52,20 +57,22 @@ fn land_of(view, templates) {
     let free = [];
     let open = [];
     let claims = [];
-    let room = 0;
-    let cramped = false;
+    let rooms = #{};
     for settlement in view.settlements {
+        let left = 0;
         for district in settlement.districts {
             if plain.contains(key(district.tile)) {
                 free.push(#{ settlement: settlement.id, tile: district.tile });
-                room += 1;
+                left += 1;
                 plain.remove(key(district.tile));
             }
         }
+        rooms[`${settlement.id}`] = #{ left: left, reserved: 0, cramped: false };
     }
     // settlements close enough share tiles: each counts for the first of them
     let counted = #{};
     for settlement in view.settlements {
+        let left = 0;
         if settlement.district_terms != () {
             let bare = [];
             let rich = [];
@@ -93,7 +100,7 @@ fn land_of(view, templates) {
             let spots = if bare.is_empty() { rich } else { bare };
             open += spots;
             let most = settlement.most_districts - settlement.districts.len();
-            room += if spots.len() > most { most } else { spots.len() };
+            left = if spots.len() > most { most } else { spots.len() };
         }
         let next = settlement.next_level;
         let more = settlement.level.districts.to - settlement.districts.len();
@@ -101,28 +108,48 @@ fn land_of(view, templates) {
         if more > ground {
             more = ground;
         }
-        cramped = cramped || next == () || settlement.housing + more * settlement.district_housing < next.people;
+        let room = rooms[`${settlement.id}`];
+        room.left += left;
+        room.cramped = next == () || settlement.housing + more * settlement.district_housing < next.people;
+        rooms[`${settlement.id}`] = room;
     }
 
     let has_farm = false;
-    let has_habitat = false;
+    let habitats = #{};
     for building in view.buildings {
-        let first = templates[building.template].levels[0];
+        let first = template_of(templates, building).levels[0];
         has_farm = has_farm || amount(first.production, "food") > 0;
-        has_habitat = has_habitat || first.housing > 0;
-    }
-    let reserved = 0;
-    for template in offered(view) {
-        let first = template.levels[0];
-        if (!has_farm && amount(first.production, "food") > 0)
-            || (!has_habitat && cramped && first.housing > 0) {
-            reserved = 1;
+        if first.housing > 0 {
+            habitats[`${building.settlement}`] = true;
         }
     }
-    #{
-        sites: sites, free: free, open: open, claims: claims, room: room, reserved: reserved,
-        cramped: cramped
+    // one farm feeds them all, wherever it is; a habitat houses only those of its settlement
+    let farm = !has_farm && offered(view).some(|template| amount(template.levels[0].production, "food") > 0);
+    let habitat = offered(view).some(|template| template.levels[0].housing > 0);
+    for settlement in view.settlements {
+        let name = `${settlement.id}`;
+        let room = rooms[name];
+        if farm && (room.left > 0 || view.settlements.len() == 1) {
+            room.reserved = 1;
+            farm = false;
+        }
+        if habitat && room.cramped && !habitats.contains(name) {
+            room.reserved = 1;
+        }
+        rooms[name] = room;
     }
+    #{ sites: sites, free: free, open: open, claims: claims, rooms: rooms }
+}
+
+// Whether the districts of `settlement`, or of any for `()`, have room for more than what is kept for its people.
+fn has_spare_room(land, settlement) {
+    for name in land.rooms.keys() {
+        let room = land.rooms[name];
+        if (settlement == () || name == `${settlement}`) && room.left > room.reserved {
+            return true;
+        }
+    }
+    false
 }
 
 // How many tiles of the two rings around a settlement a district could still come to, sooner or later:
@@ -218,7 +245,7 @@ fn replace_industry(view, orders, templates, template, settlement, what) {
     let worst_level = 0;
     let worst_earned = 0;
     for building in view.buildings {
-        let industry = templates[building.template];
+        let industry = template_of(templates, building);
         if !is_industry(industry) || building.level == 0
             || (settlement != () && building.settlement != settlement) {
             continue;

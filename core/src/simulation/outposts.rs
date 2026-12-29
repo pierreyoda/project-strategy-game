@@ -26,6 +26,7 @@ use super::{
     fog::TileVisibility,
     ids::{BuildingId, NationId, SimulationID, WithSimulationID},
     military::Unit,
+    theatre::{KnownTo, Theatre, Truth, tiles_within},
 };
 
 /// How far an outpost watches around itself while it works, unless its level says otherwise.
@@ -83,7 +84,7 @@ pub fn owned_by(world: &World, nation: NationId) -> u32 {
 }
 
 /// What a standing outpost does at its level, whether or not it works.
-fn level_of<'a>(world: &'a World, building: &Building) -> Option<&'a OutpostLevel> {
+pub fn level_of<'a>(world: &'a World, building: &Building) -> Option<&'a OutpostLevel> {
     world
         .building_template(building.template())?
         .level(building.level())?
@@ -180,7 +181,7 @@ fn heir(
 
 /// The tiles an outpost holds for its nation: its own and those it opened, unless they were someone's
 /// already.
-fn held_by(world: &World, outpost: BuildingId, position: CubeCoords) -> Vec<CubeCoords> {
+pub fn held_by(world: &World, outpost: BuildingId, position: CubeCoords) -> Vec<CubeCoords> {
     world
         .tiles_within(position, OUTPOST_REACH)
         .into_iter()
@@ -273,77 +274,35 @@ pub fn release_land(world: &mut WorldMut<'_>, id: BuildingId, removed: &Building
     }
 }
 
-/// The tiles where a rival's fort at work stops `nation`: its own and those next to it.
-///
-/// As things stand, for an order or for supply. What a nation knows of it is `known_strongholds`.
+/// The tiles where a rival's fort stops `nation`'s units: its own and those next to it.
+pub fn strongholds(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
+    theatre
+        .posts()
+        .filter(|post| post.owner != nation && post.stops_rivals)
+        .flat_map(|post| tiles_within(theatre.shape(), post.tile, OUTPOST_REACH))
+        .collect()
+}
+
+/// Those as things stand: where a rival's fort is at work, for supply.
 pub fn strongholds_against(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    guarded(world, nation, |building| at_work(world, building).copied())
+    strongholds(&Truth(world), nation)
 }
 
 /// The tiles where a nation has to expect a rival's fort to stop it: next to those standing on ground
 /// it explored. Whether one works is its owner's business, so it is taken to.
 pub fn known_strongholds(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    strongholds_seen_by(world, nation, nation)
+    strongholds(&KnownTo { world, nation }, nation)
 }
 
-/// Those where `nation` is stopped, as far as `viewer` can tell: of its own forts, it knows which work.
-pub fn strongholds_seen_by(
-    world: &World,
-    viewer: NationId,
-    nation: NationId,
-) -> BTreeSet<TileIndex> {
-    guarded(world, nation, |building| {
-        as_seen_by(world, viewer, building).copied()
-    })
-}
-
-/// What an outpost does, as far as `viewer` can tell: a rival's is taken to work, once it stands on ground the
-/// viewer explored.
-fn as_seen_by<'a>(
-    world: &'a World,
-    viewer: NationId,
-    building: &Building,
-) -> Option<&'a OutpostLevel> {
-    if building.owner() == viewer {
-        return at_work(world, building);
-    }
-    let index = world.tile_index(building.position())?;
-    let fog = world.fog_of(viewer)?;
-    let known = fog.visibility(index as usize) != TileVisibility::Unexplored;
-    level_of(world, building).filter(|_| known)
-}
-
-/// How much harder an outpost makes attacking a unit where it stands, as `viewer` knows it - or as things
-/// stand, for no one in particular.
-pub fn shelter_of(world: &World, viewer: Option<NationId>, unit: &Unit) -> u8 {
-    let Some(tile) = world.tile(unit.position()) else {
-        return 0;
-    };
-    let standing = tile.artificial().buildings().iter();
-    standing
-        .filter_map(|&id| world.buildings().get(id))
-        .filter(|building| building.owner() == unit.owner())
-        .filter_map(|building| match viewer {
-            Some(viewer) => as_seen_by(world, viewer, building),
-            None => at_work(world, building),
-        })
-        .map(|level| level.shelters)
+/// How much harder an outpost makes attacking a unit where it stands.
+pub fn shelter_of(theatre: &impl Theatre, unit: &Unit) -> u8 {
+    let tile = theatre.shape().index_of(unit.position());
+    theatre
+        .posts()
+        .filter(|post| post.owner == unit.owner() && Some(post.tile) == tile)
+        .map(|post| post.shelters)
         .max()
         .unwrap_or_default()
-}
-
-fn guarded(
-    world: &World,
-    nation: NationId,
-    seen_as: impl Fn(&Building) -> Option<OutpostLevel>,
-) -> BTreeSet<TileIndex> {
-    world
-        .buildings()
-        .iter()
-        .filter(|(_, building)| building.owner() != nation && building.is_outpost())
-        .filter(|(_, building)| seen_as(building).is_some_and(|level| level.stops_rivals))
-        .flat_map(|(_, building)| world.tiles_within(building.position(), OUTPOST_REACH))
-        .collect()
 }
 
 /// Why a nation cannot place an outpost on a tile; `None` when it can, its price aside.

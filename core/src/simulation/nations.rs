@@ -2,6 +2,7 @@ use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
 use super::{
     combat::AttacksSuffered,
+    conquest::{Fall, Losses},
     ids::{LeaderId, SettlementId, SimulationID},
     market::Prices,
     roads::works::RoadWorks,
@@ -28,6 +29,10 @@ pub struct Nation {
     prices: Prices,
     /// What its units came under.
     attacks_suffered: AttacksSuffered,
+    /// The settlements it lost.
+    losses: Losses,
+    /// How it lost its last settlement: it is out of the game since.
+    fall: Option<Fall>,
 }
 
 impl Nation {
@@ -45,6 +50,8 @@ impl Nation {
             road_works: Vec::new(),
             prices: Prices::default(),
             attacks_suffered: AttacksSuffered::default(),
+            losses: Losses::default(),
+            fall: None,
         }
     }
 
@@ -54,6 +61,20 @@ impl Nation {
 
     pub fn name(&self) -> &str {
         &self.name
+    }
+
+    /// How it fell; `None` while it stands. One that never had a settlement did not lose its last.
+    pub fn fallen(&self) -> Option<&Fall> {
+        self.fall.as_ref()
+    }
+
+    pub fn has_fallen(&self) -> bool {
+        self.fall.is_some()
+    }
+
+    pub(super) fn fall(&mut self, fall: Fall) {
+        self.fall = Some(fall);
+        self.road_works.clear();
     }
 
     pub fn culture(&self) -> Option<&SimulationID> {
@@ -84,6 +105,18 @@ impl Nation {
         self.settlements.push(settlement);
     }
 
+    /// Take a settlement out of its hands. If it was the capital, `next` is the capital from now on.
+    pub(super) fn remove_settlement(
+        &mut self,
+        settlement: SettlementId,
+        next: Option<SettlementId>,
+    ) {
+        self.settlements.retain(|&own| own != settlement);
+        if self.capital == Some(settlement) {
+            self.capital = next;
+        }
+    }
+
     pub fn resources(&self) -> &ResourceDataStorage {
         &self.resources
     }
@@ -106,6 +139,14 @@ impl Nation {
 
     pub fn prices_mut(&mut self) -> &mut Prices {
         &mut self.prices
+    }
+
+    pub fn losses(&self) -> &Losses {
+        &self.losses
+    }
+
+    pub fn losses_mut(&mut self) -> &mut Losses {
+        &mut self.losses
     }
 
     pub fn attacks_suffered(&self) -> &AttacksSuffered {

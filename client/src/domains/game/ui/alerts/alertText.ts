@@ -33,6 +33,8 @@ const placeName = (place: AlertPlaceView): string => {
       return `${place.name}'s ${PAGE_NAMES[place.page]}`;
     case "unit":
       return `the ${place.name.toLowerCase()}`;
+    case "tile":
+      return place.name ?? "the place";
   }
 };
 

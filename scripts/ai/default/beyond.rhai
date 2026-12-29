@@ -28,47 +28,10 @@ fn together(first, second) {
     }
 }
 
-// How many half points it takes to get to one of `goals` from the tiles around them, up to `most` whole
-// ones: by tile, over ground it knows and along the roads there are. Supply gets `over_mountains`; a unit
-// does not, and only gets next to a goal that is one.
-fn half_points_to(view, goals, most, over_mountains) {
-    let halves = #{};
-    // the tiles found so far, by the half points it takes from them
-    let rings = [];
-    for ring in 0..=2 * most {
-        rings.push([]);
-    }
-    for goal in goals {
-        if view.entry_cost(goal) != () {
-            rings[0].push(goal);
-        }
-    }
-    for spent in 0..=2 * most {
-        for tile in rings[spent] {
-            if halves.contains(key(tile)) {
-                continue;
-            }
-            halves[key(tile)] = spent;
-            // to come from further, this tile has to be entered
-            for next in view.neighbors(tile) {
-                if halves.contains(key(next)) || view.entry_cost(next) == ()
-                    || (!over_mountains && view.terrain(next) == "mountains") {
-                    continue;
-                }
-                let from_there = spent + (2.0 * view.step_cost(next, tile)).to_int();
-                if from_there <= 2 * most {
-                    rings[from_there].push(next);
-                }
-            }
-        }
-    }
-    halves
-}
-
-// Whether an outpost could stand on a tile, supply aside: `sites` are those that can take one now, and
+// Whether an outpost could stand on a tile, supply aside: `sites` tells of those that can take one now, and
 // a tile out of sight may. The two rings around a settlement are left to its districts.
 fn could_stand(view, sites, tile) {
-    if view.visibility(tile) == "visible" && view.supplied(tile) && !sites.contains(key(tile)) {
+    if view.visibility(tile) == "visible" && view.supplied(tile) && sites.at(tile) == 0 {
         return false;
     }
     let deposit = view.deposit(tile);
@@ -112,9 +75,9 @@ fn distance_to_supply(view, tile) {
 // the `tile`, whether the outpost there is to `carry` supply on, and whether the tile is `in_sight`, as
 // an order needs it to be; or `()` when there is none.
 fn way_to(view, resource, range) {
-    let sites = #{};
+    let sites = view.tile_map(0);
     for tile in view.outpost_sites {
-        sites[key(tile)] = true;
+        sites.set(tile, 1);
     }
     let best = ();
     let best_worth = 0;
@@ -144,7 +107,7 @@ fn way_to(view, resource, range) {
         }
     }
     if best != () {
-        return #{ tile: best, carry: false, in_sight: sites.contains(key(best)) };
+        return #{ tile: best, carry: false, in_sight: sites.at(best) == 1 };
     }
     if range == () {
         return ();
@@ -156,9 +119,10 @@ fn way_to(view, resource, range) {
         if distance == () || distance > range + 1 {
             continue;
         }
-        let halves = half_points_to(view, goal.around, range, true);
+        // in half points, and supply goes over mountains
+        let ways = view.ways_to(goal.around, 2 * range, true);
         for tile in view.supply {
-            let left = halves[key(tile)];
+            let left = ways.at(tile);
             if left != () && (best == () || left < fewest) && could_stand(view, sites, tile) {
                 best = tile;
                 fewest = left;
@@ -168,7 +132,7 @@ fn way_to(view, resource, range) {
     if best == () {
         return ();
     }
-    #{ tile: best, carry: true, in_sight: sites.contains(key(best)) }
+    #{ tile: best, carry: true, in_sight: sites.at(best) == 1 }
 }
 
 // What it takes to get `extractor` a deposit beyond its land: the outpost to build for it, where - as
@@ -186,7 +150,8 @@ fn expedition(view, upkeep, extractor) {
     if way == () {
         return ();
     }
-    let whole = together(opener.level, extractor.levels[0]);
+    let own = as_in(view, seat_for(view, way.tile), extractor);
+    let whole = together(opener.level, own.levels[0]);
     let outpost = opener;
     if way.carry {
         outpost = carrier;
@@ -204,17 +169,17 @@ fn expedition(view, upkeep, extractor) {
 fn claim_for(view, upkeep, land, extractor) {
     let best = ();
     for claim in land.claims {
-        if claim.deposit.resource == extractor.deposit
+        if claim.deposit.resource == extractor.deposit && has_spare_room(land, claim.spot.settlement)
             && (best == () || claim.deposit.level > best.deposit.level) {
             best = claim;
         }
     }
-    if best == () || land.room <= land.reserved {
+    if best == () {
         return ();
     }
     let district = unbuilt();
     district.cost = best.terms.cost;
-    let whole = together(district, extractor.levels[0]);
+    let whole = together(district, as_in(view, best.spot.settlement, extractor).levels[0]);
     if is_worth_it(view, upkeep, unbuilt(), whole) {
         #{ spot: best.spot, whole: whole }
     } else {
@@ -274,7 +239,7 @@ fn place_to_see(view, templates, upkeep) {
     }
     for building in view.buildings {
         // it goes for that one first
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if template.deposit != () && building.level < template.levels.len() {
             wanted.retain(|resource| resource != template.deposit);
         }
@@ -294,7 +259,7 @@ fn place_to_see(view, templates, upkeep) {
 
 // Whether an outpost that opens the land has nothing left next to it to open it for.
 fn is_done_for(view, templates, outpost) {
-    if outpost.level == 0 || !templates[outpost.template].levels[outpost.level - 1].outpost.opens_land {
+    if outpost.level == 0 || !template_of(templates, outpost).levels[outpost.level - 1].outpost.opens_land {
         return false;
     }
     for tile in view.neighbors(outpost.tile) {

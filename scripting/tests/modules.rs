@@ -107,6 +107,54 @@ fn test_an_import_is_for_the_whole_script() {
 }
 
 #[test]
+fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
+    // the game calls them back, from outside of the module: what they call is found all the same - the module's own
+    // functions, and those it imports - whether they are written on the spot or handed by name
+    let engine = ScriptEngine::load(&[
+        module(
+            "common",
+            &[(
+                "names.rhai",
+                r#"
+                import "maths/simple" as simple;
+                fn weight(number) { simple::times(number % 5, 10) }
+                fn worth(number) { #{ weight: weight(number), size: 50 } }
+                fn numbered(slot) {
+                    let bonus = 7;
+                    let spot = pick([3, 4, 5], (), 0, |number| #{ worth: weight(number) + bonus });
+                    let named = pick([3, 4, 5], (), 0, worth);
+                    `${spot.option}: ${spot.why}, ${named.option}: ${named.why}`
+                }
+                "#,
+            )],
+        ),
+        module("maths", &[("simple.rhai", "fn times(a, b) { a * b }")]),
+        scenario(&[(
+            "scenario.rhai",
+            // one of the same name, to be left alone
+            &format!("import \"common/names\" as names;\nfn weight(number) {{ 0 }}\n{HOOKS}"),
+        )]),
+    ])
+    .expect("loads");
+    assert_eq!(
+        name_of(&engine, 0).unwrap(),
+        "4: worth 47 = 47.0%, 4: size 50 x weight 40 = 20.0%"
+    );
+    // and what goes wrong in one is told with its file
+    let engine = naming(
+        "fn numbered(slot) {\n    pick([1], (), 0, |number| #{\n        worth: number / 2.0\n    }).why\n}",
+    )
+    .expect("loads");
+    let error = name_of(&engine, 0).unwrap_err().to_string();
+    assert!(
+        error.contains(
+            "the score's `worth` has to be a whole number, not 0.5 (common/names.rhai, line 2, "
+        ),
+        "{error}"
+    );
+}
+
+#[test]
 fn test_an_import_of_nothing_is_refused_at_load() {
     for (source, expected) in [
         (

@@ -5,6 +5,7 @@ import {
   type AlertMeta,
   type CommandRejection,
   type GameCommand,
+  type ProjectionMeta,
   RoadGround,
   type RoadRoute,
   type SettlementMeta,
@@ -28,6 +29,8 @@ let turnRefusal: TurnRefusal | null = null;
 let rejection: CommandRejection | null = null;
 /** What each unit can be ordered besides going somewhere. */
 let unitOrders: (unit: number) => UnitOrders | null = () => null;
+/** Whether each projection it was asked for was of the whole map. */
+const wholeMaps: boolean[] = [];
 /** Told what happens in the session. */
 let listener: GameSessionListener = () => {};
 
@@ -43,8 +46,14 @@ vi.mock("../session/gameSession", () => ({
         turnRefusal ? { type: "refused", refusal: turnRefusal } : { type: "complete", turn: 2, version: 2 },
       ),
     cancelTurn: () => {},
-    snapshot: () => Promise.resolve({ kind: "full", snapshot }),
-    project: () => Promise.resolve({ kind: "full", snapshot }),
+    snapshot: (_viewer, wholeMap) => {
+      wholeMaps.push(wholeMap);
+      return Promise.resolve({ kind: "full", snapshot });
+    },
+    project: (_viewer, _since, wholeMap) => {
+      wholeMaps.push(wholeMap);
+      return Promise.resolve({ kind: "full", snapshot });
+    },
     reachable: () => Promise.resolve(null),
     unitOrders: (_viewer, unit) => Promise.resolve(unitOrders(unit)),
     supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
@@ -398,6 +407,7 @@ describe("attacking", () => {
     snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, row);
     unitOrders = (unit) => ({
       targets: unit === OWN ? [{ unit: RIVALS, forecast, refusal: null }] : [],
+      prizes: [],
       replacement: { type: "refused", reason: "the unit is out of supply" },
       returned: { small_arms: 15 },
     });
@@ -499,6 +509,99 @@ describe("attacking", () => {
     await click(CAPITAL);
     await game.orderReplacement();
     expect(submitted).toStrictEqual([{ type: "replaceCompany", unit: OWN }]);
+  });
+});
+
+describe("taking settlements, and the end of the game", () => {
+  let game: ActiveGame;
+  const NORTHGATE = PLAIN;
+  const withTown = (owner: number): TestTile[] =>
+    ROW.map((tile, index) => (index === NORTHGATE ? { owner, settlement: true } : tile));
+  const TOWNS: SettlementMeta[] = [LANDFALL, { id: 1, name: "Northgate", holdings: null }];
+  const taken = { type: "settlementTaken", settlement: 1, tile: NORTHGATE, left: 360 } as const;
+  const show = (settlements: SettlementMeta[], tiles: TestTile[], meta: Partial<ProjectionMeta> = {}) => {
+    const shown = snapshotOf(COLUMNS, { settlements }, tiles);
+    snapshot = { ...shown, meta: { ...shown.meta, ...meta } };
+  };
+
+  beforeEach(async () => {
+    show(TOWNS, withTown(RIVAL));
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+  afterEach(() => {
+    unitOrders = () => null;
+    turnRefusal = null;
+  });
+
+  it("flags what the selected unit can take, and tells of the one pointed at", async () => {
+    const aftermath = { leaving: 30, razed: false };
+    unitOrders = () => ({
+      targets: [],
+      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, aftermath, refusal: null }],
+      replacement: { type: "noneLost" },
+      returned: {},
+    });
+    game.hoverTile({ col: NORTHGATE, row: 0 });
+    expect([game.prizes, game.pointedPrize], "no unit selected").toStrictEqual([[], null]);
+    await game.selectOrInspect({ col: CAPITAL, row: 0 });
+    expect(game.prizes).toStrictEqual([NORTHGATE]);
+    expect(game.pointedPrize).toMatchObject({ name: "Northgate", aftermath });
+    game.hoverTile(null);
+    expect(game.pointedPrize).toBeNull();
+  });
+
+  it("writes what the viewer takes on the map, once the land is theirs", async () => {
+    listener({ type: "events", events: [{ ...taken, nation: VIEWER, from: RIVAL }] });
+    expect(game.notes, "not yet").toStrictEqual([]);
+    show(TOWNS, withTown(VIEWER));
+    await game.endTurn();
+    expect(game.notes).toHaveLength(1);
+    expect(game.notes[0]).toMatchObject({ words: [{ tile: NORTHGATE }], glow: { tiles: [NORTHGATE] } });
+    await game.endTurn();
+    expect(game.notes, "written once").toHaveLength(1);
+  });
+
+  it("closes the dock of a settlement that is lost", async () => {
+    game.openSettlement(CAPITAL);
+    await game.endTurn();
+    expect(game.settlement?.name, "still theirs").toBe("Landfall");
+    show(
+      [{ ...LANDFALL, holdings: null }],
+      ROW.map((tile, index) => (index === CAPITAL ? { owner: RIVAL, settlement: true } : tile)),
+    );
+    await game.endTurn();
+    expect(game.settlement).toBeNull();
+    show([LANDFALL], ROW);
+    await game.endTurn();
+    expect(game.settlement, "nor does it open again once taken back").toBeNull();
+  });
+
+  it("shows how the game ended until it is put away, and again when asked", async () => {
+    expect([game.over, game.ending, game.endingShown]).toStrictEqual([false, null, false]);
+    game.openSettlement(CAPITAL);
+    show([LANDFALL], ROW, { outcome: { winner: VIEWER, turn: 9 } });
+    await game.endTurn();
+    expect([game.over, game.endingShown]).toStrictEqual([true, true]);
+    expect(game.ending).toMatchObject({ won: true, turn: 9 });
+
+    game.escape();
+    expect([game.endingShown, game.settlement?.name], "first of all").toStrictEqual([false, "Landfall"]);
+    await game.endTurn();
+    expect(game.endingShown, "put away for good").toBe(false);
+    game.showEnding(true);
+    expect(game.endingShown).toBe(true);
+
+    show([LANDFALL], ROW);
+    await game.startNewGame();
+    expect([game.over, game.endingShown]).toStrictEqual([false, false]);
+  });
+
+  it("does not send the player to the grid when the turn cannot end for the game being over", async () => {
+    turnRefusal = { kind: "gameOver", message: "the game is over" };
+    await game.endTurn();
+    expect(game.gridOpen).toBe(false);
   });
 });
 
@@ -723,6 +826,45 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the whole map, for debugging", () => {
+  let game: ActiveGame;
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    game = createActiveGame();
+    await game.startNewGame();
+    wholeMaps.length = 0;
+  });
+
+  it("is sent at once, then with everything that changes, until it is switched off", async () => {
+    await game.toggleWholeMap();
+    await game.endTurn();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([true, [true, true]]);
+    await game.toggleWholeMap();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([false, [true, true, false]]);
+  });
+
+  it("leaves the player where they were", async () => {
+    await game.selectOrInspect({ col: SECOND_UNIT, row: 0 });
+    const { focusTile } = game;
+    // another unit comes first in what is sent
+    snapshot = snapshotOf(
+      COLUMNS,
+      { settlements: [LANDFALL] },
+      ROW.map((tile, index) => ({ ...tile, unit: index === SECOND_UNIT || index === PLAIN })),
+    );
+    await game.toggleWholeMap();
+    expect(game.focusTile, "the camera stays").toBe(focusTile);
+    expect(game.selected).not.toBeNull();
+  });
+
+  it("is kept for the next game", async () => {
+    await game.toggleWholeMap();
+    await game.startNewGame();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([true, [true, true]]);
   });
 });
 

@@ -6,7 +6,7 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use rhai::{Array, Engine, INT, ImmutableString, Map};
+use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map, NativeCallContext};
 
 use asterra_core::{
     game::commands::GameCommand,
@@ -14,23 +14,47 @@ use asterra_core::{
     simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
 };
 
-use super::{ScriptResult, common::lots_from, coords, entity_id};
+use super::{
+    ScriptResult,
+    common::lots_from,
+    coords, entity_id,
+    memory::{Memory, Plain},
+};
 
 /// The orders given during one `plan`.
 ///
 /// A shared handle, so that the host still holds what was ordered when the script stops on an
 /// error halfway through: those orders go through all the same.
 #[derive(Clone, Debug, Default)]
-pub struct Orders(Rc<RefCell<Vec<GameCommand>>>);
+pub struct Orders(Rc<RefCell<Given>>);
+
+/// What a script asked for in one `plan`.
+#[derive(Debug, Default)]
+pub struct Given {
+    /// Everything it ordered, in order.
+    pub commands: Vec<GameCommand>,
+    /// Whether it is to plan again once those are carried out.
+    pub look_again: bool,
+    /// What it remembers from now on: what it did already, but for what it changed.
+    pub memory: Memory,
+}
 
 impl Orders {
-    /// Everything ordered so far, in order. Empties the handle.
-    pub fn take(&self) -> Vec<GameCommand> {
+    /// For a script that remembers this much already.
+    pub fn new(memory: Memory) -> Self {
+        Self(Rc::new(RefCell::new(Given {
+            memory,
+            ..Given::default()
+        })))
+    }
+
+    /// Everything asked for so far. Empties the handle.
+    pub fn take(&self) -> Given {
         self.0.take()
     }
 
     fn push(&self, command: GameCommand) {
-        self.0.borrow_mut().push(command);
+        self.0.borrow_mut().commands.push(command);
     }
 }
 
@@ -49,8 +73,27 @@ pub fn register(engine: &mut Engine) {
         .register_type_with_name::<Orders>("Orders")
         // how many were given so far: a view is taken once, so what they change does not show in it
         .register_get("count", |orders: &mut Orders| {
-            orders.0.borrow().len() as INT
+            orders.0.borrow().commands.len() as INT
         })
+        .register_fn(
+            "look_again",
+            // have `plan` called again this turn once these orders are carried out, with a view of what came
+            // of them: to see what a scout found, or how an attack went, before ordering the next. Without
+            // any order there is nothing new to see, and the turn goes on; so it does after an error
+            |orders: &mut Orders| orders.0.borrow_mut().look_again = true,
+        )
+        .register_fn(
+            "remember",
+            // plain data, read back as `view.memory.goal` from the next `plan` on; `()` to forget it
+            |context: NativeCallContext,
+             orders: &mut Orders,
+             name: ImmutableString,
+             value: Dynamic|
+             -> ScriptResult<()> {
+                let value = Plain::from_dynamic(&value, context.engine())?;
+                orders.0.borrow_mut().memory.keep(name.to_string(), value)
+            },
+        )
         .register_fn(
             "move_unit",
             |orders: &mut Orders, unit: INT, path: Array| -> ScriptResult<()> {

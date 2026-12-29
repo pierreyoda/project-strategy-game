@@ -4,7 +4,7 @@ import type { AlertPlaceView, OpenPlaces } from "../../state/alerts";
 import { clickText, figureText, iconOf } from "./alertText";
 
 describe("the words of an alert that are the interface's", () => {
-  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null };
+  const closed: OpenPlaces = { panels: [], settlement: null, page: "districts", unit: null, tile: null };
   const grid: AlertPlaceView = { type: "panel", panel: "electricity" };
   const at = (name: string, page: "people" | "balance" = "people"): AlertPlaceView => ({
     type: "settlement",
@@ -42,6 +42,14 @@ describe("the words of an alert that are the interface's", () => {
     expect(clickText([infantry, division(3, "Infantry division")], closed)).toBe(
       "Click for the infantry division, again for the other",
     );
+  });
+
+  it("name the places clicks go to, as far as they have a name", () => {
+    const place = (tile: number, name: string | null): AlertPlaceView => ({ type: "tile", tile, name });
+    expect(clickText([place(1, "Landfall"), place(2, "Northgate")], closed)).toBe(
+      "Click for Landfall, again for Northgate",
+    );
+    expect(clickText([place(1, null)], closed)).toBe("Click for the place");
   });
 
   it("write figures as the rest of the interface does", () => {

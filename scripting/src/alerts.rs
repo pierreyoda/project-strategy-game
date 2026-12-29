@@ -58,6 +58,8 @@ pub enum AlertPlace {
     },
     /// A unit, where it stands on the map.
     Unit(UnitId),
+    /// A place on the map, whatever is there.
+    Tile(CubeCoords),
 }
 
 /// What a line of an alert is about. Something of the game is told by its ID: what it is called is the

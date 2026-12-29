@@ -149,10 +149,20 @@ fn read_row(alert: &str, row: &Map) -> ScriptResult<AlertRow> {
     })
 }
 
-/// `#{ panel: "electricity" }`, `#{ unit: 7 }`, or `#{ settlement: 3, page: "people" }`.
+/// `#{ panel: "electricity" }`, `#{ unit: 7 }`, `#{ settlement: 3, page: "people" }`, or
+/// `#{ tile: offset(4, 2) }`.
 fn read_place(alert: &str, place: &Map) -> ScriptResult<AlertPlace> {
     let what = format!("a place {alert} opens");
-    let fields = Fields::new(&what, place, &["panel", "unit", "settlement", "page"])?;
+    let fields = Fields::new(
+        &what,
+        place,
+        &["panel", "unit", "settlement", "page", "tile"],
+    )?;
+    if let Some(tile) = fields.optional_map("tile")?
+        && place.len() == 1
+    {
+        return Ok(AlertPlace::Tile(coords::from_map(&tile)?));
+    }
     match (
         fields.optional_text("panel")?,
         fields.optional_number("unit")?,
@@ -167,7 +177,10 @@ fn read_place(alert: &str, place: &Map) -> ScriptResult<AlertPlace> {
             settlement: entity_id(settlement, "settlement")?,
             page: one_of(&what, "page", &page, PAGES)?,
         }),
-        _ => Err(format!("{what} is a `panel`, a `unit`, or a `settlement` and its `page`").into()),
+        _ => Err(format!(
+            "{what} is a `panel`, a `unit`, a `tile`, or a `settlement` and its `page`"
+        )
+        .into()),
     }
 }
 

@@ -18,7 +18,7 @@ use asterra_core::{
         ai::{ControllerSlot, NationView, stub_ai_for},
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
-        projection::{Projection, WorldDelta, WorldSnapshot},
+        projection::{Projection, Viewer, WorldDelta, WorldSnapshot},
         rng::{GameRng, GameSeed, RngPurpose},
         session::GameSession as CoreSession,
         state::{World, WorldMut},
@@ -28,6 +28,7 @@ use asterra_core::{
     simulation::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
+        conquest,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         logistics,
@@ -50,13 +51,13 @@ use asterra_procgen::{
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
 use asterra_scripting::{
-    AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedDistrictRules,
-    ScriptedOutpostRules, StartingUnit,
+    AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
+    ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
 };
 
 use crate::wire::{
-    CommandWire, EventWire, MapLayoutWire, MetaWire, NewGameSettings, RejectionWire, RoadRouteWire,
-    TargetWire, TurnRefusalWire, UnitOrdersWire, named,
+    CommandWire, EventWire, MapLayoutWire, MetaWire, NewGameSettings, PrizeWire, RejectionWire,
+    RoadRouteWire, TargetWire, TurnRefusalWire, UnitOrdersWire, named,
 };
 
 /// Terrain of a tile the viewer has never explored.
@@ -80,9 +81,10 @@ struct Ground {
 }
 
 impl Ground {
-    /// What the viewer may know of the tile's terrain and vegetation, given its visibility.
-    fn seen(&self, index: usize, visibility: u8) -> (u8, u8) {
-        if visibility == TileVisibility::Unexplored as u8 {
+    /// What the viewer may know of the tile's terrain and vegetation, given its visibility - unless it is shown
+    /// the whole map.
+    fn seen(&self, index: usize, visibility: u8, whole_map: bool) -> (u8, u8) {
+        if visibility == TileVisibility::Unexplored as u8 && !whole_map {
             return (UNKNOWN_TERRAIN, UNKNOWN_VEGETATION);
         }
         (
@@ -330,6 +332,10 @@ impl GameSession {
                 .into_iter()
                 .map(TargetWire::from)
                 .collect(),
+            prizes: conquest::prizes_of(world, viewer, id)
+                .into_iter()
+                .map(PrizeWire::from)
+                .collect(),
             replacement: recruiting::replacement_for(world, unit).into(),
             returned: named(&recruiting::left_by(world, unit)),
         };
@@ -368,35 +374,38 @@ impl GameSession {
             .transpose()
     }
 
-    /// Everything the viewer can see, from scratch.
-    pub fn snapshot(&self, viewer: u16) -> WorldSnapshotView {
-        let viewer = NationId::from_index(viewer as usize);
+    /// Everything the viewer can see, from scratch - or the whole map, for the debug menu (see
+    /// `projection::Viewer`).
+    pub fn snapshot(&self, viewer: u16, whole_map: bool) -> WorldSnapshotView {
+        let nation = NationId::from_index(viewer as usize);
         WorldSnapshotView::build(
-            self.inner.snapshot(viewer),
+            self.inner.snapshot(Viewer { nation, whole_map }),
             &self.ground,
-            self.alerts_of(viewer),
+            self.alerts_of(nation),
         )
     }
 
     /// What the viewer has to be sent to catch up with `since`.
     ///
-    /// Whether that is a delta or a whole new snapshot is `core`'s call, not the client's.
-    pub fn project(&self, viewer: u16, since: f64) -> WorldProjectionView {
-        let viewer = NationId::from_index(viewer as usize);
+    /// Whether that is a delta or a whole new snapshot is `core`'s call, not the client's. `whole_map` has to be
+    /// what the client was last sent: turning it on or off takes a snapshot.
+    pub fn project(&self, viewer: u16, since: f64, whole_map: bool) -> WorldProjectionView {
+        let nation = NationId::from_index(viewer as usize);
+        let viewer = Viewer { nation, whole_map };
         match self.inner.project(viewer, since.max(0.0) as u64) {
             Projection::Delta(delta) => WorldProjectionView {
                 full: None,
                 delta: Some(WorldDeltaView::build(
                     delta,
                     &self.ground,
-                    self.alerts_of(viewer),
+                    self.alerts_of(nation),
                 )),
             },
             Projection::Full(snapshot) => WorldProjectionView {
                 full: Some(WorldSnapshotView::build(
                     snapshot,
                     &self.ground,
-                    self.alerts_of(viewer),
+                    self.alerts_of(nation),
                 )),
                 delta: None,
             },
@@ -417,6 +426,12 @@ fn road_ground_code(ground: RoadGround) -> u8 {
 }
 
 impl GameSession {
+    /// The game itself, for the duels to be played without a client.
+    #[cfg(test)]
+    pub(crate) fn into_core(self) -> CoreSession {
+        self.inner
+    }
+
     fn road_survey(&self, viewer: u16) -> Option<RoadSurvey> {
         RoadSurvey::of(self.inner.world(), NationId::from_index(viewer as usize))
     }
@@ -743,11 +758,12 @@ impl WorldSnapshotView {
 
 impl WorldSnapshotView {
     fn build(snapshot: WorldSnapshot, ground: &Ground, alerts: AlertsReport) -> Self {
+        let whole_map = snapshot.meta.whole_map;
         let (terrain, vegetation) = snapshot
             .visibility
             .iter()
             .enumerate()
-            .map(|(index, &visibility)| ground.seen(index, visibility))
+            .map(|(index, &visibility)| ground.seen(index, visibility, whole_map))
             .unzip();
         Self {
             meta: meta_json(&MetaWire::new(&snapshot.meta, alerts)),
@@ -1030,11 +1046,12 @@ impl WorldDeltaView {
 
 impl WorldDeltaView {
     fn build(delta: WorldDelta, ground: &Ground, alerts: AlertsReport) -> Self {
+        let whole_map = delta.meta.whole_map;
         let (terrain, vegetation) = delta
             .tile_indices
             .iter()
             .zip(delta.visibility.iter())
-            .map(|(&index, &visibility)| ground.seen(index as usize, visibility))
+            .map(|(&index, &visibility)| ground.seen(index as usize, visibility, whole_map))
             .unzip();
         Self {
             meta: meta_json(&MetaWire::new(&delta.meta, alerts)),
@@ -1081,6 +1098,8 @@ struct StartingContent {
     district_rules: Option<ScriptedDistrictRules>,
     /// How the price of outposts rises; none, and it does not.
     outpost_rules: Option<ScriptedOutpostRules>,
+    /// What becomes of a settlement that is taken; none, and nothing ever is.
+    conquest_rules: Option<ScriptedConquestRules>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -1114,6 +1133,7 @@ impl StartingContent {
             building_templates: scenario.building_templates().collect(),
             district_rules: scenario.district_rules(),
             outpost_rules: scenario.outpost_rules(),
+            conquest_rules: scenario.conquest_rules(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
@@ -1150,6 +1170,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.outpost_rules {
         world.set_outpost_rules(Box::new(rules));
+    }
+    if let Some(rules) = content.conquest_rules {
+        world.set_conquest_rules(Box::new(rules));
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
@@ -1361,11 +1384,6 @@ fn to_js_error(error: serde_json::Error) -> JsError {
     JsError::new(&error.to_string())
 }
 
-/// The scripts the client sends, one list of them for both crates' tests.
-#[cfg(test)]
-#[path = "../../scripting/tests/common/mod.rs"]
-mod default_scripts;
-
 #[cfg(test)]
 mod tests {
     use asterra_core::{
@@ -1387,7 +1405,7 @@ mod tests {
         },
         simulation::{
             fog::TileVisibility,
-            ids::{EntityIndex, NationId, SimulationID, WithSimulationID},
+            ids::{EntityIndex, NationId, SimulationID, UnitId, WithSimulationID},
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
@@ -1399,11 +1417,14 @@ mod tests {
     use asterra_procgen::deposits::{DepositKind, DepositsGeneratorSettings};
     use asterra_scripting::{ScriptEngine, ScriptSource, StartingUnit};
 
-    use crate::wire::{MapLayoutWire, NewGameSettings};
+    use crate::{
+        default_scripts,
+        wire::{MapLayoutWire, NewGameSettings},
+    };
 
     use super::{
         GameSession, GeneratedWorld, Ground, StartingContent, UNKNOWN_TERRAIN, UNKNOWN_VEGETATION,
-        default_scripts, starting_site,
+        starting_site,
     };
 
     /// A script, as the client sends it.
@@ -1418,6 +1439,11 @@ mod tests {
     /// The modules the default scripts import, as the client sends them.
     fn common_module() -> serde_json::Value {
         script("common", "module", default_scripts::COMMON)
+    }
+
+    /// Those the default AI is made of, likewise.
+    fn ai_modules() -> serde_json::Value {
+        script("ai/common", "module", default_scripts::AI_COMMON)
     }
 
     /// The default scenario, as the client sends it.
@@ -1517,12 +1543,14 @@ mod tests {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "seed": seed,
             "nations": 3,
-            "scripts": [common_module(), three_divisions_each(), default_ai(), default_alerts()],
+            "scripts": [
+                common_module(), ai_modules(), three_divisions_each(), default_ai(), default_alerts(),
+            ],
         })))
         .expect("the settings are valid");
         for _ in 0..turns {
             resolve_turn(&mut session);
-            let meta = meta_of(&session.snapshot(0).meta());
+            let meta = meta_of(&session.snapshot(0, false).meta());
             assert_eq!(meta["alertsLog"], serde_json::json!([]));
         }
         let world = session.inner.world();
@@ -1626,7 +1654,7 @@ mod tests {
             .map(|(id, _)| id.raw())
             .expect("the player's capital");
 
-        let meta = meta_of(&session.snapshot(0).meta());
+        let meta = meta_of(&session.snapshot(0, false).meta());
         assert_eq!(
             meta["alerts"],
             serde_json::json!([{
@@ -1659,7 +1687,7 @@ mod tests {
         assert!(log[0].as_str().unwrap().contains("and then it failed"));
 
         // a rival is told of its own home, not of the player's
-        let rival = meta_of(&session.snapshot(1).meta());
+        let rival = meta_of(&session.snapshot(1, false).meta());
         assert_ne!(
             rival["alerts"][0]["opens"][1]["settlement"],
             serde_json::json!(home)
@@ -1667,7 +1695,7 @@ mod tests {
 
         let since = session.version();
         resolve_turn(&mut session);
-        let mut projection = session.project(0, since);
+        let mut projection = session.project(0, since, false);
         let meta = projection.take_delta().map_or_else(
             || projection.take_full().expect("one or the other").meta(),
             |delta| delta.meta(),
@@ -1693,7 +1721,7 @@ mod tests {
         };
 
         let settings = settings(serde_json::json!({
-            "scripts": [common_module(), default_scenario(), default_ai()],
+            "scripts": [common_module(), ai_modules(), default_scenario(), default_ai()],
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let ai = NationId::from_index(1);
@@ -1732,7 +1760,7 @@ mod tests {
             assert_eq!(homeland.capital(), capital.position());
         }
 
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let sphere = snapshot.tile_sphere();
         assert_eq!(sphere.len(), world.tiles_count());
         let own = sphere.iter().filter(|&&nation| nation == 0).count();
@@ -2067,7 +2095,7 @@ mod tests {
 
     #[test]
     fn test_a_new_games_meta_carries_the_scenarios_building_templates() {
-        let snapshot = start_game().snapshot(0);
+        let snapshot = start_game().snapshot(0, false);
         let meta: serde_json::Value = serde_json::from_str(&snapshot.meta()).unwrap();
         let templates = meta["buildingTemplates"].as_array().expect("in the meta");
         let mine = templates
@@ -2135,7 +2163,8 @@ mod tests {
         next_to_it.sort();
 
         // and the viewer is told of it, but nothing of what its rival's would ask
-        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&session.snapshot(0, false).meta()).unwrap();
         assert_eq!(
             meta["nations"][0]["districtOffers"],
             serde_json::json!([{
@@ -2178,7 +2207,7 @@ mod tests {
         let mut session = start_game();
         let outposts = |session: &GameSession, viewer: u16| -> Vec<serde_json::Value> {
             let meta: serde_json::Value =
-                serde_json::from_str(&session.snapshot(viewer).meta()).unwrap();
+                serde_json::from_str(&session.snapshot(viewer, false).meta()).unwrap();
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
@@ -2201,12 +2230,12 @@ mod tests {
             &mut session,
             serde_json::json!({ "type": "buildOutpost", "template": "fort", "tile": tile }),
         );
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         assert!(snapshot.building_tiles().contains(&index));
         let own = outposts(&session, 0).swap_remove(0);
         assert_eq!(
             own["surcharge"],
-            serde_json::json!({ "credits": 50, "metals": 20 })
+            serde_json::json!({ "credits": 25, "metals": 10 })
         );
         assert_eq!(own["buildings"].as_array().unwrap().len(), 1);
         // and its rival is told nothing of it
@@ -2226,7 +2255,7 @@ mod tests {
 
         let mut session = start_game();
         let roads = |session: &GameSession, viewer: u16, of: usize| -> serde_json::Value {
-            meta_of(&session.snapshot(viewer).meta())["nations"][of]["roads"].clone()
+            meta_of(&session.snapshot(viewer, false).meta())["nations"][of]["roads"].clone()
         };
         assert_eq!(
             roads(&session, 0, 0),
@@ -2240,7 +2269,7 @@ mod tests {
             serde_json::from_str(&answer.expect("the scenario has roads")).unwrap()
         };
         let ground = session.road_ground(0);
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let seat = snapshot
             .settlement_owners()
             .iter()
@@ -2290,7 +2319,7 @@ mod tests {
         assert!(roads(&session, 1, 0).is_null() && roads(&session, 0, 1).is_null());
 
         resolve_turn(&mut session);
-        let laid = session.snapshot(0).tile_roads();
+        let laid = session.snapshot(0, false).tile_roads();
         assert_ne!(laid[steps[1].as_u64().unwrap() as usize], 0);
         assert_eq!(laid[steps[2].as_u64().unwrap() as usize], 0);
     }
@@ -2355,7 +2384,7 @@ mod tests {
     fn test_a_viewer_trades_at_its_own_market_and_is_shown_no_other() {
         let mut session = start_game();
         let market = |session: &GameSession, viewer: u16, of: usize| -> serde_json::Value {
-            meta_of(&session.snapshot(viewer).meta())["nations"][of]["market"].clone()
+            meta_of(&session.snapshot(viewer, false).meta())["nations"][of]["market"].clone()
         };
         let shown = market(&session, 0, 0);
         let bounds = ["step", "lowest", "highest"].map(|key| shown[key].as_u64());
@@ -2388,7 +2417,7 @@ mod tests {
         let session = start_dim_game();
         assert!(session.road_ground(0).is_empty());
         assert_eq!(session.road_route(0, vec![0, 1]).ok(), Some(None));
-        let meta = meta_of(&session.snapshot(0).meta());
+        let meta = meta_of(&session.snapshot(0, false).meta());
         assert!(meta["nations"][0]["roads"].is_null());
     }
 
@@ -2398,7 +2427,7 @@ mod tests {
 
         let session = start_game();
         for viewer in [0, 1] {
-            let snapshot = session.snapshot(viewer);
+            let snapshot = session.snapshot(viewer, false);
             let world = session.inner.world();
             let area = world.supply_of(NationId::from_index(viewer as usize));
             let area = area.expect("the nation's supply");
@@ -2418,7 +2447,7 @@ mod tests {
         let session = start_game();
         let (_, tile) = beyond_the_capital(&session, 0);
         let brought = session.supply_brought(0, tile, 5);
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let world = session.inner.world();
         for &index in &brought {
             assert_ne!(
@@ -2515,7 +2544,7 @@ mod tests {
         light_lamps(&mut session, 2);
         let grids = |viewer| -> Vec<serde_json::Value> {
             let meta: serde_json::Value =
-                serde_json::from_str(&session.snapshot(viewer).meta()).unwrap();
+                serde_json::from_str(&session.snapshot(viewer, false).meta()).unwrap();
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
@@ -2548,7 +2577,8 @@ mod tests {
     fn test_a_viewer_is_told_what_its_settlements_hold_and_who_they_are_for_all_it_knows() {
         let mut session = start_dim_game();
         light_lamps(&mut session, 2);
-        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&session.snapshot(0, false).meta()).unwrap();
         let settlements = meta["settlements"].as_array().unwrap();
         let own = settlements
             .iter()
@@ -2576,7 +2606,8 @@ mod tests {
         use asterra_core::{game::projection::SettlementMeta, simulation::resources::Resource};
 
         let session = start_game();
-        let meta: serde_json::Value = serde_json::from_str(&session.snapshot(0).meta()).unwrap();
+        let meta: serde_json::Value =
+            serde_json::from_str(&session.snapshot(0, false).meta()).unwrap();
         let landfall = &meta["settlements"][0]["holdings"];
         assert_eq!(landfall["people"]["count"], 800);
         assert_eq!(landfall["people"]["starving"], false);
@@ -2606,7 +2637,7 @@ mod tests {
 
         // every nation is told of one settlement's people, its own
         for viewer in 0..2 {
-            let text = session.snapshot(viewer).meta();
+            let text = session.snapshot(viewer, false).meta();
             assert_eq!(text.matches("\"people\":{").count(), 1, "{viewer}");
         }
         // and a rival's settlement, once found, is a name and nothing more
@@ -2648,7 +2679,7 @@ mod tests {
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let of = |session: &GameSession, viewer: usize| {
-            let meta = meta_of(&session.snapshot(viewer as u16).meta());
+            let meta = meta_of(&session.snapshot(viewer as u16, false).meta());
             let nation = meta["nations"][viewer].clone();
             let known = meta["settlements"].as_array().unwrap().iter();
             let mut own = known.map(|known| known["holdings"].clone());
@@ -2734,7 +2765,7 @@ mod tests {
         }));
         let session = GameSession::new_game(&settings).expect("the settings are valid");
         for viewer in 0..2 {
-            let text = session.snapshot(viewer).meta();
+            let text = session.snapshot(viewer, false).meta();
             // its own mayor, and never a rival's
             assert_eq!(text.matches("Ada Reyes").count(), 1);
             let meta: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -2780,7 +2811,7 @@ mod tests {
     fn capitals(settings: &str, nations: u16) -> Vec<String> {
         let session = GameSession::new_game(settings).expect("the settings are valid");
         let own = |viewer| {
-            let meta = session.snapshot(viewer).meta();
+            let meta = session.snapshot(viewer, false).meta();
             let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
             let mut settlements = meta["settlements"].as_array().unwrap().iter();
             let own = settlements.find(|known| !known["holdings"].is_null());
@@ -2845,7 +2876,7 @@ mod tests {
             &mut session,
             serde_json::json!({ "type": "foundSettlement", "founder": 1, "name": null }),
         );
-        let meta = session.snapshot(0).meta();
+        let meta = session.snapshot(0, false).meta();
         let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
         let settlements = meta["settlements"].as_array().unwrap().iter();
         let own: Vec<_> = settlements
@@ -2955,7 +2986,7 @@ mod tests {
 
         assert_eq!(session.submit(&order).ok(), Some(None), "taken");
         let index = session.inner.world().tile_index(site).unwrap() as usize;
-        let flags = session.snapshot(0).tile_flags()[index];
+        let flags = session.snapshot(0, false).tile_flags()[index];
         assert_ne!(flags & tile_flags::DISTRICT_WORKS, 0, "under way");
 
         // the same tile again is a refusal, not an error
@@ -2966,7 +2997,7 @@ mod tests {
     #[test]
     fn test_a_new_games_snapshot_names_the_units_and_their_points() {
         let session = start_game();
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let meta: serde_json::Value = serde_json::from_str(&snapshot.meta()).unwrap();
         let templates = meta["unitTemplates"]
             .as_array()
@@ -3020,7 +3051,7 @@ mod tests {
     #[test]
     fn test_reachability_is_answered_for_the_viewers_own_units_only() {
         let session = start_game();
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         for (unit, tile) in snapshot.unit_ids().into_iter().zip(snapshot.unit_tiles()) {
             let reach = session.reachable(0, unit).expect("the viewer's own unit");
             assert!(reach.tiles().contains(&tile), "its own tile is in");
@@ -3101,6 +3132,7 @@ mod tests {
         .map(|unit| world.place_unit(unit).raw());
         world.set_settlement_levels(content.settlement_levels);
         world.set_combat_rules(content.combat_rules.expect("it has combat"), 7);
+        world.set_conquest_rules(Box::new(content.conquest_rules.expect("it has capture")));
         for template in content.unit_templates {
             world.register_unit_template(template);
         }
@@ -3136,6 +3168,77 @@ mod tests {
         serde_json::from_str(&orders.expect("the viewer's own")).unwrap()
     }
 
+    #[test]
+    fn test_the_client_takes_a_settlement_wins_and_is_told_so() {
+        let (mut session, [_, tanks, _]) = battle();
+        assert_eq!(
+            meta_of(&session.snapshot(0, false).meta())["outcome"],
+            serde_json::Value::Null
+        );
+        session.drain_events().ok();
+        let prizes = |session: &GameSession| orders_of(session, tanks)["prizes"].clone();
+        assert_eq!(prizes(&session), serde_json::json!([]), "out of reach");
+        let mut offered = Vec::new();
+        // the tanks go as near as they can, turn after turn, around the rival's division
+        let (us, tanks) = (NationId::from_index(0), UnitId::from_index(tanks as usize));
+        let town = CubeCoords::from(OffsetCoords::new(8, 4));
+        for _ in 0..6 {
+            let world = session.inner.world();
+            let shape = world.shape();
+            let reach = movement::reachable(world, us, tanks).expect("they are ours");
+            let left = |&tile: &u32| shape.distance(world.tile_coords(tile).unwrap(), town);
+            let nearest = *reach.tiles.iter().min_by_key(|&tile| left(tile)).unwrap();
+            let path: Vec<_> = reach
+                .path_to(nearest)
+                .unwrap()
+                .into_iter()
+                .map(|tile| OffsetCoords::from(world.tile_coords(tile).unwrap()))
+                .map(|tile| serde_json::json!({ "col": tile.col(), "row": tile.row() }))
+                .collect();
+            offered.extend(
+                orders_of(&session, tanks.raw())["prizes"]
+                    .as_array()
+                    .cloned(),
+            );
+            order(
+                &mut session,
+                serde_json::json!({ "type": "moveUnit", "unit": tanks.raw(), "path": path }),
+            );
+            if session.inner.outcome().is_some() {
+                break;
+            }
+            resolve_turn(&mut session);
+        }
+        let meta = meta_of(&session.snapshot(0, false).meta());
+        assert_eq!(meta["outcome"]["winner"], 0);
+        assert_eq!(meta["outcome"]["turn"], meta["turn"]);
+        let prize = serde_json::json!({
+            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null,
+            "aftermath": { "leaving": 30, "razed": false }, "refusal": null,
+        });
+        assert_eq!(offered.concat(), [prize]);
+        let fallen = serde_json::json!({ "turn": meta["turn"], "seat": "Town", "by": 0 });
+        assert_eq!(meta["nations"][1]["fallen"], fallen);
+        assert_eq!(meta["nations"][0]["fallen"], serde_json::Value::Null);
+        let events = session.drain_events().ok().unwrap();
+        for told in ["settlementTaken", "nationFell", "gameWon"] {
+            assert!(events.contains(&format!(r#""type":"{told}""#)), "{events}");
+        }
+        assert_eq!(
+            session.begin_turn().ok(),
+            Some(Some(
+                r#"{"kind":"gameOver","message":"the game is over"}"#.to_string()
+            ))
+        );
+        let late = serde_json::json!({ "type": "disbandUnit", "unit": tanks.raw() }).to_string();
+        assert_eq!(
+            session.submit(&late).ok(),
+            Some(Some(
+                r#"{"kind":"gameOver","message":"the game is over"}"#.to_string()
+            ))
+        );
+    }
+
     /// The same in every build: this runs in WASM too, and the fights are written down.
     #[test]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3162,6 +3265,7 @@ mod tests {
         assert_eq!(
             orders_of(&session, infantry),
             serde_json::json!({
+                "prizes": [],
                 "replacement": { "type": "noneLost" },
                 "returned": { "small_arms": 1_500 },
                 "targets": [{
@@ -3194,7 +3298,7 @@ mod tests {
             }])
         );
         assert_eq!(
-            session.snapshot(0).unit_states(),
+            session.snapshot(0, false).unit_states(),
             [unit_states::HAS_ATTACKED, 0, 0]
         );
 
@@ -3246,7 +3350,7 @@ mod tests {
                 { "type": "turnStarted", "turn": 2 },
             ])
         );
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         assert_eq!(snapshot.unit_states(), [0, unit_states::DUG_IN, 0]);
         let meta = meta_of(&snapshot.meta());
         assert_eq!(
@@ -3312,7 +3416,7 @@ mod tests {
         assert!(kinds.contains(&asterra_core::simulation::resources::Resource::Metals));
 
         // and the viewer's tile flags say so wherever it has looked
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let (flags, visibility) = (snapshot.tile_flags(), snapshot.visibility());
         for (index, coords) in world.shape().coords().enumerate() {
             let has = !world.tile(coords).unwrap().natural().deposits().is_empty();
@@ -3328,7 +3432,7 @@ mod tests {
 
         let session = start_game();
         let world = session.inner.world();
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let (ids, tiles, resources, levels) = (
             snapshot.deposit_ids(),
             snapshot.deposit_tiles(),
@@ -3405,7 +3509,7 @@ mod tests {
     #[test]
     fn test_a_snapshot_hides_the_terrain_of_what_was_never_explored() {
         let session = start_game();
-        let snapshot = session.snapshot(0);
+        let snapshot = session.snapshot(0, false);
         let (terrain, visibility) = (snapshot.terrain(), snapshot.visibility());
         assert_eq!(terrain.len(), visibility.len());
 
@@ -3442,13 +3546,34 @@ mod tests {
     }
 
     #[test]
+    fn test_the_debug_menu_is_sent_the_whole_planet() {
+        let mut session = start_game();
+        let since = session.version();
+        let whole = session.snapshot(0, true);
+        assert_eq!(whole.terrain(), session.ground.terrain);
+        assert_eq!(whole.vegetation(), session.ground.vegetation);
+        assert_eq!(meta_of(&whole.meta())["wholeMap"], true);
+        // what the viewer has explored has not changed
+        assert_eq!(
+            whole.visibility(),
+            session.snapshot(0, false).visibility(),
+            "still what it really sees"
+        );
+
+        resolve_turn(&mut session);
+        let delta = session.project(0, since, true).take_delta();
+        let delta = delta.expect("one turn is caught up with a delta");
+        assert!(!delta.terrain().contains(&UNKNOWN_TERRAIN));
+    }
+
+    #[test]
     fn test_a_resolved_turn_is_caught_up_with_a_delta() {
         let mut session = start_game();
         let since = session.version();
         resolve_turn(&mut session);
         assert!(session.version() > since);
 
-        let mut projection = session.project(0, since);
+        let mut projection = session.project(0, since, false);
         assert!(
             !projection.is_full(),
             "one turn must not cost a full snapshot"
@@ -3476,7 +3601,7 @@ mod tests {
     #[test]
     fn test_a_viewer_is_only_shown_its_own_stockpiles() {
         let session = start_game();
-        let meta = session.snapshot(0).meta();
+        let meta = session.snapshot(0, false).meta();
         // the viewer's nation carries its resources, the other one's are not public knowledge
         assert!(meta.contains(r#""id":0"#) && meta.contains(r#""resource":"credits""#));
         assert!(
@@ -3484,7 +3609,9 @@ mod tests {
             "which is no stockpile: see the grid"
         );
         assert!(
-            meta.contains(r#""id":1,"name":"Nation 2","capital":null,"resources":[]"#),
+            meta.contains(
+                r#""id":1,"name":"Nation 2","capital":null,"fallen":null,"resources":[]"#
+            ),
             "{meta}"
         );
     }

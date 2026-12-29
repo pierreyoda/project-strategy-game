@@ -7,12 +7,14 @@
 //! - `commands`: what a player - or an AI - asks of the world, and why it can be refused;
 //! - `turn`: the resolution pipeline, driven one bounded step at a time;
 //! - `ai`: the controller a non-human nation plans with, emitting the very same commands;
+//! - `charge`: what of its nation a controller commands;
 //! - `journal`: what changed since which version;
 //! - `projection`: what one nation is allowed to see of it, as buffers the client can render;
 //! - `session`: the façade that ties all of the above together, and the only thing the WASM bridge
 //!   ever holds.
 
 pub mod ai;
+pub mod charge;
 pub mod commands;
 pub mod events;
 pub mod genesis;

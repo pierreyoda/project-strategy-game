@@ -16,6 +16,7 @@ use crate::{
     },
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
+        fog::TileVisibility,
         ids::{NationId, SimulationID, UnitId},
         logistics::supply_area,
         military::{Unit, UnitTemplate, damage_unit},
@@ -701,7 +702,7 @@ fn test_a_cornered_unit_is_suppressed_whole_and_a_forecast_tells_of_what_is_seen
     field.look();
     let hidden = field.world().tile_index(at(7, 4)).unwrap();
     let fog = field.world().fog_of(field.us).unwrap();
-    let visible = fog.visibility(hidden as usize) == super::TileVisibility::Visible;
+    let visible = fog.visibility(hidden as usize) == TileVisibility::Visible;
     assert_eq!(field.forecast(ours, theirs).unwrap().cornered, visible);
 }
 

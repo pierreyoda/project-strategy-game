@@ -4,7 +4,7 @@ import { tokenColor } from "../../shared/pixi";
 
 /** A run of a tag: words, words in the tag's own color, or an icon before a figure. */
 export type TagPart = string | { toned: string } | { icon: TagIcon };
-export type TagIcon = "turns" | "mountain";
+export type TagIcon = "turns" | "mountain" | "flag";
 
 /** Lucide's drawings, the interface's own (see `shared/ui/icons.ts`), on their 24 × 24 grid. */
 const ICON_PATHS: Record<TagIcon, readonly string[]> = {
@@ -15,6 +15,9 @@ const ICON_PATHS: Record<TagIcon, readonly string[]> = {
     "M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2",
   ],
   mountain: ["m8 3 4 8 5-5 5 15H2L8 3z"],
+  flag: [
+    "M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528",
+  ],
 };
 
 /** In CSS pixels: a tag is as large on screen whatever the zoom. */
@@ -34,14 +37,15 @@ const TONE_TOKENS: Record<TagTone, string> = {
 
 /**
  * A few words over a tile, as a panel would write them: a plate with two corners cut, its bottom in the middle
- * of (0, 0). `resolution` is the screen's.
+ * of (0, 0). `tone` is a color of its own for a nation's. `resolution` is the screen's.
  */
 export const createMapTag = (
   parts: readonly TagPart[],
-  tone: TagTone,
+  tone: TagTone | number,
   resolution: number,
 ): { tag: Container; destroy: () => void } => {
-  const [words, color] = [tokenColor("--color-fg"), tokenColor(TONE_TOKENS[tone])];
+  const words = tokenColor("--color-fg");
+  const color = typeof tone === "number" ? tone : tokenColor(TONE_TOKENS[tone]);
   const contexts: GraphicsContext[] = [];
   const context = (made: GraphicsContext) => {
     contexts.push(made);

@@ -7,6 +7,7 @@ use std::{
 
 use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
+use asterra_ai::{board::Board, sightings::Sightings, tile_map::TileMap};
 use asterra_core::{
     game::{ai::NationView, state::TileIndex},
     hex_map::{
@@ -17,14 +18,15 @@ use asterra_core::{
     },
     simulation::{
         buildings::{BuildingFigures, BuildingTemplate},
-        combat::{Attacked, Chance, Forecast},
+        combat::{Attacked, Chance, Forecast, Shortage},
+        conquest::LostSettlement,
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
         effects::{Effects, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         market::{Market, Quote},
-        military::Recruitment,
+        military::{Recruitment, Unit},
         movement::{self, Reachable},
         outposts::OutpostLevel,
         people::rules::{Need, Outlook},
@@ -35,13 +37,20 @@ use asterra_core::{
             self, Exits,
             planning::{RoadPlan, RoadSurvey},
         },
-        settlements::{SettlementLevel, SettlementStage},
+        settlements::{Settlement, SettlementLevel, SettlementStage},
         storage::Storage,
         strength::Strength,
     },
 };
 
-use super::{ScriptResult, common::lots_from, coords, entity_id};
+use super::{
+    ScriptResult,
+    board::ScriptBoard,
+    common::lots_from,
+    coords, entity_id,
+    memory::Memory,
+    tile_map::{ScriptTileMap, figure, tiles_from},
+};
 
 /// What one nation knows, taken at the start of its `plan`, or as its alerts are raised.
 ///
@@ -54,6 +63,8 @@ pub struct ScriptView(Rc<Knowledge>);
 #[derive(Debug)]
 struct Knowledge {
     turn: INT,
+    /// How many times it was planned for this turn, this one included.
+    step: INT,
     nation: NationId,
     shape: RectangularHexMapShape,
     /// The map as it knows it; `None` for a script that is not shown it.
@@ -66,6 +77,16 @@ struct Knowledge {
     /// What came of the attacks on its units since its last turn.
     units_attacked: Vec<AttackedUnit>,
     foreign_units: Vec<ForeignUnit>,
+    /// What the nation has too, in someone else's charge.
+    fellow_units: Vec<ForeignUnit>,
+    fellow_settlements: Vec<ForeignSettlement>,
+    /// What was kept for it since the game began; `None` for a script nothing is kept for.
+    kept: Option<Kept>,
+    /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
+    foreign_settlements: Vec<ForeignSettlement>,
+    foreign_outposts: Vec<ForeignOutpost>,
+    /// The settlements it lost since its last turn.
+    settlements_lost: Vec<LostSettlement>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
     /// Its own buildings that belong to a settlement, its works under way included.
@@ -84,6 +105,8 @@ struct Knowledge {
     outpost_templates: Vec<TemplateData>,
     outbuilding_templates: Vec<TemplateData>,
     unit_templates: Vec<UnitTemplateData>,
+    /// What becomes of its units out of supply; `None` in a game without combat.
+    shortage: Option<Shortage>,
     /// What it holds, by resource.
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// The most it can hold, of those there is only so much room for.
@@ -95,6 +118,26 @@ struct Knowledge {
     income: BTreeMap<Resource, i64>,
     /// What its electricity comes to next turn, which is no stockpile and no part of `income`.
     power: Grid,
+}
+
+/// What a script finds again from one `plan` to the next.
+#[derive(Debug)]
+struct Kept {
+    /// What it asked to remember.
+    memory: Memory,
+    /// The units of others the nation saw, as each was the last time.
+    sightings: Vec<SeenUnit>,
+    /// How many turns ago it last had each tile in sight.
+    turns_unseen: TileMap,
+}
+
+#[derive(Debug)]
+struct SeenUnit {
+    unit: ForeignUnit,
+    /// How long ago that was: none for those in sight.
+    turns_ago: INT,
+    in_sight: bool,
+    has_left: bool,
 }
 
 /// What a nation knows tile by tile, which takes walking the whole map to gather.
@@ -121,6 +164,8 @@ struct Ground {
     reachable: BTreeMap<UnitId, Reachable>,
     /// What each unit attacking each enemy it could comes to, likewise.
     forecasts: BTreeMap<(UnitId, UnitId), Forecast>,
+    /// The field its units are on, to play orders out on.
+    board: ScriptBoard,
     /// The tiles the nation owns.
     territory: Vec<CubeCoords>,
     /// The tiles it can place an outpost on, by the rules its order will be judged by.
@@ -159,6 +204,7 @@ impl Ground {
                     told.filter_map(move |(target, told)| Some(((unit, target), told.ok()?)))
                 })
                 .collect(),
+            board: ScriptBoard::new(Board::new(view.theatre())),
             territory: view.territory().collect(),
             // supply first: it leaves few tiles to look into
             outpost_sites: shape
@@ -343,6 +389,25 @@ struct OwnDistrict {
 }
 
 #[derive(Debug)]
+struct ForeignSettlement {
+    id: SettlementId,
+    tile: CubeCoords,
+    owner: NationId,
+    name: ImmutableString,
+    stage: SettlementStage,
+}
+
+#[derive(Debug)]
+struct ForeignOutpost {
+    id: BuildingId,
+    tile: CubeCoords,
+    owner: NationId,
+    template: ImmutableString,
+    /// 0 while it is being built.
+    level: u8,
+}
+
+#[derive(Debug)]
 struct ForeignUnit {
     id: UnitId,
     tile: CubeCoords,
@@ -354,17 +419,35 @@ struct ForeignUnit {
 
 impl ScriptView {
     /// Everything the nation knows, for a script that plays for it.
-    pub fn new(view: &NationView<'_>) -> Self {
-        Self::with(view, Some(Ground::new(view)))
+    pub fn new(view: &NationView<'_>, memory: &Memory, sightings: &Sightings) -> Self {
+        let turns_unseen = sightings.turns_unseen(view.shape(), view.turn());
+        let sightings = sightings.iter().map(|(id, seen)| SeenUnit {
+            unit: ForeignUnit {
+                id,
+                tile: seen.tile,
+                owner: seen.owner,
+                template: template_name(&seen.template),
+                strength: seen.strength,
+            },
+            turns_ago: INT::from(view.turn()) - INT::from(seen.turn),
+            in_sight: seen.in_sight,
+            has_left: seen.has_left,
+        });
+        let kept = Kept {
+            memory: memory.clone(),
+            sightings: sightings.collect(),
+            turns_unseen,
+        };
+        Self::with(view, Some(Ground::new(view)), Some(kept))
     }
 
     /// What the nation has, without the map: for a script that runs after every order, which gathering
     /// what is known of each tile would slow down for nothing.
     pub fn without_ground(view: &NationView<'_>) -> Self {
-        Self::with(view, None)
+        Self::with(view, None, None)
     }
 
-    fn with(view: &NationView<'_>, ground: Option<Ground>) -> Self {
+    fn with(view: &NationView<'_>, ground: Option<Ground>, kept: Option<Kept>) -> Self {
         let shape = view.shape();
         let units: Vec<OwnUnit> = view
             .own_units()
@@ -451,14 +534,20 @@ impl ScriptView {
                 }
             })
             .collect();
-        let foreign_units = view
-            .visible_foreign_units()
-            .map(|(id, unit)| ForeignUnit {
+        let foreign_units = view.visible_foreign_units().map(ForeignUnit::new).collect();
+        let fellow_units = view.fellow_units().map(ForeignUnit::new).collect();
+        let foreign_settlements = view.known_foreign_settlements();
+        let foreign_settlements = foreign_settlements.map(ForeignSettlement::new).collect();
+        let fellow_settlements = view.fellow_settlements();
+        let fellow_settlements = fellow_settlements.map(ForeignSettlement::new).collect();
+        let foreign_outposts = view
+            .known_foreign_outposts()
+            .map(|(id, outpost)| ForeignOutpost {
                 id,
-                tile: unit.position(),
-                owner: unit.owner(),
-                template: template_name(unit.template()),
-                strength: unit.strength(),
+                tile: outpost.position(),
+                owner: outpost.owner(),
+                template: template_name(outpost.template()),
+                level: outpost.level(),
             })
             .collect();
 
@@ -527,6 +616,7 @@ impl ScriptView {
 
         Self(Rc::new(Knowledge {
             turn: INT::from(view.turn()),
+            step: INT::from(view.step()),
             nation: view.nation(),
             shape,
             ground,
@@ -534,6 +624,12 @@ impl ScriptView {
             settlements,
             units_attacked,
             foreign_units,
+            fellow_units,
+            fellow_settlements,
+            kept,
+            foreign_settlements,
+            foreign_outposts,
+            settlements_lost: view.settlements_lost().cloned().collect(),
             deposits,
             buildings,
             outposts,
@@ -550,6 +646,7 @@ impl ScriptView {
             templates: templates_of(BuildingTemplate::is_settled),
             outpost_templates: templates_of(BuildingTemplate::is_outpost),
             outbuilding_templates: templates_of(|template| template.stands_beside().is_some()),
+            shortage: view.shortage(),
             unit_templates: view
                 .unit_templates()
                 .map(|(id, template)| UnitTemplateData {
@@ -619,6 +716,13 @@ impl Knowledge {
         })
     }
 
+    /// What was kept for the script, or why nothing was.
+    fn kept(&self) -> ScriptResult<&Kept> {
+        self.kept.as_ref().ok_or_else(|| {
+            "an alerts script remembers nothing: what it raises is worked out anew each time".into()
+        })
+    }
+
     fn visibility(&self, coords: CubeCoords) -> ScriptResult<TileVisibility> {
         let ground = self.ground()?;
         Ok(self
@@ -653,6 +757,30 @@ impl Knowledge {
             .filter(|&cost| cost != movement::IMPASSABLE))
     }
 
+    /// How far every tile is from the nearest of some, or how far it is from there to them, in half points: along
+    /// the roads there are, over ground the nation knows, and mountains only if asked to.
+    fn ways(&self, ends: &Array, most: INT, climbs: bool, to: bool) -> ScriptResult<ScriptTileMap> {
+        let (ends, most) = (tiles_from(ends)?, figure(most)?);
+        let ground = self.ground()?;
+        let step = |tile: TileIndex, edge, next: TileIndex| {
+            // on the way to them, it is the tile itself that is entered, from the next
+            let (from, edge, onto) = match to {
+                true => (next, roads::opposite(edge), tile),
+                false => (tile, edge, next),
+            };
+            let terrain = ground.terrain[onto as usize]?;
+            let vegetation = ground.vegetation[onto as usize]?;
+            if !climbs && terrain == TerrainKind::Mountains {
+                return None;
+            }
+            let exits = ground.exits[from as usize];
+            let cost = movement::cost_across(exits, edge, terrain, vegetation);
+            (cost != movement::IMPASSABLE).then_some(i32::from(cost))
+        };
+        let ways = TileMap::ways_from(self.shape, ends, most, step);
+        Ok(ScriptTileMap::new(ways))
+    }
+
     fn road_to(&self, from: CubeCoords, to: CubeCoords) -> ScriptResult<Option<RoadPlan>> {
         let survey = self.ground()?.roads.as_ref();
         let stops = [from, to].map(|tile| self.index(tile).map(|index| index as TileIndex));
@@ -667,6 +795,8 @@ pub fn register(engine: &mut Engine) {
     engine
         .register_type_with_name::<ScriptView>("View")
         .register_get("turn", |view: &mut ScriptView| view.0.turn)
+        // 1 for the first `plan` of the turn, one more for each `orders.look_again()`
+        .register_get("step", |view: &mut ScriptView| view.0.step)
         .register_get("nation", |view: &mut ScriptView| id(view.0.nation))
         .register_get("columns", |view: &mut ScriptView| {
             INT::from(view.0.shape.columns())
@@ -690,6 +820,55 @@ pub fn register(engine: &mut Engine) {
                 .iter()
                 .map(ForeignUnit::to_dynamic)
                 .collect()
+        })
+        .register_get("fellow_units", |view: &mut ScriptView| -> Array {
+            // the nation's too, for a script that commands part of it: those in someone else's charge, to
+            // count with and not to order around
+            view.0
+                .fellow_units
+                .iter()
+                .map(ForeignUnit::to_dynamic)
+                .collect()
+        })
+        .register_get("fellow_settlements", |view: &mut ScriptView| -> Array {
+            let settlements = view.0.fellow_settlements.iter();
+            settlements.map(ForeignSettlement::to_dynamic).collect()
+        })
+        .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
+            // what the last `plan` left with `orders.remember`: `()` under any other name
+            Ok(view.0.kept()?.memory.to_map())
+        })
+        .register_get(
+            "sightings",
+            |view: &mut ScriptView| -> ScriptResult<Array> {
+                // every unit of the others it ever saw, as each was the last time: how long to believe it is the
+                // script's to say. Those whose tile was seen since without them have `has_left`
+                let sightings = view.0.kept()?.sightings.iter();
+                Ok(sightings.map(SeenUnit::to_dynamic).collect())
+            },
+        )
+        .register_get("foreign_settlements", |view: &mut ScriptView| -> Array {
+            // on ground it explored, whether it is watching or not
+            let settlements = view.0.foreign_settlements.iter();
+            settlements.map(ForeignSettlement::to_dynamic).collect()
+        })
+        .register_get("foreign_outposts", |view: &mut ScriptView| -> Array {
+            let outposts = view.0.foreign_outposts.iter();
+            outposts.map(ForeignOutpost::to_dynamic).collect()
+        })
+        .register_get("settlements_lost", |view: &mut ScriptView| -> Array {
+            // those a rival took since the nation's last turn, but for those it has back
+            let shape = view.0.shape;
+            let lost = view.0.settlements_lost.iter();
+            lost.map(|lost| {
+                let mut settlement = Map::new();
+                settlement.insert("id".into(), id(lost.settlement).into());
+                settlement.insert("name".into(), lost.name.as_str().into());
+                settlement.insert("tile".into(), tile(coords_in(shape, lost.tile)));
+                settlement.insert("to".into(), id(lost.to).into());
+                Dynamic::from_map(settlement)
+            })
+            .collect()
         })
         .register_get("units_attacked", |view: &mut ScriptView| -> Array {
             // those that came under attack since the nation's last turn, with what it came to
@@ -779,6 +958,90 @@ pub fn register(engine: &mut Engine) {
                 let (from, to) = (coords::from_map(&from)?, coords::from_map(&to)?);
                 let cost = view.0.step_cost(from, to)?;
                 Ok(cost.map_or(Dynamic::UNIT, |cost| points(cost).into()))
+            },
+        )
+        .register_fn(
+            "ways_from",
+            // how far every tile is from the nearest of some, in half points, up to so many: a unit that climbs
+            // goes over mountains, and so does supply. Nothing where there is no way, or a longer one
+            |view: &mut ScriptView, from: Array, most: INT, climbs: bool| {
+                view.0.ways(&from, most, climbs, false)
+            },
+        )
+        .register_fn(
+            "ways_to",
+            // likewise, how far it is from every tile to the nearest of some
+            |view: &mut ScriptView, to: Array, most: INT, climbs: bool| {
+                view.0.ways(&to, most, climbs, true)
+            },
+        )
+        .register_fn(
+            "tile_map",
+            // the same figure everywhere, to go on from
+            |view: &mut ScriptView, value: INT| -> ScriptResult<ScriptTileMap> {
+                Ok(ScriptTileMap::new(TileMap::new(
+                    view.0.shape,
+                    figure(value)?,
+                )))
+            },
+        )
+        .register_fn(
+            "tile_map",
+            // a figure for each kind of ground, by its name, "unknown" for what it has not explored: nothing to tell
+            // of those left out
+            |view: &mut ScriptView, by_terrain: Map| -> ScriptResult<ScriptTileMap> {
+                let kinds: Vec<_> = terrain_kinds().map(terrain_name).collect();
+                let asked = by_terrain.iter().map(|(name, value)| {
+                    if !kinds.contains(&name.as_str()) {
+                        let kinds = kinds.join(", ");
+                        return Err(format!("there is no {name} on a map: only {kinds}").into());
+                    }
+                    let value = value.as_int();
+                    let value = value.map_err(|_| format!("{name} is given a whole number"))?;
+                    Ok((name.as_str(), figure(value)?))
+                });
+                let asked: BTreeMap<&str, i32> = asked.collect::<ScriptResult<_>>()?;
+                view.0.ground()?;
+                let figure = |tile| {
+                    let terrain = view.0.terrain(tile).ok()?;
+                    asked.get(terrain_name(terrain)).copied()
+                };
+                Ok(ScriptTileMap::new(TileMap::telling(view.0.shape, figure)))
+            },
+        )
+        .register_fn(
+            "in_sight_from",
+            // what the figures of a map come to over the tiles a unit would see from each of those `from` tells of,
+            // as far as it knows: a forest shortens the view
+            |view: &mut ScriptView,
+             figures: ScriptTileMap,
+             from: ScriptTileMap,
+             sight: INT|
+             -> ScriptResult<ScriptTileMap> {
+                let sight = u8::try_from(sight)
+                    .map_err(|_| format!("{sight} is no number of tiles to see"))?;
+                let ground = view.0.ground()?;
+                let is_forest = |tile: TileIndex| {
+                    ground.vegetation[tile as usize].is_some_and(|grown| grown.is_forest())
+                };
+                let seen = figures
+                    .read()
+                    .in_sight_from(&from.read(), sight.into(), is_forest);
+                Ok(ScriptTileMap::new(seen))
+            },
+        )
+        .register_get(
+            "turns_unseen",
+            // how many turns ago each tile was last in sight: nothing to tell of one never explored
+            |view: &mut ScriptView| -> ScriptResult<ScriptTileMap> {
+                Ok(ScriptTileMap::new(view.0.kept()?.turns_unseen.clone()))
+            },
+        )
+        .register_get(
+            "board",
+            |view: &mut ScriptView| -> ScriptResult<ScriptBoard> {
+                // the field as the nation knows it, to play orders out on
+                Ok(view.0.ground()?.board.clone())
             },
         )
         .register_fn(
@@ -970,6 +1233,22 @@ pub fn register(engine: &mut Engine) {
             let templates = view.0.unit_templates.iter();
             templates.map(UnitTemplateData::to_dynamic).collect()
         })
+        // for how many turns in a row a unit has to be out of supply for it to attack no longer, to be all suppressed,
+        // and to be `losing` so many companies a turn next to an enemy; `()` without combat
+        .register_get("shortage", |view: &mut ScriptView| -> Dynamic {
+            let Some(shortage) = view.0.shortage else {
+                return Dynamic::UNIT;
+            };
+            let mut figures = Map::new();
+            let mut tell = |name: &str, figure: u8| {
+                figures.insert(name.into(), INT::from(figure).into());
+            };
+            tell("no_attack", shortage.no_attack);
+            tell("suppressed", shortage.suppressed);
+            tell("losing", shortage.losing);
+            tell("loses", shortage.loses);
+            Dynamic::from_map(figures)
+        })
         .register_get("outpost_surcharge", |view: &mut ScriptView| -> Dynamic {
             let surcharge = view.0.outpost_surcharge.as_ref();
             surcharge.map_or(Dynamic::UNIT, amounts)
@@ -999,6 +1278,16 @@ pub fn register(engine: &mut Engine) {
                 let lots = lots_from(&lots)?;
                 let market = view.0.market.as_ref();
                 let quote = market.and_then(|market| market.offer(&lots).ok());
+                Ok(quote.as_ref().map_or(Dynamic::UNIT, taken))
+            },
+        )
+        // the same whether or not it can have it, for what it saves up for: `()` only for what nobody trades
+        .register_fn(
+            "price",
+            |view: &mut ScriptView, lots: Map| -> ScriptResult<Dynamic> {
+                let lots = lots_from(&lots)?;
+                let market = view.0.market.as_ref();
+                let quote = market.and_then(|market| market.price(&lots).ok());
                 Ok(quote.as_ref().map_or(Dynamic::UNIT, taken))
             },
         )
@@ -1275,7 +1564,7 @@ impl AttackedUnit {
 
 /// What would come of an attack: `#{odds: 1, attacker_loses: [#{companies: 1, percent: 88}, ...],
 /// defender_loses: [...], destroyed: 0, falls_back: 66, overruns: 0, cornered: false}`, its chances in percent.
-fn forecast_figures(forecast: &Forecast) -> Dynamic {
+pub(super) fn forecast_figures(forecast: &Forecast) -> Dynamic {
     let chances = |chances: &[Chance]| -> Dynamic {
         let listed = chances.iter().map(|chance| {
             let mut entry = Map::new();
@@ -1405,20 +1694,78 @@ fn level_figures(level: &SettlementLevel) -> Map {
     figures
 }
 
-impl ForeignUnit {
+impl ForeignSettlement {
+    fn new((id, seat): (SettlementId, &Settlement)) -> Self {
+        Self {
+            id,
+            tile: seat.position(),
+            owner: seat.owner(),
+            name: seat.name().into(),
+            stage: seat.stage(),
+        }
+    }
+
     fn to_dynamic(&self) -> Dynamic {
+        let mut settlement = Map::new();
+        settlement.insert("id".into(), id(self.id).into());
+        settlement.insert("tile".into(), tile(self.tile));
+        settlement.insert("owner".into(), id(self.owner).into());
+        settlement.insert("name".into(), self.name.clone().into());
+        settlement.insert("stage".into(), self.stage.name().into());
+        Dynamic::from_map(settlement)
+    }
+}
+
+impl ForeignOutpost {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut outpost = Map::new();
+        outpost.insert("id".into(), id(self.id).into());
+        outpost.insert("tile".into(), tile(self.tile));
+        outpost.insert("owner".into(), id(self.owner).into());
+        outpost.insert("template".into(), self.template.clone().into());
+        outpost.insert("level".into(), INT::from(self.level).into());
+        Dynamic::from_map(outpost)
+    }
+}
+
+impl SeenUnit {
+    fn to_dynamic(&self) -> Dynamic {
+        let mut unit = self.unit.figures();
+        unit.insert("turns_ago".into(), self.turns_ago.into());
+        unit.insert("in_sight".into(), self.in_sight.into());
+        unit.insert("has_left".into(), self.has_left.into());
+        Dynamic::from_map(unit)
+    }
+}
+
+impl ForeignUnit {
+    fn new((id, unit): (UnitId, &Unit)) -> Self {
+        Self {
+            id,
+            tile: unit.position(),
+            owner: unit.owner(),
+            template: template_name(unit.template()),
+            strength: unit.strength(),
+        }
+    }
+
+    fn to_dynamic(&self) -> Dynamic {
+        Dynamic::from_map(self.figures())
+    }
+
+    fn figures(&self) -> Map {
         let mut unit = Map::new();
         unit.insert("id".into(), id(self.id).into());
         unit.insert("tile".into(), tile(self.tile));
         unit.insert("owner".into(), id(self.owner).into());
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("strength".into(), strength(self.strength));
-        Dynamic::from_map(unit)
+        unit
     }
 }
 
 /// A unit's strength, as scripts read it: `#{companies: 4, active: 2, suppressed: 1, lost: 1}`.
-fn strength(strength: Strength) -> Dynamic {
+pub(super) fn strength(strength: Strength) -> Dynamic {
     let mut figures = Map::new();
     figures.insert("companies".into(), INT::from(strength.companies()).into());
     figures.insert("active".into(), INT::from(strength.active()).into());
@@ -1427,12 +1774,12 @@ fn strength(strength: Strength) -> Dynamic {
     Dynamic::from_map(figures)
 }
 
-fn id(id: impl EntityIndex) -> INT {
+pub(super) fn id(id: impl EntityIndex) -> INT {
     id.index() as INT
 }
 
 /// Movement points, as a script counts them: with a half, on or off a road.
-fn points(half_points: u8) -> FLOAT {
+pub(super) fn points(half_points: u8) -> FLOAT {
     FLOAT::from(half_points) / FLOAT::from(movement::POINT)
 }
 
@@ -1444,7 +1791,7 @@ pub fn tile(coords: CubeCoords) -> Dynamic {
     Dynamic::from_map(coords::to_map(coords))
 }
 
-fn template_name(template: &SimulationID) -> ImmutableString {
+pub(super) fn template_name(template: &SimulationID) -> ImmutableString {
     template.name().into()
 }
 
@@ -1475,6 +1822,21 @@ pub fn entry_points(ground: Option<(TerrainKind, Vegetation)>) -> Dynamic {
         .map_or(Dynamic::UNIT, |cost| {
             INT::from(cost / movement::POINT).into()
         })
+}
+
+/// Every kind of ground there is, with that of a tile never explored.
+fn terrain_kinds() -> impl Iterator<Item = Option<TerrainKind>> {
+    [
+        None,
+        Some(TerrainKind::DeepWater),
+        Some(TerrainKind::ShallowWater),
+        Some(TerrainKind::Flat),
+        Some(TerrainKind::Hills),
+        Some(TerrainKind::Mountains),
+        Some(TerrainKind::Ice),
+        Some(TerrainKind::RoughIce),
+    ]
+    .into_iter()
 }
 
 pub fn terrain_name(terrain: Option<TerrainKind>) -> &'static str {

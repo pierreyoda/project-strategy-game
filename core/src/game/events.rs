@@ -113,6 +113,26 @@ pub enum GameEvent {
         nation: NationId,
         building: BuildingId,
     },
+    /// A nation took a rival's settlement, with all that goes with it. `tile` is where it stands, and `left`
+    /// how many of its people are gone.
+    SettlementTaken {
+        nation: NationId,
+        from: NationId,
+        settlement: SettlementId,
+        tile: TileIndex,
+        left: u32,
+    },
+    /// Likewise, of an outpost.
+    OutpostTaken {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+    },
+    /// A nation lost its last settlement, to `by`: it is out of the game, with all it had left.
+    NationFell { nation: NationId, by: NationId },
+    /// Every other nation fell: the game is over.
+    GameWon { nation: NationId },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {
         nation: NationId,
@@ -191,6 +211,11 @@ impl EventBuffer {
 
     pub fn is_empty(&self) -> bool {
         self.events.is_empty()
+    }
+
+    /// Those pushed since there were so many of them.
+    pub fn since(&self, count: usize) -> &[GameEvent] {
+        self.events.get(count..).unwrap_or_default()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &GameEvent> {

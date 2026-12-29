@@ -450,7 +450,7 @@ const handle = async (request: GameSessionRequest) => {
       return;
     }
     case "snapshot": {
-      const view = requireSession().snapshot(request.viewer);
+      const view = requireSession().snapshot(request.viewer, request.wholeMap);
       let projection: WorldProjection;
       try {
         projection = { kind: "full", snapshot: readSnapshot(view) };
@@ -461,7 +461,7 @@ const handle = async (request: GameSessionRequest) => {
       return;
     }
     case "project": {
-      const view = requireSession().project(request.viewer, request.since);
+      const view = requireSession().project(request.viewer, request.since, request.wholeMap);
       let projection: WorldProjection;
       try {
         const full = view.takeFull();

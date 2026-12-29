@@ -5,7 +5,7 @@
 fn raise(view, orders, upkeep, templates) {
     let raisable = [];
     for building in view.buildings {
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if is_plant(template) || is_homely(template) || building.halted || building.switched_off
             || building.cut_off || building.level >= template.levels.len() {
             continue;
@@ -25,7 +25,7 @@ fn raise(view, orders, upkeep, templates) {
     let outcome = "nothing";
     for entry in raisable {
         let building = entry.building;
-        let levels = templates[building.template].levels;
+        let levels = template_of(templates, building).levels;
         let current = levels[building.level - 1];
         let next = levels[building.level];
         if !within_means(view, upkeep, current, next) || !is_worth_it(view, upkeep, current, next) {
@@ -44,7 +44,7 @@ fn raise(view, orders, upkeep, templates) {
 fn extract(view, orders, upkeep, sites, built, only_new) {
     let outcome = "nothing";
     for site in sites {
-        for template in offered(view) {
+        for template in view.templates_of(site.settlement) {
             if template.deposit != site.deposit.resource || is_homely(template)
                 || (only_new && built.contains(template.id)) {
                 continue;
@@ -63,45 +63,50 @@ fn extract(view, orders, upkeep, sites, built, only_new) {
     outcome
 }
 
-// The industry to build: the one it has fewest of, then the one that earns the most credits - what
-// everything else is paid with. With `only_new`, one it has none of. `short` tells whether one was
-// within its means but for electricity.
+// The industry to build, and the `settlement` to build it in: the one it has fewest of, then the one that
+// earns the most credits - what everything else is paid with. With `only_new`, one it has none of. `short`
+// tells whether one was within its means but for electricity.
 fn industry_to_build(view, upkeep, land, built, only_new) {
-    let best = ();
+    let best = #{ template: (), settlement: (), short: false };
     let best_count = 0;
     let best_earned = 0;
-    let short = false;
-    for template in offered(view) {
-        if !is_industry(template) {
+    for settlement in view.settlements {
+        if !has_spare_room(land, settlement.id) {
             continue;
         }
-        let count = amount(built, template.id);
-        let first = template.levels[0];
-        // a district laid out for what it cannot build yet would only tie its metals down
-        let whole = with_its_ground(view, land, first, ());
-        if (only_new && count > 0) || !within_means(view, upkeep, unbuilt(), whole)
-            || !is_worth_it(view, upkeep, unbuilt(), whole) {
-            continue;
-        }
-        if !powered(view, power_of(first)) {
-            short = true;
-            continue;
-        }
-        let earned = amount(first.production, "credits") - amount(first.maintenance, "credits");
-        if best == () || count < best_count || (count == best_count && earned > best_earned) {
-            best = template;
-            best_count = count;
-            best_earned = earned;
+        for template in view.templates_of(settlement.id) {
+            if !is_industry(template) {
+                continue;
+            }
+            let count = amount(built, template.id);
+            let first = template.levels[0];
+            // a district laid out for what it cannot build yet would only tie its metals down
+            let whole = with_its_ground(view, land, first, settlement.id);
+            if (only_new && count > 0) || !within_means(view, upkeep, unbuilt(), whole)
+                || !is_worth_it(view, upkeep, unbuilt(), whole) {
+                continue;
+            }
+            if !powered(view, power_of(first)) {
+                best.short = true;
+                continue;
+            }
+            let earned = amount(first.production, "credits") - amount(first.maintenance, "credits");
+            if best.template == () || count < best_count || (count == best_count && earned > best_earned) {
+                best.template = template;
+                best.settlement = settlement.id;
+                best_count = count;
+                best_earned = earned;
+            }
         }
     }
-    #{ template: best, short: short }
+    best
 }
 
 // Switch off an industry a next level would come sooner without - one that uses up the metals it takes,
 // say - and switch it on again once it no longer would.
 fn rest(view, orders, upkeep, templates) {
     for building in view.buildings {
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if !is_industry(template) || building.level == 0 {
             continue;
         }
@@ -123,7 +128,7 @@ fn rest(view, orders, upkeep, templates) {
 // take a district - or an outpost that opened the land for one. Returns whether there was either.
 fn clear(view, orders, templates) {
     for building in view.buildings {
-        if templates[building.template].deposit == () {
+        if template_of(templates, building).deposit == () {
             continue;
         }
         let deposit = view.deposit(building.tile);

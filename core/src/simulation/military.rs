@@ -7,7 +7,7 @@ use crate::{
 };
 
 use super::{
-    combat,
+    combat, conquest,
     economy::{ConstructionCosts, MaintenanceCosts},
     ids::{HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
     logistics, movement,
@@ -26,7 +26,7 @@ pub struct Recruitment {
 }
 
 /// Template of a military unit, as defined by a script.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct UnitTemplate {
     /// Must be a `SimulationID::Abstract`.
     id: SimulationID,
@@ -198,7 +198,7 @@ impl WithSimulationID for UnitTemplate {
 }
 
 /// A military unit.
-#[derive(Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unit {
     /// Template it was recruited from. Must be a `SimulationID::Abstract`.
     template: SimulationID,
@@ -390,7 +390,7 @@ pub fn damage_unit(
 }
 
 /// Open a nation's turn for its units: count the turns each has gone without supply and what comes of it,
-/// ready it for the turn, and bring back its suppressed companies.
+/// ready it for the turn, bring back its suppressed companies, and take what it stands on.
 ///
 /// Each nation's own, right before it plays, and not one time for all: what a rival did to a unit since its
 /// last turn is made good, or not, before it is asked for anything, whichever of the two plays first. The
@@ -399,11 +399,17 @@ pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut Event
     regroup(world);
     if let Some(nation) = world.nation_mut(nation) {
         nation.attacks_suffered_mut().turn_begins();
+        nation.losses_mut().turn_begins();
     }
     logistics::count_turns_unsupplied(world, nation);
     combat::wear_unsupplied(world, nation, events);
     ready(world, nation);
     recover_suppression(world, nation);
+    // whoever was too weak to take what they stand on may not be any more
+    let units: Vec<UnitId> = units_of(world.world(), nation).map(|(id, _)| id).collect();
+    for unit in units {
+        conquest::take_ground(world, unit, events);
+    }
 }
 
 /// Have everyone's units regroup: what attacks did in one turn weighs on them for that turn alone.

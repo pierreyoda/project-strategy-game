@@ -34,6 +34,7 @@ const ORDERS: UnitOrders = {
     { unit: 1, forecast: FORECAST, refusal: null },
     { unit: 3, forecast: null, refusal: "the unit has attacked already this turn" },
   ],
+  prizes: [],
   replacement: { type: "noneLost" },
   returned: {},
 };

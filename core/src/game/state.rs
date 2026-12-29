@@ -8,10 +8,7 @@
 //! touched in the journal's pending batch. A write that skips the gate is a change the client will
 //! never be told about, and that class of bug is invisible until someone notices a stale hex.
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet, BinaryHeap},
-};
+use std::collections::BTreeMap;
 
 use crate::{
     game::{
@@ -27,10 +24,11 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingFigures, BuildingTemplate},
         combat::CombatRules,
+        conquest::ConquestRules,
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         effects::{Effects, Stat},
-        fog::{FogOfWar, NationFog, TileBitSet},
+        fog::{self, FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
             NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
@@ -50,8 +48,18 @@ use crate::{
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         storage::Storage,
         store::EntityStore,
+        theatre::tiles_within,
     },
 };
+
+/// How a game ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// The only nation still standing.
+    pub winner: NationId,
+    /// The turn the last of the others fell on.
+    pub turn: GameTurnScalar,
+}
 
 /// Row-major index of a tile, in the order of `RectangularHexMapShape::coords`.
 ///
@@ -96,6 +104,8 @@ pub struct World {
     /// The scenario's rule for how the price of outposts rises; none, and it does not. Behaviour,
     /// likewise.
     outpost_rules: Option<Box<dyn OutpostRules>>,
+    /// What becomes of a settlement that is taken; none, and nothing is ever taken.
+    conquest_rules: Option<Box<dyn ConquestRules>>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -146,6 +156,7 @@ impl World {
             mayor_rules: None,
             district_rules: None,
             outpost_rules: None,
+            conquest_rules: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
@@ -202,64 +213,26 @@ impl World {
     /// what both callers - claiming land around a settlement, and a unit's field of view - go on to
     /// use anyway.
     pub fn tiles_within(&self, center: CubeCoords, radius: u32) -> Vec<TileIndex> {
-        let Some(center_index) = self.tile_index(center) else {
-            return Vec::new();
-        };
-        let mut seen = BTreeSet::from([center_index]);
-        let mut frontier = vec![center];
-        for _ in 0..radius {
-            let mut next = Vec::with_capacity(frontier.len() * 6);
-            for coords in frontier.drain(..) {
-                for neighbor in self.shape.neighbors(coords) {
-                    if let Some(index) = self.tile_index(neighbor)
-                        && seen.insert(index)
-                    {
-                        next.push(neighbor);
-                    }
-                }
-            }
-            frontier = next;
-        }
-        seen.into_iter().collect()
+        let center = self.tile_index(center);
+        center.map_or_else(Vec::new, |center| {
+            tiles_within(self.shape, center, radius)
+                .into_iter()
+                .collect()
+        })
     }
 
-    /// The tiles a watcher on `from` sees with this sight, in ascending order: every tile at most
-    /// `sight` steps away, each step out of a forest costing one more - the edge of a forest is
-    /// in sight, what lies past it less so, and a watcher standing in one sees a step less. The
-    /// tiles next to the watcher are always in sight.
+    /// The tiles a watcher on `from` sees with this sight, in ascending order: see `fog::in_sight`.
     pub fn tiles_in_sight(&self, from: CubeCoords, sight: u32) -> Vec<TileIndex> {
         let Some(origin) = self.tile_index(from) else {
             return Vec::new();
         };
-        let mut seen = BTreeSet::from([origin]);
-        let mut spent: BTreeMap<TileIndex, u32> = BTreeMap::from([(origin, 0)]);
-        let mut queue = BinaryHeap::from([Reverse((0u32, origin))]);
-        while let Some(Reverse((cost, index))) = queue.pop() {
-            if spent.get(&index).is_some_and(|&known| known < cost) {
-                continue;
-            }
-            let Some(coords) = self.tile_coords(index) else {
-                continue;
-            };
-            let leaving = self.tile(coords).map_or(1, |tile| {
-                1 + u32::from(tile.natural().vegetation().is_forest())
-            });
-            let reached = cost + leaving;
-            for neighbor in self.shape.neighbors(coords) {
-                let Some(next) = self.tile_index(neighbor) else {
-                    continue;
-                };
-                if index == origin {
-                    seen.insert(next);
-                }
-                if reached <= sight && spent.get(&next).is_none_or(|&known| reached < known) {
-                    seen.insert(next);
-                    spent.insert(next, reached);
-                    queue.push(Reverse((reached, next)));
-                }
-            }
-        }
-        seen.into_iter().collect()
+        let is_forest = |index| {
+            let tile = self.tile_coords(index).and_then(|coords| self.tile(coords));
+            tile.is_some_and(|tile| tile.natural().vegetation().is_forest())
+        };
+        let mut seen = fog::in_sight(self.shape, origin, sight, is_forest);
+        seen.sort_unstable();
+        seen
     }
 
     pub fn tile(&self, coords: CubeCoords) -> Option<&HexMapTile> {
@@ -272,6 +245,46 @@ impl World {
 
     pub fn settlements(&self) -> &EntityStore<SettlementId, Settlement> {
         &self.settlements
+    }
+
+    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let nations = self.nations.iter();
+        let turn = nations
+            .filter_map(|(_, nation)| Some(nation.fallen()?.turn))
+            .max()?;
+        let nations = self.nations.iter();
+        let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
+        let (winner, _) = standing.next()?;
+        standing
+            .next()
+            .is_none()
+            .then_some(Outcome { winner, turn })
+    }
+
+    /// A nation's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.
+    pub fn nearest_settlement(&self, nation: NationId, tile: CubeCoords) -> Option<SettlementId> {
+        self.settlements
+            .iter()
+            .filter(|(_, settlement)| settlement.owner() == nation)
+            .min_by_key(|(id, settlement)| (self.shape.distance(settlement.position(), tile), *id))
+            .map(|(id, _)| id)
+    }
+
+    /// The settlement of a nation's a building ordered on a tile is for: that of the district it stands on, or
+    /// else the nearest.
+    pub fn settlement_building_on(
+        &self,
+        nation: NationId,
+        tile: CubeCoords,
+    ) -> Option<SettlementId> {
+        let district = self
+            .tile(tile)
+            .and_then(|tile| tile.artificial().district());
+        district.map_or_else(
+            || self.nearest_settlement(nation, tile),
+            |district| Some(district.settlement()),
+        )
     }
 
     pub fn units(&self) -> &EntityStore<UnitId, Unit> {
@@ -629,6 +642,15 @@ impl World {
         self.outpost_rules = Some(rules);
     }
 
+    /// Have settlements and outposts change hands. Setup only.
+    pub fn set_conquest_rules(&mut self, rules: Box<dyn ConquestRules>) {
+        self.conquest_rules = Some(rules);
+    }
+
+    pub fn conquest_rules(&self) -> Option<&dyn ConquestRules> {
+        self.conquest_rules.as_deref()
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -805,7 +827,7 @@ impl<'a> WorldMut<'a> {
         let (position, owner) = (settlement.position(), settlement.owner());
         let id = self.world.settlements.insert(settlement);
         self.changes.mark_settlement(id);
-        self.appoint_mayor(id, owner);
+        self.appoint_mayor(id, owner, RngPurpose::Mayor(id));
         if let Some(tile) = self.tile_mut(position) {
             tile.artificial_mut().set_settlement(Some(id));
             tile.artificial_mut().set_owner(Some(owner));
@@ -818,11 +840,24 @@ impl<'a> WorldMut<'a> {
         id
     }
 
-    fn appoint_mayor(&mut self, id: SettlementId, owner: NationId) {
+    /// Have someone of its nation's take over a settlement: whoever ran it is gone.
+    pub fn replace_mayor(&mut self, id: SettlementId) {
+        let Some(settlement) = self.settlement_mut(id) else {
+            return;
+        };
+        let (owner, former) = (settlement.owner(), settlement.leader());
+        settlement.set_leader(None);
+        self.appoint_mayor(id, owner, RngPurpose::Successor(self.world.leaders_named));
+        if let Some(former) = former {
+            self.world.leaders.remove(former);
+        }
+    }
+
+    fn appoint_mayor(&mut self, id: SettlementId, owner: NationId, drawn: RngPurpose) {
         let Some((rules, seed)) = &self.world.mayor_rules else {
             return;
         };
-        let traits = rules.draw_traits(*seed, id, self.world.traits.values());
+        let traits = rules.draw_traits(*seed, drawn, self.world.traits.values());
         let mayor = self.insert_leader(owner, traits);
         if let Some(settlement) = self.world.settlements.get_mut(id) {
             settlement.set_leader(mayor);

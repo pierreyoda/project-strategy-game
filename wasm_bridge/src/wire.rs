@@ -27,6 +27,7 @@ use asterra_core::{
     simulation::{
         buildings::{BuildingFigures, HaltCause},
         combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
+        conquest::{BuildingsFate, Prize, PrizeOf},
         effects::Flow,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         market::{Lots, Market, Rate},
@@ -369,10 +370,13 @@ pub struct RejectionWire {
 impl From<&CommandRejection> for RejectionWire {
     fn from(value: &CommandRejection) -> Self {
         let kind = match value {
+            CommandRejection::GameOver => "gameOver",
+            CommandRejection::Fallen => "fallen",
             CommandRejection::NotYourTurn { .. } => "notYourTurn",
             CommandRejection::UnknownEntity(_) => "unknownEntity",
             CommandRejection::UnknownDefinition(_) => "unknownDefinition",
             CommandRejection::NotYours(_) => "notYours",
+            CommandRejection::OutOfCharge(_) => "outOfCharge",
             CommandRejection::IllegalMove { .. } => "illegalMove",
             CommandRejection::TileOccupied => "tileOccupied",
             CommandRejection::NameRefused(_) => "nameRefused",
@@ -404,6 +408,9 @@ impl From<&CommandRejection> for RejectionWire {
 #[derive(Clone, Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TurnRefusalWire {
+    GameOver {
+        message: String,
+    },
     #[serde(rename_all = "camelCase")]
     GridShort {
         /// The buildings that would go without electricity: switched off, the turn can end.
@@ -416,6 +423,9 @@ pub enum TurnRefusalWire {
 impl From<&TurnRefusal> for TurnRefusalWire {
     fn from(value: &TurnRefusal) -> Self {
         match value {
+            TurnRefusal::GameOver => Self::GameOver {
+                message: value.to_string(),
+            },
             TurnRefusal::GridShort { buildings } => Self::GridShort {
                 buildings: buildings.iter().map(|building| building.raw()).collect(),
                 message: value.to_string(),
@@ -454,14 +464,20 @@ impl From<&Side> for SideWire {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum EventWire {
     #[serde(rename_all = "camelCase")]
-    TurnStarted { turn: u32 },
+    TurnStarted {
+        turn: u32,
+    },
     #[serde(rename_all = "camelCase")]
     Log {
         nation: Option<u16>,
         message: String,
     },
     #[serde(rename_all = "camelCase")]
-    UnitMoved { unit: u32, from: u32, to: u32 },
+    UnitMoved {
+        unit: u32,
+        from: u32,
+        to: u32,
+    },
     #[serde(rename_all = "camelCase")]
     UnitAttacked {
         odds: i8,
@@ -480,9 +496,16 @@ pub enum EventWire {
         lost: u8,
     },
     #[serde(rename_all = "camelCase")]
-    UnitDestroyed { unit: u32, nation: u16, tile: u32 },
+    UnitDestroyed {
+        unit: u32,
+        nation: u16,
+        tile: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    RaisingStarted { nation: u16, settlement: u32 },
+    RaisingStarted {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
     UnitRaised {
         nation: u16,
@@ -496,9 +519,15 @@ pub enum EventWire {
         settlement: u32,
     },
     #[serde(rename_all = "camelCase")]
-    UnitUnpaid { nation: u16, unit: u32 },
+    UnitUnpaid {
+        nation: u16,
+        unit: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    UnitDisbanded { nation: u16, unit: u32 },
+    UnitDisbanded {
+        nation: u16,
+        unit: u32,
+    },
     #[serde(rename_all = "camelCase")]
     SettlementFounded {
         settlement: u32,
@@ -532,11 +561,45 @@ pub enum EventWire {
         cause: &'static str,
     },
     #[serde(rename_all = "camelCase")]
-    OutpostCutOff { nation: u16, building: u32 },
+    OutpostCutOff {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    OutpostResupplied { nation: u16, building: u32 },
+    OutpostResupplied {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    BuildingDemolished { nation: u16, building: u32 },
+    SettlementTaken {
+        nation: u16,
+        /// The nation that had it.
+        from: u16,
+        settlement: u32,
+        tile: u32,
+        /// How many of its people are gone.
+        left: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    OutpostTaken {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+    },
+    NationFell {
+        nation: u16,
+        /// The nation that took its last settlement.
+        by: u16,
+    },
+    GameWon {
+        nation: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    BuildingDemolished {
+        nation: u16,
+        building: u32,
+    },
     #[serde(rename_all = "camelCase")]
     SettlementUpgradeStarted {
         nation: u16,
@@ -551,15 +614,30 @@ pub enum EventWire {
         stage: u8,
     },
     #[serde(rename_all = "camelCase")]
-    SettlementDark { nation: u16, settlement: u32 },
+    SettlementDark {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    FamineStarted { nation: u16, settlement: u32 },
+    FamineStarted {
+        nation: u16,
+        settlement: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    DepositExhausted { nation: u16, deposit: u32 },
+    DepositExhausted {
+        nation: u16,
+        deposit: u32,
+    },
     #[serde(rename_all = "camelCase")]
-    ResourceShortage { nation: u16, resource: &'static str },
+    ResourceShortage {
+        nation: u16,
+        resource: &'static str,
+    },
     #[serde(rename_all = "camelCase")]
-    CommandRejected { nation: u16, reason: String },
+    CommandRejected {
+        nation: u16,
+        reason: String,
+    },
     #[serde(rename_all = "camelCase")]
     ControllerLog {
         nation: u16,
@@ -691,6 +769,37 @@ impl From<&GameEvent> for EventWire {
                 nation: nation.raw(),
                 building: building.raw(),
             },
+            GameEvent::SettlementTaken {
+                nation,
+                from,
+                settlement,
+                tile,
+                left,
+            } => Self::SettlementTaken {
+                nation: nation.raw(),
+                from: from.raw(),
+                settlement: settlement.raw(),
+                tile: *tile,
+                left: *left,
+            },
+            GameEvent::OutpostTaken {
+                nation,
+                from,
+                building,
+                tile,
+            } => Self::OutpostTaken {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
+            },
+            GameEvent::NationFell { nation, by } => Self::NationFell {
+                nation: nation.raw(),
+                by: by.raw(),
+            },
+            GameEvent::GameWon { nation } => Self::GameWon {
+                nation: nation.raw(),
+            },
             GameEvent::BuildingDemolished { nation, building } => Self::BuildingDemolished {
                 nation: nation.raw(),
                 building: building.raw(),
@@ -755,6 +864,8 @@ pub struct MetaWire {
     pub version: f64,
     pub turn: u32,
     pub viewer: u16,
+    /// Whether the whole map is shown, as the debug menu asks for.
+    pub whole_map: bool,
     pub active_nation: u16,
     pub nations: Vec<NationWire>,
     /// Those of the `settlementIds` buffers.
@@ -765,10 +876,20 @@ pub struct MetaWire {
     pub unit_templates: Vec<UnitTemplateWire>,
     /// What the client says of the rules of combat; `null` in a scenario without any.
     pub combat: Option<CombatWire>,
+    /// How the game ended; `null` while it goes on.
+    pub outcome: Option<OutcomeWire>,
     /// What there is to alert the viewer to, in the order its scripts raised them.
     pub alerts: Vec<AlertWire>,
     /// What the alerts scripts printed, and the errors they stopped on.
     pub alerts_log: Vec<String>,
+}
+
+/// How a game ended, like `Outcome` in the `core` crate.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct OutcomeWire {
+    /// The only nation still standing.
+    pub winner: u16,
+    pub turn: u32,
 }
 
 /// Something worth the player's attention, like `Alert` in the `scripting` crate.
@@ -830,6 +951,7 @@ pub enum AlertPlaceWire {
     Panel { panel: &'static str },
     Settlement { settlement: u32, page: &'static str },
     Unit { unit: u32 },
+    Tile { col: i16, row: i16 },
 }
 
 impl From<&Alert> for AlertWire {
@@ -887,6 +1009,13 @@ impl From<&AlertPlace> for AlertPlaceWire {
                 },
             },
             AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },
+            AlertPlace::Tile(tile) => {
+                let tile = OffsetCoords::from(tile);
+                Self::Tile {
+                    col: tile.col(),
+                    row: tile.row(),
+                }
+            }
             AlertPlace::Settlement { settlement, page } => Self::Settlement {
                 settlement: settlement.raw(),
                 page: match page {
@@ -1025,6 +1154,8 @@ pub struct NationWire {
     pub name: String,
     /// The settlement it rules from: `null` until the viewer knows of it.
     pub capital: Option<u32>,
+    /// `null` while it stands.
+    pub fallen: Option<FallWire>,
     pub resources: Vec<ResourceWire>,
     /// The viewer's only, like the resources: `null` for a rival.
     pub grid: Option<GridWire>,
@@ -1037,6 +1168,15 @@ pub struct NationWire {
     pub roads: Option<RoadsWire>,
     /// The viewer's only, likewise, and `null` in a scenario without one.
     pub market: Option<MarketWire>,
+}
+
+/// How a nation fell, like `conquest::Fall` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+pub struct FallWire {
+    pub turn: u32,
+    /// Its last settlement, as it was called, and the nation that took it.
+    pub seat: String,
+    pub by: u16,
 }
 
 /// The market as a nation has it, like `market::Market` in the `core` crate. Rates, and how far they go, are
@@ -1110,6 +1250,8 @@ impl From<&CombatRules> for CombatWire {
 pub struct UnitOrdersWire {
     /// The enemies next to it, in sight.
     pub targets: Vec<TargetWire>,
+    /// What it can take this turn by going there, by tile.
+    pub prizes: Vec<PrizeWire>,
     pub replacement: ReplacementWire,
     /// What disbanding it gives back, as far as there is room.
     pub returned: BTreeMap<&'static str, ResourceQuantity>,
@@ -1122,6 +1264,49 @@ pub struct TargetWire {
     pub unit: u32,
     pub forecast: Option<ForecastWire>,
     pub refusal: Option<&'static str>,
+}
+
+/// Something of a rival's a unit can take, like `conquest::Prize` in the `core` crate: what would become of it,
+/// or why it cannot be.
+#[derive(Clone, Debug, Serialize)]
+pub struct PrizeWire {
+    pub tile: u32,
+    /// The settlement, or else the outpost.
+    pub settlement: Option<u32>,
+    pub outpost: Option<u32>,
+    pub aftermath: Option<AftermathWire>,
+    pub refusal: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct AftermathWire {
+    /// Out of 100 of its people.
+    pub leaving: u8,
+    /// Whether its buildings go with it.
+    pub razed: bool,
+}
+
+impl From<Prize> for PrizeWire {
+    fn from(value: Prize) -> Self {
+        let (settlement, outpost) = match value.of {
+            PrizeOf::Settlement(id) => (Some(id.raw()), None),
+            PrizeOf::Outpost(id) => (None, Some(id.raw())),
+        };
+        let (aftermath, refusal) = match value.terms {
+            Ok(aftermath) => (Some(aftermath), None),
+            Err(refusal) => (None, Some(refusal.to_string())),
+        };
+        Self {
+            tile: value.tile,
+            settlement,
+            outpost,
+            aftermath: aftermath.map(|aftermath| AftermathWire {
+                leaving: aftermath.leaving,
+                razed: aftermath.buildings == BuildingsFate::Razed,
+            }),
+            refusal,
+        }
+    }
 }
 
 /// Like `combat::Forecast` in the `core` crate. Every chance is in percent.
@@ -1548,6 +1733,7 @@ impl MetaWire {
             version: value.version as f64,
             turn: value.turn,
             viewer: value.viewer,
+            whole_map: value.whole_map,
             active_nation: value.active_nation,
             nations: value.nations.iter().map(NationWire::from).collect(),
             settlements: value.settlements.iter().map(SettlementWire::from).collect(),
@@ -1578,6 +1764,10 @@ impl MetaWire {
                 })
                 .collect(),
             combat: value.combat.as_ref().map(CombatWire::from),
+            outcome: value.outcome.map(|outcome| OutcomeWire {
+                winner: outcome.winner.raw(),
+                turn: outcome.turn,
+            }),
             alerts: alerts.alerts.iter().map(AlertWire::from).collect(),
             alerts_log: alerts.log,
         }
@@ -1591,6 +1781,11 @@ impl From<&NationMeta> for NationWire {
             name: value.name.clone(),
             capital: value.capital,
             resources: value.resources.iter().map(ResourceWire::from).collect(),
+            fallen: value.fallen.as_ref().map(|fall| FallWire {
+                turn: fall.turn,
+                seat: fall.seat.clone(),
+                by: fall.by.raw(),
+            }),
             grid: value.grid.as_ref().map(GridWire::from),
             district_offers: value
                 .district_offers

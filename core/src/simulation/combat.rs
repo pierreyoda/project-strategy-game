@@ -27,12 +27,12 @@ use crate::{
 };
 
 use super::{
-    fog::TileVisibility,
     ids::{NationId, SimulationID, UnitId},
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
     outposts,
     strength::Damage,
+    theatre::{KnownTo, Theatre, Truth, tiles_within},
 };
 
 /// How far a zone of control goes: the tiles next to the unit.
@@ -355,25 +355,23 @@ struct Clash<'a> {
     attack: u16,
     defence: u16,
     worn: u8,
-    /// The companies the defender has, suppressed ones included.
+    /// The companies the defender has, suppressed ones included, and those that fight.
     remaining: u8,
+    active: u8,
     /// Where the defender falls back to, if it has to and can.
     way_out: Option<CubeCoords>,
 }
 
 impl<'a> Clash<'a> {
-    /// As `viewer` knows it: units out of its sight are not reckoned with, and a rival's fort is taken to work.
-    /// As things stand, for no one in particular.
     fn weigh(
-        world: &'a World,
-        viewer: Option<NationId>,
+        theatre: &'a impl Theatre,
         attacker: &Unit,
         target: UnitId,
         defender: &Unit,
     ) -> Result<Self, AttackRefusal> {
-        let rules = world.combat_rules().ok_or(AttackRefusal::NeverAttacks)?;
+        let rules = theatre.combat_rules().ok_or(AttackRefusal::NeverAttacks)?;
         let [attacking, defending] =
-            [attacker, defender].map(|unit| world.unit_template(unit.template()));
+            [attacker, defender].map(|unit| theatre.unit_template(unit.template()));
         let attack = attacking.map_or(0, UnitTemplate::attack);
         if attack == 0 {
             return Err(AttackRefusal::NeverAttacks);
@@ -381,11 +379,8 @@ impl<'a> Clash<'a> {
         if attacker.owner() == defender.owner() {
             return Err(AttackRefusal::OwnUnit);
         }
-        if world
-            .shape()
-            .distance(attacker.position(), defender.position())
-            != 1
-        {
+        let shape = theatre.shape();
+        if shape.distance(attacker.position(), defender.position()) != 1 {
             return Err(AttackRefusal::NotAdjacent);
         }
         if attacker.has_attacked() {
@@ -406,7 +401,7 @@ impl<'a> Clash<'a> {
         let armored =
             [attacking, defending].map(|template| template.is_some_and(UnitTemplate::is_armored));
         let mut factors = vec![(Factor::Strength, odds_between(attack, defence))];
-        factors.extend(shifts(world, rules, viewer, defender, armored));
+        factors.extend(shifts(theatre, rules, defender, armored));
         Ok(Self {
             rules,
             odds: factors.iter().map(|(_, shift)| shift).sum(),
@@ -415,13 +410,107 @@ impl<'a> Clash<'a> {
             defence,
             worn: defender.hurt(),
             remaining: defender.strength().remaining(),
-            way_out: way_out(world, viewer, attacker.position(), target, defender),
+            active: defender.strength().active(),
+            way_out: way_out(theatre, attacker.position(), target, defender),
         })
     }
 
     /// The odds of the defender falling back, before any swing.
     fn pressure(&self) -> i8 {
         self.odds.saturating_add(self.worn as i8)
+    }
+
+    /// What it comes to once it is known how many companies each loses, whether the defender gives way and
+    /// whether the attacker makes the most of it.
+    fn settle(&self, [attacker, defender]: [u8; 2], gives_way: bool, overruns: bool) -> Blow {
+        let destroyed = defender >= self.remaining;
+        let gives_way = gives_way && !destroyed;
+        let way_out = self.way_out.filter(|_| gives_way);
+        let cornered = gives_way && way_out.is_none();
+        let active_left = self.active.saturating_sub(defender);
+        let suppressed = if cornered {
+            active_left
+        } else if defender == 0 && !gives_way {
+            // none past those it has active: what holds loses nothing
+            self.rules
+                .defender_suppressed
+                .at(self.odds)
+                .min(active_left)
+        } else {
+            0
+        };
+        Blow {
+            attacker: Damage {
+                lost: attacker,
+                suppressed: u8::from(attacker == 0),
+            },
+            defender: Damage {
+                lost: defender,
+                suppressed,
+            },
+            fell_back: way_out,
+            cornered,
+            again: overruns && (destroyed || way_out.is_some()),
+        }
+    }
+
+    /// What it comes to on average: as many companies as each loses taking one time with another, the likelier
+    /// of two when it is one or the other.
+    fn settle_on_average(&self) -> Blow {
+        let rules = self.rules;
+        let losing = |table| {
+            let chances = rules.chances(table, self.odds).into_iter();
+            let companies: u32 = chances
+                .map(|chance| u32::from(chance.companies) * u32::from(chance.percent))
+                .sum();
+            ((companies + 50) / 100) as u8
+        };
+        self.settle(
+            [losing(rules.attacker_loses), losing(rules.defender_loses)],
+            self.leaves() >= 5_000,
+            rules.overruns.at(self.odds) >= 50,
+        )
+    }
+
+    /// The chance that the defender falls back unless it is destroyed, in hundredths of a percent.
+    fn leaves(&self) -> u32 {
+        let swings = self.rules.swings();
+        swings
+            .map(|(swing, chance)| {
+                let odds = self.pressure().saturating_add(swing);
+                chance * u32::from(self.rules.falls_back.at(odds))
+            })
+            .sum()
+    }
+}
+
+/// What an attack does to the two units, before it is dealt to them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blow {
+    pub attacker: Damage,
+    pub defender: Damage,
+    /// Where the defender falls back to, if it does.
+    pub fell_back: Option<CubeCoords>,
+    /// Whether it had to, with nowhere to go.
+    pub cornered: bool,
+    /// Whether the attacker can attack again.
+    pub again: bool,
+}
+
+impl Blow {
+    /// What the attack leaves its unit to do, its losses aside.
+    pub fn spend(&self, attacker: &mut Unit) {
+        attacker.spend_attack(self.again);
+    }
+
+    /// Shake the defender, and drive it off if it falls back: its losses aside.
+    pub fn shake(&self, defender: &mut Unit) {
+        let strength = defender.strength();
+        let lost = self.defender.lost.min(strength.remaining());
+        defender.wear(lost + self.defender.suppressed.min(strength.active()));
+        if let Some(way_out) = self.fell_back {
+            defender.fall_back(way_out);
+        }
     }
 }
 
@@ -448,31 +537,30 @@ fn odds_between(attack: u16, defence: u16) -> i8 {
 
 /// What the ground, forts and armour do to the odds of attacking a unit where it stands.
 fn shifts(
-    world: &World,
+    theatre: &impl Theatre,
     rules: &CombatRules,
-    viewer: Option<NationId>,
     defender: &Unit,
     [attacker_armored, defender_armored]: [bool; 2],
 ) -> Vec<(Factor, i8)> {
     let cover = rules.cover;
-    let Some(tile) = world.tile(defender.position()) else {
+    let shape = theatre.shape();
+    let Some((tile, ground)) = shape
+        .index_of(defender.position())
+        .and_then(|tile| Some((tile, theatre.ground(tile)?)))
+    else {
         return Vec::new();
     };
-    let relief = match tile.natural().terrain() {
+    let relief = match ground.terrain {
         TerrainKind::Hills => (Factor::Hills, cover.hills),
         TerrainKind::Mountains => (Factor::Mountains, cover.mountains),
         TerrainKind::RoughIce => (Factor::RoughIce, cover.rough_ice),
         _ => (Factor::Hills, 0),
     };
-    let wooded = tile.natural().vegetation().is_forest();
+    let wooded = ground.vegetation.is_forest();
     let forest = (Factor::Forest, if wooded { cover.forest } else { 0 });
     let ground = if forest.1 > relief.1 { forest } else { relief };
-    let seated = tile
-        .artificial()
-        .settlement()
-        .and_then(|seat| world.settlements().get(seat))
-        .is_some_and(|seat| seat.owner() == defender.owner());
-    let fort = outposts::shelter_of(world, viewer, defender);
+    let seated = theatre.seats().any(|seat| seat == (tile, defender.owner()));
+    let fort = outposts::shelter_of(theatre, defender);
 
     let mut shifts = vec![ground];
     if seated {
@@ -501,37 +589,34 @@ fn shifts(
 /// Where a unit attacked from `from` falls back to: a free tile away from its enemies, as far as it goes in a
 /// turn. One its nation supplies if there is any, then the nearest, then the farthest from the attack.
 fn way_out(
-    world: &World,
-    viewer: Option<NationId>,
+    theatre: &impl Theatre,
     from: CubeCoords,
     id: UnitId,
     unit: &Unit,
 ) -> Option<CubeCoords> {
-    let obstacles = match viewer {
-        Some(viewer) => Obstacles::seen_by(world, viewer, id),
-        None => Obstacles::facing(world, id),
-    };
-    let shape = world.shape();
-    let points = world
+    let obstacles = Obstacles::facing(theatre, id);
+    let shape = theatre.shape();
+    let points = theatre
         .unit_template(unit.template())
         .map_or(1, UnitTemplate::movement);
     let spread = movement::spread(
-        world,
+        shape,
         unit.position(),
         points.saturating_mul(movement::POINT),
         |at, onto, left| {
-            let (cost, entered) = movement::step_cost(world, &obstacles, at, onto, left).ok()?;
-            let index = world.tile_index(entered)?;
+            let step = movement::step_cost(theatre, &obstacles, at, onto, left);
+            let (cost, entered) = step.ok()?;
+            let index = shape.index_of(entered)?;
             let clear = obstacles.stop(index).is_none() && shape.distance(from, entered) > 1;
             clear.then_some((cost, entered))
         },
     );
     spread
         .into_iter()
-        .filter_map(|(index, (cost, _))| Some((index, cost, world.tile_coords(index)?)))
+        .filter_map(|(index, (cost, _))| Some((index, cost, shape.coords_at(index)?)))
         .filter(|&(_, _, coords)| coords != unit.position())
         .min_by_key(|&(index, cost, coords)| {
-            let supplied = world.supplies(unit.owner(), coords);
+            let supplied = theatre.supplies(unit.owner(), index);
             let away = shape.distance(from, coords);
             (!supplied, cost, std::cmp::Reverse(away), index)
         })
@@ -549,19 +634,27 @@ pub fn forecast(
     unit: UnitId,
     target: UnitId,
 ) -> Result<Option<Forecast>, AttackRefusal> {
-    let units = world.units();
-    let in_sight = |unit: &&Unit| {
-        let tile = world.tile_index(unit.position());
-        tile.is_some_and(|tile| sees(world, viewer, tile))
+    let theatre = KnownTo {
+        world,
+        nation: viewer,
     };
-    let Some((attacker, defender)) = units
-        .get(unit)
-        .filter(|unit| unit.owner() == viewer)
-        .zip(units.get(target).filter(in_sight))
-    else {
+    let commanded = theatre.unit(unit);
+    if commanded.is_none_or(|unit| unit.owner() != viewer) {
+        return Ok(None);
+    }
+    weigh_up(&theatre, unit, target)
+}
+
+/// What comes of a unit attacking another on a field: `Ok(None)` when either is not there.
+pub fn weigh_up(
+    theatre: &impl Theatre,
+    unit: UnitId,
+    target: UnitId,
+) -> Result<Option<Forecast>, AttackRefusal> {
+    let Some((attacker, defender)) = theatre.unit(unit).zip(theatre.unit(target)) else {
         return Ok(None);
     };
-    let clash = Clash::weigh(world, Some(viewer), attacker, target, defender)?;
+    let clash = Clash::weigh(theatre, attacker, target, defender)?;
     let rules = clash.rules;
     let defender_loses = rules.chances(rules.defender_loses, clash.odds);
     let destroyed: u32 = defender_loses
@@ -569,15 +662,8 @@ pub fn forecast(
         .filter(|chance| chance.companies >= clash.remaining)
         .map(|chance| u32::from(chance.percent))
         .sum();
-    let leaves: u32 = rules
-        .swings()
-        .map(|(swing, chance)| {
-            let odds = clash.pressure().saturating_add(swing);
-            chance * u32::from(rules.falls_back.at(odds))
-        })
-        .sum();
     // out of hundredths of a percent, to the nearest
-    let falls_back = ((100 - destroyed) * leaves + 5_000) / 10_000;
+    let falls_back = ((100 - destroyed) * clash.leaves() + 5_000) / 10_000;
     Ok(Some(Forecast {
         odds: clash.odds,
         attack: clash.attack,
@@ -591,6 +677,20 @@ pub fn forecast(
         cornered: clash.way_out.is_none(),
         factors: clash.factors,
     }))
+}
+
+/// What an attack would come to on a field, on average: for a plan to go on from. `Ok(None)` when either unit is
+/// not there.
+pub fn play_out(
+    theatre: &impl Theatre,
+    unit: UnitId,
+    target: UnitId,
+) -> Result<Option<Blow>, AttackRefusal> {
+    let Some((attacker, defender)) = theatre.unit(unit).zip(theatre.unit(target)) else {
+        return Ok(None);
+    };
+    let clash = Clash::weigh(theatre, attacker, target, defender)?;
+    Ok(Some(clash.settle_on_average()))
 }
 
 /// Every enemy next to a unit that the nation commanding it sees, in ID order, with what would come of
@@ -638,7 +738,8 @@ pub fn attack(
     let (Some(attacker), Some(defender)) = (units.get(unit), units.get(target)) else {
         return Ok(());
     };
-    let clash = Clash::weigh(state, None, attacker, target, defender)?;
+    let theatre = Truth(state);
+    let clash = Clash::weigh(&theatre, attacker, target, defender)?;
     let rules = clash.rules;
 
     // all of them drawn whatever comes of it, and always in this order
@@ -646,28 +747,14 @@ pub fn attack(
     let [attacker_swing, defender_swing, falling_swing] =
         [(); 3].map(|()| rules.draw_swing(&mut rng));
     let [falling, overrunning] = [(); 2].map(|()| rng.random_range(0..100u8));
-
-    let lost = rules.attacker_loses.at(clash.odds + attacker_swing);
-    let attacker_damage = Damage {
-        lost,
-        suppressed: u8::from(lost == 0),
-    };
-    let lost = rules.defender_loses.at(clash.odds + defender_swing);
-    let destroyed = lost >= clash.remaining;
-    let gives_way = !destroyed && falling < rules.falls_back.at(clash.pressure() + falling_swing);
-    let way_out = clash.way_out.filter(|_| gives_way);
-    let cornered = gives_way && way_out.is_none();
-    let active_left = defender.strength().active().saturating_sub(lost);
-    let suppressed = if cornered {
-        active_left
-    } else if lost == 0 && !gives_way {
-        // none past those it has active: what holds loses nothing
-        rules.defender_suppressed.at(clash.odds).min(active_left)
-    } else {
-        0
-    };
-    let defender_damage = Damage { lost, suppressed };
-    let again = (destroyed || way_out.is_some()) && overrunning < rules.overruns.at(clash.odds);
+    let blow = clash.settle(
+        [
+            rules.attacker_loses.at(clash.odds + attacker_swing),
+            rules.defender_loses.at(clash.odds + defender_swing),
+        ],
+        falling < rules.falls_back.at(clash.pressure() + falling_swing),
+        overrunning < rules.overruns.at(clash.odds),
+    );
 
     let index_of = |coords| state.tile_index(coords).unwrap_or_default();
     let side = |id, unit: &Unit, damage: Damage| Side {
@@ -680,11 +767,11 @@ pub fn attack(
     };
     let fight = Fight {
         odds: clash.odds,
-        attacker: side(unit, attacker, attacker_damage),
-        defender: side(target, defender, defender_damage),
-        fell_back: way_out.map(index_of),
-        cornered,
-        again,
+        attacker: side(unit, attacker, blow.attacker),
+        defender: side(target, defender, blow.defender),
+        fell_back: blow.fell_back.map(index_of),
+        cornered: blow.cornered,
+        again: blow.again,
     };
 
     let attacked = defender.template().clone();
@@ -693,13 +780,10 @@ pub fn attack(
         suffering.attacks_suffered_mut().count(&fight, attacked);
     }
     if let Some(attacker) = world.unit_mut(unit) {
-        attacker.spend_attack(again);
+        blow.spend(attacker);
     }
     if let Some(defender) = world.unit_mut(target) {
-        defender.wear(fight.defender.lost + fight.defender.suppressed);
-        if let Some(way_out) = way_out {
-            defender.fall_back(way_out);
-        }
+        blow.shake(defender);
     }
     let tiles = [
         Some(fight.attacker.tile),
@@ -711,8 +795,8 @@ pub fn attack(
     }
     // whoever is destroyed is told of after the attack that did it
     events.push(GameEvent::UnitAttacked(fight));
-    damage_unit(world, unit, attacker_damage, events);
-    damage_unit(world, target, defender_damage, events);
+    damage_unit(world, unit, blow.attacker, events);
+    damage_unit(world, target, blow.defender, events);
     Ok(())
 }
 
@@ -758,39 +842,35 @@ pub fn wear_unsupplied(world: &mut WorldMut<'_>, nation: NationId, events: &mut 
     }
 }
 
-fn sees(world: &World, viewer: NationId, tile: TileIndex) -> bool {
-    world
-        .fog_of(viewer)
-        .is_some_and(|fog| fog.visibility(tile as usize) == TileVisibility::Visible)
+/// The tiles in the zone of control of an enemy of `nation`.
+pub fn zones(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
+    let Some(rules) = theatre.combat_rules() else {
+        return BTreeSet::new();
+    };
+    let shape = theatre.shape();
+    theatre
+        .units()
+        .filter(|(_, unit)| unit.owner() != nation && holds_ground(rules, unit))
+        .filter_map(|(_, unit)| shape.index_of(unit.position()))
+        .flat_map(|tile| tiles_within(shape, tile, ZONE_REACH))
+        .collect()
 }
 
-/// The tiles in the zone of control of an enemy of `nation`, as things stand: for an order or for supply.
-/// What the nation knows of them is `known_zones`.
+/// Those as things stand, for supply. What the nation knows of them is `known_zones`.
 pub fn zones_against(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    zones(world, nation, |_| true)
+    zones(&Truth(world), nation)
 }
 
 /// The tiles where a nation has to expect an enemy to stop it: in the zones of the units it sees.
 pub fn known_zones(world: &World, nation: NationId) -> BTreeSet<TileIndex> {
-    zones_seen_by(world, nation, nation)
+    zones(&KnownTo { world, nation }, nation)
 }
 
-/// Those a nation has to expect, as far as `viewer` can tell.
-pub fn zones_seen_by(world: &World, viewer: NationId, nation: NationId) -> BTreeSet<TileIndex> {
-    zones(world, nation, |tile| sees(world, viewer, tile))
-}
-
-fn zones(world: &World, nation: NationId, seen: impl Fn(TileIndex) -> bool) -> BTreeSet<TileIndex> {
-    let Some(rules) = world.combat_rules() else {
-        return BTreeSet::new();
-    };
-    world
-        .units()
-        .iter()
-        .filter(|(_, unit)| unit.owner() != nation && holds_ground(rules, unit))
-        .filter(|(_, unit)| world.tile_index(unit.position()).is_some_and(&seen))
-        .flat_map(|(_, unit)| world.tiles_within(unit.position(), ZONE_REACH))
-        .collect()
+/// Whether a unit holds the ground it stands on, by the rules of its field: without any, none does.
+pub fn is_holding(theatre: &impl Theatre, unit: &Unit) -> bool {
+    theatre
+        .combat_rules()
+        .is_some_and(|rules| holds_ground(rules, unit))
 }
 
 /// Whether a unit has a zone of control: one that just fell back has none until a new turn begins.

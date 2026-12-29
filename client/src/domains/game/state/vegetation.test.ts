@@ -10,6 +10,7 @@ const meta: ProjectionMeta = {
   version: 1,
   turn: 1,
   viewer: 0,
+  wholeMap: false,
   activeNation: 0,
   nations: [],
   settlements: [],
@@ -18,6 +19,7 @@ const meta: ProjectionMeta = {
   alerts: [],
   alertsLog: [],
   combat: null,
+  outcome: null,
 };
 
 const noUnits = () => ({

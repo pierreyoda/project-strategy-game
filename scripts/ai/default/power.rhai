@@ -5,7 +5,7 @@ fn raise_plant(view, orders, upkeep, templates, pressing) {
     let best = ();
     let most = 0;
     for building in view.buildings {
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if !is_plant(template) || building.halted || building.level >= template.levels.len() {
             continue;
         }
@@ -28,7 +28,7 @@ fn raise_plant(view, orders, upkeep, templates, pressing) {
 // Whether a plant it has can be raised yet, once it has the means.
 fn can_raise_plant(view, templates) {
     for building in view.buildings {
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if is_plant(template) && building.level > 0 && building.level < template.levels.len()
             && unfed(view, template.levels[building.level - 1], template.levels[building.level]) == () {
             return true;
@@ -37,19 +37,45 @@ fn can_raise_plant(view, templates) {
     false
 }
 
-// The plant to build that gives the most electricity, or `()`.
-fn plant_to_build(view, upkeep, pressing) {
+// The cheapest plant to raise, for its army to pay for when its economy has not the means:
+// `#{ kind: "plant", building, cost }` as `arming` tells what it wants, `()` without any or while one is raised.
+fn plant_to_pay_for(view, templates) {
     let best = ();
-    let most = 0;
-    for template in offered(view) {
-        if template.deposit != () || !is_plant(template) {
+    for building in view.buildings {
+        let template = template_of(templates, building);
+        if !is_plant(template) {
             continue;
         }
-        let first = template.levels[0];
-        if power_of(first) > most && within_means(view, upkeep, unbuilt(), first)
-            && (pressing || is_worth_it(view, upkeep, unbuilt(), first)) {
-            best = template;
-            most = power_of(first);
+        if building.works != () {
+            return ();
+        }
+        if building.halted || building.cut_off || building.level >= template.levels.len() {
+            continue;
+        }
+        let next = template.levels[building.level];
+        if unfed(view, template.levels[building.level - 1], next) == ()
+            && (best == () || amount(next.cost, "metals") < amount(best.cost, "metals")) {
+            best = #{ kind: "plant", building: building.id, cost: next.cost };
+        }
+    }
+    best
+}
+
+// The plant to build in one of `settlements` that gives the most electricity, as `#{ template, settlement }`, or `()`.
+fn plant_to_build(view, upkeep, pressing, settlements) {
+    let best = ();
+    let most = 0;
+    for settlement in settlements {
+        for template in view.templates_of(settlement.id) {
+            if template.deposit != () || !is_plant(template) {
+                continue;
+            }
+            let first = template.levels[0];
+            if power_of(first) > most && within_means(view, upkeep, unbuilt(), first)
+                && (pressing || is_worth_it(view, upkeep, unbuilt(), first)) {
+                best = #{ template: template, settlement: settlement.id };
+                most = power_of(first);
+            }
         }
     }
     best
@@ -61,17 +87,22 @@ fn power_up(view, orders, rng, upkeep, templates, land, pressing) {
     if raise_plant(view, orders, upkeep, templates, pressing) {
         return true;
     }
-    let plant = plant_to_build(view, upkeep, pressing);
-    if plant == () {
-        return false;
-    }
-    if land.room > land.reserved {
-        return place(view, orders, rng, upkeep, land, plant, ());
+    let roomy = view.settlements.filter(|settlement| has_spare_room(land, settlement.id));
+    if !roomy.is_empty() {
+        let plant = plant_to_build(view, upkeep, pressing, roomy);
+        return plant != () && place(view, orders, rng, upkeep, land, plant.template, plant.settlement);
     }
     if !pressing || can_raise_plant(view, templates) {
         return false;
     }
     // even the last district: nothing would run on it without electricity
-    replace_industry(view, orders, templates, plant, (), "electricity")
-        || (land.room > 0 && place(view, orders, rng, upkeep, land, plant, ()))
+    for settlement in view.settlements {
+        let plant = plant_to_build(view, upkeep, pressing, [settlement]);
+        if plant != () && (replace_industry(view, orders, templates, plant.template, settlement.id, "electricity")
+            || (land.rooms[`${settlement.id}`].left > 0
+                && place(view, orders, rng, upkeep, land, plant.template, settlement.id))) {
+            return true;
+        }
+    }
+    false
 }

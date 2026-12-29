@@ -16,6 +16,9 @@
   import AttackCard from "./attack/AttackCard.svelte";
   import AttackSheet from "./attack/AttackSheet.svelte";
   import BuildPanel from "./BuildPanel.svelte";
+  import CaptureCard from "./conquest/CaptureCard.svelte";
+  import DebugPanel from "./DebugPanel.svelte";
+  import EndingCard from "./conquest/EndingCard.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
@@ -81,6 +84,7 @@
   /** Where a panel last sent the camera: a new object each time, for it to go there again. */
   let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
   let dockWidth = $state(0);
+  let debugOpen = $state(false);
 
   const startNewGame = () => {
     // a place in the last game: the map of the new one would open there rather than on its capital
@@ -138,6 +142,7 @@
     settlement: settlement?.id ?? null,
     page: game.settlementPage,
     unit: game.selected?.id ?? null,
+    tile: framing?.tile ?? null,
   });
 
   /** Go where an alert leads. A panel already open closes, as with its figure in the toolbar. */
@@ -153,6 +158,9 @@
         void game.selectUnit(place.unit);
         framing = { tile: place.tile, insetLeft: settlement ? dockWidth : 0 };
         break;
+      case "tile":
+        framing = { tile: place.tile, insetLeft: settlement ? dockWidth : 0 };
+        break;
     }
   };
 
@@ -166,7 +174,7 @@
       game.escape();
       return;
     }
-    if (event.repeat || isTyping(event.target) || !game.world) {
+    if (event.repeat || isTyping(event.target) || !game.world || game.endingShown) {
       return;
     }
     if (isMarketKey(event)) {
@@ -231,8 +239,12 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-{#snippet attackCard()}
-  {#if game.pointedAttack}<AttackCard attack={game.pointedAttack} />{/if}
+{#snippet pointedCard()}
+  {#if game.pointedAttack}
+    <AttackCard attack={game.pointedAttack} />
+  {:else if game.pointedPrize}
+    <CaptureCard prize={game.pointedPrize} />
+  {/if}
 {/snippet}
 
 <div class="relative flex h-screen flex-col">
@@ -248,8 +260,8 @@
     />
   {/if}
 
-  <!-- out of reach, keyboard included, while the trading desk is over it -->
-  <div class="relative min-h-0 flex-1" inert={game.marketOpen}>
+  <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
+  <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
     {#if game.map && game.world}
       <GameView
         map={game.map}
@@ -268,7 +280,9 @@
         previewPath={game.previewPath}
         targets={game.targets}
         pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
-        attackCard={game.pointedAttack ? attackCard : null}
+        prizes={game.prizes}
+        pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
+        pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
         notes={game.notes}
         supplyPreview={game.supplyPreview}
         supplyMarks={game.supplyMarks}
@@ -364,6 +378,9 @@
       style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}
     >
       <div class="aside">
+        {#if debugOpen}
+          <DebugPanel wholeMap={game.wholeMap} onWholeMap={() => void game.toggleWholeMap()} />
+        {/if}
         {#if lines.length > 0}
           <ul class="log" aria-label="Turn log">
             {#each lines as line, index (`${index}-${line}`)}
@@ -415,6 +432,12 @@
       <div class="edge" class:inspecting={game.inspected !== null || game.roadDraft !== null}>
         <div class="line">
           {@render menu?.()}
+          {#if import.meta.env.DEV}
+            <!-- left out of a release build -->
+            <Button size="sm" variant="ghost" aria-pressed={debugOpen} onclick={() => (debugOpen = !debugOpen)}>
+              Debug
+            </Button>
+          {/if}
           <div class="hint">
             {#if game.error}
               <span class="text-danger">{game.error}</span>
@@ -424,11 +447,11 @@
               </span>
             {:else if game.roadTool?.on}
               <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
-            {:else if game.selected}
+            {:else if game.selected && !game.over}
               <span class="text-fg-muted">
                 Right-click a highlighted tile to move the unit{game.targets.length > 0
                   ? ", an enemy to attack it"
-                  : ""}
+                  : ""}{game.prizes.length > 0 ? ", a flag to take what is there" : ""}
                 · Click it again for its tile{settlement || game.inspected ? "" : " · Esc to deselect"}
               </span>
             {:else if hovered}
@@ -488,19 +511,25 @@
 
         <div class="controls">
           <!-- one in the place of the other, for the corner to keep its width: the inspector stands against it -->
-          <div class="turn">
-            <Button
-              variant="primary"
-              size="sm"
-              icon="turn"
-              class={{ invisible: game.slowTurn }}
-              disabled={!game.world}
-              onclick={() => void game.endTurn()}
-            >
-              End turn
-            </Button>
-            <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>Interrupt</Button>
-          </div>
+          {#if game.over}
+            <Button size="sm" onclick={() => game.showEnding(true)}>Result</Button>
+          {:else}
+            <div class="turn">
+              <Button
+                variant="primary"
+                size="sm"
+                icon="turn"
+                class={{ invisible: game.slowTurn }}
+                disabled={!game.world}
+                onclick={() => void game.endTurn()}
+              >
+                End turn
+              </Button>
+              <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>
+                Interrupt
+              </Button>
+            </div>
+          {/if}
           <Button size="sm" disabled={game.starting || game.slowTurn} onclick={startNewGame}>New game</Button>
         </div>
       </div>
@@ -508,7 +537,7 @@
   </div>
 
   {#if game.market && game.marketOpen}
-    <div class="market">
+    <div class="over">
       <MarketDesk
         market={game.market}
         stocks={game.stocks}
@@ -519,6 +548,12 @@
         onDeal={() => void game.makeDeal()}
         onClose={() => game.closeMarket()}
       />
+    </div>
+  {/if}
+
+  {#if game.ending && game.endingShown}
+    <div class="over">
+      <EndingCard ending={game.ending} onMap={() => game.showEnding(false)} onNewGame={startNewGame} />
     </div>
   {/if}
 </div>
@@ -609,6 +644,10 @@
     @apply flex items-center gap-3 self-center;
     grid-area: line;
   }
+  /* over whatever the map shows there */
+  .line > :global(button:not(:hover, [aria-pressed="true"])) {
+    @apply bg-surface/70 backdrop-blur-sm;
+  }
   .hint {
     @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;
   }
@@ -656,7 +695,7 @@
   }
 
   /* over everything but the toolbar, which is as tall as this leaves */
-  .market {
+  .over {
     @apply absolute inset-x-0 top-12 bottom-0 z-20;
   }
 

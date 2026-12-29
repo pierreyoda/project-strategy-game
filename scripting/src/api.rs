@@ -3,7 +3,7 @@
 //! Rust types never leak to the script side - the rule `properties.rs` already states. Coordinates
 //! are object maps `#{q, r}` (axial), IDs are plain integers, terrain and visibility are strings.
 //!
-//! The custom types a script is handed - `View`, `Orders`, `Alerts`, `Rng` - are shared handles: Rhai
+//! The custom types a script is handed - `View`, `Orders`, `Alerts`, `Rng`, `Board`, `TileMap` - are shared handles: Rhai
 //! clones every value it passes to a function, and a copy of a handle still points at the same orders
 //! and the same random stream.
 //!
@@ -11,13 +11,17 @@
 //! assert on what they are given: a panic in the worker is the end of the game.
 
 mod alerts;
+mod board;
+mod choice;
 mod common;
 mod coords;
 mod effects;
+mod memory;
 mod orders;
 mod rng;
 mod scenario;
 mod surroundings;
+mod tile_map;
 mod view;
 
 use rhai::{Engine, EvalAltResult, INT};
@@ -26,6 +30,7 @@ use asterra_core::simulation::ids::EntityIndex;
 
 pub use alerts::Alerts;
 pub use common::Fields;
+pub use memory::Memory;
 pub use orders::Orders;
 pub use rng::ScriptRng;
 pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};
@@ -35,12 +40,15 @@ pub use view::ScriptView;
 /// Register everything a script may call.
 pub fn register(engine: &mut Engine) {
     alerts::register(engine);
+    board::register(engine);
+    choice::register(engine);
     coords::register(engine);
     effects::register(engine);
     orders::register(engine);
     rng::register(engine);
     scenario::register(engine);
     surroundings::register(engine);
+    tile_map::register(engine);
     view::register(engine);
 }
 

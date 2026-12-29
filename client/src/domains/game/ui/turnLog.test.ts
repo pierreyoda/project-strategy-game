@@ -36,6 +36,22 @@ describe("the turn log", () => {
     expect(lineOf({ ...completed, nation: RIVAL })).toBeNull();
   });
 
+  it("tells of what is taken to those it is about, and of nations falling to everyone", () => {
+    const taken = { type: "settlementTaken", settlement: 1, tile: 4, left: 300 } as const;
+    // the simulation's own line names the settlement
+    expect(lineOf({ ...taken, nation: VIEWER, from: RIVAL })).toBeNull();
+    expect(lineOf({ ...taken, nation: RIVAL, from: VIEWER })).toBeNull();
+    expect(lineOf({ ...taken, nation: RIVAL, from: 2 })).toBe("The Tidal League took a settlement from Nation 3.");
+    const outpost = { type: "outpostTaken", building: 1, tile: 4 } as const;
+    expect(lineOf({ ...outpost, nation: VIEWER, from: RIVAL })).toBe("An outpost of The Tidal League was taken.");
+    expect(lineOf({ ...outpost, nation: RIVAL, from: VIEWER })).toBe("An outpost was lost to The Tidal League.");
+    expect(lineOf({ ...outpost, nation: RIVAL, from: 2 })).toBeNull();
+    expect(lineOf({ type: "nationFell", nation: RIVAL, by: VIEWER })).toBe(
+      "The Tidal League has fallen: it lost its last settlement.",
+    );
+    expect(lineOf({ type: "gameWon", nation: VIEWER })).toBe("Aurelia has won: no other nation is left.");
+  });
+
   describe("of a fight", () => {
     const side = (nation: number, overrides: Partial<FightSide>): FightSide => ({
       unit: 0,

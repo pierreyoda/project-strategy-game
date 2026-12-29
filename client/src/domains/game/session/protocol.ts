@@ -100,10 +100,14 @@ export type Deal = Partial<Record<StoredResource, number>>;
 /** Why an order was refused, like `CommandRejection` in the `core` crate. */
 export type CommandRejection = {
   kind:
+    /** One nation is left: there is nothing more to order. */
+    | "gameOver"
+    | "fallen"
     | "notYourTurn"
     | "unknownEntity"
     | "unknownDefinition"
     | "notYours"
+    | "outOfCharge"
     | "illegalMove"
     | "tileOccupied"
     | "nameRefused"
@@ -127,11 +131,22 @@ export type CommandRejection = {
 };
 
 /** Why a turn did not begin, like `TurnRefusal` in the `core` crate. */
-export type TurnRefusal = {
-  kind: "gridShort";
-  /** The buildings that would go without electricity: switched off, the turn can end. */
-  buildings: number[];
-  message: string;
+export type TurnRefusal =
+  | {
+      kind: "gridShort";
+      /** The buildings that would go without electricity: switched off, the turn can end. */
+      buildings: number[];
+      message: string;
+    }
+  /** There is no next turn. */
+  | { kind: "gameOver"; message: string };
+
+/** How a game ended, like `OutcomeWire` in the `wasm_bridge` crate. */
+export type Outcome = {
+  /** The only nation still standing. */
+  winner: number;
+  /** The one the last of the others fell on. */
+  turn: number;
 };
 
 /** What an attack did to one side of it, like `SideWire` in the `wasm_bridge` crate. */
@@ -191,6 +206,13 @@ export type GameEvent =
   | { type: "buildingHalted"; nation: number; building: number; cause: "unpaid" | "unpowered" }
   | { type: "outpostCutOff"; nation: number; building: number }
   | { type: "outpostResupplied"; nation: number; building: number }
+  /** `nation` took it from `from`, with all that goes with it. `left` of its people are gone. */
+  | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number; left: number }
+  | { type: "outpostTaken"; nation: number; from: number; building: number; tile: number }
+  /** A nation lost its last settlement, to `by`: it is out of the game. */
+  | { type: "nationFell"; nation: number; by: number }
+  /** Every other nation fell: the game is over. */
+  | { type: "gameWon"; nation: number }
   | { type: "buildingDemolished"; nation: number; building: number }
   /** The works to raise it to `stage` were ordered. */
   | { type: "settlementUpgradeStarted"; nation: number; settlement: number; stage: SettlementStage }
@@ -288,6 +310,8 @@ export type NationMeta = {
   name: string;
   /** The settlement it rules from, by its ID: `null` until the viewer knows of it. */
   capital: number | null;
+  /** How it fell, which everyone is told: `null` while it stands. */
+  fallen: FallMeta | null;
   /** Only ever filled for the viewer: what a rival holds is not public knowledge. */
   resources: ResourceMeta[];
   /** Its electricity. Only ever there for the viewer, likewise. */
@@ -306,6 +330,9 @@ export type NationMeta = {
   /** The market as it has it: `null` in a scenario without one. Only ever there for the viewer, likewise. */
   market: MarketMeta | null;
 };
+
+/** How a nation fell, like `FallWire` in the `wasm_bridge` crate: `seat` was its last settlement, and `by` took it. */
+export type FallMeta = { turn: number; seat: string; by: number };
 
 /**
  * The market as a nation has it, like `MarketWire` in the `wasm_bridge` crate. Rates, and how far they go, are in
@@ -608,6 +635,8 @@ export type ProjectionMeta = {
   version: number;
   turn: number;
   viewer: number;
+  /** Whether the whole map was asked for, by the debug menu: see `shownAs`. */
+  wholeMap: boolean;
   activeNation: number;
   nations: NationMeta[];
   /** Those of `SettlementsBuffers`. */
@@ -618,6 +647,8 @@ export type ProjectionMeta = {
   unitTemplates: UnitTemplateMeta[];
   /** What the player is told of the rules of combat, `null` in a scenario without any. */
   combat: CombatMeta | null;
+  /** `null` while the game goes on. */
+  outcome: Outcome | null;
   /** What there is to alert the viewer to, in the order its scripts raised them. */
   alerts: AlertMeta[];
   /** What the alerts scripts printed, and the errors they stopped on. */
@@ -641,6 +672,8 @@ export type CombatMeta = {
 export type UnitOrders = {
   /** The enemies next to it, in sight. */
   targets: UnitTarget[];
+  /** What it can take this turn by going there. */
+  prizes: UnitPrize[];
   replacement: Replacement;
   /** What disbanding it gives back, as far as there is room. */
   returned: ResourceAmounts;
@@ -650,6 +683,17 @@ export type UnitOrders = {
 export type UnitTarget = { unit: number } & (
   { forecast: AttackForecast; refusal: null } | { forecast: null; refusal: string }
 );
+
+/**
+ * Something of a rival's a unit can take, its settlement or else its outpost, like `PrizeWire`: what would become of
+ * it, or why it cannot be.
+ */
+export type UnitPrize = { tile: number; settlement: number | null; outpost: number | null } & (
+  { aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string }
+);
+
+/** `leaving` is out of 100 of its people, and `razed` whether its buildings go with it. */
+export type Aftermath = { leaving: number; razed: boolean };
 
 /** What would come of an attack, like `Forecast` in the `core` crate. Every chance is in percent. */
 export type AttackForecast = {
@@ -724,7 +768,9 @@ export type AlertFigure = { type: "amount"; value: number; of: number | null } |
 export type AlertPlace =
   | { type: "panel"; panel: AlertPanel }
   | { type: "settlement"; settlement: number; page: SettlementPage }
-  | { type: "unit"; unit: number };
+  | { type: "unit"; unit: number }
+  /** A place on the map, whatever is there. */
+  | { type: "tile"; col: number; row: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
 export type AlertPanel = "electricity";
@@ -997,8 +1043,9 @@ export type GameSessionRequest =
   | { type: "start"; id: number; settings: NewGameSettings }
   | { type: "submit"; id: number; command: GameCommand }
   | { type: "endTurn"; id: number }
-  | { type: "snapshot"; id: number; viewer: number }
-  | { type: "project"; id: number; viewer: number; since: number }
+  /** With `wholeMap`, what the viewer cannot see is sent too. */
+  | { type: "snapshot"; id: number; viewer: number; wholeMap: boolean }
+  | { type: "project"; id: number; viewer: number; since: number; wholeMap: boolean }
   /** Where the viewer's unit can get to this turn. */
   | { type: "reachable"; id: number; viewer: number; unit: number }
   /** What the viewer's unit can be ordered besides that. */

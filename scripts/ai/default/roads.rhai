@@ -8,7 +8,7 @@ fn connect(view, orders, upkeep, templates) {
     }
     let ends = [];
     for building in view.buildings + view.outposts {
-        if building.settlement != () && templates[building.template].deposit == () {
+        if building.settlement != () && template_of(templates, building).deposit == () {
             continue;
         }
         let from = ();

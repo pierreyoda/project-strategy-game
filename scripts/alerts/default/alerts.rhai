@@ -20,14 +20,15 @@
 // it is on - the client names them - or about whatever its `label` says. It may have a `note` after its name, and ends in a `value`, with or without the most it
 // can be, `of`; or in a `change`, more or less of something.
 //
-// A place to open is a panel, #{ panel: "electricity" }, a unit, #{ unit: 7 }, or a side of a settlement,
-// #{ settlement: 3, page: "people" } - or "districts", "balance", "divisions" or "mayor". An alert with several
-// shows how many.
+// A place to open is a panel, #{ panel: "electricity" }, a unit, #{ unit: 7 }, a `tile` of the map,
+// #{ tile: offset(4, 2) }, or a side of a settlement, #{ settlement: 3, page: "people" } - or "districts",
+// "balance", "divisions" or "mayor". An alert with several shows how many.
 //
 // The player can put away a warning or a notice. It is back once it is more pressing, leads somewhere it did
 // not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
 
 fn alerts(view, alerts) {
+    lost(view, alerts);
     attacked(view, alerts);
     electricity(view, alerts);
     housing(view, alerts);

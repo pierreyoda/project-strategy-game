@@ -37,8 +37,8 @@ fn adjusted(upkeep, added, removed) {
     total
 }
 
-// What every building it has pays per turn, at the level it works at, its outposts included; and what its
-// divisions do.
+// What every building it has pays per turn, at the level it works at, its outposts and what goes with them
+// included; and what its divisions do.
 fn upkeep(view, templates) {
     let total = #{};
     let divisions = #{};
@@ -48,11 +48,11 @@ fn upkeep(view, templates) {
     for unit in view.units {
         total = adjusted(total, divisions[unit.template], #{});
     }
-    for building in view.buildings + view.outposts {
+    for building in view.buildings + view.outposts + view.outbuildings {
         if building.level == 0 || building.switched_off {
             continue;
         }
-        let level = templates[building.template].levels[building.level - 1];
+        let level = template_of(templates, building).levels[building.level - 1];
         total = adjusted(total, level.maintenance, #{});
     }
     total
@@ -68,7 +68,7 @@ fn wait_for(view, cost, upkeep) {
             continue;
         }
         let missing = amount(cost, resource) + reserve_turns() * amount(upkeep, resource)
-            - amount(view.stockpile, resource);
+            - held(view, resource);
         if missing <= 0 {
             continue;
         }

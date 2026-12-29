@@ -91,13 +91,38 @@ impl RectangularHexMapShape {
             .into_iter()
             .filter_map(move |direction| shape.wrap(coords + direction))
     }
+
+    /// The same by their row-major indices, each with the edge it is across: north-east first, then clockwise, as
+    /// `roads::Edge` has it. For what goes over the whole map many times: it never leaves the indices.
+    pub fn indices_around(&self, index: u32) -> impl Iterator<Item = (usize, u32)> {
+        let (columns, rows) = (i32::from(self.columns), i32::from(self.rows));
+        let (col, row) = (index as i32 % columns, index as i32 / columns);
+        // see `OffsetCoords`: every other row is half a tile further
+        let half = row & 1;
+        let across = [
+            (col + half, row - 1),
+            (col + 1, row),
+            (col + half, row + 1),
+            (col + half - 1, row + 1),
+            (col - 1, row),
+            (col + half - 1, row - 1),
+        ];
+        across
+            .into_iter()
+            .enumerate()
+            .filter(move |&(_, (_, row))| (0..rows).contains(&row))
+            .map(move |(edge, (col, row))| (edge, (row * columns + col.rem_euclid(columns)) as u32))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
 
-    use crate::hex_map::coordinates::{CubeCoords, OffsetCoords};
+    use crate::{
+        hex_map::coordinates::{CubeCoords, OffsetCoords},
+        simulation::roads,
+    };
 
     use super::RectangularHexMapShape;
 
@@ -203,6 +228,23 @@ mod tests {
                     1,
                     "{coords:?} {neighbor:?}"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn test_the_tiles_around_one_are_those_the_map_has_there() {
+        for shape in
+            [(12, 7), (7, 4), (3, 3)].map(|(cols, rows)| RectangularHexMapShape::new(cols, rows))
+        {
+            for (index, tile) in shape.coords().enumerate() {
+                let known = roads::EDGES.filter_map(|edge| {
+                    let next = roads::across(shape, tile, edge)?;
+                    Some((edge, shape.index_of(next)?))
+                });
+                let known: Vec<_> = known.collect();
+                let found: Vec<_> = shape.indices_around(index as u32).collect();
+                assert_eq!(found, known, "{tile:?}");
             }
         }
     }

@@ -17,11 +17,13 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingTemplate, Seat},
         combat::{self, AttackRefusal},
+        conquest,
         districts::{self, District},
         economy::{self, ConstructionCosts},
         ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         market::{self, Lots, Market, TradeRefusal},
-        movement::{self, Obstacles, StepRefusal, StoppedBy},
+        movement::{self, StepRefusal, StoppedBy},
+        nations::Nation,
         outposts,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
         resources::{Resource, ResourceQuantity},
@@ -32,6 +34,7 @@ use crate::{
         },
         settlements::{NameRefusal, Settlement, checked_name},
         storage,
+        theatre::Truth,
     },
 };
 
@@ -117,6 +120,10 @@ pub enum GameCommand {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CommandRejection {
+    /// One nation is left: there is nothing more to order.
+    GameOver,
+    /// Sent by a nation that lost its last settlement.
+    Fallen,
     /// Sent by a nation that is not the one being played.
     NotYourTurn {
         active: NationId,
@@ -125,6 +132,9 @@ pub enum CommandRejection {
     UnknownDefinition(SimulationID),
     /// The entity exists, but belongs to someone else.
     NotYours(EntityRef),
+    /// It is the issuer's, or the whole nation's when there is none to name, but whoever gave the order commands
+    /// only part of it: see `Charge`.
+    OutOfCharge(Option<EntityRef>),
     IllegalMove {
         reason: &'static str,
     },
@@ -175,10 +185,16 @@ pub enum CommandRejection {
 impl std::fmt::Display for CommandRejection {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::GameOver => write!(f, "the game is over"),
+            Self::Fallen => write!(f, "its nation has fallen"),
             Self::NotYourTurn { active } => write!(f, "it is {active}'s turn"),
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
             Self::NotYours(entity) => write!(f, "{entity} belongs to another nation"),
+            Self::OutOfCharge(Some(entity)) => write!(f, "{entity} is in someone else's charge"),
+            Self::OutOfCharge(None) => {
+                write!(f, "only what runs the whole nation can order it")
+            }
             Self::IllegalMove { reason } => write!(f, "illegal move: {reason}"),
             Self::TileOccupied => write!(f, "the tile is already occupied"),
             Self::NameRefused(refusal) => write!(f, "no name: {refusal}"),
@@ -221,6 +237,13 @@ pub fn apply(
     world: &mut WorldMut<'_>,
     events: &mut EventBuffer,
 ) -> Result<(), CommandRejection> {
+    let state = world.world();
+    if state.outcome().is_some() {
+        return Err(CommandRejection::GameOver);
+    }
+    if state.nations().get(issuer).is_some_and(Nation::has_fallen) {
+        return Err(CommandRejection::Fallen);
+    }
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
         GameCommand::AttackUnit { unit, target } => {
@@ -274,64 +297,40 @@ fn move_unit(
         });
     }
 
-    let (origin, movement_left) = {
-        let state = world.world();
-        let moved = state
-            .units()
-            .get(unit)
-            .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
-        if moved.owner() != issuer {
-            return Err(CommandRejection::NotYours(EntityRef::Unit(unit)));
-        }
-        (moved.position(), moved.movement_left())
-    };
-
-    // every step is judged by the rules the reachability preview runs, so the two agree
     let state = world.world();
-    let obstacles = Obstacles::facing(state, unit);
-    let mut current = origin;
-    let mut left = movement_left;
-    let mut spent = 0u8;
-    let mut stopped = None;
-    for (taken, step) in path.iter().enumerate() {
-        match movement::step_cost(state, &obstacles, current, *step, left) {
-            Ok((cost, entered)) => {
-                left -= cost;
-                spent += cost;
-                current = entered;
-                // no refusal, which would tell of an enemy before the unit is anywhere near it
-                let stop = state.tile_index(entered).and_then(|at| obstacles.stop(at));
-                if stop.is_some() {
-                    stopped = stop.filter(|_| taken + 1 < path.len());
-                    break;
-                }
-            }
-            Err(StepRefusal::Occupied) => return Err(CommandRejection::TileOccupied),
-            Err(refusal) => {
-                return Err(CommandRejection::IllegalMove {
-                    reason: refusal.reason(),
-                });
-            }
-        }
+    let moved = state
+        .units()
+        .get(unit)
+        .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
+    if moved.owner() != issuer {
+        return Err(CommandRejection::NotYours(EntityRef::Unit(unit)));
     }
-
-    let from = world.world().tile_index(origin).unwrap_or_default();
-    let to = world.world().tile_index(current).unwrap_or_default();
-    let steps = spent;
+    let origin = moved.position();
+    // every step is judged by the rules the reachability preview runs, so the two agree. What stops it on the
+    // way is no refusal, which would tell of an enemy before the unit is anywhere near it
+    let walk =
+        movement::walk(&Truth(state), unit, moved, path).map_err(|refusal| match refusal {
+            StepRefusal::Occupied => CommandRejection::TileOccupied,
+            refusal => CommandRejection::IllegalMove {
+                reason: refusal.reason(),
+            },
+        })?;
+    let [from, to] = [origin, walk.to].map(|at| state.tile_index(at).unwrap_or_default());
 
     // the tile left behind and the one arrived on both have to be redrawn
     world.mark_tile(origin);
-    world.mark_tile(current);
+    world.mark_tile(walk.to);
     let moved = world
         .unit_mut(unit)
         .ok_or(CommandRejection::UnknownEntity(EntityRef::Unit(unit)))?;
-    moved.set_position(current);
-    moved.spend_movement(steps);
+    moved.set_position(walk.to);
+    moved.spend_movement(walk.spent);
 
     events.push(GameEvent::UnitMoved { unit, from, to });
-    if let Some(stopped) = stopped {
+    if let Some(stopped) = walk.stopped {
         let who = match stopped {
             StoppedBy::Fort => "A rival's fort",
+            StoppedBy::Settlement => "A rival's settlement",
             StoppedBy::Unit => "A rival's division",
         };
         events.push(GameEvent::Log {
@@ -339,6 +338,7 @@ fn move_unit(
             message: format!("{who} stops the unit on its way."),
         });
     }
+    conquest::take_ground(world, unit, events);
     Ok(())
 }
 
@@ -526,24 +526,15 @@ fn construct_building(
                 return Err(CommandRejection::MissingDeposit { resource });
             }
         }
-        let settlement = match district {
-            Some(district) => {
-                let settlement = district.settlement();
-                if state
-                    .settlements()
-                    .get(settlement)
-                    .is_none_or(|seat| seat.owner() != issuer)
-                {
-                    return Err(CommandRejection::NotYours(EntityRef::Settlement(
-                        settlement,
-                    )));
-                }
-                settlement
-            }
-            None => {
-                nearest_settlement(state, issuer, position).ok_or(CommandRejection::NoSettlement)?
-            }
-        };
+        let settlement = state
+            .settlement_building_on(issuer, position)
+            .ok_or(CommandRejection::NoSettlement)?;
+        let seat = state.settlements().get(settlement);
+        if seat.is_none_or(|seat| seat.owner() != issuer) {
+            return Err(CommandRejection::NotYours(EntityRef::Settlement(
+                settlement,
+            )));
+        }
         // as that settlement has it, whose building it will be
         let level = state
             .building_figures(definition, 1, Some(settlement))
@@ -1064,17 +1055,6 @@ impl From<TradeRefusal> for CommandRejection {
             refusal => Self::TradeRefused(refusal),
         }
     }
-}
-
-/// The issuer's settlement nearest a tile, the shortest way round the map, ties to the lowest ID.
-fn nearest_settlement(state: &World, issuer: NationId, tile: CubeCoords) -> Option<SettlementId> {
-    let shape = state.shape();
-    state
-        .settlements()
-        .iter()
-        .filter(|(_, settlement)| settlement.owner() == issuer)
-        .min_by_key(|(id, settlement)| (shape.distance(settlement.position(), tile), *id))
-        .map(|(id, _)| id)
 }
 
 /// Refuse a bill the issuer cannot pay in full: it is checked before a single resource is spent.

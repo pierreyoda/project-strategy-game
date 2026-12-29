@@ -1,5 +1,5 @@
 [workspace]
-members = ["core", "procgen", "scripting", "wasm_bridge"]
+members = ["core", "ai", "procgen", "scripting", "wasm_bridge"]
 resolver = "3"
 
 # Profiles only count here, at the workspace's root: Cargo ignores those of its members.

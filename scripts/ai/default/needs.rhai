@@ -10,7 +10,7 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     let outcome = "nothing";
     let feed = ();
     for building in view.buildings {
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if building.level == 0 || building.level >= template.levels.len() || building.cut_off
             || (at != () && building.settlement != at) {
             continue;
@@ -51,55 +51,62 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
         }
     }
     let beyond = if landless == () || pressing { () } else { beyond(view, upkeep, land, landless) };
-    for template in offered(view) {
-        let first = template.levels[0];
-        let tile = ();
-        if template.deposit != () {
-            for site in land.sites {
-                if site.deposit.resource == template.deposit && tile == () {
-                    tile = site.tile;
+    for seat in view.settlements {
+        if at != () && seat.id != at {
+            continue;
+        }
+        for template in view.templates_of(seat.id) {
+            let first = template.levels[0];
+            let tile = ();
+            if template.deposit != () {
+                for site in land.sites {
+                    if site.deposit.resource == template.deposit && site.settlement == seat.id && tile == () {
+                        tile = site.tile;
+                    }
+                }
+                if tile == () {
+                    continue;
                 }
             }
-            if tile == () {
+            if gives(view, template, first, tile, what) == 0 {
                 continue;
             }
-        }
-        if gives(view, template, first, tile, what) == 0 {
-            continue;
-        }
-        let whole = if tile == () { with_its_ground(view, land, first, at) } else { first };
-        if !pressing && !is_worth_it(view, upkeep, unbuilt(), whole) {
-            continue;
-        }
-        // a deposit further away may well be the shorter way to its next level
-        if beyond != () && tile == ()
-            && turns_with(view, upkeep, beyond) < turns_with(view, upkeep, whole) {
-            continue;
-        }
-        let lacking = unfed(view, unbuilt(), first);
-        if lacking != () {
-            feed = lacking;
-            continue;
-        }
-        // what its people want for gets its district first, and the rest once there is enough for both
-        let prospect = prospect(view, upkeep, unbuilt(), if pressing { first } else { whole });
-        if prospect != "ready" {
-            if outcome == "nothing" {
-                outcome = prospect;
+            let whole = if tile == () { with_its_ground(view, land, first, seat.id) } else { first };
+            if !pressing && !is_worth_it(view, upkeep, unbuilt(), whole) {
+                continue;
             }
-            continue;
-        }
-        if tile != () {
-            orders.construct_building(template.id, tile);
-            return "ordered";
-        }
-        let placed = if has_room(land, at) && (pressing || land.room > land.reserved) {
-            place(view, orders, rng, upkeep, land, template, at)
-        } else {
-            pressing && replace_industry(view, orders, templates, template, at, what)
-        };
-        if placed {
-            return "ordered";
+            // a deposit further away may well be the shorter way to its next level
+            if beyond != () && tile == ()
+                && turns_with(view, upkeep, beyond) < turns_with(view, upkeep, whole) {
+                continue;
+            }
+            let lacking = unfed(view, unbuilt(), first);
+            if lacking != () {
+                feed = lacking;
+                continue;
+            }
+            // what its people want for gets its district first, and the rest once there is enough for both
+            let prospect = prospect(view, upkeep, unbuilt(), if pressing { first } else { whole });
+            if prospect != "ready" {
+                if outcome == "nothing" {
+                    outcome = prospect;
+                }
+                continue;
+            }
+            if tile != () {
+                orders.construct_building(template.id, tile);
+                return "ordered";
+            }
+            // no industry makes room while another settlement has some
+            let placed = if has_room(land, seat.id) && (pressing || has_spare_room(land, seat.id)) {
+                place(view, orders, rng, upkeep, land, template, seat.id)
+            } else {
+                pressing && !has_room(land, at)
+                    && replace_industry(view, orders, templates, template, seat.id, what)
+            };
+            if placed {
+                return "ordered";
+            }
         }
     }
     if outcome == "nothing" && landless != () {
@@ -137,7 +144,7 @@ fn settle(view, orders, rng, upkeep, templates, land) {
                 return "short";
             }
             // a district houses people of its own, for less than a habitat
-            if need == "housing" && !land.cramped && settlement.district_housing > 0
+            if need == "housing" && !land.rooms[`${settlement.id}`].cramped && settlement.district_housing > 0
                 && lay_out(view, orders, rng, upkeep, land, settlement.id) {
                 return "ordered";
             }
@@ -177,13 +184,24 @@ fn awaited(view, settlement, upkeep) {
     wanted
 }
 
-// Get more of what its settlements' next levels wait for.
+// Get more of what its settlements' next levels wait for, then of what its army waits for: what would feed a supply line,
+// or a factory.
 fn invest(view, orders, rng, upkeep, templates, land) {
     for settlement in view.settlements {
         let wanted = awaited(view, settlement, upkeep);
         if wanted != () {
-            return provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
+            let provided = provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
+            if provided != "nothing" {
+                return provided;
+            }
         }
     }
-    "nothing"
+    let fed = view.memory.feed ?? arming::to_feed(view);
+    if fed == () {
+        "nothing"
+    } else if fed == "electricity" {
+        "short"
+    } else {
+        provide(view, orders, rng, upkeep, templates, land, false, fed, (), true)
+    }
 }

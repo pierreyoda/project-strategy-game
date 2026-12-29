@@ -19,7 +19,7 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
     }
     for resource in goal.cost.keys() {
         let missing = goal.cost[resource] + amount(cost, resource)
-            + reserve_turns() * amount(upkeep, resource) - amount(view.stockpile, resource);
+            + reserve_turns() * amount(upkeep, resource) - held(view, resource);
         let income = amount(view.income, resource)
             + amount(next.production, resource) - amount(current.production, resource)
             - amount(next.maintenance, resource) + amount(current.maintenance, resource);
@@ -111,4 +111,10 @@ fn is_homely(template) {
 // Whether a building is an industry: what a district takes for its nation's sake, but for a plant.
 fn is_industry(template) {
     template.deposit == () && !is_plant(template) && !is_homely(template)
+}
+
+// Whether an outpost is there to hold the ground.
+fn is_fort(template) {
+    let does = template.levels[0].outpost;
+    does != () && does.stops_rivals
 }
