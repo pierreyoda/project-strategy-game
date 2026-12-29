@@ -1,19 +1,21 @@
-//! Where the units of rivals were last seen.
+//! Where the units of rivals were last seen, and when each tile was.
 //!
-//! A `NationView` tells of those in sight right now, and forgets one as soon as it steps into the fog. This
-//! remembers them, out of what the nation saw alone: how long to believe it is for a script to say.
+//! A `NationView` tells of what is in sight right now, and forgets a unit as soon as it steps into the fog. This
+//! remembers, out of what the nation saw alone: how long to believe it is for a script to say.
 
 use std::collections::BTreeMap;
 
 use asterra_core::{
     game::{GameTurnScalar, ai::NationView, events::GameEvent},
-    hex_map::coordinates::CubeCoords,
+    hex_map::{coordinates::CubeCoords, shape::RectangularHexMapShape},
     simulation::{
         fog::TileVisibility,
         ids::{NationId, SimulationID, UnitId},
         strength::Strength,
     },
 };
+
+use crate::tile_map::TileMap;
 
 /// A unit of a rival's, as it was when it was last seen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -30,21 +32,48 @@ pub struct Sighting {
     pub has_left: bool,
 }
 
-/// Every unit of a rival's one nation saw, whole, as of the last time it looked.
+/// What one nation saw, whole, as of the last time it looked.
 #[derive(Debug, Default)]
-pub struct Sightings(BTreeMap<UnitId, Sighting>);
+pub struct Sightings {
+    /// Every unit of a rival's.
+    units: BTreeMap<UnitId, Sighting>,
+    /// Per tile, row-major: the last turn it looked and had it in sight. What it knew of before it ever looked is
+    /// taken as seen then; `None` where it has never been.
+    tiles: Vec<Option<GameTurnScalar>>,
+}
 
 impl Sightings {
-    /// By unit, in the order of their IDs.
+    /// The units, in the order of their IDs.
     pub fn iter(&self) -> impl Iterator<Item = (UnitId, &Sighting)> {
-        self.0.iter().map(|(&id, sighting)| (id, sighting))
+        self.units.iter().map(|(&id, sighting)| (id, sighting))
+    }
+
+    /// How many turns ago each tile was last in sight, as of `turn`: nothing to tell of one never explored.
+    pub fn turns_unseen(&self, shape: RectangularHexMapShape, turn: GameTurnScalar) -> TileMap {
+        TileMap::telling(shape, |tile| {
+            let seen = self.tiles.get(shape.index_of(tile)? as usize);
+            let ago = turn.saturating_sub((*seen?)?);
+            Some(i32::try_from(ago).unwrap_or(i32::MAX))
+        })
     }
 
     /// Bring them up to date with what the nation sees.
     pub fn look(&mut self, view: &NationView<'_>) {
+        let shape = view.shape();
+        self.tiles.resize(shape.tiles_count(), None);
+        for (seen, tile) in self.tiles.iter_mut().zip(shape.coords()) {
+            match view.visibility(tile) {
+                TileVisibility::Unexplored => {}
+                TileVisibility::Fogged => {
+                    seen.get_or_insert(view.turn());
+                }
+                TileVisibility::Visible => *seen = Some(view.turn()),
+            }
+        }
+
         // everyone is told when a nation falls, and its units with it
-        self.0.retain(|_, seen| !view.has_fallen(seen.owner));
-        for seen in self.0.values_mut() {
+        self.units.retain(|_, seen| !view.has_fallen(seen.owner));
+        for seen in self.units.values_mut() {
             seen.in_sight = false;
             seen.has_left |= view.visibility(seen.tile) == TileVisibility::Visible;
         }
@@ -59,7 +88,7 @@ impl Sightings {
                 has_left: false,
             };
             // over whatever had its ID before it: one that is free is given again
-            self.0.insert(id, sighting);
+            self.units.insert(id, sighting);
         }
     }
 
@@ -67,7 +96,7 @@ impl Sightings {
     pub fn hear(&mut self, events: &[GameEvent]) {
         for event in events {
             if let GameEvent::UnitDestroyed { unit, .. } = event {
-                self.0.remove(unit);
+                self.units.remove(unit);
             }
         }
     }
@@ -185,6 +214,33 @@ mod tests {
         plain.go(&[3]);
         plain.look(&mut sightings);
         assert_eq!(only(&sightings), (at(5), 2, true, false), "still there");
+    }
+
+    #[test]
+    fn test_a_tile_is_remembered_by_the_turn_it_was_last_in_sight() {
+        let mut plain = Plain::new();
+        let mut sightings = Sightings::default();
+        let ago = |plain: &Plain, sightings: &Sightings| -> Vec<_> {
+            let world = plain.session.world();
+            let ago = sightings.turns_unseen(world.shape(), world.turn());
+            [2, 6, 7].map(|col| ago.at(at(col))).to_vec()
+        };
+        plain.look(&mut sightings);
+        assert_eq!(ago(&plain, &sightings), [Some(0), Some(0), None]);
+
+        plain.go(&[3, 2]);
+        plain.end_turn();
+        plain.end_turn();
+        plain.look(&mut sightings);
+        assert_eq!(ago(&plain, &sightings), [Some(0), Some(2), None]);
+
+        // whoever starts looking now cannot tell how long ago that was
+        let mut late = Sightings::default();
+        plain.look(&mut late);
+        assert_eq!(ago(&plain, &late), [Some(0), Some(0), None]);
+        plain.end_turn();
+        plain.look(&mut late);
+        assert_eq!(ago(&plain, &late), [Some(0), Some(1), None]);
     }
 
     /// Has its nation's only unit go along a path, the first turn.

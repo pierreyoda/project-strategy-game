@@ -24,7 +24,14 @@ macro_rules! files {
 pub const COMMON: Files = files!("common", "map.rhai");
 
 /// `scripts/ai/common`: the modules an AI's behaviour is made of.
-pub const AI_COMMON: Files = files!("ai/common", "arming.rhai", "weights.rhai");
+pub const AI_COMMON: Files = files!(
+    "ai/common",
+    "arming.rhai",
+    "moves.rhai",
+    "scouting.rhai",
+    "threat.rhai",
+    "weights.rhai",
+);
 
 /// The modules the default AI imports, for it to be loaded with.
 pub fn ai_modules() -> [ScriptSource; 2] {
@@ -46,7 +53,6 @@ pub const DEFAULT_AI: Files = files!(
     "plan.rhai",
     "power.rhai",
     "roads.rhai",
-    "scouting.rhai",
     "worth.rhai",
 );
 

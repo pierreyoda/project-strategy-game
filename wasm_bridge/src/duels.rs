@@ -26,6 +26,7 @@ use asterra_core::{
         session::GameSession as CoreSession,
     },
     simulation::{
+        fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID},
         resources::{Resource, ResourceDataStore},
     },
@@ -166,6 +167,8 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         let apart = session.world().shape().distance(one, other);
         played.stood.push(format!("{apart} tiles apart"));
     }
+    // when each first knew of where the other lives
+    let mut found = [None; 2];
     while session.turn() <= turns && session.begin_turn().is_ok() {
         while session.is_resolving() {
             session.step(Default::default());
@@ -184,6 +187,17 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
                     played.said.push(format!("{turn}, {nation}: {message}"));
                 }
                 _ => {}
+            }
+        }
+        for (nation, seat) in nations.into_iter().zip([seats[1], seats[0]]) {
+            let view = NationView::new(session.world(), nation);
+            let known =
+                seat.is_some_and(|seat| view.visibility(seat) != TileVisibility::Unexplored);
+            if known && found[nation.index()].is_none() {
+                found[nation.index()] = Some(session.turn());
+                let turn = session.turn();
+                let line = format!("{turn:>3} {}: found the other", nation.index() + 1);
+                played.stood.push(line);
             }
         }
         if every > 0 && session.turn().is_multiple_of(every) {

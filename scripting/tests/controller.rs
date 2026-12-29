@@ -242,7 +242,10 @@ fn test_the_default_ai_sends_every_scout_somewhere_new() {
         .filter(|logged| logged.nation == ai)
         .filter(|logged| matches!(logged.command, GameCommand::MoveUnit { .. }))
         .count();
-    assert_eq!(ordered, 6, "two scouts, three turns");
+    assert!(
+        ordered >= 6,
+        "two scouts, three turns, a few tiles at a time"
+    );
 }
 
 #[test]
@@ -996,21 +999,19 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
 }
 
 #[test]
-fn test_the_default_ai_sends_its_units_around_mountains_and_its_supply_over_them() {
-    let plan = r#"
+fn test_a_script_finds_a_way_around_mountains_for_a_unit_and_over_them_for_supply() {
+    let script = r#"
         fn plan(view, orders, rng) {
-            let west = key(offset(7, 6));
-            for over_mountains in [true, false] {
-                let across = half_points_to(view, [offset(9, 6)], 16, over_mountains);
-                let onto = half_points_to(view, [offset(8, 6)], 16, over_mountains);
-                print(`${across[west]} ${onto[west]}`);
+            let west = offset(7, 6);
+            for climbs in [true, false] {
+                let across = view.ways_to([offset(9, 6)], 16, climbs);
+                let onto = view.ways_to([offset(8, 6)], 16, climbs);
+                let back = view.ways_from([offset(8, 6)], 16, climbs);
+                print(`${across.at(west)} ${onto.at(west)} ${back.at(west)}`);
             }
         }
     "#;
-    let files: Vec<_> = DEFAULT_AI
-        .iter()
-        .map(|&(name, source)| (name, if name == "plan.rhai" { plan } else { source }))
-        .collect();
+    let files = [("ai.rhai", script)];
     let Game {
         mut session, ai, ..
     } = game_of(&files, ScriptLimits::default(), |world, _, _| {
@@ -1024,8 +1025,8 @@ fn test_the_default_ai_sends_its_units_around_mountains_and_its_supply_over_them
         world.paint_terrain(&kinds);
     });
     let events = end_turn(&mut session);
-    // onto the peak for three points, then one more; and next to it at the closest
-    assert_eq!(logged_by(ai, &events), ["8 6", " 6"], "{events:?}");
+    // onto the peak for three points, then one more; and one alone down from it, for whoever is up there
+    assert_eq!(logged_by(ai, &events), ["8 6 2", "  2"], "{events:?}");
 }
 
 #[test]
@@ -1527,6 +1528,17 @@ fn test_a_script_maps_out_what_it_makes_of_every_tile() {
             let copy = close.copy();
             copy.set(far, 99);
             print(`${copy.highest().figure} ${close.at(far)}`);
+
+            // around each tile, where it knows what is there
+            let known = view.tile_map(#{ flat: 1 });
+            print(`${known.at(near)} ${known.at(far)} ${known.gathered(1).at(near)}`);
+            let unknown = view.tile_map(#{ unknown: 7 });
+            print(`${unknown.at(near)} ${unknown.at(far)}`);
+            close.clamp(-3, 4);
+            close.keep_where(ways);
+            print(`${close.at(near)} ${close.at(far)}`);
+            close.fill(8);
+            print(`${close.at(near)} ${close.at(far)} ${view.turns_unseen.at(near)} ${view.turns_unseen.at(far)}`);
         }
         fn worsen(danger, tile) {
             danger.stamp(tile, 10, 0, 1);
@@ -1538,7 +1550,9 @@ fn test_a_script_maps_out_what_it_makes_of_every_tile() {
     let events = end_turn(&mut session);
     assert_eq!(
         logged_by(ai, &events),
-        ["20 5 0", "0 2 ", "0 0", "false 0 ", "99 0"],
+        [
+            "20 5 0", "0 2 ", "0 0", "false 0 ", "99 0", "1  7", " 7", "0 ", "0 8 0 ",
+        ],
         "{events:?}"
     );
 }
@@ -1597,6 +1611,18 @@ fn test_what_a_script_gets_wrong_about_the_bricks_is_told() {
         (
             "view.tile_map(5000000000)",
             "5000000000 is too much for a tile map",
+        ),
+        (
+            "view.tile_map(#{ swamp: 1 })",
+            "there is no swamp on a map: only unknown, deep_water",
+        ),
+        (
+            "view.tile_map(#{ flat: \"1\" })",
+            "flat is given a whole number",
+        ),
+        (
+            "view.tile_map(1).gathered(-1)",
+            "figures are gathered from 0 tiles on, not -1",
         ),
         (
             "view.ways_from([1], 4, false)",

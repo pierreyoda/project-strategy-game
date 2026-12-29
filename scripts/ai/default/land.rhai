@@ -1,5 +1,10 @@
 // Where it can build.
 
+// The key a tile is kept under in a set of tiles.
+fn key(tile) {
+    `${tile.q},${tile.r}`
+}
+
 // The land it can build on:
 // - `sites`, the deposits it can extract, the richest first;
 // - `free`, the districts laid out with nothing on them, by settlement;

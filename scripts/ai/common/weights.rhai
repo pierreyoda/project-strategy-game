@@ -38,3 +38,28 @@ fn too_far() { 20 }
 // How much more it is worth for each tile it is on the way to a rival, and on ground that covers it.
 fn on_the_way() { 10 }
 fn covered() { 20 }
+
+// -- Its rivals' divisions: see `threat.rhai`
+
+// The turns it remembers one for, believing less and less that it is where it was.
+fn memory() { 12 }
+
+// -- Its scouts: see `scouting.rhai`
+
+// What a tile is worth a look: for each turn it was out of sight, up to so many of them, when it never saw it, and
+// when something waits for it to.
+fn long_ago() { 50 }
+fn never_seen() { 100 }
+fn awaited() { 5000 }
+// What it has to see more for each turn it takes to get there, and for each point it could be attacked with there.
+fn turn_of_walk() { 200 }
+fn caution() { 100 }
+// How many tiles it goes before it looks again: fewer than it sees, for nothing to be a surprise.
+fn stride() { 2 }
+
+// -- Its marches: see `moves.rhai`
+
+// The movement points further than which it does not look for a way.
+fn farthest() { 80 }
+// The half points it goes out of its way for each point it could be attacked with.
+fn detour() { 1 }

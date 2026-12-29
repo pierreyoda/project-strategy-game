@@ -5,6 +5,7 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 use asterra_core::{
     game::state::TileIndex,
     hex_map::{coordinates::CubeCoords, shape::RectangularHexMapShape},
+    simulation::roads::Edge,
 };
 
 /// Whole numbers, and `None` where there is nothing to tell: a tile out of the reach of whatever it measures.
@@ -37,6 +38,17 @@ impl Fading {
 }
 
 impl TileMap {
+    /// What there is to tell of each tile.
+    pub fn telling(
+        shape: RectangularHexMapShape,
+        figure: impl FnMut(CubeCoords) -> Option<i32>,
+    ) -> Self {
+        Self {
+            shape,
+            figures: shape.coords().map(figure).collect(),
+        }
+    }
+
     /// The same figure everywhere.
     pub fn new(shape: RectangularHexMapShape, figure: i32) -> Self {
         Self {
@@ -46,12 +58,12 @@ impl TileMap {
     }
 
     /// How far each tile is from the nearest of some, `most` at the most, by what `step` says it takes from one
-    /// tile onto the next: `None` when it cannot be done. Nothing for a tile further than that.
+    /// tile onto the one across an edge: `None` when it cannot be done. Nothing for a tile further than that.
     pub fn ways_from(
         shape: RectangularHexMapShape,
         origins: impl IntoIterator<Item = CubeCoords>,
         most: i32,
-        step: impl Fn(CubeCoords, CubeCoords) -> Option<i32>,
+        step: impl Fn(TileIndex, Edge, TileIndex) -> Option<i32>,
     ) -> Self {
         let mut figures: Vec<Option<i32>> = vec![None; shape.tiles_count()];
         let mut frontier = BinaryHeap::new();
@@ -65,11 +77,8 @@ impl TileMap {
             if figures[tile as usize].is_some_and(|known| known < spent) {
                 continue;
             }
-            let Some(coords) = shape.coords_at(tile) else {
-                continue;
-            };
-            for next in shape.neighbors(coords) {
-                let Some((cost, onto)) = step(coords, next).zip(shape.index_of(next)) else {
+            for (edge, onto) in around(shape, tile) {
+                let Some(cost) = step(tile, edge, onto) else {
                     continue;
                 };
                 let total = spent.saturating_add(cost.max(0));
@@ -124,6 +133,69 @@ impl TileMap {
         });
     }
 
+    /// What figures come to together within so many tiles of each, itself included: what a unit that sees that far
+    /// would see from there, for one. Something to tell everywhere.
+    pub fn gathered(&self, radius: u32) -> Self {
+        let (columns, rows) = (
+            i64::from(self.shape.columns()),
+            i64::from(self.shape.rows()),
+        );
+        // no further than the map goes, for none of its tiles to be counted twice around it
+        let far = i64::from(radius).min((columns - 1) / 2);
+        // what each row comes to up to each of its tiles, over three laps of the map: what is around a tile is a few
+        // stretches of rows, across its seam or not
+        let mut sums = Vec::with_capacity((rows * (3 * columns + 1)) as usize);
+        for row in self.figures.chunks(columns as usize) {
+            let mut sum = 0_i64;
+            sums.push(sum);
+            for figure in row.iter().cycle().take(3 * row.len()) {
+                sum += i64::from(figure.unwrap_or(0));
+                sums.push(sum);
+            }
+        }
+        let around = |tile: i64| {
+            let (col, row) = (tile % columns, tile / columns);
+            let nearby = (row - far).max(0)..=(row + far).min(rows - 1);
+            let stretches = nearby.map(|other| {
+                let down = other - row;
+                // see `OffsetCoords`: a row is half a tile further than the one above it
+                let first = col - far + (-down).max(0) + (other >> 1) - (row >> 1);
+                let start = other * (3 * columns + 1) + columns + first;
+                let length = 2 * far + 1 - down.abs();
+                sums[(start + length) as usize] - sums[start as usize]
+            });
+            let sum: i64 = stretches.sum();
+            sum.clamp(i32::MIN.into(), i32::MAX.into()) as i32
+        };
+        Self {
+            shape: self.shape,
+            figures: (0..rows * columns).map(|tile| Some(around(tile))).collect(),
+        }
+    }
+
+    /// Bring every figure within bounds.
+    pub fn clamp(&mut self, least: i32, most: i32) {
+        for figure in self.figures.iter_mut().flatten() {
+            *figure = (*figure).max(least).min(most);
+        }
+    }
+
+    /// Have a figure wherever there was nothing to tell.
+    pub fn fill(&mut self, figure: i32) {
+        for missing in self.figures.iter_mut().filter(|figure| figure.is_none()) {
+            *missing = Some(figure);
+        }
+    }
+
+    /// Have nothing left to tell wherever another map has nothing.
+    pub fn keep_where(&mut self, other: &Self) {
+        for (figure, other) in self.figures.iter_mut().zip(&other.figures) {
+            if other.is_none() {
+                *figure = None;
+            }
+        }
+    }
+
     /// Where there is nothing to tell, nothing is added.
     fn add_each(&mut self, more: impl Fn(TileIndex) -> Option<i32>) {
         for (tile, figure) in self.figures.iter_mut().enumerate() {
@@ -151,6 +223,34 @@ impl TileMap {
     }
 }
 
+/// The tiles across the edges of one, by their row-major indices: what `roads::across` says, without going through
+/// their coordinates each time.
+fn around(
+    shape: RectangularHexMapShape,
+    tile: TileIndex,
+) -> impl Iterator<Item = (Edge, TileIndex)> {
+    let (columns, rows) = (i64::from(shape.columns()), i64::from(shape.rows()));
+    let (col, row) = (i64::from(tile) % columns, i64::from(tile) / columns);
+    // see `OffsetCoords`: every other row is half a tile further
+    let half = row & 1;
+    let [north, south] = [row - 1, row + 1];
+    let across = [
+        (col + half, north),
+        (col + 1, row),
+        (col + half, south),
+        (col + half - 1, south),
+        (col - 1, row),
+        (col + half - 1, north),
+    ];
+    let on_map = across.into_iter().enumerate();
+    on_map
+        .filter(move |(_, (_, row))| (0..rows).contains(row))
+        .map(move |(edge, (col, row))| {
+            let col = col.rem_euclid(columns);
+            (edge, (row * columns + col) as TileIndex)
+        })
+}
+
 fn first_highest<T>(figures: impl Iterator<Item = (T, i32)>) -> Option<(T, i32)> {
     figures.reduce(|best, next| if next.1 > best.1 { next } else { best })
 }
@@ -161,8 +261,9 @@ mod tests {
         coordinates::{CubeCoords, OffsetCoords},
         shape::RectangularHexMapShape,
     };
+    use asterra_core::simulation::roads;
 
-    use super::{Fading, TileMap};
+    use super::{Fading, TileMap, around};
 
     fn at(col: i16, row: i16) -> CubeCoords {
         OffsetCoords::new(col, row).into()
@@ -190,8 +291,8 @@ mod tests {
     #[test]
     fn test_ways_go_around_what_is_in_the_way_and_stop_at_the_most() {
         // a wall down the third column, open on one row
-        let step = |_, onto: CubeCoords| {
-            let onto = OffsetCoords::from(onto);
+        let step = |_, _, onto| {
+            let onto = OffsetCoords::from(shape().coords_at(onto).unwrap());
             (onto.col() != 2 || onto.row() == 5).then_some(2)
         };
         let ways = TileMap::ways_from(shape(), [at(1, 3)], 12, step);
@@ -209,6 +310,64 @@ mod tests {
         threat.stamp_along(&ways, 8, fading);
         assert_eq!(threat.at(at(0, 3)), Some(8));
         assert_eq!(threat.at(at(2, 3)), Some(0));
+    }
+
+    #[test]
+    fn test_the_tiles_around_one_are_those_the_map_has_there() {
+        for shape in [shape(), RectangularHexMapShape::new(7, 4)] {
+            for (index, tile) in shape.coords().enumerate() {
+                let known = roads::EDGES.filter_map(|edge| {
+                    let next = roads::across(shape, tile, edge)?;
+                    Some((edge, shape.index_of(next)?))
+                });
+                let known: Vec<_> = known.collect();
+                let found: Vec<_> = around(shape, index as u32).collect();
+                assert_eq!(found, known, "{tile:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_what_is_gathered_around_a_tile_is_what_is_within_that_distance() {
+        for shape in [shape(), RectangularHexMapShape::new(9, 12)] {
+            let mut map = TileMap::new(shape, 0);
+            for (index, tile) in shape.coords().enumerate() {
+                // nothing alike, and nothing to tell of some
+                let figure = (index as i32 * 37) % 101 - 30;
+                map.set(tile, (index % 7 != 3).then_some(figure));
+            }
+            for radius in 0..=4 {
+                let gathered = map.gathered(radius);
+                for center in shape.coords() {
+                    let near = shape
+                        .coords()
+                        .filter(|&tile| shape.distance(center, tile) <= radius);
+                    let sum: i32 = near.filter_map(|tile| map.at(tile)).sum();
+                    assert_eq!(gathered.at(center), Some(sum), "{radius} around {center:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn test_a_map_tells_what_there_is_to_see_from_every_tile() {
+        let mut map = TileMap::new(shape(), 1);
+        map.set(at(4, 3), Some(50));
+        map.set(at(5, 3), None);
+        let seen = map.gathered(1);
+        assert_eq!(seen.at(at(4, 3)), Some(55), "five of its neighbours");
+        assert_eq!(seen.at(at(5, 3)), Some(55), "whatever it has itself");
+        assert_eq!(seen.at(at(0, 0)), Some(5), "at the edge of the map");
+        assert_eq!(map.gathered(0).at(at(5, 3)), Some(0));
+
+        map.clamp(2, 40);
+        assert_eq!((map.at(at(4, 3)), map.at(at(0, 0))), (Some(40), Some(2)));
+        assert_eq!(map.at(at(5, 3)), None);
+        let mut kept = TileMap::new(shape(), 9);
+        kept.keep_where(&map);
+        assert_eq!((kept.at(at(5, 3)), kept.at(at(4, 3))), (None, Some(9)));
+        map.fill(7);
+        assert_eq!((map.at(at(5, 3)), map.at(at(4, 3))), (Some(7), Some(40)));
     }
 
     #[test]

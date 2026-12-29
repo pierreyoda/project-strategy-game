@@ -8,7 +8,7 @@
 //! Each reads the world through a `NationView`, and so knows no more than the nation it is for. None draws
 //! random numbers, and they count in whole numbers alone: a native build and a WASM one choose alike.
 //!
-//! - `sightings`: where each unit of a rival was last seen, and when;
+//! - `sightings`: where each unit of a rival was last seen, when, and how long ago each tile was;
 //! - `tile_map`: a figure for every tile, to add up, spread around and look for the best of;
 //! - `choice`: which of several options is worth the most, and who goes for which task;
 //! - `board`: the field as a nation knows it, to play orders out on;

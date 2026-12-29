@@ -57,7 +57,8 @@ pub struct Line {
 }
 
 impl Line {
-    fn new(board: Board) -> Self {
+    /// Nothing played yet.
+    pub fn new(board: Board) -> Self {
         Self {
             board,
             steps: Vec::new(),

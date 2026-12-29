@@ -125,6 +125,8 @@ struct Kept {
     memory: Memory,
     /// The units of others the nation saw, as each was the last time.
     sightings: Vec<SeenUnit>,
+    /// How many turns ago it last had each tile in sight.
+    turns_unseen: TileMap,
 }
 
 #[derive(Debug)]
@@ -416,6 +418,7 @@ struct ForeignUnit {
 impl ScriptView {
     /// Everything the nation knows, for a script that plays for it.
     pub fn new(view: &NationView<'_>, memory: &Memory, sightings: &Sightings) -> Self {
+        let turns_unseen = sightings.turns_unseen(view.shape(), view.turn());
         let sightings = sightings.iter().map(|(id, seen)| SeenUnit {
             unit: ForeignUnit {
                 id,
@@ -431,6 +434,7 @@ impl ScriptView {
         let kept = Kept {
             memory: memory.clone(),
             sightings: sightings.collect(),
+            turns_unseen,
         };
         Self::with(view, Some(Ground::new(view)), Some(kept))
     }
@@ -754,13 +758,21 @@ impl Knowledge {
     /// the roads there are, over ground the nation knows, and mountains only if asked to.
     fn ways(&self, ends: &Array, most: INT, climbs: bool, to: bool) -> ScriptResult<ScriptTileMap> {
         let (ends, most) = (tiles_from(ends)?, figure(most)?);
-        // whether there is a map to ask about is found out before going over it
-        self.ground()?;
-        let step = |tile, next| {
-            let (from, onto) = if to { (next, tile) } else { (tile, next) };
-            let cost = self.step_cost(from, onto).ok()??;
-            let is_mountain = self.terrain(onto).ok()? == Some(TerrainKind::Mountains);
-            (climbs || !is_mountain).then_some(i32::from(cost))
+        let ground = self.ground()?;
+        let step = |tile: TileIndex, edge, next: TileIndex| {
+            // on the way to them, it is the tile itself that is entered, from the next
+            let (from, edge, onto) = match to {
+                true => (next, roads::opposite(edge), tile),
+                false => (tile, edge, next),
+            };
+            let terrain = ground.terrain[onto as usize]?;
+            let vegetation = ground.vegetation[onto as usize]?;
+            if !climbs && terrain == TerrainKind::Mountains {
+                return None;
+            }
+            let exits = ground.exits[from as usize];
+            let cost = movement::cost_across(exits, edge, terrain, vegetation);
+            (cost != movement::IMPASSABLE).then_some(i32::from(cost))
         };
         let ways = TileMap::ways_from(self.shape, ends, most, step);
         Ok(ScriptTileMap::new(ways))
@@ -968,6 +980,37 @@ pub fn register(engine: &mut Engine) {
                     view.0.shape,
                     figure(value)?,
                 )))
+            },
+        )
+        .register_fn(
+            "tile_map",
+            // a figure for each kind of ground, by its name, "unknown" for what it has not explored: nothing to tell
+            // of those left out
+            |view: &mut ScriptView, by_terrain: Map| -> ScriptResult<ScriptTileMap> {
+                let kinds: Vec<_> = terrain_kinds().map(terrain_name).collect();
+                let asked = by_terrain.iter().map(|(name, value)| {
+                    if !kinds.contains(&name.as_str()) {
+                        let kinds = kinds.join(", ");
+                        return Err(format!("there is no {name} on a map: only {kinds}").into());
+                    }
+                    let value = value.as_int();
+                    let value = value.map_err(|_| format!("{name} is given a whole number"))?;
+                    Ok((name.as_str(), figure(value)?))
+                });
+                let asked: BTreeMap<&str, i32> = asked.collect::<ScriptResult<_>>()?;
+                view.0.ground()?;
+                let figure = |tile| {
+                    let terrain = view.0.terrain(tile).ok()?;
+                    asked.get(terrain_name(terrain)).copied()
+                };
+                Ok(ScriptTileMap::new(TileMap::telling(view.0.shape, figure)))
+            },
+        )
+        .register_get(
+            "turns_unseen",
+            // how many turns ago each tile was last in sight: nothing to tell of one never explored
+            |view: &mut ScriptView| -> ScriptResult<ScriptTileMap> {
+                Ok(ScriptTileMap::new(view.0.kept()?.turns_unseen.clone()))
             },
         )
         .register_get(
@@ -1729,6 +1772,21 @@ pub fn entry_points(ground: Option<(TerrainKind, Vegetation)>) -> Dynamic {
         .map_or(Dynamic::UNIT, |cost| {
             INT::from(cost / movement::POINT).into()
         })
+}
+
+/// Every kind of ground there is, with that of a tile never explored.
+fn terrain_kinds() -> impl Iterator<Item = Option<TerrainKind>> {
+    [
+        None,
+        Some(TerrainKind::DeepWater),
+        Some(TerrainKind::ShallowWater),
+        Some(TerrainKind::Flat),
+        Some(TerrainKind::Hills),
+        Some(TerrainKind::Mountains),
+        Some(TerrainKind::Ice),
+        Some(TerrainKind::RoughIce),
+    ]
+    .into_iter()
 }
 
 pub fn terrain_name(terrain: Option<TerrainKind>) -> &'static str {

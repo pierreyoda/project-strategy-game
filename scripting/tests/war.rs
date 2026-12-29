@@ -23,6 +23,7 @@ use asterra_core::{
         vegetation::Vegetation,
     },
     simulation::{
+        fog::TileVisibility,
         ids::{NationId, SimulationID},
         military::Unit,
         nations::Nation,
@@ -355,4 +356,66 @@ fn test_it_raises_no_more_than_what_it_makes_can_keep() {
     // the garrison and those to attack with, and the scout
     assert_eq!(armies[1], 6);
     assert!((2..6).contains(&armies[0]), "{armies:?}");
+}
+
+/// Every tile a unit of the AI's was on at the end of each of so many turns, by the order they came in.
+fn whereabouts(game: &mut Game, turns: u32) -> Vec<Vec<CubeCoords>> {
+    let stops = (0..turns).map(|_| {
+        orders_over(game, 1);
+        let units = game.session.world().units().iter();
+        let ours = units.filter(|(_, unit)| unit.owner() == game.ai);
+        ours.map(|(_, unit)| unit.position()).collect()
+    });
+    stops.collect()
+}
+
+fn at_home(units: &[(&'static str, i16, i16)]) -> Side<'static> {
+    Side {
+        towns: &[(6, 5, SettlementStage::Foothold, 900)],
+        units: Box::leak(units.to_vec().into_boxed_slice()),
+        stock: &[(Resource::Credits, 100)],
+        income: WELL_OFF,
+    }
+}
+
+#[test]
+fn test_a_scout_goes_all_over_the_land_and_the_others_stay_where_they_are_supplied() {
+    let ours = at_home(&[("infantry_division", 7, 5), ("recon_division", 6, 5)]);
+    let mut game = staged(&PLAIN, ours, Side::default());
+    let turns = whereabouts(&mut game, 14);
+    let world = game.session.world();
+    let fog = world.fog_of(game.ai).unwrap();
+    let shape = world.shape();
+    let land = shape.coords().enumerate();
+    let unseen = land.filter(|(index, tile)| {
+        let col = OffsetCoords::from(*tile).col();
+        (1..28).contains(&col) && fog.visibility(*index) == TileVisibility::Unexplored
+    });
+    // but for a few corners that are worth no detour
+    assert!(unseen.count() <= 6, "{turns:?}");
+    let supply = world.supply_of(game.ai).expect("there is supply");
+    for stops in turns {
+        let tile = shape.index_of(stops[0]).unwrap();
+        assert!(supply.contains(tile as usize), "{:?}", stops[0]);
+    }
+}
+
+#[test]
+fn test_a_scout_keeps_out_of_reach_of_what_could_attack_it() {
+    let theirs = Side {
+        units: &[
+            ("infantry_division", 16, 4),
+            ("infantry_division", 16, 6),
+            ("heavy_tank_division", 17, 5),
+        ],
+        ..Side::default()
+    };
+    let mut game = staged(&PLAIN, at_home(&[("recon_division", 6, 5)]), theirs);
+    let shape = game.session.world().shape();
+    for stops in whereabouts(&mut game, 20) {
+        for rival in [at(16, 4), at(16, 6), at(17, 5)] {
+            // they go two tiles, and attack the next
+            assert!(shape.distance(stops[0], rival) > 3, "{:?}", stops[0]);
+        }
+    }
 }

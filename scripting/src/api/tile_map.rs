@@ -139,6 +139,39 @@ pub fn register(engine: &mut Engine) {
                 map.add(&other, percent)
             },
         )
+        .register_fn(
+            "gathered",
+            // what the figures around each tile come to together, up to so many tiles away: nothing counts for none
+            |map: &mut ScriptTileMap, radius: INT| -> ScriptResult<ScriptTileMap> {
+                let radius = u32::try_from(radius)
+                    .map_err(|_| format!("figures are gathered from 0 tiles on, not {radius}"))?;
+                Ok(ScriptTileMap::new(map.read().gathered(radius)))
+            },
+        )
+        .register_fn(
+            "clamp",
+            |map: &mut ScriptTileMap, least: INT, most: INT| -> ScriptResult<()> {
+                let (least, most) = (figure(least)?, figure(most)?);
+                map.0.borrow_mut().clamp(least, most);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "fill",
+            // wherever there is nothing to tell
+            |map: &mut ScriptTileMap, value: INT| -> ScriptResult<()> {
+                map.0.borrow_mut().fill(figure(value)?);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "keep_where",
+            // nothing left to tell wherever another has nothing
+            |map: &mut ScriptTileMap, other: ScriptTileMap| {
+                let other = other.0.borrow().clone();
+                map.0.borrow_mut().keep_where(&other);
+            },
+        )
         .register_fn("highest", |map: &mut ScriptTileMap| {
             found(map.read().highest())
         })

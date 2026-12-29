@@ -1,0 +1,46 @@
+// Where its rivals' divisions are, as far as it knows, and what they could do from there.
+import "ai/common/weights" as weights;
+
+// The divisions there are, by the ID of their template.
+fn divisions(view) {
+    let divisions = #{};
+    for template in view.unit_templates {
+        divisions[template.id] = template;
+    }
+    divisions
+}
+
+// What a unit's companies count for together, attacking or attacked, those that are only suppressed included: they
+// will be back.
+fn attack_of(unit, division) {
+    division.attack * (unit.strength.companies - unit.strength.lost)
+}
+fn defence_of(unit, division) {
+    division.defence * (unit.strength.companies - unit.strength.lost)
+}
+
+// How much it still believes that a unit is about where it was seen, out of a hundred.
+fn trust(seen) {
+    let turns = seen.turns_ago;
+    // it is known to have gone, and not where to
+    if seen.has_left {
+        turns += weights::memory() / 4;
+    }
+    if turns >= weights::memory() { 0 } else { 100 * (weights::memory() - turns) / weights::memory() }
+}
+
+// How much its rivals could attack each tile with in their next turn: a unit whole as far as it goes, and less and less
+// beyond, for how long it has been out of sight.
+fn danger(view, divisions) {
+    let danger = view.tile_map(0);
+    for seen in view.sightings {
+        let division = divisions[seen.template];
+        let attack = attack_of(seen, division) * trust(seen) / 100;
+        if attack > 0 {
+            // it attacks from the tile next to where it stops
+            let reach = division.movement + 1;
+            danger.stamp(seen.tile, attack, reach, reach + 2 + seen.turns_ago);
+        }
+    }
+    danger
+}

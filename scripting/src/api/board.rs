@@ -275,6 +275,24 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "play",
+            // one more unit having played `#{ to, attack }`, as an option of a search is: `#{ board, step, tally }`,
+            // or `()` when it cannot do that
+            |board: &mut ScriptBoard, unit: INT, action: Map| -> ScriptResult<Dynamic> {
+                let unit = entity_id::<UnitId>(unit, "unit")?;
+                let action = action_from(&Dynamic::from_map(action))?;
+                let Some(line) = Line::new((*board.0).clone()).with(unit, action) else {
+                    return Ok(Dynamic::UNIT);
+                };
+                let mut played = Map::new();
+                played.insert("step".into(), step_figures(&line.steps[0]));
+                played.insert("tally".into(), board.tally_figures(&line));
+                let board = ScriptBoard::new(line.board);
+                played.insert("board".into(), Dynamic::from(board));
+                Ok(Dynamic::from_map(played))
+            },
+        )
+        .register_fn(
             "search",
             // the best turn some units could play: `#{ score, steps, tally, board }`, without any step when none
             // is better than doing nothing. `options(board, unit)` lists what a unit may do, `judge(board, tally)`
