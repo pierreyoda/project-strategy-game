@@ -32,17 +32,22 @@
   {onclick}
   {@attach concepts && conceptOwner(concepts, of)}
 >
-  <Icon name={of} size="lg" label={name} style={color && `color: ${color}`} />
-  {@render children()}
+  <Icon name={of} size="xl" label={name} style={color && `color: ${color}`} />
+  <span class="flex flex-col items-start gap-[3px]">{@render children()}</span>
 </button>
 
 <style lang="postcss">
   @reference "../../../../index.css";
 
+  @media (width < 1100px) {
+    button :global(svg) {
+      width: 19px;
+    }
+  }
   button {
-    @apply flex h-full cursor-default items-center gap-1.5 px-2.5 font-display text-lg font-semibold tabular-nums;
+    @apply flex h-full w-full cursor-default items-center justify-center gap-[7px] px-2 font-display text-[21px] leading-none font-bold whitespace-nowrap tabular-nums;
     /* ten of them have to fit in a small window */
-    @apply transition-colors duration-150 outline-none max-xl:gap-1 max-xl:px-1.5;
+    @apply transition-colors duration-150 outline-none max-xl:gap-1 max-xl:px-1.5 max-lg:text-lg;
     &.opens {
       @apply cursor-pointer;
     }

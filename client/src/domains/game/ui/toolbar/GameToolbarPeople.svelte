@@ -14,7 +14,12 @@
 <!-- The people of the nation's settlements, and what the next turn does to their number. -->
 <GameToolbarFigure of="population" name="People" {concepts}>
   {formatQuantity(people.count)}
-  <span class={["text-sm", people.change > 0 ? "text-success" : people.change < 0 ? "text-danger" : "text-fg-subtle"]}>
+  <span
+    class={[
+      "text-[15px] leading-none",
+      people.change > 0 ? "text-success" : people.change < 0 ? "text-danger" : "text-fg-subtle",
+    ]}
+  >
     {formatChange(people.change)}<span class="sr-only"> next turn</span>
   </span>
 </GameToolbarFigure>

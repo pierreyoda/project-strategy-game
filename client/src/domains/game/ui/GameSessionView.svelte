@@ -696,7 +696,7 @@
 
   /* over everything but the toolbar, which is as tall as this leaves */
   .over {
-    @apply absolute inset-x-0 top-12 bottom-0 z-20;
+    @apply absolute inset-x-0 top-toolbar bottom-0 z-20;
   }
 
   .top {

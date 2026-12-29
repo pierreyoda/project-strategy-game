@@ -46,8 +46,8 @@
         content="Buy what you lack and sell what you can spare, for credits."
         hotkey={MARKET_HOTKEY}
       >
-        <Button size="sm" icon="balance" aria-label="Market" aria-pressed={market.open} onclick={market.onToggle}>
-          <span class="max-xl:hidden">Market</span>
+        <Button class="market" icon="balance" aria-label="Market" aria-pressed={market.open} onclick={market.onToggle}>
+          <span class="max-lg:hidden">Market</span>
         </Button>
       </Tooltip>
     {/if}
@@ -58,38 +58,78 @@
   </div>
 </header>
 
-<style lang="postcss">
-  /* the project's stylesheet rather than "tailwindcss", for `@apply` to know its design tokens */
-  @reference "../../../../index.css";
-
+<style>
   header {
-    @apply flex h-12 w-full items-center justify-between border-b border-line bg-surface/90 px-2 backdrop-blur-md;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--spacing-toolbar);
+    flex: none;
+    padding: 0 17px;
+    background: linear-gradient(var(--color-surface-raised), var(--color-surface-sunken));
+    border-bottom: 2px solid var(--color-line-strong);
+    box-shadow: 0 3px 14px #06182655;
   }
-
-  /* the figures give way first: on a small window with large ones, the last are a scroll away */
   ul {
-    @apply flex h-full min-w-0 [scrollbar-width:none] overflow-x-auto;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
   li {
-    @apply shrink-0;
+    flex: 1 0 auto;
+    height: 40px;
+    border-right: 1px solid #456173;
   }
-
   .people {
-    @apply mr-1.5 border-r border-line pr-1.5;
+    flex-grow: 1.04;
   }
-
-  .apart {
-    @apply ml-1.5 border-l border-line pl-1.5;
+  li:has(+ .apart) {
+    border-right-color: #a4a287;
   }
-
   .end {
-    @apply flex shrink-0 items-center gap-1 pl-1;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding-left: 18px;
   }
-
+  .end :global(.market) {
+    color: var(--color-amber);
+    background: #23485c;
+    border: 0;
+  }
+  .end :global(.market[aria-pressed="true"]),
+  .end :global(.market:hover) {
+    color: var(--color-ink);
+    background: var(--color-amber);
+  }
   .turn {
-    @apply flex items-baseline gap-1.5 px-2.5 font-display text-2xs font-semibold tracking-widest text-fg-subtle uppercase;
-    span {
-      @apply text-xl font-bold tracking-normal text-fg tabular-nums;
+    display: grid;
+    justify-items: center;
+    min-width: 57px;
+    color: var(--color-amber);
+    font: 700 13px/1 var(--font-display);
+    letter-spacing: 0.105em;
+    text-transform: uppercase;
+  }
+  .turn span {
+    font-size: 26px;
+    letter-spacing: 0;
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
+  }
+  @media (width<1100px) {
+    header {
+      padding: 0 8px;
+    }
+    .end {
+      gap: 6px;
+      padding-left: 6px;
+    }
+    .turn {
+      min-width: 40px;
     }
   }
 </style>

@@ -32,7 +32,7 @@
   @reference "../../../../index.css";
 
   .net {
-    @apply text-sm text-fg-subtle;
+    @apply text-[15px] leading-none text-fg-subtle;
   }
 
   .surplus {
