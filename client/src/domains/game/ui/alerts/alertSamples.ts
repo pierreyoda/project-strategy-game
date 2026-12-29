@@ -17,7 +17,7 @@ const PLANT_COMING: AlertRowView = {
 };
 
 export const LOW: AlertView = {
-  id: "default/electricity",
+  id: "alerts/default/alerts/electricity",
   level: "warning",
   icon: "electricity",
   title: "Electricity is low",
@@ -48,7 +48,7 @@ const full = (name: string, count: number): AlertRowView => ({
 });
 
 export const FULL: AlertView = {
-  id: "default/population_full",
+  id: "alerts/default/alerts/population_full",
   level: "warning",
   icon: "population",
   title: "Population full",
@@ -91,7 +91,7 @@ export const MANY: readonly AlertView[] = [
 ];
 
 export const ATTACKED: AlertView = {
-  id: "default/attacked",
+  id: "alerts/default/alerts/attacked",
   level: "critical",
   icon: "attack",
   title: "Divisions attacked",

@@ -32,9 +32,9 @@ use asterra_core::{
         strength::Damage,
     },
 };
-use asterra_scripting::{ScriptEngine, ScriptKind, ScriptSource};
+use asterra_scripting::ScriptEngine;
 
-use common::{DEFAULT_AI, DEFAULT_SCENARIO, Files, ai_modules};
+use common::{default_ai, default_scenario, with_modules};
 
 const SEED: GameSeed = 20_261_229;
 
@@ -70,13 +70,7 @@ fn staged_with(
     theirs: Side<'_>,
     set_up: impl FnOnce(&mut World, [NationId; 2]),
 ) -> Game {
-    let script =
-        |name: &str, kind, files: Files| ScriptSource::new(name, kind, files.iter().copied());
-    let scripts = [
-        script("default", ScriptKind::Scenario, DEFAULT_SCENARIO),
-        script("default_ai", ScriptKind::Ai, DEFAULT_AI),
-    ];
-    let scripts: Vec<_> = ai_modules().into_iter().chain(scripts).collect();
+    let scripts = with_modules([default_scenario(), default_ai()]);
     let engine = ScriptEngine::load(&scripts).expect("the default scripts load");
     let scenario = engine.scenario().expect("there is one");
 

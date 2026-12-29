@@ -1,58 +1,38 @@
 /**
- * The scripts a new game is started with, bundled from the repository's `scripts/` folder: a folder to a script,
- * and every `.rhai` file in it. Those of `scripts/common/` and `scripts/ai/common/` are modules, for the others to
- * import: `import "common/map" as map;`.
+ * The scripts a new game is started with, bundled from the repository's `scripts/` folder. Every file is a script of
+ * its own, which has nothing of another it does not import: `import "common/map" as map;` for `scripts/common/map.rhai`.
  *
  * The Rust tests `include_str!` the very same files. The bridge compiles what it is sent and embeds
  * nothing, so modding and hot reload will change who fills this list, never the bridge.
  */
 
-import type { ScriptFile, ScriptSource } from "./session/protocol";
+import type { ScriptSource } from "./session/protocol";
 
-// Vite reads these calls as it bundles: the options have to be written out in each
-const COMMON = import.meta.glob<string>("../../../../scripts/common/*.rhai", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-const AI_COMMON = import.meta.glob<string>("../../../../scripts/ai/common/*.rhai", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-const AI = import.meta.glob<string>("../../../../scripts/ai/default/*.rhai", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-const ALERTS = import.meta.glob<string>("../../../../scripts/alerts/default/*.rhai", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
-const SCENARIO = import.meta.glob<string>("../../../../scripts/scenarios/default/*.rhai", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+const ROOT = "../../../../scripts/";
+
+// Vite reads this call as it bundles: the paths and the options have to be written out
+const FILES = import.meta.glob<string>(
+  [
+    "../../../../scripts/common/*.rhai",
+    "../../../../scripts/ai/common/*.rhai",
+    "../../../../scripts/ai/default/*.rhai",
+    "../../../../scripts/alerts/default/*.rhai",
+    "../../../../scripts/scenarios/default/*.rhai",
+  ],
+  { query: "?raw", import: "default", eager: true },
+);
 
 /**
- * The files of a script, by their names, in alphabetical order. The order matters: a game lists the templates of
- * its scenario as they are defined.
+ * The scripts the game itself calls: the default scenario, the default AI playing every nation but the player's - an
+ * economy, and an army - and what the player is alerted to. The others are the modules they import.
  */
-const filesOf = (sources: Record<string, string>): readonly ScriptFile[] =>
-  Object.keys(sources)
-    .sort()
-    .map((path) => ({ name: path.slice(path.lastIndexOf("/") + 1), source: sources[path] }));
+const CALLED: Partial<Record<string, ScriptSource["kind"]>> = {
+  "scenarios/default/scenario": "scenario",
+  "ai/default/plan": "ai",
+  "alerts/default/alerts": "alerts",
+};
 
-/**
- * The default scenario, the default AI playing every nation but the player's - an economy, and an army - and
- * what the player is alerted to - with the modules they import.
- */
-export const DEFAULT_SCRIPTS: readonly ScriptSource[] = [
-  { name: "common", kind: "module", files: filesOf(COMMON) },
-  { name: "ai/common", kind: "module", files: filesOf(AI_COMMON) },
-  { name: "default", kind: "scenario", files: filesOf(SCENARIO) },
-  { name: "default_ai", kind: "ai", files: filesOf(AI) },
-  { name: "default", kind: "alerts", files: filesOf(ALERTS) },
-];
+export const DEFAULT_SCRIPTS: readonly ScriptSource[] = Object.entries(FILES).map(([path, source]) => {
+  const name = path.slice(ROOT.length, -".rhai".length);
+  return { name, kind: CALLED[name] ?? "module", source };
+});

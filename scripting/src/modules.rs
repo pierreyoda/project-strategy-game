@@ -1,9 +1,8 @@
-//! Modules: what scripts share, and how `import` finds it.
+//! Modules: the scripts others import, and how `import` finds them.
 //!
-//! `import "common/map" as map;` is the file `map.rhai` of the module script `common` - the repository's
-//! `scripts/common/map.rhai`, among those the client bundles. Nothing is read from a disk: modules are handed
-//! over with the game's other scripts, so a game keeps those it was started with, replays with them, and the
-//! next one has them as they are by then.
+//! `import "common/map" as map;` is the repository's `scripts/common/map.rhai`, among the files the client
+//! bundles. Nothing is read from a disk: modules are handed over with the game's other scripts, so a game keeps
+//! those it was started with, replays with them, and the next one has them as they are by then.
 
 use std::{
     cell::RefCell,
@@ -18,45 +17,32 @@ use crate::{
     script::{Script, ScriptSource},
 };
 
-/// What each module is imported as.
-pub fn paths(sources: &[ScriptSource]) -> BTreeSet<String> {
-    let modules = sources
+/// The modules among the `sources`.
+fn among(sources: &[ScriptSource]) -> impl Iterator<Item = &ScriptSource> {
+    sources
         .iter()
-        .filter(|source| source.kind == ScriptKind::Module);
-    modules
-        .flat_map(|source| source.files.iter().map(|file| path(source, &file.name)))
-        .collect()
+        .filter(|source| source.kind == ScriptKind::Module)
 }
 
-/// "common/map", for the file "map.rhai" of the script "common".
-fn path(source: &ScriptSource, file: &str) -> String {
-    let name = file.strip_suffix(".rhai").unwrap_or(file);
-    format!("{}/{name}", source.name)
+/// What each module is imported as.
+pub fn names(sources: &[ScriptSource]) -> BTreeSet<&str> {
+    among(sources).map(|source| source.name.as_str()).collect()
 }
 
-/// The modules' scripts by the path each is imported as: a file is a module of its own.
+/// The modules, compiled, by what each is imported as.
 pub fn compile(
     engine: &Engine,
     sources: &[ScriptSource],
-    known: &BTreeSet<String>,
 ) -> Result<BTreeMap<String, Script>, ScriptError> {
+    let known = names(sources);
     let mut scripts = BTreeMap::new();
-    for source in sources {
-        if source.kind != ScriptKind::Module {
-            continue;
-        }
-        for file in &source.files {
-            let path = path(source, &file.name);
-            // named in full in errors: another script may have a file called the same
-            let named = format!("{path}.rhai");
-            let alone = ScriptSource::new(&path, source.kind, [(named, &file.source)]);
-            let script = Script::compile(engine, &alone, known)?;
-            if scripts.insert(path, script).is_some() {
-                return Err(ScriptError::Duplicate {
-                    script: source.name.clone(),
-                    kind: source.kind,
-                });
-            }
+    for source in among(sources) {
+        let script = Script::compile(engine, source, &known)?;
+        if scripts.insert(source.name.clone(), script).is_some() {
+            return Err(ScriptError::Duplicate {
+                script: source.name.clone(),
+                kind: source.kind,
+            });
         }
     }
     Ok(scripts)

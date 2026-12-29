@@ -1,4 +1,5 @@
 // What is worth it, and what gives what.
+import "ai/default/means" as means;
 
 // Never, in turns: further than it looks.
 fn never() {
@@ -18,11 +19,11 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
         turns = if settlement.change <= 0 || turns == 100 { never() } else { turns + 1 };
     }
     for resource in goal.cost.keys() {
-        let missing = goal.cost[resource] + amount(cost, resource)
-            + reserve_turns() * amount(upkeep, resource) - held(view, resource);
-        let income = amount(view.income, resource)
-            + amount(next.production, resource) - amount(current.production, resource)
-            - amount(next.maintenance, resource) + amount(current.maintenance, resource);
+        let missing = goal.cost[resource] + means::amount(cost, resource)
+            + means::reserve_turns() * means::amount(upkeep, resource) - means::held(view, resource);
+        let income = means::amount(view.income, resource)
+            + means::amount(next.production, resource) - means::amount(current.production, resource)
+            - means::amount(next.maintenance, resource) + means::amount(current.maintenance, resource);
         if missing > 0 {
             let wait = if income <= 0 { never() } else { (missing + income - 1) / income };
             if wait > turns {
@@ -39,7 +40,7 @@ fn turns_with(view, upkeep, level) {
     let turns = 0;
     for settlement in view.settlements {
         if settlement.next_level != () && settlement.works == () && settlement.people > 0 {
-            turns += turns_to_raise(view, settlement, upkeep, level.cost, unbuilt(), level);
+            turns += turns_to_raise(view, settlement, upkeep, level.cost, means::unbuilt(), level);
         }
     }
     turns
@@ -73,7 +74,7 @@ fn is_better_without(view, upkeep, level) {
             continue;
         }
         let as_it_is = turns_to_raise(view, settlement, upkeep, #{}, level, level);
-        if turns_to_raise(view, settlement, upkeep, #{}, level, unbuilt()) < as_it_is {
+        if turns_to_raise(view, settlement, upkeep, #{}, level, means::unbuilt()) < as_it_is {
             return true;
         }
     }
@@ -91,7 +92,7 @@ fn gives(view, template, level, tile, what) {
     if what == "housing" {
         return level.housing;
     }
-    let made = amount(level.production, what);
+    let made = means::amount(level.production, what);
     if made > 0 && template.deposit == what {
         let deposit = view.deposit(tile);
         if deposit != () && deposit.recharge > 0 && deposit.recharge < made {
@@ -105,12 +106,12 @@ fn gives(view, template, level, tile, what) {
 // those when they are wanted, and only then.
 fn is_homely(template) {
     let first = template.levels[0];
-    first.housing > 0 || amount(first.production, "food") > 0 || amount(first.production, "water") > 0
+    first.housing > 0 || means::amount(first.production, "food") > 0 || means::amount(first.production, "water") > 0
 }
 
 // Whether a building is an industry: what a district takes for its nation's sake, but for a plant.
 fn is_industry(template) {
-    template.deposit == () && !is_plant(template) && !is_homely(template)
+    template.deposit == () && !means::is_plant(template) && !is_homely(template)
 }
 
 // Whether an outpost is there to hold the ground.

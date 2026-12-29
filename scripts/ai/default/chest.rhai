@@ -1,21 +1,7 @@
 // Its war chest: what it puts aside for its army out of what it makes, for its economy to do with the rest.
-
-// What it holds of a resource for its economy: all of it but what is in the chest.
-fn held(view, resource) {
-    amount(view.stockpile, resource) - amount(chest_of(view), resource)
-}
-
-// What is in the chest: never more than there is.
-fn chest_of(view) {
-    let chest = view.memory.chest ?? #{};
-    for resource in chest.keys() {
-        let stock = amount(view.stockpile, resource);
-        if chest[resource] > stock {
-            chest[resource] = stock;
-        }
-    }
-    chest
-}
+import "ai/common/weights" as weights;
+import "ai/default/means" as means;
+import "ai/default/worth" as worth;
 
 // Have what its army wants, `wish` as `arming` tells it, once the chest holds what it takes, or put some more aside
 // for it: all that is missing as soon as its settlements can do without, or else a share of what comes in. What would
@@ -27,7 +13,7 @@ fn arm(view, orders, upkeep, wish, pressed) {
         orders.remember("chest", #{});
         return ();
     }
-    let chest = chest_of(view);
+    let chest = means::chest_of(view);
     let war_share = if pressed { weights::pressed_share() } else { weights::war_share() };
     let war_delay = if pressed {
         weights::pressed_delay()
@@ -39,25 +25,25 @@ fn arm(view, orders, upkeep, wish, pressed) {
     // straight out of what its economy holds, when its settlements can do without that: not on a turn its economy orders
     // something, for what is left after that is for the next one to tell; nor metals when none come in, for its
     // settlements have no other way to get any more of them
-    let rest = unbuilt();
+    let rest = means::unbuilt();
     rest.cost = #{
-        credits: amount(wish.cost, "credits") - amount(chest, "credits"),
-        metals: amount(wish.cost, "metals") - amount(chest, "metals")
+        credits: means::amount(wish.cost, "credits") - means::amount(chest, "credits"),
+        metals: means::amount(wish.cost, "metals") - means::amount(chest, "metals")
     };
     for resource in rest.cost.keys() {
         if rest.cost[resource] < 0 {
             rest.cost[resource] = 0;
         }
     }
-    if orders.count == 0 && amount(view.income, "metals") > 0 && amount(rest.cost, "metals") > 0
-        && affordable(view, rest.cost, upkeep)
-        && delays_by_at_most(view, upkeep, unbuilt(), rest, war_delay) {
+    if orders.count == 0 && means::amount(view.income, "metals") > 0 && means::amount(rest.cost, "metals") > 0
+        && means::affordable(view, rest.cost, upkeep)
+        && worth::delays_by_at_most(view, upkeep, means::unbuilt(), rest, war_delay) {
         for resource in rest.cost.keys() {
-            chest[resource] = amount(chest, resource) + rest.cost[resource];
+            chest[resource] = means::amount(chest, resource) + rest.cost[resource];
         }
     }
     // what it costs in credits, and what is to be bought for it
-    let price = amount(wish.cost, "credits");
+    let price = means::amount(wish.cost, "credits");
     let lots = #{};
     let ready = true;
     let aside = #{};
@@ -67,12 +53,12 @@ fn arm(view, orders, upkeep, wish, pressed) {
         }
         // nothing but its army is for equipment: all it holds of that is for it
         let divided = resource == "metals";
-        let has = if divided { amount(chest, resource) } else { amount(view.stockpile, resource) };
+        let has = if divided { means::amount(chest, resource) } else { means::amount(view.stockpile, resource) };
         let missing = wish.cost[resource] - has;
         if missing <= 0 {
             continue;
         }
-        let made = amount(view.income, resource) * (if divided { war_share } else { 100 }) / 100;
+        let made = means::amount(view.income, resource) * (if divided { war_share } else { 100 }) / 100;
         let sold = if view.market == () { () } else { view.market[resource] };
         if sold == () || (made > 0 && missing / made <= weights::patience()) {
             ready = false;
@@ -87,9 +73,9 @@ fn arm(view, orders, upkeep, wish, pressed) {
         if bill == () || view.quote(lots) == () {
             ready = false;
         }
-        price += amount(bill ?? #{}, "credits");
+        price += means::amount(bill ?? #{}, "credits");
     }
-    if ready && amount(chest, "credits") >= price {
+    if ready && means::amount(chest, "credits") >= price {
         if wish.kind == "outpost" && view.visibility(wish.tile) != "visible" {
             orders.remember("chest", chest);
             return wish.tile;
@@ -100,15 +86,15 @@ fn arm(view, orders, upkeep, wish, pressed) {
             return ();
         }
     }
-    aside["credits"] = price - amount(chest, "credits");
-    let whole = unbuilt();
-    whole.cost = #{ credits: amount(aside, "credits"), metals: amount(aside, "metals") };
+    aside["credits"] = price - means::amount(chest, "credits");
+    let whole = means::unbuilt();
+    whole.cost = #{ credits: means::amount(aside, "credits"), metals: means::amount(aside, "metals") };
     // not on a turn its economy orders something: what is left after that is for the next one to tell
-    let at_once = orders.count == 0 && affordable(view, whole.cost, upkeep)
-        && delays_by_at_most(view, upkeep, unbuilt(), whole, war_delay);
+    let at_once = orders.count == 0 && means::affordable(view, whole.cost, upkeep)
+        && worth::delays_by_at_most(view, upkeep, means::unbuilt(), whole, war_delay);
     for resource in whole.cost.keys() {
-        let spare = held(view, resource) - reserve_turns() * amount(upkeep, resource);
-        let share = amount(view.income, resource) * war_share / 100;
+        let spare = means::held(view, resource) - means::reserve_turns() * means::amount(upkeep, resource);
+        let share = means::amount(view.income, resource) * war_share / 100;
         let more = if at_once { whole.cost[resource] } else { share };
         for most in [spare, whole.cost[resource]] {
             if more > most {
@@ -116,7 +102,7 @@ fn arm(view, orders, upkeep, wish, pressed) {
             }
         }
         if more > 0 {
-            chest[resource] = amount(chest, resource) + more;
+            chest[resource] = means::amount(chest, resource) + more;
         }
     }
     orders.remember("chest", chest);

@@ -1,4 +1,10 @@
 // What its people want for, and what its settlements' next levels wait for.
+import "ai/common/arming" as arming;
+import "ai/default/beyond" as beyond;
+import "ai/default/land" as land;
+import "ai/default/means" as means;
+import "ai/default/seats" as seats;
+import "ai/default/worth" as worth;
 
 // Get more of `what` - a resource, or housing for `settlement`: raise what gives it, or else build it, on
 // a district if one is left for it. For what its people want, `pressing`, it takes even one reserved,
@@ -10,26 +16,26 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     let outcome = "nothing";
     let feed = ();
     for building in view.buildings {
-        let template = template_of(templates, building);
+        let template = seats::template_of(templates, building);
         if building.level == 0 || building.level >= template.levels.len() || building.cut_off
             || (at != () && building.settlement != at) {
             continue;
         }
         let current = template.levels[building.level - 1];
         let next = template.levels[building.level];
-        if gives(view, template, next, building.tile, what)
-            <= gives(view, template, current, building.tile, what) {
+        if worth::gives(view, template, next, building.tile, what)
+            <= worth::gives(view, template, current, building.tile, what) {
             continue;
         }
-        if !pressing && !is_worth_it(view, upkeep, current, next) {
+        if !pressing && !worth::is_worth_it(view, upkeep, current, next) {
             continue;
         }
-        let lacking = unfed(view, current, next);
+        let lacking = means::unfed(view, current, next);
         if lacking != () {
             feed = lacking;
             continue;
         }
-        let prospect = prospect(view, upkeep, current, next);
+        let prospect = means::prospect(view, upkeep, current, next);
         if prospect == "ready" {
             orders.upgrade_building(building.id);
             return "ordered";
@@ -44,13 +50,13 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     }
     // an extractor it has no deposit left for, and what getting it one beyond its land would ask
     let landless = ();
-    for template in offered(view) {
-        if template.deposit != () && amount(template.levels[0].production, what) > 0
+    for template in seats::offered(view) {
+        if template.deposit != () && means::amount(template.levels[0].production, what) > 0
             && !land.sites.some(|site| site.deposit.resource == template.deposit) {
             landless = template;
         }
     }
-    let beyond = if landless == () || pressing { () } else { beyond(view, upkeep, land, landless) };
+    let beyond = if landless == () || pressing { () } else { beyond::whole_for(view, upkeep, land, landless) };
     for seat in view.settlements {
         if at != () && seat.id != at {
             continue;
@@ -68,25 +74,25 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
                     continue;
                 }
             }
-            if gives(view, template, first, tile, what) == 0 {
+            if worth::gives(view, template, first, tile, what) == 0 {
                 continue;
             }
-            let whole = if tile == () { with_its_ground(view, land, first, seat.id) } else { first };
-            if !pressing && !is_worth_it(view, upkeep, unbuilt(), whole) {
+            let whole = if tile == () { land::with_its_ground(view, land, first, seat.id) } else { first };
+            if !pressing && !worth::is_worth_it(view, upkeep, means::unbuilt(), whole) {
                 continue;
             }
             // a deposit further away may well be the shorter way to its next level
             if beyond != () && tile == ()
-                && turns_with(view, upkeep, beyond) < turns_with(view, upkeep, whole) {
+                && worth::turns_with(view, upkeep, beyond) < worth::turns_with(view, upkeep, whole) {
                 continue;
             }
-            let lacking = unfed(view, unbuilt(), first);
+            let lacking = means::unfed(view, means::unbuilt(), first);
             if lacking != () {
                 feed = lacking;
                 continue;
             }
             // what its people want for gets its district first, and the rest once there is enough for both
-            let prospect = prospect(view, upkeep, unbuilt(), if pressing { first } else { whole });
+            let prospect = means::prospect(view, upkeep, means::unbuilt(), if pressing { first } else { whole });
             if prospect != "ready" {
                 if outcome == "nothing" {
                     outcome = prospect;
@@ -98,11 +104,11 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
                 return "ordered";
             }
             // no industry makes room while another settlement has some
-            let placed = if has_room(land, seat.id) && (pressing || has_spare_room(land, seat.id)) {
-                place(view, orders, rng, upkeep, land, template, seat.id)
+            let placed = if land::has_room(land, seat.id) && (pressing || land::has_spare_room(land, seat.id)) {
+                land::place(view, orders, rng, upkeep, land, template, seat.id)
             } else {
-                pressing && !has_room(land, at)
-                    && replace_industry(view, orders, templates, template, seat.id, what)
+                pressing && !land::has_room(land, at)
+                    && land::replace_industry(view, orders, templates, template, seat.id, what)
             };
             if placed {
                 return "ordered";
@@ -110,9 +116,9 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
         }
     }
     if outcome == "nothing" && landless != () {
-        outcome = claim(view, orders, upkeep, land, landless);
+        outcome = beyond::claim(view, orders, upkeep, land, landless);
         if outcome == "nothing" {
-            outcome = reach_out(view, orders, upkeep, landless);
+            outcome = beyond::reach_out(view, orders, upkeep, landless);
         }
     }
     if outcome == "nothing" && feed != () && feed != what && deep {
@@ -127,11 +133,11 @@ fn settle(view, orders, rng, upkeep, templates, land) {
     for settlement in view.settlements {
         let next = settlement.next_level;
         if is_due(settlement) {
-            if !powered(view, next.electricity - settlement.level.electricity) {
+            if !means::powered(view, next.electricity - settlement.level.electricity) {
                 return "short";
             }
-            let wait = wait_for(view, next.cost, upkeep);
-            if wait.turns != () && wait.turns <= patience() {
+            let wait = means::wait_for(view, next.cost, upkeep);
+            if wait.turns != () && wait.turns <= means::patience() {
                 outcome = "saving";
             }
         }
@@ -145,7 +151,7 @@ fn settle(view, orders, rng, upkeep, templates, land) {
             }
             // a district houses people of its own, for less than a habitat
             if need == "housing" && !land.rooms[`${settlement.id}`].cramped && settlement.district_housing > 0
-                && lay_out(view, orders, rng, upkeep, land, settlement.id) {
+                && land::lay_out(view, orders, rng, upkeep, land, settlement.id) {
                 return "ordered";
             }
             // enough of them live there for its next level: that comes first, unless they are leaving
@@ -168,27 +174,11 @@ fn is_due(settlement) {
     next != () && settlement.works == () && settlement.people >= next.people
 }
 
-// Of what a settlement's next level costs, what does not come in at all, or else what it waits the
-// longest for: `()` when it waits for nothing.
-fn awaited(view, settlement, upkeep) {
-    let next = settlement.next_level;
-    if next == () {
-        return ();
-    }
-    let wanted = wait_for(view, next.cost, upkeep).resource;
-    for resource in next.cost.keys() {
-        if amount(view.income, resource) <= 0 {
-            wanted = resource;
-        }
-    }
-    wanted
-}
-
 // Get more of what its settlements' next levels wait for, then of what its army waits for: what would feed a supply line,
 // or a factory.
 fn invest(view, orders, rng, upkeep, templates, land) {
     for settlement in view.settlements {
-        let wanted = awaited(view, settlement, upkeep);
+        let wanted = means::awaited(view, settlement, upkeep);
         if wanted != () {
             let provided = provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
             if provided != "nothing" {

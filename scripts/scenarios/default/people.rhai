@@ -5,8 +5,10 @@
 // way `fewest` at least come or go. A district houses `district_housing` once laid out, on top of
 // what its settlement's level and its buildings do; and `founders` settle a new foothold.
 // TODO: placeholder figures, to tune with the economy.
-scenario.define_population(#{
-    per_food: 1000, per_water: 2000, per_credit: 400,
-    growth: 4, leaving: 5, fewest: 10,
-    district_housing: 500, founders: 100
-});
+fn define(scenario) {
+    scenario.define_population(#{
+        per_food: 1000, per_water: 2000, per_credit: 400,
+        growth: 4, leaving: 5, fewest: 10,
+        district_housing: 500, founders: 100
+    });
+}

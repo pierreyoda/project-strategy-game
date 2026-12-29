@@ -1,91 +1,103 @@
 //! The scripts the client starts a game with, for the tests of this crate and of the bridge's.
 //!
 //! Embedded rather than read, since the bridge's tests run in WASM too, where there are no files. The
-//! client takes whatever is in the folders: `scripts.rs` checks that these lists do as well.
+//! client takes whatever is in the folders: `scripts.rs` checks that this list does as well.
 
 // each test crate has its own copy of this module, and few use all of it
 #![allow(dead_code)]
 
 use asterra_scripting::{ScriptKind, ScriptSource};
 
-/// The files of a script: the name and the source of each.
-pub type Files = &'static [(&'static str, &'static str)];
+/// The three a game calls by themselves: every other file is a module.
+pub const DEFAULT_SCENARIO: &str = "scenarios/default/scenario";
+pub const DEFAULT_AI: &str = "ai/default/plan";
+pub const DEFAULT_ALERTS: &str = "alerts/default/alerts";
 
 macro_rules! files {
-    ($folder:literal, $($file:literal),+ $(,)?) => {
+    ($($name:literal),+ $(,)?) => {
         &[$((
-            $file,
-            include_str!(concat!("../../../scripts/", $folder, "/", $file)),
+            $name,
+            include_str!(concat!("../../../scripts/", $name, ".rhai")),
         )),+]
     };
 }
 
-/// `scripts/common`: the modules the others import.
-pub const COMMON: Files = files!("common", "map.rhai");
-
-/// `scripts/ai/common`: the modules an AI's behaviour is made of.
-pub const AI_COMMON: Files = files!(
-    "ai/common",
-    "arming.rhai",
-    "battle.rhai",
-    "goals.rhai",
-    "groups.rhai",
-    "lines.rhai",
-    "moves.rhai",
-    "scouting.rhai",
-    "sites.rhai",
-    "threat.rhai",
-    "weights.rhai",
-    "works.rhai",
+/// Every file of `scripts/`, by what it is imported as.
+pub const FILES: &[(&str, &str)] = files!(
+    "ai/common/arming",
+    "ai/common/battle",
+    "ai/common/goals",
+    "ai/common/groups",
+    "ai/common/lines",
+    "ai/common/moves",
+    "ai/common/scouting",
+    "ai/common/sites",
+    "ai/common/threat",
+    "ai/common/weights",
+    "ai/common/works",
+    "ai/default/beyond",
+    "ai/default/buildings",
+    "ai/default/chest",
+    "ai/default/economy",
+    "ai/default/land",
+    "ai/default/market",
+    "ai/default/means",
+    "ai/default/needs",
+    "ai/default/plan",
+    "ai/default/power",
+    "ai/default/roads",
+    "ai/default/seats",
+    "ai/default/worth",
+    "alerts/default/alerts",
+    "alerts/default/divisions",
+    "alerts/default/electricity",
+    "alerts/default/people",
+    "alerts/default/settlements",
+    "common/map",
+    "scenarios/default/buildings",
+    "scenarios/default/combat",
+    "scenarios/default/conquest",
+    "scenarios/default/cultures",
+    "scenarios/default/divisions",
+    "scenarios/default/leaders",
+    "scenarios/default/market",
+    "scenarios/default/outposts",
+    "scenarios/default/people",
+    "scenarios/default/roads",
+    "scenarios/default/scenario",
+    "scenarios/default/settlements",
 );
 
-/// The modules the default AI imports, for it to be loaded with.
-pub fn ai_modules() -> [ScriptSource; 2] {
-    [("common", COMMON), ("ai/common", AI_COMMON)]
-        .map(|(name, files)| ScriptSource::new(name, ScriptKind::Module, files.iter().copied()))
+/// What a file of `scripts/` says.
+pub fn source_of(name: &str) -> &'static str {
+    let file = FILES.iter().find(|(file, _)| *file == name);
+    file.expect("a file of `scripts/`").1
 }
 
-/// `scripts/ai/default`.
-pub const DEFAULT_AI: Files = files!(
-    "ai/default",
-    "beyond.rhai",
-    "buildings.rhai",
-    "chest.rhai",
-    "economy.rhai",
-    "land.rhai",
-    "market.rhai",
-    "means.rhai",
-    "needs.rhai",
-    "plan.rhai",
-    "power.rhai",
-    "roads.rhai",
-    "seats.rhai",
-    "worth.rhai",
-);
+/// Every module there is to import.
+pub fn modules() -> Vec<ScriptSource> {
+    let called = [DEFAULT_SCENARIO, DEFAULT_AI, DEFAULT_ALERTS];
+    let modules = FILES.iter().filter(|(name, _)| !called.contains(name));
+    modules
+        .map(|&(name, source)| ScriptSource::new(name, ScriptKind::Module, source))
+        .collect()
+}
 
-/// `scripts/alerts/default`.
-pub const DEFAULT_ALERTS: Files = files!(
-    "alerts/default",
-    "alerts.rhai",
-    "divisions.rhai",
-    "electricity.rhai",
-    "people.rhai",
-    "settlements.rhai",
-);
+/// Some scripts of a game's, along with the modules there are to import.
+pub fn with_modules(scripts: impl IntoIterator<Item = ScriptSource>) -> Vec<ScriptSource> {
+    modules().into_iter().chain(scripts).collect()
+}
 
-/// `scripts/scenarios/default`.
-pub const DEFAULT_SCENARIO: Files = files!(
-    "scenarios/default",
-    "buildings.rhai",
-    "combat.rhai",
-    "conquest.rhai",
-    "cultures.rhai",
-    "divisions.rhai",
-    "leaders.rhai",
-    "market.rhai",
-    "outposts.rhai",
-    "people.rhai",
-    "roads.rhai",
-    "scenario.rhai",
-    "settlements.rhai",
-);
+pub fn default_scenario() -> ScriptSource {
+    let source = source_of(DEFAULT_SCENARIO);
+    ScriptSource::new(DEFAULT_SCENARIO, ScriptKind::Scenario, source)
+}
+
+pub fn default_ai() -> ScriptSource {
+    ScriptSource::new(DEFAULT_AI, ScriptKind::Ai, source_of(DEFAULT_AI))
+}
+
+pub fn default_alerts() -> ScriptSource {
+    let source = source_of(DEFAULT_ALERTS);
+    ScriptSource::new(DEFAULT_ALERTS, ScriptKind::Alerts, source)
+}

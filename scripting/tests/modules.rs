@@ -15,21 +15,18 @@ const HOOKS: &str = r#"
 "#;
 const NAMES: &str = "fn numbered(slot) {\n    `Nation ${slot + 1}`\n}";
 
-fn module(name: &str, files: &[(&str, &str)]) -> ScriptSource {
-    ScriptSource::new(name, ScriptKind::Module, files.iter().copied())
+fn module(name: &str, source: &str) -> ScriptSource {
+    ScriptSource::new(name, ScriptKind::Module, source)
 }
 
-fn scenario(files: &[(&str, &str)]) -> ScriptSource {
-    ScriptSource::new("under_test", ScriptKind::Scenario, files.iter().copied())
+fn scenario(source: &str) -> ScriptSource {
+    ScriptSource::new("under_test", ScriptKind::Scenario, source)
 }
 
 /// A scenario importing `common/names`, which is this file.
 fn naming(names: &str) -> Result<ScriptEngine, ScriptError> {
     let source = format!("import \"common/names\" as names;\n{HOOKS}");
-    ScriptEngine::load(&[
-        module("common", &[("names.rhai", names)]),
-        scenario(&[("scenario.rhai", &source)]),
-    ])
+    ScriptEngine::load(&[module("common/names", names), scenario(&source)])
 }
 
 fn name_of(engine: &ScriptEngine, slot: usize) -> Result<String, ScriptError> {
@@ -53,43 +50,119 @@ fn test_a_module_is_what_the_game_was_given() {
     assert_eq!(name_of(&before, 1).unwrap(), "Nation 2");
 }
 
+/// A scenario that starts with `imports` and names its nations with what `named` comes to, along with a module that
+/// imports another.
+fn borrowing(imports: &str, named: &str) -> Result<ScriptEngine, ScriptError> {
+    ScriptEngine::load(&[
+        module("maths/simple", "fn times(a, b) { a * b }"),
+        module(
+            "common/names",
+            "import \"maths/simple\" as simple;\nfn numbered(slot) { `Nation ${simple::times(slot, 2)}` }",
+        ),
+        scenario(&format!(
+            "{imports}\nfn nation(slot) {{ #{{ definition: \"nation\", name: {named} }} }}\n\
+             fn starting_units(slot, view, rng) {{ [] }}"
+        )),
+    ])
+}
+
 #[test]
-fn test_an_import_is_for_the_whole_script() {
-    // the import is in one file, what uses it in another; at the top level as in a rule asked later on,
-    // and through a module that imports one itself
+fn test_a_script_that_uses_another_without_importing_it_is_refused_at_load() {
+    const NAMES: &str = "import \"common/names\" as names;";
+    let times = "`times` is not a function of this script but of `maths/simple`: that takes \
+                 `import \"maths/simple\" as simple;`, and to call it `simple::times`";
+    let numbered = "`numbered` is not a function of this script but of `common/names`: that takes \
+                    `import \"common/names\" as names;`, and to call it `names::numbered`";
+    let simple =
+        "`simple` is nothing this script imports: that takes `import \"maths/simple\" as simple;`";
+    for (imports, named, expected) in [
+        ("", "times(slot, 2)", times),
+        // imported, but it says no more where it has it from
+        (NAMES, "numbered(slot)", numbered),
+        // what a module imports is for that module
+        (NAMES, "simple::times(slot, 2)", simple),
+        ("", "simple::times(slot, 2)", simple),
+        (
+            "",
+            "nowhere::times(slot, 2)",
+            "`nowhere` is nothing this script imports",
+        ),
+        // in a closure, and handed by its name
+        ("", "[slot].map(|one| times(one, 2))[0]", times),
+        ("", "[slot].map(numbered)[0]", numbered),
+    ] {
+        let Some(ScriptError::Compile { script, message }) = borrowing(imports, named).err() else {
+            panic!("{named} must be refused");
+        };
+        assert_eq!(script, "under_test");
+        assert!(
+            message.starts_with(expected) && message.contains(" (under_test.rhai, line 2, "),
+            "{message}"
+        );
+    }
+
+    // nor has a module anything of the script that imports it
+    let source = format!("import \"common/names\" as names;\nfn helper() {{ 1 }}\n{HOOKS}");
+    let error = ScriptEngine::load(&[
+        module("common/names", "fn numbered(slot) { `${helper()}` }"),
+        scenario(&source),
+    ]);
+    assert_eq!(
+        error.err().expect("refused").to_string(),
+        "script `common/names` does not compile: `helper` is not a function of this script but of `under_test`, \
+         which is no module to import (common/names.rhai, line 1, position 24)"
+    );
+}
+
+#[test]
+fn test_what_only_looks_like_a_function_of_another_script_is_let_through() {
+    for (imports, named, expected) in [
+        // its own of the same name, whatever the other one does
+        ("fn times(a, b) { a + b }", "`${times(slot, 2)}`", "3"),
+        // a variable, in a closure or not, and a parameter
+        ("", "{ let times = slot; `${times}` }", "1"),
+        (
+            "",
+            "{ let times = 5; [slot].map(|one| `${one + times}`)[0] }",
+            "6",
+        ),
+        ("fn own(numbered) { numbered + 1 }", "`${own(slot)}`", "2"),
+        ("", "[slot].map(|numbered| `${numbered}`)[0]", "1"),
+        // a function of the game's
+        ("", "`${offset(slot, 2) == offset(1, 2)}`", "true"),
+    ] {
+        let engine = borrowing(imports, named).unwrap_or_else(|error| panic!("{named}: {error}"));
+        assert_eq!(name_of(&engine, 1).unwrap(), expected, "{named}");
+    }
+}
+
+#[test]
+fn test_an_import_is_for_the_whole_of_a_script() {
+    // at the top level as in a rule asked later on, and through a module that imports one itself
+    let source = format!(
+        r#"
+        import "common/names" as names;
+        import "common/prices" as prices;
+        {HOOKS}
+        scenario.define_storage(#{{ oil: prices::twice(50) }});
+        fn district(settlement) {{
+            #{{ cost: #{{ credits: prices::rising(settlement.districts) }}, turns: 1 }}
+        }}
+        "#
+    );
     let engine = ScriptEngine::load(&[
         // whatever the order they are given in
-        scenario(&[
-            (
-                "a.rhai",
-                r#"import "common/names" as names; import "common/prices" as prices;"#,
-            ),
-            ("b.rhai", HOOKS),
-            (
-                "c.rhai",
-                r#"
-                scenario.define_storage(#{ oil: prices::twice(50) });
-                fn district(settlement) {
-                    #{ cost: #{ credits: prices::rising(settlement.districts) }, turns: 1 }
-                }
-                "#,
-            ),
-        ]),
+        scenario(&source),
+        module("common/names", NAMES),
         module(
-            "common",
-            &[
-                ("names.rhai", NAMES),
-                (
-                    "prices.rhai",
-                    r#"
-                    import "maths/simple" as simple;
-                    fn twice(amount) { simple::times(amount, 2) }
-                    fn rising(owned) { 100 + twice(owned) }
-                    "#,
-                ),
-            ],
+            "common/prices",
+            r#"
+            import "maths/simple" as simple;
+            fn twice(amount) { simple::times(amount, 2) }
+            fn rising(owned) { 100 + twice(owned) }
+            "#,
         ),
-        module("maths", &[("simple.rhai", "fn times(a, b) { a * b }")]),
+        module("maths/simple", "fn times(a, b) { a * b }"),
     ])
     .expect("loads");
     assert_eq!(name_of(&engine, 0).unwrap(), "Nation 1");
@@ -112,10 +185,8 @@ fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
     // functions, and those it imports - whether they are written on the spot or handed by name
     let engine = ScriptEngine::load(&[
         module(
-            "common",
-            &[(
-                "names.rhai",
-                r#"
+            "common/names",
+            r#"
                 import "maths/simple" as simple;
                 fn weight(number) { simple::times(number % 5, 10) }
                 fn worth(number) { #{ weight: weight(number), size: 50 } }
@@ -125,15 +196,13 @@ fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
                     let named = pick([3, 4, 5], (), 0, worth);
                     `${spot.option}: ${spot.why}, ${named.option}: ${named.why}`
                 }
-                "#,
-            )],
+            "#,
         ),
-        module("maths", &[("simple.rhai", "fn times(a, b) { a * b }")]),
-        scenario(&[(
-            "scenario.rhai",
-            // one of the same name, to be left alone
-            &format!("import \"common/names\" as names;\nfn weight(number) {{ 0 }}\n{HOOKS}"),
-        )]),
+        module("maths/simple", "fn times(a, b) { a * b }"),
+        // one of the same name, to be left alone
+        scenario(&format!(
+            "import \"common/names\" as names;\nfn weight(number) {{ 0 }}\n{HOOKS}"
+        )),
     ])
     .expect("loads");
     assert_eq!(
@@ -159,21 +228,27 @@ fn test_an_import_of_nothing_is_refused_at_load() {
     for (source, expected) in [
         (
             r#"import "common/mop" as names;"#,
-            "there is no module `common/mop`: there is common/names (top.rhai, line 1, position 1)",
+            "there is no module `common/mop`: there is common/map, common/names (under_test.rhai, line 1, position 1)",
         ),
-        // in a function no hook has called yet
+        // in a function no hook has called yet; and those it may have meant
         (
             "\nfn later() {\n    import \"map\" as map;\n}",
-            "there is no module `map`: there is common/names (top.rhai, line 3, position 5)",
+            "there is no module `map`: there is common/map (under_test.rhai, line 3, position 5)",
         ),
         (
             "let which = \"names\";\nimport \"common/\" + which as names;",
-            "an import names its module in full, like `import \"common/map\" as map;` (top.rhai, line 2, position 1)",
+            "an import names its module in full, like `import \"common/map\" as map;` (under_test.rhai, line 2, position 1)",
+        ),
+        // what the game calls is not there for the others
+        (
+            r#"import "under_test" as myself;"#,
+            "there is no module `under_test`: there is common/map, common/names (under_test.rhai, line 1, position 1)",
         ),
     ] {
         let result = ScriptEngine::load(&[
-            module("common", &[("names.rhai", NAMES)]),
-            scenario(&[("top.rhai", source), ("hooks.rhai", HOOKS)]),
+            module("common/names", NAMES),
+            module("common/map", ""),
+            scenario(&format!("{source}\n{HOOKS}")),
         ]);
         let expected = ScriptError::Compile {
             script: "under_test".to_string(),
@@ -208,28 +283,23 @@ fn test_what_goes_wrong_in_a_module_is_told_with_its_file() {
         "{error}"
     );
     // and in a function of the script's own it is handed: not the module's fault
-    let files = [(
-        "scenario.rhai",
-        r#"import "common/names" as names;
+    let engine = ScriptEngine::load(&[
+        module(
+            "common/names",
+            "\n\n\n\n\n\nfn through(filter) { filter.call(1) }",
+        ),
+        scenario(
+            r#"import "common/names" as names;
             fn nation(slot) {
                 names::through(|one| one.nope())
             }
             fn starting_units(slot, view, rng) { [] }"#,
-    )];
-    let engine = ScriptEngine::load(&[
-        module(
-            "common",
-            &[(
-                "names.rhai",
-                "\n\n\n\n\n\nfn through(filter) { filter.call(1) }",
-            )],
         ),
-        scenario(&files),
     ])
     .expect("loads");
     let error = name_of(&engine, 0).unwrap_err().to_string();
     assert!(
-        error.contains("(scenario.rhai, line 3, position "),
+        error.contains("(under_test.rhai, line 3, position "),
         "{error}"
     );
 }
@@ -239,7 +309,7 @@ fn test_modules_that_never_end_are_refused() {
     let limits = ScriptLimits {
         runaway_operations: 10_000,
     };
-    let endless = module("common", &[("names.rhai", "loop {}")]);
+    let endless = module("common/names", "loop {}");
     assert_eq!(
         ScriptEngine::load_with(&[endless], limits).err(),
         Some(ScriptError::Runaway {
@@ -248,13 +318,10 @@ fn test_modules_that_never_end_are_refused() {
         })
     );
     // importing each other
-    let error = ScriptEngine::load(&[module(
-        "common",
-        &[
-            ("a.rhai", r#"import "common/b" as b;"#),
-            ("b.rhai", r#"import "common/a" as a;"#),
-        ],
-    )])
+    let error = ScriptEngine::load(&[
+        module("common/a", r#"import "common/b" as b;"#),
+        module("common/b", r#"import "common/a" as a;"#),
+    ])
     .err();
     let error = error.expect("refused").to_string();
     assert!(
@@ -265,11 +332,11 @@ fn test_modules_that_never_end_are_refused() {
 
 #[test]
 fn test_a_module_there_is_two_of_is_refused() {
-    let named = |file| module("common", &[(file, NAMES)]);
-    let error = ScriptEngine::load(&[named("names.rhai"), named("names.rhai")]).err();
+    let named = |name| module(name, NAMES);
+    let error = ScriptEngine::load(&[named("common/names"), named("common/names")]).err();
     assert_eq!(
         error.expect("refused").to_string(),
-        "two module scripts are named `common`"
+        "two module scripts are named `common/names`"
     );
-    assert!(ScriptEngine::load(&[named("names.rhai"), named("map.rhai")]).is_ok());
+    assert!(ScriptEngine::load(&[named("common/names"), named("other/names")]).is_ok());
 }

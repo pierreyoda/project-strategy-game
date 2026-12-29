@@ -1,6 +1,6 @@
 // What there is to say of its electricity.
 
-fn electricity(view, alerts) {
+fn balance(view, alerts) {
     let power = view.power;
     let alert = #{ id: "electricity", opens: [#{ panel: "electricity" }] };
     if !power.short.is_empty() || !power.dark.is_empty() {

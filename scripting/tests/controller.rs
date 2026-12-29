@@ -47,7 +47,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
-use common::{DEFAULT_AI, ai_modules};
+use common::{DEFAULT_AI, source_of, with_modules};
 
 const SEED: GameSeed = 20_261_031;
 const SCRIPT_NAME: &str = "under_test";
@@ -79,15 +79,6 @@ fn game(script: &str, limits: ScriptLimits) -> Game {
 /// scripted nation's scouts.
 fn game_with(
     script: &str,
-    limits: ScriptLimits,
-    setup: impl FnOnce(&mut World, NationId, [UnitId; 2]),
-) -> Game {
-    game_of(&[("test.rhai", script)], limits, setup)
-}
-
-/// `game_with`, for a script of several files.
-fn game_of(
-    files: &[(&str, &str)],
     limits: ScriptLimits,
     setup: impl FnOnce(&mut World, NationId, [UnitId; 2]),
 ) -> Game {
@@ -131,14 +122,7 @@ fn game_of(
     setup(&mut world, player, scouts);
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &ai_modules()
-            .into_iter()
-            .chain([ScriptSource::new(
-                SCRIPT_NAME,
-                ScriptKind::Ai,
-                files.iter().copied(),
-            )])
-            .collect::<Vec<_>>(),
+        &with_modules([ScriptSource::new(SCRIPT_NAME, ScriptKind::Ai, script)]),
         limits,
     )
     .expect("the script loads");
@@ -217,7 +201,7 @@ fn test_the_default_ai_sends_every_scout_somewhere_new() {
         ai,
         player_scout,
         scouts,
-    } = game_of(DEFAULT_AI, ScriptLimits::default(), |_, _, _| {});
+    } = game_with(source_of(DEFAULT_AI), ScriptLimits::default(), |_, _, _| {});
     let before = scouts.map(|scout| position(&session, scout));
     let player_before = position(&session, player_scout);
 
@@ -1015,10 +999,9 @@ fn test_a_script_finds_a_way_around_mountains_for_a_unit_and_over_them_for_suppl
             }
         }
     "#;
-    let files = [("ai.rhai", script)];
     let Game {
         mut session, ai, ..
-    } = game_of(&files, ScriptLimits::default(), |world, _, _| {
+    } = game_with(script, ScriptLimits::default(), |world, _, _| {
         // a range all the way down the map, under the first scout
         let kinds: Vec<_> = (0..120)
             .map(|index| match index % 12 {
@@ -1321,7 +1304,7 @@ fn in_charge_of(
             towns.push(town);
         }
     });
-    let source = ScriptSource::new(SCRIPT_NAME, ScriptKind::Ai, [("test.rhai", script)]);
+    let source = ScriptSource::new(SCRIPT_NAME, ScriptKind::Ai, script);
     let engine = ScriptEngine::load(&[source]).expect("it loaded once");
     let controller = engine.controller_for(game.ai, SEED).expect("an AI script");
     let controller = controller.with_charge(charge([towns[0], towns[1]], game.scouts));

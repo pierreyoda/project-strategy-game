@@ -1,4 +1,6 @@
 // What it buys and sells at the market: metals, when that brings its settlement's next level within reach.
+import "ai/default/means" as means;
+import "ai/default/worth" as worth;
 
 // The lots it wonders about trading at once. The more there are, the dearer the last one is to buy and the less it
 // sells for, so that the best is seldom far from one of these.
@@ -17,7 +19,7 @@ fn trade(view, orders, upkeep) {
         if settlement.next_level == () || settlement.works != () || settlement.people == 0 {
             continue;
         }
-        let soonest = turns_to_raise(view, settlement, upkeep, #{}, unbuilt(), unbuilt());
+        let soonest = worth::turns_to_raise(view, settlement, upkeep, #{}, means::unbuilt(), means::unbuilt());
         let best = ();
         for way in [1, -1] {
             for lots in deals() {
@@ -27,8 +29,8 @@ fn trade(view, orders, upkeep) {
                 if cost == () || !leaves_reserve(view, cost, upkeep) {
                     break;
                 }
-                let turns = turns_to_raise(view, settlement, upkeep, cost, unbuilt(), unbuilt());
-                if turns < soonest && turns <= patience() {
+                let turns = worth::turns_to_raise(view, settlement, upkeep, cost, means::unbuilt(), means::unbuilt());
+                if turns < soonest && turns <= means::patience() {
                     soonest = turns;
                     best = deal;
                 }
@@ -45,8 +47,8 @@ fn trade(view, orders, upkeep) {
 // brings may still be short of them.
 fn leaves_reserve(view, cost, upkeep) {
     for resource in cost.keys() {
-        if cost[resource] > 0 && held(view, resource)
-            < cost[resource] + reserve_turns() * amount(upkeep, resource) {
+        if cost[resource] > 0 && means::held(view, resource)
+            < cost[resource] + means::reserve_turns() * means::amount(upkeep, resource) {
             return false;
         }
     }

@@ -1,4 +1,7 @@
 // Its roads.
+import "ai/default/means" as means;
+import "ai/default/seats" as seats;
+import "ai/default/worth" as worth;
 
 // Link the closest of its outposts and mines that has no road to its settlement, once it can pay for it:
 // one road at a time, and none that would keep a settlement waiting too long for its next level.
@@ -8,7 +11,7 @@ fn connect(view, orders, upkeep, templates) {
     }
     let ends = [];
     for building in view.buildings + view.outposts {
-        if building.settlement != () && template_of(templates, building).deposit == () {
+        if building.settlement != () && seats::template_of(templates, building).deposit == () {
             continue;
         }
         let from = ();
@@ -31,10 +34,10 @@ fn connect(view, orders, upkeep, templates) {
         if road == () || road.tiles == 0 {
             continue;
         }
-        let laid = unbuilt();
+        let laid = means::unbuilt();
         laid.cost = road.cost;
-        if affordable(view, road.cost, upkeep)
-            && delays_by_at_most(view, upkeep, unbuilt(), laid, road_delay()) {
+        if means::affordable(view, road.cost, upkeep)
+            && worth::delays_by_at_most(view, upkeep, means::unbuilt(), laid, means::road_delay()) {
             orders.lay_road(road.path);
         }
         return;

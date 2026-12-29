@@ -1428,55 +1428,41 @@ mod tests {
     };
 
     /// A script, as the client sends it.
-    fn script(name: &str, kind: &str, files: &[(&str, &str)]) -> serde_json::Value {
-        let files: Vec<serde_json::Value> = files
-            .iter()
-            .map(|(name, source)| serde_json::json!({ "name": name, "source": source }))
-            .collect();
-        serde_json::json!({ "name": name, "kind": kind, "files": files })
+    fn script(name: &str, kind: &str, source: &str) -> serde_json::Value {
+        serde_json::json!({ "name": name, "kind": kind, "source": source })
     }
 
-    /// The modules the default scripts import, as the client sends them.
-    fn common_module() -> serde_json::Value {
-        script("common", "module", default_scripts::COMMON)
-    }
-
-    /// Those the default AI is made of, likewise.
-    fn ai_modules() -> serde_json::Value {
-        script("ai/common", "module", default_scripts::AI_COMMON)
+    /// Some scripts of a game's, along with the modules there are to import, as the client sends them.
+    fn with_modules(scripts: impl IntoIterator<Item = serde_json::Value>) -> serde_json::Value {
+        let modules = default_scripts::modules().into_iter();
+        let modules = modules.map(|module| script(&module.name, "module", &module.source));
+        modules.chain(scripts).collect()
     }
 
     /// The default scenario, as the client sends it.
     fn default_scenario() -> serde_json::Value {
-        script("default", "scenario", default_scripts::DEFAULT_SCENARIO)
+        let name = default_scripts::DEFAULT_SCENARIO;
+        script(name, "scenario", default_scripts::source_of(name))
     }
 
     /// The default scenario, but for what a nation starts with: three divisions, in its capital and beside
     /// it, however the default one is tuned.
     fn three_divisions_each() -> serde_json::Value {
-        let files = default_scripts::DEFAULT_SCENARIO
-            .iter()
-            .map(|&(name, source)| {
-                let source = match source.split_once("fn starting_units(") {
-                    Some((before, _)) => format!(
-                        r#"{before}fn starting_units(slot, view, rng) {{
-                        [
-                            #{{ unit: "infantry_division", at: axial(0, 0) }},
-                            #{{ unit: "motorized_division", at: axial(1, 0) }},
-                            #{{ unit: "light_tank_division", at: axial(1, -1) }}
-                        ]
-                    }}"#
-                    ),
-                    None => source.to_string(),
-                };
-                (name, source)
-            });
-        let files: Vec<_> = files.collect();
-        let files: Vec<_> = files
-            .iter()
-            .map(|(name, source)| (*name, source.as_str()))
-            .collect();
-        script("default", "scenario", &files)
+        let name = default_scripts::DEFAULT_SCENARIO;
+        let source = default_scripts::source_of(name);
+        let (before, _) = source
+            .split_once("fn starting_units(")
+            .expect("the last of its functions");
+        let source = format!(
+            r#"{before}fn starting_units(slot, view, rng) {{
+                [
+                    #{{ unit: "infantry_division", at: axial(0, 0) }},
+                    #{{ unit: "motorized_division", at: axial(1, 0) }},
+                    #{{ unit: "light_tank_division", at: axial(1, -1) }}
+                ]
+            }}"#
+        );
+        script(name, "scenario", &source)
     }
 
     /// The units the default scenario starts the local player with, on flat land.
@@ -1501,7 +1487,7 @@ mod tests {
             "columns": 24,
             "rows": 16,
             "nations": 2,
-            "scripts": [common_module(), default_scenario()],
+            "scripts": with_modules([default_scenario()]),
         });
         let (Some(settings_map), Some(overrides)) =
             (settings.as_object_mut(), overrides.as_object())
@@ -1528,12 +1514,14 @@ mod tests {
 
     /// The default AI, as the client sends it.
     fn default_ai() -> serde_json::Value {
-        script("default_ai", "ai", default_scripts::DEFAULT_AI)
+        let name = default_scripts::DEFAULT_AI;
+        script(name, "ai", default_scripts::source_of(name))
     }
 
     /// The default alerts, as the client sends them.
     fn default_alerts() -> serde_json::Value {
-        script("default", "alerts", default_scripts::DEFAULT_ALERTS)
+        let name = default_scripts::DEFAULT_ALERTS;
+        script(name, "alerts", default_scripts::source_of(name))
     }
 
     /// A game on `seed` with the client's default scripts, played for `turns` turns by its AI
@@ -1543,9 +1531,7 @@ mod tests {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "seed": seed,
             "nations": 3,
-            "scripts": [
-                common_module(), ai_modules(), three_divisions_each(), default_ai(), default_alerts(),
-            ],
+            "scripts": with_modules([three_divisions_each(), default_ai(), default_alerts()]),
         })))
         .expect("the settings are valid");
         for _ in 0..turns {
@@ -1638,11 +1624,10 @@ mod tests {
             }
         "#;
         let mut session = GameSession::new_game(&settings(serde_json::json!({
-            "scripts": [
-                common_module(),
+            "scripts": with_modules([
                 default_scenario(),
-                script("probe", "alerts", &[("probe.rhai", source)]),
-            ],
+                script("probe", "alerts", source),
+            ]),
         })))
         .expect("the settings are valid");
         let home = session
@@ -1721,13 +1706,13 @@ mod tests {
         };
 
         let settings = settings(serde_json::json!({
-            "scripts": [common_module(), ai_modules(), default_scenario(), default_ai()],
+            "scripts": with_modules([default_scenario(), default_ai()]),
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let ai = NationId::from_index(1);
         assert_eq!(
             session.inner.controller(ai).map(|slot| slot.name()),
-            Some("default_ai")
+            Some(default_scripts::DEFAULT_AI)
         );
 
         resolve_turn(&mut session);
@@ -1981,7 +1966,7 @@ mod tests {
         for seed in 0..12 {
             let session = GameSession::new_game(&settings(serde_json::json!({
                 "seed": seed,
-                "scripts": [script("scouts", "scenario", &[("scouts.rhai", source)])],
+                "scripts": [script("scouts", "scenario", source)],
             })))
             .expect("the settings are valid");
             let world = session.inner.world();
@@ -2047,11 +2032,10 @@ mod tests {
             }
         "#;
         let mut session = GameSession::new_game(&settings(serde_json::json!({
-            "scripts": [
-                common_module(),
+            "scripts": with_modules([
                 default_scenario(),
-                script("strolling", "ai", &[("plan.rhai", source)]),
-            ],
+                script("strolling", "ai", source),
+            ]),
         })))
         .expect("the settings are valid");
         let places = |session: &GameSession| -> Vec<_> {
@@ -2481,7 +2465,7 @@ mod tests {
             fn starting_units(slot, view, rng) { [] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [script("dim", "scenario", &[("dim.rhai", source)])],
+            "scripts": [script("dim", "scenario", source)],
         }));
         GameSession::new_game(&settings).expect("the settings are valid")
     }
@@ -2675,7 +2659,7 @@ mod tests {
             fn starting_units(slot, view, rng) { [#{ unit: "guard", at: axial(0, 0) }] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [script("guards", "scenario", &[("guards.rhai", source)])],
+            "scripts": [script("guards", "scenario", source)],
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let of = |session: &GameSession, viewer: usize| {
@@ -2761,7 +2745,7 @@ mod tests {
             fn starting_units(slot, view, rng) { [] }
         "#;
         let settings = settings(serde_json::json!({
-            "scripts": [script("forge", "scenario", &[("forge.rhai", source)])],
+            "scripts": [script("forge", "scenario", source)],
         }));
         let session = GameSession::new_game(&settings).expect("the settings are valid");
         for viewer in 0..2 {
@@ -2868,7 +2852,7 @@ mod tests {
 
     #[test]
     fn test_a_settlement_founded_mid_game_has_a_name_and_a_mayor_of_its_own() {
-        let scripts = serde_json::json!([common_module(), three_divisions_each()]);
+        let scripts = with_modules([three_divisions_each()]);
         let settings = settings(serde_json::json!({ "scripts": scripts }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         // the second of the player's divisions, which starts next to the capital
@@ -2908,7 +2892,7 @@ mod tests {
                 fn starting_units(slot, view, rng) {{ [] }}
                 "#
             );
-            let scenario = script("named", "scenario", &[("named.rhai", &source)]);
+            let scenario = script("named", "scenario", &source);
             capitals(&settings(serde_json::json!({ "scripts": [scenario] })), 2)
         };
         let settlers = r#"scenario.define_culture(#{
@@ -3078,12 +3062,11 @@ mod tests {
             }
         "#;
         let settings: NewGameSettings = serde_json::from_str(&settings(serde_json::json!({
-            "scripts": [
-                common_module(),
+            "scripts": with_modules([
                 default_scenario(),
                 default_alerts(),
-                script("rival", "ai", &[("plan.rhai", source)]),
-            ],
+                script("rival", "ai", source),
+            ]),
         })))
         .expect("the settings are valid");
         let sources: Vec<ScriptSource> = settings
@@ -3356,7 +3339,7 @@ mod tests {
         assert_eq!(
             meta["alerts"],
             serde_json::json!([{
-                "id": "default/attacked",
+                "id": "alerts/default/alerts/attacked",
                 "level": "critical",
                 "icon": "attack",
                 "title": "Division attacked",

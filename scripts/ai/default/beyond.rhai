@@ -1,4 +1,8 @@
 // Beyond its land: the outposts that open some more, and the way there.
+import "ai/default/land" as land;
+import "ai/default/means" as means;
+import "ai/default/seats" as seats;
+import "ai/default/worth" as worth;
 
 // The outpost it can build that does something: "opens_land", or "supply" to carry it on. At its first
 // level, for the price it is now; `()` for none.
@@ -10,7 +14,7 @@ fn outpost_that(view, does) {
         let first = template.levels[0];
         let done = first.outpost[does];
         if done != () && done != false {
-            first.cost = adjusted(first.cost, view.outpost_surcharge, #{});
+            first.cost = means::adjusted(first.cost, view.outpost_surcharge, #{});
             return #{ id: template.id, level: first, range: first.outpost.supply };
         }
     }
@@ -21,8 +25,8 @@ fn outpost_that(view, does) {
 // what the second makes.
 fn together(first, second) {
     #{
-        cost: adjusted(first.cost, second.cost, #{}),
-        maintenance: adjusted(first.maintenance, second.maintenance, #{}),
+        cost: means::adjusted(first.cost, second.cost, #{}),
+        maintenance: means::adjusted(first.maintenance, second.maintenance, #{}),
         production: second.production,
         housing: second.housing
     }
@@ -150,14 +154,14 @@ fn expedition(view, upkeep, extractor) {
     if way == () {
         return ();
     }
-    let own = as_in(view, seat_for(view, way.tile), extractor);
+    let own = seats::as_in(view, seats::seat_for(view, way.tile), extractor);
     let whole = together(opener.level, own.levels[0]);
     let outpost = opener;
     if way.carry {
         outpost = carrier;
         whole = together(carrier.level, whole);
     }
-    if is_worth_it(view, upkeep, unbuilt(), whole) {
+    if worth::is_worth_it(view, upkeep, means::unbuilt(), whole) {
         #{ outpost: outpost, way: way, whole: whole }
     } else {
         ()
@@ -169,7 +173,7 @@ fn expedition(view, upkeep, extractor) {
 fn claim_for(view, upkeep, land, extractor) {
     let best = ();
     for claim in land.claims {
-        if claim.deposit.resource == extractor.deposit && has_spare_room(land, claim.spot.settlement)
+        if claim.deposit.resource == extractor.deposit && land::has_spare_room(land, claim.spot.settlement)
             && (best == () || claim.deposit.level > best.deposit.level) {
             best = claim;
         }
@@ -177,10 +181,10 @@ fn claim_for(view, upkeep, land, extractor) {
     if best == () {
         return ();
     }
-    let district = unbuilt();
+    let district = means::unbuilt();
     district.cost = best.terms.cost;
-    let whole = together(district, as_in(view, best.spot.settlement, extractor).levels[0]);
-    if is_worth_it(view, upkeep, unbuilt(), whole) {
+    let whole = together(district, seats::as_in(view, best.spot.settlement, extractor).levels[0]);
+    if worth::is_worth_it(view, upkeep, means::unbuilt(), whole) {
         #{ spot: best.spot, whole: whole }
     } else {
         ()
@@ -188,13 +192,13 @@ fn claim_for(view, upkeep, land, extractor) {
 }
 
 // Get `extractor` that deposit: lay a district out on it, which makes it its land. How that stands, as
-// `provide` tells it.
+// `needs::provide` tells it.
 fn claim(view, orders, upkeep, land, extractor) {
     let claim = claim_for(view, upkeep, land, extractor);
     if claim == () {
         return "nothing";
     }
-    let prospect = prospect(view, upkeep, unbuilt(), claim.whole);
+    let prospect = means::prospect(view, upkeep, means::unbuilt(), claim.whole);
     if prospect != "ready" {
         return prospect;
     }
@@ -204,7 +208,7 @@ fn claim(view, orders, upkeep, land, extractor) {
 
 // What a deposit beyond its land asks for in all to get `extractor` one: the district that claims it, or
 // else the outpost that opens the land beside it. `()` for none it knows of that is worth it.
-fn beyond(view, upkeep, land, extractor) {
+fn whole_for(view, upkeep, land, extractor) {
     let way = claim_for(view, upkeep, land, extractor);
     if way == () {
         way = expedition(view, upkeep, extractor);
@@ -212,14 +216,14 @@ fn beyond(view, upkeep, land, extractor) {
     if way == () { () } else { way.whole }
 }
 
-// Get `extractor` a deposit beyond its land: build the outpost that takes. How that stands, as `provide`
-// tells it.
+// Get `extractor` a deposit beyond its land: build the outpost that takes. How that stands, as
+// `needs::provide` tells it.
 fn reach_out(view, orders, upkeep, extractor) {
     let expedition = expedition(view, upkeep, extractor);
     if expedition == () || !expedition.way.in_sight {
         return "nothing";
     }
-    let prospect = prospect(view, upkeep, unbuilt(), expedition.whole);
+    let prospect = means::prospect(view, upkeep, means::unbuilt(), expedition.whole);
     if prospect != "ready" {
         return prospect;
     }
@@ -235,22 +239,22 @@ fn place_to_see(view, templates, upkeep) {
         for need in settlement.wants {
             wanted.push(need);
         }
-        wanted.push(awaited(view, settlement, upkeep));
+        wanted.push(means::awaited(view, settlement, upkeep));
     }
     for building in view.buildings {
         // it goes for that one first
-        let template = template_of(templates, building);
+        let template = seats::template_of(templates, building);
         if template.deposit != () && building.level < template.levels.len() {
             wanted.retain(|resource| resource != template.deposit);
         }
     }
-    for template in offered(view) {
+    for template in seats::offered(view) {
         if template.deposit == () || !wanted.contains(template.deposit) {
             continue;
         }
         let expedition = expedition(view, upkeep, template);
         if expedition != () && !expedition.way.in_sight
-            && prospect(view, upkeep, unbuilt(), expedition.whole) == "ready" {
+            && means::prospect(view, upkeep, means::unbuilt(), expedition.whole) == "ready" {
             return expedition.way.tile;
         }
     }
@@ -259,7 +263,7 @@ fn place_to_see(view, templates, upkeep) {
 
 // Whether an outpost that opens the land has nothing left next to it to open it for.
 fn is_done_for(view, templates, outpost) {
-    if outpost.level == 0 || !template_of(templates, outpost).levels[outpost.level - 1].outpost.opens_land {
+    if outpost.level == 0 || !seats::template_of(templates, outpost).levels[outpost.level - 1].outpost.opens_land {
         return false;
     }
     for tile in view.neighbors(outpost.tile) {

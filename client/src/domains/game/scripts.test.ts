@@ -4,28 +4,28 @@ import { DEFAULT_SCRIPTS } from "./scripts";
 
 // a folder that is not where it is looked for bundles nothing, and nothing says so before a game is started
 describe("the default scripts", () => {
-  const hooks = { ai: "fn plan(", scenario: "fn nation(", alerts: "fn alerts(" };
+  const modules = DEFAULT_SCRIPTS.filter(({ kind }) => kind === "module").map(({ name }) => name);
 
-  it.each(DEFAULT_SCRIPTS)("has the files of the $kind script, in alphabetical order", ({ kind, files }) => {
-    if (kind !== "module") {
-      expect(files.filter(({ source }) => source.includes(hooks[kind]))).toHaveLength(1);
-      expect(files.length).toBeGreaterThan(1);
-    }
-
-    const names = files.map(({ name }) => name);
-    expect(names.length).toBeGreaterThan(0);
-    expect(names.every((name) => /^\w+\.rhai$/.test(name))).toBe(true);
-    expect(names).toEqual([...names].sort());
+  it.each([
+    { kind: "ai", hook: "fn plan(" },
+    { kind: "scenario", hook: "fn nation(" },
+    { kind: "alerts", hook: "fn alerts(" },
+  ])("have a single $kind script, with what the game calls", ({ kind, hook }) => {
+    const called = DEFAULT_SCRIPTS.filter((script) => script.kind === kind);
+    expect(called).toHaveLength(1);
+    expect(called[0].source).toContain(hook);
   });
 
-  it("have every module they import", () => {
-    const modules = DEFAULT_SCRIPTS.filter(({ kind }) => kind === "module").flatMap(({ name, files }) =>
-      files.map((file) => `${name}/${file.name.replace(/\.rhai$/, "")}`),
+  it("are named after where they are", () => {
+    expect(modules).toContain("common/map");
+    expect(modules).toContain("ai/default/means");
+    expect(modules.every((name) => /^\w+(\/\w+)+$/.test(name))).toBe(true);
+  });
+
+  it("have every module they import, and import every module they have", () => {
+    const imported = DEFAULT_SCRIPTS.flatMap(({ source }) =>
+      [...source.matchAll(/^import "([^"]+)" as \w+;$/gm)].map(([, path]) => path),
     );
-    const imported = DEFAULT_SCRIPTS.flatMap(({ files }) =>
-      files.flatMap(({ source }) => [...source.matchAll(/^\s*import "([^"]+)"/gm)].map(([, path]) => path)),
-    );
-    expect(imported).toContain("common/map");
-    expect(modules).toEqual(expect.arrayContaining(imported));
+    expect([...new Set(imported)].sort()).toEqual([...modules].sort());
   });
 });

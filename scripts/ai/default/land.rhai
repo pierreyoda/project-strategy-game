@@ -1,4 +1,7 @@
 // Where it can build.
+import "ai/default/means" as means;
+import "ai/default/seats" as seats;
+import "ai/default/worth" as worth;
 
 // The key a tile is kept under in a set of tiles.
 fn key(tile) {
@@ -15,7 +18,7 @@ fn key(tile) {
 //   districts could never house enough people for its next level, as `cramped`.
 fn land_of(view, templates) {
     let extracted = #{};
-    for template in offered(view) {
+    for template in seats::offered(view) {
         if template.deposit != () {
             extracted[template.deposit] = true;
         }
@@ -38,7 +41,7 @@ fn land_of(view, templates) {
         }
         let deposit = view.deposit(tile);
         if deposit != () && deposit.level > 0 && extracted.contains(deposit.resource) {
-            sites.push(#{ tile: tile, deposit: deposit, settlement: seat_for(view, tile) });
+            sites.push(#{ tile: tile, deposit: deposit, settlement: seats::seat_for(view, tile) });
         }
         plain[key(tile)] = true;
     }
@@ -117,15 +120,15 @@ fn land_of(view, templates) {
     let has_farm = false;
     let habitats = #{};
     for building in view.buildings {
-        let first = template_of(templates, building).levels[0];
-        has_farm = has_farm || amount(first.production, "food") > 0;
+        let first = seats::template_of(templates, building).levels[0];
+        has_farm = has_farm || means::amount(first.production, "food") > 0;
         if first.housing > 0 {
             habitats[`${building.settlement}`] = true;
         }
     }
     // one farm feeds them all, wherever it is; a habitat houses only those of its settlement
-    let farm = !has_farm && offered(view).some(|template| amount(template.levels[0].production, "food") > 0);
-    let habitat = offered(view).some(|template| template.levels[0].housing > 0);
+    let farm = !has_farm && seats::offered(view).some(|template| means::amount(template.levels[0].production, "food") > 0);
+    let habitat = seats::offered(view).some(|template| template.levels[0].housing > 0);
     for settlement in view.settlements {
         let name = `${settlement.id}`;
         let room = rooms[name];
@@ -199,7 +202,7 @@ fn lay_out(view, orders, rng, upkeep, land, settlement) {
             continue;
         }
         // a district has no upkeep of its own: its cost is all it asks
-        if affordable(view, at.district_terms.cost, upkeep) {
+        if means::affordable(view, at.district_terms.cost, upkeep) {
             orders.lay_out_district(at.id, spots[rng.range(0, spots.len())].tile);
             return true;
         }
@@ -226,7 +229,7 @@ fn with_its_ground(view, land, first, settlement) {
     }
     for at in view.settlements {
         if (settlement == () || at.id == settlement) && !spots_of(land.open, at.id).is_empty() {
-            first.cost = adjusted(first.cost, at.district_terms.cost, #{});
+            first.cost = means::adjusted(first.cost, at.district_terms.cost, #{});
             return first;
         }
     }
@@ -245,16 +248,16 @@ fn replace_industry(view, orders, templates, template, settlement, what) {
     let worst_level = 0;
     let worst_earned = 0;
     for building in view.buildings {
-        let industry = template_of(templates, building);
-        if !is_industry(industry) || building.level == 0
+        let industry = seats::template_of(templates, building);
+        if !worth::is_industry(industry) || building.level == 0
             || (settlement != () && building.settlement != settlement) {
             continue;
         }
         let level = industry.levels[building.level - 1];
-        if gives(view, industry, level, building.tile, what) > 0 {
+        if worth::gives(view, industry, level, building.tile, what) > 0 {
             continue;
         }
-        let earned = amount(level.production, "credits") - amount(level.maintenance, "credits");
+        let earned = means::amount(level.production, "credits") - means::amount(level.maintenance, "credits");
         if worst == () || building.level < worst_level
             || (building.level == worst_level && earned < worst_earned) {
             worst = building;

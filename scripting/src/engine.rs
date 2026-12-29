@@ -13,7 +13,7 @@ use crate::{
     alerts::{AlertScript, AlertScripts},
     api,
     controller::ScriptedController,
-    modules,
+    imports, modules,
     scenario::Scenario,
     script::{Script, ScriptSource},
 };
@@ -89,8 +89,8 @@ pub enum ScriptKind {
     /// Says what the player is alerted to, through `fn alerts(view, alerts)`. A game takes any number
     /// of them, each adding its own.
     Alerts,
-    /// Is there for the others to import: `import "common/map" as map;` for the file `map.rhai` of the one
-    /// called `common`. Declares whatever it likes, and a game takes any number of them.
+    /// Is there for the others to import: `import "common/map" as map;` for the one called `common/map`. Declares
+    /// whatever it likes, and a game takes any number of them.
     Module,
 }
 
@@ -219,25 +219,27 @@ impl Runtime {
         let sink = Rc::clone(&printed);
         engine.on_debug(move |text, _, _| sink.borrow_mut().push(text.to_string()));
         api::register(&mut engine);
-        let modules = modules::compile(&engine, sources, &modules::paths(sources))?;
-        let modules = Rc::new(modules);
+        let modules = Rc::new(modules::compile(&engine, sources)?);
         // a script reads nothing it was not handed: no file, and no other module
         engine.set_module_resolver(modules::Resolver::new(Rc::clone(&modules)));
-        let runtime = Self {
+        Ok(Self {
             engine,
             limits,
             printed,
             modules,
-        };
-        // what running one comes to is found out here, before anything imports it
-        for (path, module) in runtime.modules.iter() {
-            let resolver = runtime.engine.module_resolver();
+        })
+    }
+
+    /// Run every module: what that comes to is found out here, before anything imports one.
+    fn run_modules(&self) -> Result<(), ScriptError> {
+        for (path, module) in self.modules.iter() {
+            let resolver = self.engine.module_resolver();
             resolver
-                .resolve(&runtime.engine, None, path, Position::NONE)
-                .map_err(|error| runtime.describe(module, *error))?;
+                .resolve(&self.engine, None, path, Position::NONE)
+                .map_err(|error| self.describe(module, *error))?;
         }
-        runtime.take_printed();
-        Ok(runtime)
+        self.take_printed();
+        Ok(())
     }
 
     /// What the scripts printed since this was last called.
@@ -304,16 +306,24 @@ impl ScriptEngine {
     /// planet is generated for nothing.
     pub fn load_with(sources: &[ScriptSource], limits: ScriptLimits) -> Result<Self, ScriptError> {
         let runtime = Rc::new(Runtime::new(limits, sources)?);
-        let known = modules::paths(sources);
-        let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
-        for source in sources {
-            // compiled already, for the others to import
-            if source.kind == ScriptKind::Module {
-                continue;
-            }
+        let known = modules::names(sources);
+        // but for the modules, compiled already for the others to import
+        let called = sources
+            .iter()
+            .filter(|source| source.kind != ScriptKind::Module);
+        let called = called.map(|source| {
             let script = Script::compile(&runtime.engine, source, &known)?;
+            Ok((source.kind, script))
+        });
+        let called: Vec<(ScriptKind, Script)> = called.collect::<Result<_, _>>()?;
+        let scripts = called.iter().map(|(_, script)| script);
+        let scripts: Vec<&Script> = runtime.modules.values().chain(scripts).collect();
+        imports::check(&scripts, &known)?;
+        runtime.run_modules()?;
 
-            let taken = match source.kind {
+        let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
+        for (kind, script) in called {
+            let taken = match kind {
                 ScriptKind::Ai => ai.is_some(),
                 ScriptKind::Scenario => scenario.is_some(),
                 // told apart by their names, which their alerts go by
@@ -323,10 +333,10 @@ impl ScriptEngine {
             if taken {
                 return Err(ScriptError::Duplicate {
                     script: script.name,
-                    kind: source.kind,
+                    kind,
                 });
             }
-            match source.kind {
+            match kind {
                 ScriptKind::Ai => {
                     script.require(&PLAN)?;
                     ai = Some(Rc::new(script));
@@ -383,7 +393,7 @@ mod tests {
     use super::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
 
     fn ai(name: &str, source: &str) -> ScriptSource {
-        ScriptSource::new(name, ScriptKind::Ai, [("ai.rhai", source)])
+        ScriptSource::new(name, ScriptKind::Ai, source)
     }
 
     fn load(sources: &[ScriptSource]) -> Result<(), ScriptError> {
@@ -405,7 +415,7 @@ mod tests {
             panic!("a syntax error must be refused");
         };
         assert_eq!(script, "broken");
-        assert!(message.contains("(ai.rhai, line 1, "), "{message}");
+        assert!(message.contains("(broken.rhai, line 1, "), "{message}");
     }
 
     #[test]

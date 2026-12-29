@@ -1,4 +1,5 @@
 // What it can pay for, feed and light.
+import "ai/default/seats" as seats;
 
 // The turns of upkeep a nation keeps in hand, whatever it orders.
 fn reserve_turns() {
@@ -23,6 +24,23 @@ fn amount(figures, resource) {
     } else {
         value
     }
+}
+
+// What it holds of a resource for its economy: all of it but what is in the chest.
+fn held(view, resource) {
+    amount(view.stockpile, resource) - amount(chest_of(view), resource)
+}
+
+// What is in the war chest `chest` fills: never more than there is.
+fn chest_of(view) {
+    let chest = view.memory.chest ?? #{};
+    for resource in chest.keys() {
+        let stock = amount(view.stockpile, resource);
+        if chest[resource] > stock {
+            chest[resource] = stock;
+        }
+    }
+    chest
 }
 
 // `upkeep`, with `added` paid on top of it and `removed` no longer paid.
@@ -52,7 +70,7 @@ fn upkeep(view, templates) {
         if building.level == 0 || building.switched_off {
             continue;
         }
-        let level = template_of(templates, building).levels[building.level - 1];
+        let level = seats::template_of(templates, building).levels[building.level - 1];
         total = adjusted(total, level.maintenance, #{});
     }
     total
@@ -141,4 +159,41 @@ fn to_keep(upkeep, current, next) {
 // keep it up.
 fn within_means(view, upkeep, current, next) {
     unfed(view, current, next) == () && affordable(view, next.cost, to_keep(upkeep, current, next))
+}
+
+// What comes of looking for something to order: the order it gave, or how it falls short.
+// - "ordered": it is done for the turn;
+// - "short": something was within its means but for electricity;
+// - "saving": what it wants is a few turns of income away;
+// - "nothing": nothing is within its means.
+
+// How it stands to take a building it wants from `current` to `next`: "ready", or as above.
+fn prospect(view, upkeep, current, next) {
+    if !powered(view, power_of(next) - power_of(current)) {
+        return "short";
+    }
+    let wait = wait_for(view, next.cost, to_keep(upkeep, current, next));
+    if wait.turns == 0 {
+        "ready"
+    } else if wait.turns != () && wait.turns <= patience() {
+        "saving"
+    } else {
+        "nothing"
+    }
+}
+
+// Of what a settlement's next level costs, what does not come in at all, or else what it waits the
+// longest for: `()` when it waits for nothing.
+fn awaited(view, settlement, upkeep) {
+    let next = settlement.next_level;
+    if next == () {
+        return ();
+    }
+    let wanted = wait_for(view, next.cost, upkeep).resource;
+    for resource in next.cost.keys() {
+        if amount(view.income, resource) <= 0 {
+            wanted = resource;
+        }
+    }
+    wanted
 }

@@ -10,13 +10,15 @@
 // between buying and selling, and the price of all but the metals. Those are at 4 credits each, less or plus 30%:
 // at 5, a recycling plant would earn more by selling what it makes than it costs.
 // TODO: placeholder prices, to tune with the economy.
-scenario.define_market(#{
-    step: 2, recovery: 5, lowest: 20, highest: 300,
-    goods: #{
-        metals: #{ lot: 10, buy: 52, sell: 28 },
-        oil: #{ lot: 5, buy: 40, sell: 10 },
-        uranium: #{ lot: 1, buy: 40, sell: 10 },
-        small_arms: #{ lot: 100, buy: 25, sell: 3 },
-        vehicles: #{ lot: 1, buy: 110, sell: 15 }
-    }
-});
+fn define(scenario) {
+    scenario.define_market(#{
+        step: 2, recovery: 5, lowest: 20, highest: 300,
+        goods: #{
+            metals: #{ lot: 10, buy: 52, sell: 28 },
+            oil: #{ lot: 5, buy: 40, sell: 10 },
+            uranium: #{ lot: 1, buy: 40, sell: 10 },
+            small_arms: #{ lot: 100, buy: 25, sell: 3 },
+            vehicles: #{ lot: 1, buy: 110, sell: 15 }
+        }
+    });
+}

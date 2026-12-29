@@ -239,7 +239,7 @@ describe("what a click and Escape do", () => {
 describe("the alerts", () => {
   let game: ActiveGame;
   const LOW: AlertMeta = {
-    id: "default/electricity",
+    id: "alerts/default/alerts/electricity",
     level: "warning",
     icon: "electricity",
     title: "Electricity is low",

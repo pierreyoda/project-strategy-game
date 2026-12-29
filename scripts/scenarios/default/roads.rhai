@@ -4,4 +4,6 @@
 // and supply go along it at half a movement point a tile, whoever laid it. The streets a settlement
 // has to its districts are roads too, that come by themselves and for free.
 // TODO: placeholder figures, to tune with the economy.
-scenario.define_roads(#{ cost: #{ credits: 20, metals: 10 }, rough: 2, tiles_per_turn: 1 });
+fn define(scenario) {
+    scenario.define_roads(#{ cost: #{ credits: 20, metals: 10 }, rough: 2, tiles_per_turn: 1 });
+}

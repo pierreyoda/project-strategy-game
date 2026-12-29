@@ -11,8 +11,9 @@
 //! The pieces:
 //!
 //! - `engine`: the Rhai engine, its limits, and loading a game's scripts;
-//! - `script`: a script, which may be written in several files;
-//! - `modules`: what scripts share, for the others to `import`;
+//! - `script`: a script, a file which has of the others what it imports;
+//! - `imports`: seeing to it that it has nothing else of them;
+//! - `modules`: those there are to `import`;
 //! - `api`: what a script sees - coordinates, the view, its orders, its random numbers;
 //! - `controller`: the `NationController` that runs an AI script's `plan`;
 //! - `scenario`: what a new game starts with, as a scenario script says it;
@@ -25,6 +26,7 @@ mod alerts;
 mod api;
 mod controller;
 mod engine;
+mod imports;
 mod modules;
 mod scenario;
 mod script;
@@ -39,4 +41,4 @@ pub use scenario::{
     NationSetup, Scenario, ScriptedConquestRules, ScriptedDistrictRules, ScriptedOutpostRules,
     StartingUnit,
 };
-pub use script::{ScriptFile, ScriptSource};
+pub use script::ScriptSource;

@@ -26,10 +26,14 @@
 //
 // The player can put away a warning or a notice. It is back once it is more pressing, leads somewhere it did
 // not, or was no longer raised and is again: so an alert that gets worse keeps its `id`.
+import "alerts/default/divisions" as divisions;
+import "alerts/default/electricity" as electricity;
+import "alerts/default/people" as people;
+import "alerts/default/settlements" as settlements;
 
 fn alerts(view, alerts) {
-    lost(view, alerts);
-    attacked(view, alerts);
-    electricity(view, alerts);
-    housing(view, alerts);
+    settlements::lost(view, alerts);
+    divisions::attacked(view, alerts);
+    electricity::balance(view, alerts);
+    people::housing(view, alerts);
 }

@@ -4,30 +4,40 @@ mod common;
 
 use std::{fs, path::Path};
 
-use common::{AI_COMMON, COMMON, DEFAULT_AI, DEFAULT_ALERTS, DEFAULT_SCENARIO, Files};
+use asterra_scripting::ScriptEngine;
 
-/// The client bundles every script file of a folder, in alphabetical order. One left out of the tests'
-/// lists would be played with, and never tested.
+use common::{FILES, default_ai, default_alerts, default_scenario, with_modules};
+
+/// The client bundles every file of these folders. One left out of the tests' list would be played with, and never
+/// tested.
 #[test]
-fn test_the_tests_have_every_file_the_client_bundles_in_the_same_order() {
-    let lists: [(&str, Files); 5] = [
-        ("common", COMMON),
-        ("ai/common", AI_COMMON),
-        ("ai/default", DEFAULT_AI),
-        ("alerts/default", DEFAULT_ALERTS),
-        ("scenarios/default", DEFAULT_SCENARIO),
+fn test_the_tests_have_every_file_the_client_bundles() {
+    let scripts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts");
+    let folders = [
+        "ai/common",
+        "ai/default",
+        "alerts/default",
+        "common",
+        "scenarios/default",
     ];
-    for (folder, files) in lists {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../scripts")
-            .join(folder);
-        let mut bundled: Vec<String> = fs::read_dir(path)
-            .expect("the script's folder")
-            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-            .filter(|name| name.ends_with(".rhai"))
-            .collect();
-        bundled.sort();
-        let listed: Vec<&str> = files.iter().map(|(name, _)| *name).collect();
-        assert_eq!(listed, bundled, "scripts/{folder}");
+    let mut bundled = Vec::new();
+    for folder in folders {
+        for file in fs::read_dir(scripts.join(folder)).expect("a folder of scripts") {
+            let file = file.unwrap().file_name().into_string().unwrap();
+            if let Some(name) = file.strip_suffix(".rhai") {
+                bundled.push(format!("{folder}/{name}"));
+            }
+        }
     }
+    bundled.sort();
+    let mut listed: Vec<&str> = FILES.iter().map(|(name, _)| *name).collect();
+    listed.sort_unstable();
+    assert_eq!(listed, bundled);
+}
+
+#[test]
+fn test_the_default_scripts_load_together() {
+    let scripts = with_modules([default_scenario(), default_ai(), default_alerts()]);
+    let engine = ScriptEngine::load(&scripts);
+    assert_eq!(engine.err(), None);
 }

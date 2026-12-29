@@ -33,7 +33,7 @@ use asterra_scripting::{
     ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource, SettlementPage,
 };
 
-use common::DEFAULT_ALERTS;
+use common::{default_alerts, with_modules};
 
 /// People a settlement of these tests houses, and the electricity it draws.
 const HOUSED: u32 = 100;
@@ -138,15 +138,7 @@ fn build(
 }
 
 fn script(name: &str, source: &str) -> ScriptSource {
-    ScriptSource::new(name, ScriptKind::Alerts, [("alerts.rhai", source)])
-}
-
-fn default_script() -> ScriptSource {
-    ScriptSource::new(
-        "default",
-        ScriptKind::Alerts,
-        DEFAULT_ALERTS.iter().copied(),
-    )
+    ScriptSource::new(name, ScriptKind::Alerts, source)
 }
 
 fn raised_by(sources: &[ScriptSource], (world, nation): &(World, NationId)) -> AlertsReport {
@@ -158,7 +150,7 @@ fn raised_by(sources: &[ScriptSource], (world, nation): &(World, NationId)) -> A
 
 /// What the default script raises, which never fails.
 fn alerts(world: &(World, NationId)) -> Vec<Alert> {
-    let report = raised_by(&[default_script()], world);
+    let report = raised_by(&with_modules([default_alerts()]), world);
     assert_eq!(report.log, Vec::<String>::new());
     report.alerts
 }
@@ -259,7 +251,7 @@ fn test_low_electricity_tells_what_is_coming() {
     assert_eq!(
         alerts(&world),
         [Alert {
-            id: "default/electricity".to_string(),
+            id: "alerts/default/alerts/electricity".to_string(),
             level: AlertLevel::Warning,
             icon: "electricity".to_string(),
             title: "Electricity is low".to_string(),
@@ -287,7 +279,7 @@ fn test_no_more_electricity_tells_what_goes_without() {
         panic!("one alert, got {alerts:?}");
     };
     assert_eq!(
-        alert.id, "default/electricity",
+        alert.id, "alerts/default/alerts/electricity",
         "the one it takes the place of"
     );
     assert_eq!(alert.level, AlertLevel::Critical);
@@ -335,7 +327,7 @@ fn test_population_is_full_once_every_home_is_taken() {
     assert_eq!(
         alerts(&world),
         [Alert {
-            id: "default/population_full".to_string(),
+            id: "alerts/default/alerts/population_full".to_string(),
             level: AlertLevel::Warning,
             icon: "population".to_string(),
             title: "Population full".to_string(),
@@ -437,7 +429,7 @@ fn test_divisions_attacked_since_the_last_turn_are_told_of_one_by_one() {
     assert_eq!(
         alerts(&world),
         [Alert {
-            id: "default/attacked".to_string(),
+            id: "alerts/default/alerts/attacked".to_string(),
             level: AlertLevel::Critical,
             icon: "attack".to_string(),
             title: "Divisions attacked".to_string(),
@@ -532,7 +524,7 @@ fn test_a_settlement_lost_is_told_of_for_a_turn_and_no_longer_than_it_is_lost() 
     let (mut world, _) = world;
     begin_turn(&mut world);
     let lost = |names: &[(&str, i16)]| Alert {
-        id: "default/settlement_lost".to_string(),
+        id: "alerts/default/alerts/settlement_lost".to_string(),
         level: AlertLevel::Critical,
         icon: "settlement".to_string(),
         title: if names.len() == 1 {
@@ -702,9 +694,12 @@ fn test_a_script_that_never_ends_is_stopped_once_and_for_all() {
     let limits = ScriptLimits {
         runaway_operations: 10_000,
     };
-    let scripts = ScriptEngine::load_with(&[script("endless", endless), default_script()], limits)
-        .unwrap()
-        .into_alerts();
+    let scripts = ScriptEngine::load_with(
+        &with_modules([script("endless", endless), default_alerts()]),
+        limits,
+    )
+    .unwrap()
+    .into_alerts();
     let (world, nation) = world(DRAWN, |gate, nation| {
         settle(gate, nation, 3, 10);
     });
@@ -716,7 +711,7 @@ fn test_a_script_that_never_ends_is_stopped_once_and_for_all() {
         .iter()
         .map(|alert| alert.id.as_str())
         .collect();
-    assert_eq!(ids, ["endless/a", "default/electricity"]);
+    assert_eq!(ids, ["endless/a", "alerts/default/alerts/electricity"]);
     assert_eq!(report.log.len(), 1, "{:?}", report.log);
     assert!(report.log[0].contains("endless loop"), "{:?}", report.log);
 

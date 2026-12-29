@@ -18,7 +18,7 @@
 //   the industry it has fewest of.
 // - roads: with nothing else to build, it links the closest of its outposts and mines without one to its
 //   settlement, one road at a time. Units and supply go twice as far along them. A road earns nothing
-//   back, so it may keep a settlement waiting for its next level, but only by `road_delay()` turns.
+//   back, so it may keep a settlement waiting for its next level, but only by `means::road_delay()` turns.
 // - the market: when none of that had it order anything, it buys or sells metals if its settlement's next
 //   level comes sooner for it, and soon. It uses them the turn after.
 // - its army: `arming` says what it is to have next - a division, or the fort and the factory that arm it - and it
@@ -34,7 +34,7 @@
 //   do likewise, but stay where they are supplied.
 //
 // It builds one works at a time, a district being laid out included; a settlement's own go on beside
-// them. It never orders what would leave it without `reserve_turns()` turns of its upkeep in hand once
+// them. It never orders what would leave it without `means::reserve_turns()` turns of its upkeep in hand once
 // paid for, nor what its income would not feed, nor what there would not be enough electricity to run.
 // Power plants wait until something it wants lacks electricity, or until there is nothing else to build:
 // it then raises or builds the one that adds the most.
@@ -46,8 +46,8 @@
 // It founds no settlement: what land it builds on is the land it has, and what its outposts open.
 // Its settlements and its people do without the other goods the market sells: it digs for them, or does without.
 //
-// How it wages war is written in the modules of `scripts/ai/common`, and its figures are in `weights`: this script
-// only says in which order they have their say.
+// This script only says in which order the others have their say. How it sees to its economy is written in those next to
+// it, and how it wages war in those of `scripts/ai/common`, with its figures in `weights`.
 
 import "ai/common/arming" as arming;
 import "ai/common/battle" as battle;
@@ -57,6 +57,13 @@ import "ai/common/scouting" as scouting;
 import "ai/common/threat" as threat;
 import "ai/common/weights" as weights;
 import "ai/common/works" as works;
+import "ai/default/beyond" as beyond;
+import "ai/default/chest" as chest;
+import "ai/default/economy" as economy;
+import "ai/default/market" as market;
+import "ai/default/means" as means;
+import "ai/default/power" as power;
+import "ai/default/seats" as seats;
 
 fn plan(view, orders, rng) {
     let survey = threat::survey(view);
@@ -73,26 +80,26 @@ fn plan(view, orders, rng) {
 // See to its settlements, their economy and the arms for its army: above all for those while they are `pressed`, and with
 // the way to its `goal`.
 fn prosper(view, orders, rng, pressed, goal) {
-    let templates = catalogue(view);
-    let upkeep = upkeep(view, templates);
-    economy(view, orders, rng, templates, upkeep);
+    let templates = seats::catalogue(view);
+    let upkeep = means::upkeep(view, templates);
+    economy::run(view, orders, rng, templates, upkeep);
     if orders.count == 0 {
-        trade(view, orders, upkeep);
+        market::trade(view, orders, upkeep);
     }
     // what its army waits for its economy to make: until then it puts nothing aside, but for a plant
     let wish = arming::next(view, pressed, goal);
     let feed = ();
     if wish != () && wish.kind == "feed" {
         feed = wish.resource;
-        wish = if feed == "electricity" { plant_to_pay_for(view, templates) } else { () };
+        wish = if feed == "electricity" { power::plant_to_pay_for(view, templates) } else { () };
     }
     orders.remember("feed", feed);
-    let place = arm(view, orders, upkeep, wish, pressed);
+    let place = chest::arm(view, orders, upkeep, wish, pressed);
     let factory = works::to_switch(view);
     if factory != () {
         orders.switch_buildings([factory.building], factory.on);
     }
-    orders.remember("place", place_to_see(view, templates, upkeep) ?? place);
+    orders.remember("place", beyond::place_to_see(view, templates, upkeep) ?? place);
 }
 
 // Who does what: `held`, the places to hold with the units each is given, the `scouts`, the `army` that goes and takes what

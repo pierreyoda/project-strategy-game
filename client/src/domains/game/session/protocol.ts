@@ -42,23 +42,21 @@ export type NewGameSettings = {
   scripts: readonly ScriptSource[];
 };
 
-/** A script sent with a new game, like `ScriptSourceWire` in the `wasm_bridge` crate. */
+/**
+ * A script sent with a new game, like `ScriptSourceWire` in the `wasm_bridge` crate: a single file, which has nothing
+ * of another it does not import.
+ */
 export type ScriptSource = {
-  /** What the script is called in errors and in the turn log. */
+  /**
+   * What the script is called in errors and in the turn log, and what a `module` is imported as: where its file is in
+   * `scripts/`, "common/map" for `scripts/common/map.rhai`.
+   */
   name: string;
   /**
    * Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. A `module` has none:
    * it is there for the others to import.
    */
   kind: "ai" | "scenario" | "alerts" | "module";
-  /** The files it is written in, put together in this order. Those of a `module` are each imported on their own. */
-  files: readonly ScriptFile[];
-};
-
-/** One of the files a script is written in, like `ScriptFileWire` in the `wasm_bridge` crate. */
-export type ScriptFile = {
-  /** What the file is called in errors: "roads.rhai". */
-  name: string;
   source: string;
 };
 

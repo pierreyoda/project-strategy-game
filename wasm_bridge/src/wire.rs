@@ -111,14 +111,6 @@ impl MapLayoutWire {
 pub struct ScriptSourceWire {
     pub name: String,
     pub kind: ScriptKindWire,
-    /// Put together in this order.
-    pub files: Vec<ScriptFileWire>,
-}
-
-/// One of the files a script is written in.
-#[derive(Clone, Debug, Deserialize)]
-pub struct ScriptFileWire {
-    pub name: String,
     pub source: String,
 }
 
@@ -140,8 +132,7 @@ impl From<ScriptSourceWire> for ScriptSource {
             ScriptKindWire::Alerts => ScriptKind::Alerts,
             ScriptKindWire::Module => ScriptKind::Module,
         };
-        let files = value.files.into_iter().map(|file| (file.name, file.source));
-        Self::new(value.name, kind, files)
+        Self::new(value.name, kind, value.source)
     }
 }
 

@@ -33,7 +33,10 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptSource};
 
-use crate::core::GameSession;
+use crate::{
+    core::GameSession,
+    default_scripts::{DEFAULT_AI, DEFAULT_SCENARIO},
+};
 
 /// The map of a duel, like `DUEL_MAP` in the client.
 const MAP: (i16, i16) = (60, 40);
@@ -56,29 +59,30 @@ struct Played {
 
 /// Every script of a folder like the repository's `scripts/`, as the client sends them.
 fn scripts(folder: &Path) -> serde_json::Value {
-    let script = |name: &str, kind: &str, of: &str| {
+    let read = |of: &str| {
         let entries = fs::read_dir(folder.join(of)).expect("a folder of scripts");
         let paths = entries.map(|entry| entry.expect("a file").path());
-        let mut paths: Vec<PathBuf> = paths
-            .filter(|path| {
-                path.extension()
-                    .is_some_and(|extension| extension == "rhai")
-            })
-            .collect();
-        paths.sort();
-        let files = paths.iter().map(|path| {
-            let name = path.file_name().and_then(|name| name.to_str());
-            let source = fs::read_to_string(path).expect("a script");
-            serde_json::json!({ "name": name, "source": source })
+        let paths = paths.filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "rhai")
         });
-        serde_json::json!({ "name": name, "kind": kind, "files": files.collect::<Vec<_>>() })
+        let files = paths.map(|path| {
+            let file = path.file_stem().and_then(|file| file.to_str());
+            let name = format!("{of}/{}", file.expect("a name"));
+            let kind = match name.as_str() {
+                DEFAULT_SCENARIO => "scenario",
+                DEFAULT_AI => "ai",
+                _ => "module",
+            };
+            let source = fs::read_to_string(&path).expect("a script");
+            serde_json::json!({ "name": name, "kind": kind, "source": source })
+        });
+        files.collect::<Vec<_>>()
     };
-    serde_json::json!([
-        script("common", "module", "common"),
-        script("ai/common", "module", "ai/common"),
-        script("default", "scenario", "scenarios/default"),
-        script("default_ai", "ai", "ai/default"),
-    ])
+    ["common", "ai/common", "ai/default", "scenarios/default"]
+        .into_iter()
+        .flat_map(read)
+        .collect()
 }
 
 fn engine(folder: &Path) -> ScriptEngine {
