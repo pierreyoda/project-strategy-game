@@ -423,7 +423,7 @@
   <canvas bind:this={canvas} class="block" oncontextmenu={(event) => event.preventDefault()}></canvas>
   {#if pixi}
     {#if camera && tag}<MapSettlementTag {camera} app={pixi.app} {map} {layout} {...tag} />{/if}
-    {#if center}<div class="absolute top-4 right-4">
+    {#if center}<div class="absolute top-[calc(var(--spacing-toolbar)+16px)] right-4">
         <MapControls
           centerLabel={center.label}
           onCenter={center.onclick}

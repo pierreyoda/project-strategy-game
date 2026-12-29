@@ -124,3 +124,7 @@
 >
   <IvoryScene {terrain} />
 </Story>
+
+<Story name="Ivory toolbar" asChild>
+  <IvoryScene {terrain} />
+</Story>

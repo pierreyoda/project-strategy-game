@@ -290,59 +290,66 @@
   <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
   <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
     {#if game.map && game.world}
-      <GameView
-        map={game.map}
-        world={game.world}
-        dirtyTiles={game.dirtyTiles}
-        entities={game.entities}
-        constructions={game.constructions}
-        roadWorks={game.roadWorks}
-        roadSketch={game.roadSketch}
-        deposits={game.deposits}
-        focusTile={game.focusTile}
-        cameraPlace={game.camera}
-        onCamera={(place) => game.placeCamera(place)}
-        selectedTile={game.selected?.tile ?? null}
-        reach={game.reach}
-        previewPath={game.previewPath}
-        targets={game.targets}
-        pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
-        prizes={game.prizes}
-        pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
-        pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
-        notes={game.notes}
-        supplyPreview={game.supplyPreview}
-        supplyMarks={game.supplyMarks}
-        viewer={game.viewer}
-        lens={game.lens}
-        onTileHover={(tile) => {
-          // the map follows the pointer over whatever is on it, the trading desk included
-          hoveredTile = game.marketOpen ? null : tile;
-          game.hoverTile(hoveredTile);
-        }}
-        onTileClick={(tile, shift) => {
-          dismissed = null;
-          void game.selectOrInspect(tile, shift);
-        }}
-        onTileDoubleClick={openSettlementAt}
-        onTileOrder={(tile) => void game.orderTo(tile)}
-        {framing}
-        center={!game.gridOpen && !debugOpen && (tagged || game.focusTile !== null)
-          ? {
-              insetLeft: settlement ? dockWidth : 0,
-              label: tagged ? "Center " + tagged.name : "Center map",
-              onclick: locate,
-            }
-          : null}
-        tag={tagged && taggedTile !== undefined && !game.roadTool?.on && !game.selected && game.lens.kind === "none"
-          ? { tile: taggedTile, name: tagged.name, count: tagged.count, onclick: () => void openSettlement(tagged.id) }
-          : null}
-        inspectedTile={game.inspected?.details.index ?? null}
-        handTile={game.inHand?.details.index ?? null}
-        {openTiles}
-        picture={wanted}
-        onPicture={(painted) => (picture = painted)}
-      />
+      <div class="absolute inset-x-0 -top-toolbar bottom-0">
+        <GameView
+          map={game.map}
+          world={game.world}
+          dirtyTiles={game.dirtyTiles}
+          entities={game.entities}
+          constructions={game.constructions}
+          roadWorks={game.roadWorks}
+          roadSketch={game.roadSketch}
+          deposits={game.deposits}
+          focusTile={game.focusTile}
+          cameraPlace={game.camera}
+          onCamera={(place) => game.placeCamera(place)}
+          selectedTile={game.selected?.tile ?? null}
+          reach={game.reach}
+          previewPath={game.previewPath}
+          targets={game.targets}
+          pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
+          prizes={game.prizes}
+          pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
+          pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
+          notes={game.notes}
+          supplyPreview={game.supplyPreview}
+          supplyMarks={game.supplyMarks}
+          viewer={game.viewer}
+          lens={game.lens}
+          onTileHover={(tile) => {
+            // the map follows the pointer over whatever is on it, the trading desk included
+            hoveredTile = game.marketOpen ? null : tile;
+            game.hoverTile(hoveredTile);
+          }}
+          onTileClick={(tile, shift) => {
+            dismissed = null;
+            void game.selectOrInspect(tile, shift);
+          }}
+          onTileDoubleClick={openSettlementAt}
+          onTileOrder={(tile) => void game.orderTo(tile)}
+          {framing}
+          center={!game.gridOpen && !debugOpen && (tagged || game.focusTile !== null)
+            ? {
+                insetLeft: settlement ? dockWidth : 0,
+                label: tagged ? "Center " + tagged.name : "Center map",
+                onclick: locate,
+              }
+            : null}
+          tag={tagged && taggedTile !== undefined && !game.roadTool?.on && !game.selected && game.lens.kind === "none"
+            ? {
+                tile: taggedTile,
+                name: tagged.name,
+                count: tagged.count,
+                onclick: () => void openSettlement(tagged.id),
+              }
+            : null}
+          inspectedTile={game.inspected?.details.index ?? null}
+          handTile={game.inHand?.details.index ?? null}
+          {openTiles}
+          picture={wanted}
+          onPicture={(painted) => (picture = painted)}
+        />
+      </div>
     {:else}
       <p class="grid size-full place-items-center text-fg-muted">
         {game.starting ? "Generating the planet…" : "No game."}
