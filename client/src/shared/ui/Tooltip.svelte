@@ -143,15 +143,15 @@
   onfocusin={interactive ? () => show(0) : undefined}
   onfocusout={interactive ? blurred : undefined}
   class={[
-    "fixed top-0 left-0 m-0 w-max max-w-72 rounded-tl-cut-md rounded-br-cut-md border border-line-strong chamfer",
+    "fixed top-0 left-0 m-0 w-max max-w-72 rounded-tl-cut-md rounded-br-cut-md border border-t-2 border-line-strong border-t-amber chamfer",
     "bg-surface-overlay px-3 py-2 text-sm text-fg-muted shadow-overlay",
-    "transition-opacity duration-150 starting:open:opacity-0",
+    "transition-opacity duration-150 motion-reduce:transition-none starting:open:opacity-0",
   ]}
 >
   {#if title || hotkey}
     <div class="mb-1 flex items-center justify-between gap-4">
       {#if title}
-        <span class="font-display font-semibold tracking-wider text-fg uppercase">{title}</span>
+        <span class="font-display font-bold tracking-wider text-accent uppercase">{title}</span>
       {/if}
       {#if hotkey}
         <kbd

@@ -11,7 +11,7 @@
     component: Panel,
     tags: ["autodocs"],
     argTypes: {
-      variant: { control: "inline-radio", options: ["solid", "glass", "inset"] },
+      variant: { control: "inline-radio", options: ["solid", "glass", "inset", "ivory"] },
       padding: { control: "inline-radio", options: ["none", "sm", "md"] },
     },
     args: {
@@ -63,3 +63,5 @@
     <Panel variant="inset" padding="sm">{@render yields()}</Panel>
   </Panel>
 </Story>
+
+<Story name="Ivory" args={{ variant: "ivory", title: "Landfall" }}>Colony · 3,796 people</Story>

@@ -26,13 +26,12 @@
 <button
   {type}
   class={[
-    "inline-flex shrink-0 items-center justify-center gap-2 rounded-tl-cut-md rounded-br-cut-md border chamfer",
-    "font-display font-semibold tracking-wider whitespace-nowrap uppercase transition-colors select-none",
+    "inline-flex shrink-0 items-center justify-center gap-2 rounded-tl-cut-lg rounded-br-cut-lg border chamfer",
+    "font-display font-bold tracking-wider whitespace-nowrap uppercase transition-colors select-none",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
-    "disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale",
+    "disabled:cursor-not-allowed disabled:opacity-60 disabled:grayscale motion-reduce:transition-none",
     {
-      primary:
-        "border-accent bg-accent text-on-accent enabled:hover:border-accent-hover enabled:hover:bg-accent-hover enabled:active:bg-accent-press",
+      primary: "border-amber bg-amber text-ink enabled:hover:brightness-110 enabled:active:brightness-95",
       secondary:
         "border-line-strong bg-surface-raised text-fg enabled:hover:border-accent/60 enabled:hover:bg-surface-overlay enabled:active:bg-surface aria-pressed:border-accent aria-pressed:text-accent",
       ghost:
@@ -41,9 +40,9 @@
         "border-danger-fill bg-danger-fill text-white enabled:hover:border-danger-fill-hover enabled:hover:bg-danger-fill-hover",
     }[variant],
     {
-      sm: ["h-7 text-xs", children ? "px-2.5" : "w-7"],
-      md: ["h-9 text-sm", children ? "px-4" : "w-9"],
-      lg: ["h-11 text-base", children ? "px-5" : "w-11"],
+      sm: ["h-7 text-[13px]", children ? "px-2.5" : "w-7"],
+      md: ["h-10 text-base", children ? "px-4" : "w-10"],
+      lg: ["h-12 text-lg", children ? "px-5" : "w-12"],
     }[size],
     className,
   ]}
