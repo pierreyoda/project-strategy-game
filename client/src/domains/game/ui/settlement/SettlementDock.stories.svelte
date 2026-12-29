@@ -39,7 +39,18 @@
   </div>
 {/snippet}
 
-<Story name="A building in hand" args={{ inHand: RING[1] }} template={docked} />
+<Story
+  name="A building in hand"
+  args={{ inHand: RING[1], inspecting: true }}
+  template={docked}
+  play={async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const mine = canvas.getByRole("button", { name: /^Mine, level 2, tile 17, 9/i });
+    await expect(mine).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(mine);
+    await expect(args.onPick).toHaveBeenCalledWith(RING[1].details.index);
+  }}
+/>
 
 <Story name="The settlement itself" args={{ inHand: RING[0] }} template={docked} />
 

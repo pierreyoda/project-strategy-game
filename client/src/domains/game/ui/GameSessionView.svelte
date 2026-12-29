@@ -691,7 +691,7 @@
   }
 
   .dock {
-    @apply absolute inset-y-0 left-0 z-5 max-w-full;
+    @apply absolute inset-y-4 left-0 z-5 max-w-full pl-4;
   }
 
   /* over everything but the toolbar, which is as tall as this leaves */

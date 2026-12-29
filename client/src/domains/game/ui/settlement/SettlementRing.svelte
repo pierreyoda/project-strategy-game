@@ -95,7 +95,7 @@
   a turn, it is a still: nothing smokes here.
 -->
 <div class={["relative shrink-0", rings > 1 && "small"]} style:width="{size.width}px" style:height="{size.height}px">
-  <div class="absolute inset-0" style:clip-path="path('{cut}')" aria-hidden="true">
+  <div class="absolute inset-0 opacity-80" style:clip-path="path('{cut}')" aria-hidden="true">
     {#if picture}
       <div class="size-full" {@attach showing(picture)}></div>
     {/if}
@@ -112,7 +112,13 @@
       aria-hidden="true"
     >
       {#if !picture || details.terrain === null}
-        <svg class="absolute" width={hexWidth} height={hexHeight} viewBox="0 0 100 115.5" preserveAspectRatio="none">
+        <svg
+          class="absolute opacity-75"
+          width={hexWidth}
+          height={hexHeight}
+          viewBox="0 0 100 115.5"
+          preserveAspectRatio="none"
+        >
           <polygon
             points={HEX}
             fill={details.terrain === null ? "var(--color-surface-sunken)" : cssColor(TERRAIN_COLORS[details.terrain])}
@@ -226,17 +232,17 @@
   }
   .land .shade,
   .works .shade {
-    fill: rgb(9 14 20 / 0.46);
+    fill: rgb(9 34 48 / 0.25);
   }
   .edge {
     fill: none;
-    stroke: rgb(226 233 241 / 0.34);
+    stroke: #837b58;
     stroke-width: 1.25;
     vector-effect: non-scaling-stroke;
   }
   .land .edge,
   .unknown .edge {
-    stroke: rgb(226 233 241 / 0.6);
+    stroke: #615a44;
     stroke-dasharray: 7 5;
   }
   .hex:hover .edge {
@@ -253,9 +259,8 @@
   }
   .hex[aria-pressed="true"] .edge {
     stroke: var(--color-accent);
-    stroke-width: 3;
     stroke-dasharray: none;
-    filter: drop-shadow(0 0 5px var(--color-accent));
+    stroke-width: 4;
   }
   .hex:focus-visible {
     outline: none;
@@ -272,6 +277,7 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    color: var(--color-ivory);
     text-shadow: 0 1px 4px #000;
   }
   .count {
