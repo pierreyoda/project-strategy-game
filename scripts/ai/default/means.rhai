@@ -52,7 +52,7 @@ fn upkeep(view, templates) {
         if building.level == 0 || building.switched_off {
             continue;
         }
-        let level = templates[building.template].levels[building.level - 1];
+        let level = template_of(templates, building).levels[building.level - 1];
         total = adjusted(total, level.maintenance, #{});
     }
     total

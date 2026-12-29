@@ -150,7 +150,8 @@ fn expedition(view, upkeep, extractor) {
     if way == () {
         return ();
     }
-    let whole = together(opener.level, extractor.levels[0]);
+    let own = as_in(view, seat_for(view, way.tile), extractor);
+    let whole = together(opener.level, own.levels[0]);
     let outpost = opener;
     if way.carry {
         outpost = carrier;
@@ -168,17 +169,17 @@ fn expedition(view, upkeep, extractor) {
 fn claim_for(view, upkeep, land, extractor) {
     let best = ();
     for claim in land.claims {
-        if claim.deposit.resource == extractor.deposit
+        if claim.deposit.resource == extractor.deposit && has_spare_room(land, claim.spot.settlement)
             && (best == () || claim.deposit.level > best.deposit.level) {
             best = claim;
         }
     }
-    if best == () || land.room <= land.reserved {
+    if best == () {
         return ();
     }
     let district = unbuilt();
     district.cost = best.terms.cost;
-    let whole = together(district, extractor.levels[0]);
+    let whole = together(district, as_in(view, best.spot.settlement, extractor).levels[0]);
     if is_worth_it(view, upkeep, unbuilt(), whole) {
         #{ spot: best.spot, whole: whole }
     } else {
@@ -238,7 +239,7 @@ fn place_to_see(view, templates, upkeep) {
     }
     for building in view.buildings {
         // it goes for that one first
-        let template = templates[building.template];
+        let template = template_of(templates, building);
         if template.deposit != () && building.level < template.levels.len() {
             wanted.retain(|resource| resource != template.deposit);
         }
@@ -258,7 +259,7 @@ fn place_to_see(view, templates, upkeep) {
 
 // Whether an outpost that opens the land has nothing left next to it to open it for.
 fn is_done_for(view, templates, outpost) {
-    if outpost.level == 0 || !templates[outpost.template].levels[outpost.level - 1].outpost.opens_land {
+    if outpost.level == 0 || !template_of(templates, outpost).levels[outpost.level - 1].outpost.opens_land {
         return false;
     }
     for tile in view.neighbors(outpost.tile) {

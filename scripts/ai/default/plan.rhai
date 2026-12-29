@@ -73,10 +73,7 @@ fn plan(view, orders, rng) {
 // See to its settlements, their economy and the arms for its army: above all for those while they are `pressed`, and with
 // the way to its `goal`.
 fn prosper(view, orders, rng, pressed, goal) {
-    let templates = #{};
-    for template in offered(view) + view.outpost_templates + view.outbuilding_templates {
-        templates[template.id] = template;
-    }
+    let templates = catalogue(view);
     let upkeep = upkeep(view, templates);
     economy(view, orders, rng, templates, upkeep);
     if orders.count == 0 {
@@ -164,13 +161,4 @@ fn without(units, few) {
         units.retain(|unit| unit.id != one.id);
     }
     units
-}
-
-// The buildings it can have, for what they cost and do in its settlement, whose mayor may change that. It
-// has only the one, as it founds no other.
-fn offered(view) {
-    if view.settlements.is_empty() {
-        return view.templates;
-    }
-    view.templates_of(view.settlements[0].id)
 }

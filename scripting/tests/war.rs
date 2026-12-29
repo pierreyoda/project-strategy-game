@@ -587,6 +587,41 @@ fn test_it_walks_into_an_empty_town_within_reach() {
 }
 
 #[test]
+fn test_it_sees_to_a_town_it_took_as_to_its_own() {
+    let mut game = next_door(
+        &[
+            ("infantry_division", 6, 5),
+            ("infantry_division", 12, 5),
+            ("recon_division", 9, 5),
+        ],
+        // for the game to go on
+        &[
+            ("heavy_tank_division", 25, 5, 0),
+            ("heavy_tank_division", 25, 4, 0),
+        ],
+    );
+    // a refused order fails it
+    let orders = orders_over(&mut game, 80);
+    assert_eq!(holder(&game, at(14, 5)), game.ai);
+    let mut settlements = game.session.world().settlements().iter();
+    let (taken, _) = settlements
+        .find(|(_, settlement)| settlement.position() == at(14, 5))
+        .unwrap();
+    let there: Vec<_> = orders
+        .iter()
+        .filter(|(_, order)| match order {
+            GameCommand::LayOutDistrict { settlement, .. }
+            | GameCommand::UpgradeSettlement { settlement } => *settlement == taken,
+            _ => false,
+        })
+        .collect();
+    assert!(!there.is_empty(), "{orders:?}");
+    let units = game.session.world().units().iter();
+    let mut ours = units.filter(|(_, unit)| unit.owner() == game.ai);
+    assert!(ours.any(|(_, unit)| unit.position() == at(14, 5)), "held");
+}
+
+#[test]
 fn test_it_attacks_only_when_it_is_worth_it() {
     let army = [
         ("infantry_division", 6, 5),

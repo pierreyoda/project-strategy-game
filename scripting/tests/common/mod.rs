@@ -59,6 +59,7 @@ pub const DEFAULT_AI: Files = files!(
     "plan.rhai",
     "power.rhai",
     "roads.rhai",
+    "seats.rhai",
     "worth.rhai",
 );
 
