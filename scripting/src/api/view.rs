@@ -1006,6 +1006,27 @@ pub fn register(engine: &mut Engine) {
                 Ok(ScriptTileMap::new(TileMap::telling(view.0.shape, figure)))
             },
         )
+        .register_fn(
+            "in_sight_from",
+            // what the figures of a map come to over the tiles a unit would see from each of those `from` tells of,
+            // as far as it knows: a forest shortens the view
+            |view: &mut ScriptView,
+             figures: ScriptTileMap,
+             from: ScriptTileMap,
+             sight: INT|
+             -> ScriptResult<ScriptTileMap> {
+                let sight = u8::try_from(sight)
+                    .map_err(|_| format!("{sight} is no number of tiles to see"))?;
+                let ground = view.0.ground()?;
+                let is_forest = |tile: TileIndex| {
+                    ground.vegetation[tile as usize].is_some_and(|grown| grown.is_forest())
+                };
+                let seen = figures
+                    .read()
+                    .in_sight_from(&from.read(), sight.into(), is_forest);
+                Ok(ScriptTileMap::new(seen))
+            },
+        )
         .register_get(
             "turns_unseen",
             // how many turns ago each tile was last in sight: nothing to tell of one never explored

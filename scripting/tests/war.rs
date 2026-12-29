@@ -29,6 +29,7 @@ use asterra_core::{
         nations::Nation,
         resources::{Resource, ResourceDataStore, ResourceQuantity},
         settlements::{Settlement, SettlementStage},
+        strength::Damage,
     },
 };
 use asterra_scripting::{ScriptEngine, ScriptKind, ScriptSource};
@@ -323,7 +324,7 @@ fn test_it_builds_a_fort_and_a_factory_where_nobody_sells_arms() {
     let shape = game.session.world().shape();
     assert_eq!(shape.distance(fort, factory), 1);
     assert_eq!(shape.distance(fort, at(6, 5)), 3);
-    assert!(shape.distance(fort, at(18, 5)) <= 10, "on their way");
+    assert!(shape.distance(fort, at(18, 5)) < 12, "on their side");
     assert!(!raised(&orders).is_empty(), "with what the factory made");
 }
 
@@ -379,13 +380,17 @@ fn at_home(units: &[(&'static str, i16, i16)]) -> Side<'static> {
 }
 
 #[test]
-fn test_a_scout_goes_all_over_the_land_and_the_others_stay_where_they_are_supplied() {
-    let ours = at_home(&[("infantry_division", 7, 5), ("recon_division", 6, 5)]);
+fn test_one_scouts_the_land_one_holds_the_town_and_the_last_looks_around_it() {
+    let ours = at_home(&[
+        ("infantry_division", 7, 5),
+        ("infantry_division", 7, 6),
+        ("recon_division", 6, 5),
+    ]);
     let mut game = staged(&PLAIN, ours, Side::default());
     let turns = whereabouts(&mut game, 14);
     let world = game.session.world();
-    let fog = world.fog_of(game.ai).unwrap();
     let shape = world.shape();
+    let fog = world.fog_of(game.ai).unwrap();
     let land = shape.coords().enumerate();
     let unseen = land.filter(|(index, tile)| {
         let col = OffsetCoords::from(*tile).col();
@@ -394,9 +399,11 @@ fn test_a_scout_goes_all_over_the_land_and_the_others_stay_where_they_are_suppli
     // but for a few corners that are worth no detour
     assert!(unseen.count() <= 6, "{turns:?}");
     let supply = world.supply_of(game.ai).expect("there is supply");
-    for stops in turns {
-        let tile = shape.index_of(stops[0]).unwrap();
-        assert!(supply.contains(tile as usize), "{:?}", stops[0]);
+    // the scout has to leave it first
+    for stops in &turns[1..] {
+        assert_eq!(stops[0], at(6, 5), "in town");
+        let tile = shape.index_of(stops[1]).unwrap();
+        assert!(supply.contains(tile as usize), "{:?}", stops[1]);
     }
 }
 
@@ -418,4 +425,70 @@ fn test_a_scout_keeps_out_of_reach_of_what_could_attack_it() {
             assert!(shape.distance(stops[0], rival) > 3, "{:?}", stops[0]);
         }
     }
+}
+
+#[test]
+fn test_divisions_come_back_when_a_rival_comes_for_their_town() {
+    let home = |units, theirs| {
+        let theirs = Side {
+            units: theirs,
+            ..Side::default()
+        };
+        staged_with(&PLAIN, at_home(units), theirs, |world, [ours, _]| {
+            explore(world, ours);
+        })
+    };
+    let away = [
+        ("infantry_division", 6, 5),
+        ("infantry_division", 12, 2),
+        ("motorized_division", 12, 8),
+        ("recon_division", 9, 5),
+    ];
+    // two divisions in sight of its scout, two turns from town
+    let coming = [
+        ("infantry_division", 12, 5),
+        ("motorized_division", 13, 5),
+        ("infantry_division", 12, 6),
+    ];
+    let shape = home(&away, &[]).session.world().shape();
+    let around = |theirs: &'static [_]| {
+        let turns = whereabouts(&mut home(&away, theirs), 4);
+        let last = turns.last().unwrap();
+        let close = last[..3]
+            .iter()
+            .filter(|&&stop| shape.distance(stop, at(6, 5)) <= 1);
+        close.count()
+    };
+    assert_eq!(around(Box::leak(Box::new(coming))), 2, "enough to hold");
+    assert_eq!(around(&[]), 1, "or else only one stays in");
+}
+
+#[test]
+fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
+    let ours = Side {
+        towns: &[(6, 5, SettlementStage::Colony, 2_900)],
+        units: &[("infantry_division", 6, 5), ("recon_division", 7, 5)],
+        stock: &[(Resource::Credits, 900), (Resource::SmallArms, 3_000)],
+        income: WELL_OFF,
+    };
+    let mut game = staged_with(&PLAIN, ours, Side::default(), |world, [ours, _]| {
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let units = gate.world().units().iter();
+        let mine = units.filter(|(_, unit)| unit.owner() == ours);
+        let guard = mine.map(|(id, _)| id).next().expect("the infantry");
+        let unit = gate.unit_mut(guard).unwrap();
+        unit.strength_mut().take(Damage {
+            lost: 2,
+            suppressed: 0,
+        });
+    });
+    let orders = orders_over(&mut game, 4);
+    let of_interest = orders.iter().filter_map(|(_, order)| match order {
+        GameCommand::ReplaceCompany { .. } => Some("replaced"),
+        GameCommand::RaiseUnit { .. } => Some("raised"),
+        _ => None,
+    });
+    let of_interest: Vec<_> = of_interest.collect();
+    assert_eq!(of_interest[..2], ["replaced"; 2], "{orders:?}");
 }

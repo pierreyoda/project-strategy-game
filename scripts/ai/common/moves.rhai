@@ -31,7 +31,9 @@ fn towards(view, orders, field, unit, division, goals, danger, stride) {
         }
     }
     let there = worth.highest(spots);
-    if there == () || there.tile == unit.tile {
+    // one that is no closer than its own is not worth moving for: it digs in instead
+    let here = worth.at(unit.tile);
+    if there == () || here != () && there.figure <= here {
         return field;
     }
     play(orders, field, unit.id, #{ to: there.tile }) ?? field

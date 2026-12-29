@@ -97,6 +97,14 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "set",
+            // `()` for there to be nothing to tell of it any more
+            |map: &mut ScriptTileMap, tile: Map, _: ()| -> ScriptResult<()> {
+                map.0.borrow_mut().set(coords::from_map(&tile)?, None);
+                Ok(())
+            },
+        )
+        .register_fn(
             "stamp",
             // around a tile: whole up to so many tiles from it, then less and less, down to nothing
             |map: &mut ScriptTileMap,
@@ -137,15 +145,6 @@ pub fn register(engine: &mut Engine) {
             // so many percent of the other: below zero to take it off
             |map: &mut ScriptTileMap, other: ScriptTileMap, percent: INT| -> ScriptResult<()> {
                 map.add(&other, percent)
-            },
-        )
-        .register_fn(
-            "gathered",
-            // what the figures around each tile come to together, up to so many tiles away: nothing counts for none
-            |map: &mut ScriptTileMap, radius: INT| -> ScriptResult<ScriptTileMap> {
-                let radius = u32::try_from(radius)
-                    .map_err(|_| format!("figures are gathered from 0 tiles on, not {radius}"))?;
-                Ok(ScriptTileMap::new(map.read().gathered(radius)))
             },
         )
         .register_fn(

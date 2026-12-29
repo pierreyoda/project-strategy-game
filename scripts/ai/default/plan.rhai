@@ -23,6 +23,8 @@
 // - its army: `arming` says what it is to have next - a division, or the fort and the factory that arm it - and it
 //   puts aside what that takes in a chest of its own: all at once when no settlement waits for it, or else a share of
 //   what it makes. What would take too long to come in, it buys.
+// - its divisions: `goals` says what is to be held, and `groups` who holds it. There is always one in each settlement,
+//   and more come back when `threat` tells that its rivals could come for it.
 // - scouting: `scouting` sends the best unit for it wherever there is the most to see, places it has not seen for long
 //   included, away from what could attack it there: a few tiles at a time, looking again before it goes on. The others
 //   do likewise, but stay where they are supplied.
@@ -44,20 +46,23 @@
 // only says in which order they have their say.
 
 import "ai/common/arming" as arming;
+import "ai/common/goals" as goals;
+import "ai/common/groups" as groups;
 import "ai/common/scouting" as scouting;
 import "ai/common/threat" as threat;
 import "ai/common/weights" as weights;
 
 fn plan(view, orders, rng) {
+    let survey = threat::survey(view);
     // called again each time its units looked around, or fought: the economy has its say once
     if view.step == 1 {
-        prosper(view, orders, rng);
+        prosper(view, orders, rng, goals::is_pressed(view, survey));
     }
-    march(view, orders);
+    march(view, orders, survey);
 }
 
-// See to its settlements, their economy and the arms for its army.
-fn prosper(view, orders, rng) {
+// See to its settlements, their economy and the arms for its army: above all for those while they are `pressed`.
+fn prosper(view, orders, rng, pressed) {
     let templates = #{};
     for template in offered(view) + view.outpost_templates + view.outbuilding_templates {
         templates[template.id] = template;
@@ -67,34 +72,46 @@ fn prosper(view, orders, rng) {
     if orders.count == 0 {
         trade(view, orders, upkeep);
     }
-    arm(view, orders, upkeep, arming::next(view));
+    arm(view, orders, upkeep, arming::next(view, pressed), pressed);
     orders.remember("place", place_to_see(view, templates, upkeep));
 }
 
 // Have its units go where they are of use.
-fn march(view, orders) {
+fn march(view, orders, survey) {
     if view.units.is_empty() {
         return;
     }
-    let divisions = threat::divisions(view);
-    let danger = threat::danger(view, divisions);
     let field = view.board;
+    let scouts = scouting::scouts(view.units, survey.divisions);
+    let others = without(view.units, scouts);
+    let held = groups::holding(view, goals::to_hold(view, survey), others, scouts, survey);
+    for group in held {
+        scouts = without(scouts, group.units);
+        others = without(others, group.units);
+    }
 
     // the scouts first, for the others to know what they found
     let place = view.memory.place;
     let curiosity = scouting::curiosity(view, if place == () { [] } else { [place] });
-    let scouts = scouting::scouts(view.units, divisions);
-    let others = view.units;
-    for scout in scouts {
-        others.retain(|unit| unit.id != scout.id);
-    }
     let ordered = orders.count;
-    field = scouting::look_around(view, orders, field, scouts, divisions, curiosity, danger, false);
+    field = scouting::look_around(view, orders, field, scouts, survey, curiosity, false);
     if orders.count > ordered {
         orders.look_again();
         return;
     }
-    scouting::look_around(view, orders, field, others, divisions, curiosity, danger, true);
+
+    for group in held {
+        field = groups::hold(view, orders, field, group, survey);
+    }
+    scouting::look_around(view, orders, field, others, survey, curiosity, true);
+}
+
+// Some units, but for those of a few others.
+fn without(units, few) {
+    for one in few {
+        units.retain(|unit| unit.id != one.id);
+    }
+    units
 }
 
 // The buildings it can have, for what they cost and do in its settlement, whose mayor may change that. It

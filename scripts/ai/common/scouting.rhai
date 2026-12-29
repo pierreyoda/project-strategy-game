@@ -35,30 +35,46 @@ fn scouts(units, divisions) {
 // Send some units where there is the most to see for the way it is and what could attack them there, no two for the same
 // sight. Kept `at_home`, they go on supplied ground alone; or else a few tiles at a time, to look again from there before
 // they go on. The field they leave.
-fn look_around(view, orders, field, units, divisions, curiosity, danger, at_home) {
+fn look_around(view, orders, field, units, survey, curiosity, at_home) {
     let home = if at_home { view.ways_from(view.supply, 0, true) } else { () };
     let stride = if at_home { weights::farthest() } else { weights::stride() };
+    // where each was going the last time
+    let sights = view.memory.sights ?? #{};
+    let chosen = #{};
     for unit in units {
-        let division = divisions[unit.template];
+        let division = survey.divisions[unit.template];
         let ways = view.ways_from([unit.tile], 2 * weights::farthest(), division.climbs);
-        let worth = curiosity.gathered(division.sight);
-        worth.keep_where(ways);
         if at_home {
-            worth.keep_where(home);
+            ways.keep_where(home);
         }
+        let worth = view.in_sight_from(curiosity, ways, division.sight);
         // by the turns it takes: half a point at a time
         worth.add(ways, -100 * weights::turn_of_walk() / (2 * division.movement));
-        worth.add(danger, -100 * weights::caution());
+        worth.add(survey.danger, -100 * weights::caution());
+        // nobody gets to where someone else stands, and it sees nothing new by staying
+        for other in field.mine + field.theirs {
+            worth.set(other.tile, ());
+        }
         let sight = worth.highest();
         if sight == () {
             continue;
         }
+        // what it sees on the way always makes another side look better: it only turns round for much more
+        let name = `${unit.id}`;
+        let going = if sights[name] == () { () } else { worth.at(sights[name]) };
+        if going != () && going > 0 && going * (100 + weights::resolve()) / 100 >= sight.figure {
+            sight = #{ tile: sights[name], figure: going };
+        }
+        chosen[name] = sight.tile;
         // whatever it is to see there, no other goes for
         curiosity.stamp(sight.tile, -2 * weights::awaited(), division.sight, division.sight + 1);
         curiosity.clamp(0, weights::awaited());
         if sight.tile != unit.tile {
-            field = moves::towards(view, orders, field, unit, division, [sight.tile], danger, stride);
+            field = moves::towards(view, orders, field, unit, division, [sight.tile], survey.danger, stride);
         }
+    }
+    if !at_home {
+        orders.remember("sights", chosen);
     }
     field
 }

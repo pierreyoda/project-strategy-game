@@ -3,11 +3,24 @@
 import "ai/common/weights" as weights;
 
 // What it wants next for its army, `()` when it has all it wants or cannot raise any yet:
+// - `#{ kind: "replace", unit, cost }`, a company one of its divisions lost;
 // - `#{ kind: "raise", settlement, template, cost }`, a division, and `settlement` is `()` until one can raise it;
 // - `#{ kind: "outpost", template, tile, cost }`, the fort a factory goes with;
 // - `#{ kind: "beside", template, tile, cost }`, the factory.
-fn next(view) {
-    let missing = wanted(view) - size(view);
+// `pressed` when more could come for it than it has to hold its own: it then raises all the divisions it can.
+fn next(view, pressed) {
+    // the cheapest way to be stronger: the rest of the division is there already
+    let worn = ();
+    for unit in view.units {
+        if unit.replacement != () && (worn == () || unit.strength.lost > worn.strength.lost) {
+            worn = unit;
+        }
+    }
+    if worn != () && is_obtainable(view, lacking(view, worn.replacement.cost)) {
+        return #{ kind: "replace", unit: worn.id, cost: worn.replacement.cost };
+    }
+
+    let missing = wanted(view, pressed) - size(view);
     let seats = view.settlements.filter(|seat| seat.recruits != ());
     if missing <= 0 || seats.is_empty() {
         return ();
@@ -16,7 +29,8 @@ fn next(view) {
     if best == () {
         return ();
     }
-    let seat = seat_to_raise(seats, best.raised.people);
+    let kept = if pressed { weights::people_kept_pressed() } else { weights::people_kept() };
+    let seat = seat_to_raise(seats, best.raised.people, kept);
     // with the equipment at hand, there is nothing to wait for
     if seat == () || !lacking(view, best.raised.cost).is_empty() {
         let works = factory_for(view, best, missing);
@@ -28,7 +42,7 @@ fn next(view) {
 }
 
 // How many divisions it wants in all: a garrison for each settlement and an army, as far as what it nets keeps them.
-fn wanted(view) {
+fn wanted(view, pressed) {
     let wanted = weights::garrison() * view.settlements.len() + weights::attackers();
     let paid = 0;
     let least = ();
@@ -44,7 +58,8 @@ fn wanted(view) {
     }
     // what it would net without any
     let net = (view.income.credits ?? 0) + paid;
-    let kept = net * weights::upkeep_share() / 100 / least;
+    let share = if pressed { weights::pressed_share() } else { weights::upkeep_share() };
+    let kept = net * share / 100 / least;
     // one for each settlement whatever it nets
     let kept = if kept < view.settlements.len() { view.settlements.len() } else { kept };
     if kept < wanted { kept } else { wanted }
@@ -59,12 +74,13 @@ fn size(view) {
     size + view.settlements.filter(|seat| seat.raising != ()).len()
 }
 
-// The settlement to raise it: the one that has the most people to spare for it, `()` when none does.
-fn seat_to_raise(seats, people) {
+// The settlement to raise it: the one that has the most people to spare for it, `kept` of a hundred it houses staying;
+// `()` when none does.
+fn seat_to_raise(seats, people, kept) {
     let best = ();
     for seat in seats {
         let stay = seat.people - people;
-        if seat.raising == () && seat.recruits >= people && stay * 100 >= seat.housing * weights::people_kept()
+        if seat.raising == () && seat.recruits >= people && stay * 100 >= seat.housing * kept
             && (best == () || stay > best.people - people) {
             best = seat;
         }
@@ -237,7 +253,8 @@ fn outpost_wish(view, template, tile) {
 }
 
 // Where to build a fort: close to a settlement, on the way to the rival it knows of, on ground that covers whoever
-// holds it, and with room beside it for what goes with one.
+// holds it, and with room beside it for what goes with one. Only ground in sight can take one, and it is there to stay:
+// it waits for some on the rival's side rather than turn its back on it.
 fn fort_site(view) {
     let sites = view.outpost_sites;
     let best = pick(sites, (), 0, |tile| {
@@ -251,7 +268,7 @@ fn fort_site(view) {
         let covered = view.terrain(tile) == "hills" || view.vegetation(tile) == "forest";
         #{
             near: 100 - weights::too_far() * (if beyond < 0 { 0 } else { beyond }),
-            on_the_way: 100 + weights::on_the_way() * closer,
+            on_the_way: if rival != () && closer <= 0 { 0 } else { 100 + weights::on_the_way() * closer },
             ground: if covered { 100 + weights::covered() } else { 100 },
             room: if room { 100 } else { 0 }
         }

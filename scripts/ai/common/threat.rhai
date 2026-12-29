@@ -29,10 +29,16 @@ fn trust(seen) {
     if turns >= weights::memory() { 0 } else { 100 * (weights::memory() - turns) / weights::memory() }
 }
 
-// How much its rivals could attack each tile with in their next turn: a unit whole as far as it goes, and less and less
-// beyond, for how long it has been out of sight.
-fn danger(view, divisions) {
+// What it makes of the field:
+// - `divisions`, as above;
+// - `danger`, how much its rivals could attack each tile with in their next turn: a unit whole as far as it goes, and less
+//   and less beyond, for how long it has been out of sight;
+// - `pressure`, how much they could bring there before long: whole for those a turn or two away, and less and less from
+//   there on.
+fn survey(view) {
+    let divisions = divisions(view);
     let danger = view.tile_map(0);
+    let pressure = view.tile_map(0);
     for seen in view.sightings {
         let division = divisions[seen.template];
         let attack = attack_of(seen, division) * trust(seen) / 100;
@@ -40,7 +46,9 @@ fn danger(view, divisions) {
             // it attacks from the tile next to where it stops
             let reach = division.movement + 1;
             danger.stamp(seen.tile, attack, reach, reach + 2 + seen.turns_ago);
+            let soon = weights::soon() * division.movement + 1;
+            pressure.stamp(seen.tile, attack, soon, 2 * soon + seen.turns_ago);
         }
     }
-    danger
+    #{ divisions: divisions, danger: danger, pressure: pressure }
 }

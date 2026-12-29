@@ -27,6 +27,8 @@ pub const COMMON: Files = files!("common", "map.rhai");
 pub const AI_COMMON: Files = files!(
     "ai/common",
     "arming.rhai",
+    "goals.rhai",
+    "groups.rhai",
     "moves.rhai",
     "scouting.rhai",
     "threat.rhai",

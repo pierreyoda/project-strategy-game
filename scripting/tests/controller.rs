@@ -1531,7 +1531,8 @@ fn test_a_script_maps_out_what_it_makes_of_every_tile() {
 
             // around each tile, where it knows what is there
             let known = view.tile_map(#{ flat: 1 });
-            print(`${known.at(near)} ${known.at(far)} ${known.gathered(1).at(near)}`);
+            let seen = view.in_sight_from(known, known, 1);
+            print(`${known.at(near)} ${known.at(far)} ${seen.at(near)} ${seen.at(far)}`);
             let unknown = view.tile_map(#{ unknown: 7 });
             print(`${unknown.at(near)} ${unknown.at(far)}`);
             close.clamp(-3, 4);
@@ -1539,6 +1540,8 @@ fn test_a_script_maps_out_what_it_makes_of_every_tile() {
             print(`${close.at(near)} ${close.at(far)}`);
             close.fill(8);
             print(`${close.at(near)} ${close.at(far)} ${view.turns_unseen.at(near)} ${view.turns_unseen.at(far)}`);
+            close.set(far, ());
+            print(`${close.at(far)}`);
         }
         fn worsen(danger, tile) {
             danger.stamp(tile, 10, 0, 1);
@@ -1551,7 +1554,7 @@ fn test_a_script_maps_out_what_it_makes_of_every_tile() {
     assert_eq!(
         logged_by(ai, &events),
         [
-            "20 5 0", "0 2 ", "0 0", "false 0 ", "99 0", "1  7", " 7", "0 ", "0 8 0 ",
+            "20 5 0", "0 2 ", "0 0", "false 0 ", "99 0", "1  7 ", " 7", "0 ", "0 8 0 ", "",
         ],
         "{events:?}"
     );
@@ -1621,8 +1624,8 @@ fn test_what_a_script_gets_wrong_about_the_bricks_is_told() {
             "flat is given a whole number",
         ),
         (
-            "view.tile_map(1).gathered(-1)",
-            "figures are gathered from 0 tiles on, not -1",
+            "view.in_sight_from(view.tile_map(1), view.tile_map(1), -1)",
+            "-1 is no number of tiles to see",
         ),
         (
             "view.ways_from([1], 4, false)",

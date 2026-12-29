@@ -8,10 +8,7 @@
 //! touched in the journal's pending batch. A write that skips the gate is a change the client will
 //! never be told about, and that class of bug is invisible until someone notices a stale hex.
 
-use std::{
-    cmp::Reverse,
-    collections::{BTreeMap, BTreeSet, BinaryHeap},
-};
+use std::collections::BTreeMap;
 
 use crate::{
     game::{
@@ -31,7 +28,7 @@ use crate::{
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         effects::{Effects, Stat},
-        fog::{FogOfWar, NationFog, TileBitSet},
+        fog::{self, FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
             NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
@@ -224,43 +221,18 @@ impl World {
         })
     }
 
-    /// The tiles a watcher on `from` sees with this sight, in ascending order: every tile at most
-    /// `sight` steps away, each step out of a forest costing one more - the edge of a forest is
-    /// in sight, what lies past it less so, and a watcher standing in one sees a step less. The
-    /// tiles next to the watcher are always in sight.
+    /// The tiles a watcher on `from` sees with this sight, in ascending order: see `fog::in_sight`.
     pub fn tiles_in_sight(&self, from: CubeCoords, sight: u32) -> Vec<TileIndex> {
         let Some(origin) = self.tile_index(from) else {
             return Vec::new();
         };
-        let mut seen = BTreeSet::from([origin]);
-        let mut spent: BTreeMap<TileIndex, u32> = BTreeMap::from([(origin, 0)]);
-        let mut queue = BinaryHeap::from([Reverse((0u32, origin))]);
-        while let Some(Reverse((cost, index))) = queue.pop() {
-            if spent.get(&index).is_some_and(|&known| known < cost) {
-                continue;
-            }
-            let Some(coords) = self.tile_coords(index) else {
-                continue;
-            };
-            let leaving = self.tile(coords).map_or(1, |tile| {
-                1 + u32::from(tile.natural().vegetation().is_forest())
-            });
-            let reached = cost + leaving;
-            for neighbor in self.shape.neighbors(coords) {
-                let Some(next) = self.tile_index(neighbor) else {
-                    continue;
-                };
-                if index == origin {
-                    seen.insert(next);
-                }
-                if reached <= sight && spent.get(&next).is_none_or(|&known| reached < known) {
-                    seen.insert(next);
-                    spent.insert(next, reached);
-                    queue.push(Reverse((reached, next)));
-                }
-            }
-        }
-        seen.into_iter().collect()
+        let is_forest = |index| {
+            let tile = self.tile_coords(index).and_then(|coords| self.tile(coords));
+            tile.is_some_and(|tile| tile.natural().vegetation().is_forest())
+        };
+        let mut seen = fog::in_sight(self.shape, origin, sight, is_forest);
+        seen.sort_unstable();
+        seen
     }
 
     pub fn tile(&self, coords: CubeCoords) -> Option<&HexMapTile> {

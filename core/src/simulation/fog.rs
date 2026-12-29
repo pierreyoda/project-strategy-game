@@ -5,7 +5,51 @@
 //! shipping an omniscient world and hiding it client-side, which leaks the moment anyone opens the
 //! devtools.
 
-use crate::simulation::ids::NationId;
+use crate::{
+    game::state::TileIndex, hex_map::shape::RectangularHexMapShape, simulation::ids::NationId,
+};
+
+/// The tiles a watcher on `from` sees with this sight, in no order: every tile at most `sight` steps away, each step
+/// out of a forest costing one more - the edge of a forest is in sight, what lies past it less so, and a watcher
+/// standing in one sees a step less. The tiles next to the watcher are always in sight.
+pub fn in_sight(
+    shape: RectangularHexMapShape,
+    from: TileIndex,
+    sight: u32,
+    is_forest: impl Fn(TileIndex) -> bool,
+) -> Vec<TileIndex> {
+    // the tiles found, by the steps it takes to see them
+    let mut rings = vec![Vec::new(); sight as usize + 1];
+    let mut spent = vec![u32::MAX; shape.tiles_count()];
+    let mut seen = vec![from];
+    spent[from as usize] = 0;
+    rings[0].push(from);
+    for steps in 0..=sight {
+        for tile in std::mem::take(&mut rings[steps as usize]) {
+            if spent[tile as usize] < steps {
+                continue;
+            }
+            let reached = steps + 1 + u32::from(is_forest(tile));
+            for (_, next) in shape.indices_around(tile) {
+                let known = &mut spent[next as usize];
+                let is_new = *known == u32::MAX;
+                if reached <= sight && reached < *known {
+                    *known = reached;
+                    rings[reached as usize].push(next);
+                } else if tile != from || !is_new {
+                    continue;
+                } else {
+                    // in sight, and nothing past it
+                    *known = sight + 1;
+                }
+                if is_new {
+                    seen.push(next);
+                }
+            }
+        }
+    }
+    seen
+}
 
 /// What a nation currently knows of a tile.
 ///
