@@ -181,27 +181,26 @@ const does = (overrides: Partial<OutpostLevelMeta>): OutpostLevelMeta => ({
 /** What empty ground in supply takes, as in the default scenario, for a nation with an outpost already. */
 export const OUTPOST_OPTIONS: SlotOption[] = [
   option("extraction_node", {
-    cost: { credits: 250, metals: 120 },
+    cost: { credits: 225, metals: 110 },
     turns: 3,
     upkeep: { credits: 2 },
     grid: { from: 2, to: 1 },
     outpost: does({ opensLand: true }),
   }),
   option("logistics_node", {
-    cost: { credits: 300, metals: 140 },
+    cost: { credits: 125, metals: 50 },
     turns: 3,
-    upkeep: { credits: 3 },
-    grid: { from: 2, to: 1 },
+    upkeep: { credits: 1 },
     outpost: does({ supply: 5 }),
   }),
   option("observation_post", {
-    cost: { credits: 150, metals: 60 },
+    cost: { credits: 125, metals: 50 },
     turns: 2,
     upkeep: { credits: 1 },
     outpost: does({ sight: 5 }),
   }),
   option("fort", {
-    cost: { credits: 350, metals: 220 },
+    cost: { credits: 325, metals: 210 },
     turns: 4,
     upkeep: { credits: 3 },
     outpost: does({ stopsRivals: true, sight: 3, shelters: 2 }),
@@ -273,16 +272,15 @@ export const FACTORY_FIGURES: SlotFigures = {
 /** A level 1 logistics node's. */
 export const NODE_FIGURES: SlotFigures = {
   output: {},
-  upkeep: { credits: 3 },
-  power: -1,
+  upkeep: { credits: 1 },
+  power: 0,
   outpost: does({ supply: 5 }),
-  switched: { from: 2, to: 3 },
   upgrade: {
-    cost: { credits: 400, metals: 200 },
+    cost: { credits: 160, metals: 70 },
     turns: 4,
     output: {},
-    upkeep: { credits: 5 },
-    power: -2,
+    upkeep: { credits: 2 },
+    power: -1,
     outpost: does({ supply: 8 }),
     grid: { from: 2, to: 1 },
   },
@@ -291,7 +289,6 @@ export const NODE_FIGURES: SlotFigures = {
 /** Likewise, cut off: no order changes anything to the electricity. */
 export const CUT_OFF_NODE_FIGURES: SlotFigures = {
   ...NODE_FIGURES,
-  switched: undefined,
   upgrade: NODE_FIGURES.upgrade && { ...NODE_FIGURES.upgrade, grid: undefined },
 };
 

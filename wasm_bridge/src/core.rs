@@ -2228,7 +2228,7 @@ mod tests {
         let own = outposts(&session, 0).swap_remove(0);
         assert_eq!(
             own["surcharge"],
-            serde_json::json!({ "credits": 50, "metals": 20 })
+            serde_json::json!({ "credits": 25, "metals": 10 })
         );
         assert_eq!(own["buildings"].as_array().unwrap().len(), 1);
         // and its rival is told nothing of it

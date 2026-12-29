@@ -413,7 +413,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
             (
                 "logistics_node",
-                vec![(carrying(5), 1), (carrying(8), 2), (carrying(10), 3)]
+                vec![(carrying(5), 0), (carrying(8), 1), (carrying(10), 2)]
             ),
             (
                 "observation_post",
@@ -1012,7 +1012,7 @@ fn test_the_default_scenario_makes_each_outpost_dearer_than_the_last() {
     );
     assert_eq!(
         outpost_surcharge(default_scenario(), 3),
-        Ok([(Resource::Credits, 150), (Resource::Metals, 60)].into())
+        Ok([(Resource::Credits, 75), (Resource::Metals, 30)].into())
     );
 }
 

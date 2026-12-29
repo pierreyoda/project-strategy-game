@@ -15,15 +15,16 @@ scenario.define_outpost_template(#{
            maintenance: #{ credits: 2, electricity: 1 }, opens_land: true }
     ]
 });
+// Cheap, and a line of them needs no electricity: an army crosses the map only as fast as its supply does.
 scenario.define_outpost_template(#{
     id: "logistics_node",
     levels: [
-        #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
-           maintenance: #{ credits: 3, electricity: 1 }, supply: 5 },
-        #{ cost: #{ credits: 400, metals: 200 }, turns: 4,
-           maintenance: #{ credits: 5, electricity: 2 }, supply: 8 },
-        #{ cost: #{ credits: 650, metals: 350 }, turns: 5,
-           maintenance: #{ credits: 8, electricity: 3 }, supply: 10 }
+        #{ cost: #{ credits: 100, metals: 40 }, turns: 3,
+           maintenance: #{ credits: 1 }, supply: 5 },
+        #{ cost: #{ credits: 160, metals: 70 }, turns: 4,
+           maintenance: #{ credits: 2, electricity: 1 }, supply: 8 },
+        #{ cost: #{ credits: 260, metals: 120 }, turns: 5,
+           maintenance: #{ credits: 3, electricity: 2 }, supply: 10 }
     ]
 });
 scenario.define_outpost_template(#{
@@ -106,5 +107,5 @@ scenario.define_building_template(#{
 // TODO: placeholder figures, to tune with the economy.
 fn outpost(nation) {
     let n = nation.outposts;
-    #{ cost: #{ credits: 50 * n, metals: 20 * n } }
+    #{ cost: #{ credits: 25 * n, metals: 10 * n } }
 }
