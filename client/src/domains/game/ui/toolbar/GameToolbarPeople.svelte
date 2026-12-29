@@ -12,7 +12,7 @@
 </script>
 
 <!-- The people of the nation's settlements, and what the next turn does to their number. -->
-<GameToolbarFigure of="population" name="People" {concepts}>
+<GameToolbarFigure loss={people.change < 0} of="population" name="People" {concepts}>
   {formatQuantity(people.count)}
   <span
     class={[
