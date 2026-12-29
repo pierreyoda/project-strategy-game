@@ -108,6 +108,15 @@ describe("the nations the political lens names", () => {
     expect(known.map(({ id }) => id)).toStrictEqual([2, 0, 1, 3]);
   });
 
+  it("are all those holding land once the whole map is shown", () => {
+    const seen = world([
+      [Visible, 1, 1],
+      [Unexplored, 4, NO_NATION],
+    ]);
+    const shown = { ...seen, meta: { ...seen.meta, wholeMap: true } };
+    expect(knownNations(shown, 1).map(({ id }) => id)).toStrictEqual([1, 4]);
+  });
+
   it("are the viewer alone before anyone else is met", () => {
     expect(knownNations(world([[Visible, NO_NATION, NO_NATION]]), 1).map(({ id }) => id)).toStrictEqual([1]);
   });

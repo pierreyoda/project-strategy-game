@@ -256,7 +256,11 @@
    * west or east would show the void beyond the map's two copies. Called wherever the camera goes.
    */
   const keepWrapped = (viewport: Viewport) => {
-    const { period, minLeft } = wrapBounds(layout, map);
+    // the effects that call this are not about the map: another one is no reason to move the camera again
+    const { period, minLeft } = wrapBounds(
+      layout,
+      untrack(() => map),
+    );
     if (viewport.left < minLeft) {
       viewport.left += period;
     } else if (viewport.left >= minLeft + period) {
@@ -266,14 +270,17 @@
     onCamera?.({ x, y, zoom: viewport.scale.x });
   };
 
+  const inGame = $derived(world !== null);
   // the camera starts zoomed out at the center of the map, and wraps around it east-west
   $effect(() => {
     if (!camera) {
       return;
     }
     const viewport = camera;
-    const { period, minLeft, maxWidth } = wrapBounds(layout, map);
-    const height = mapHeight(layout, map);
+    // each planet of the test bench is another one to look at, while a game's map is the same one sent anew
+    const framed = inGame ? untrack(() => map) : map;
+    const { period, minLeft, maxWidth } = wrapBounds(layout, framed);
+    const height = mapHeight(layout, framed);
     viewport.worldWidth = 2 * period;
     viewport.worldHeight = height;
     viewport
@@ -294,7 +301,8 @@
     if (!camera || tile === null) {
       return;
     }
-    const { x, y } = hexCenter(layout, { col: tile % map.columns, row: Math.floor(tile / map.columns) });
+    const { columns } = untrack(() => map);
+    const { x, y } = hexCenter(layout, { col: tile % columns, row: Math.floor(tile / columns) });
     // hexes at their texture's own scale, close enough to tell what is on them
     camera.setZoom(1).moveCenter(x, y);
     // moved by hand rather than by the player, so the wrapping around east-west is not triggered:

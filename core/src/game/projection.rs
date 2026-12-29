@@ -2,7 +2,8 @@
 //!
 //! Two shapes, one rule: a projection is always built **for a viewing nation**, and never contains
 //! anything that nation cannot see. Shipping the whole world and hiding it client-side would be
-//! simpler and would survive exactly until someone opens the devtools.
+//! simpler and would survive exactly until someone opens the devtools. The one exception is asked for
+//! by name: the debug menu's whole map, see `Viewer`.
 //!
 //! The buffers are structure-of-arrays on purpose. They cross into JavaScript as typed arrays, one
 //! copy each, and a 1024x1024 map is a million tiles: an object per tile is not an option. The dense
@@ -53,6 +54,39 @@ pub const UNKNOWN_RESOURCE: u8 = u8::MAX;
 
 /// The turns-left value of a deposit nothing draws on.
 pub const NO_TURNS_LEFT: u16 = u16::MAX;
+
+/// Who a projection is for, and how much of the map it shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Viewer {
+    pub nation: NationId,
+    /// Show the whole map as if all of it were in sight, rather than what the nation knows of it: for
+    /// debugging. The `visibility` buffers still tell what it really sees, which its orders are judged by, and
+    /// what is only told of its own is still not told of the others.
+    pub whole_map: bool,
+}
+
+impl From<NationId> for Viewer {
+    fn from(nation: NationId) -> Self {
+        Self {
+            nation,
+            whole_map: false,
+        }
+    }
+}
+
+impl Viewer {
+    /// Whether it is shown the ground of a tile, and what does not move on it.
+    fn knows(self, world: &World, index: TileIndex) -> bool {
+        self.whole_map
+            || visibility_of(world, self.nation, index as usize) != TileVisibility::Unexplored
+    }
+
+    /// Whether it is shown the units on a tile.
+    fn watches(self, world: &World, index: TileIndex) -> bool {
+        self.whole_map
+            || visibility_of(world, self.nation, index as usize) == TileVisibility::Visible
+    }
+}
 
 /// What a unit template tells the client: enough to name a unit and to show its figures.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -326,6 +360,8 @@ pub struct SnapshotMeta {
     pub version: StateVersion,
     pub turn: GameTurnScalar,
     pub viewer: u16,
+    /// Whether the whole map is shown: see `Viewer`.
+    pub whole_map: bool,
     pub active_nation: u16,
     pub nations: Vec<NationMeta>,
     /// The settlements on explored tiles, in ID order: those of the `settlement_ids` buffers.
@@ -510,7 +546,7 @@ pub enum Projection {
 }
 
 /// Build everything the viewer can see.
-pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> WorldSnapshot {
+pub fn snapshot(world: &World, viewer: Viewer, version: StateVersion) -> WorldSnapshot {
     let shape = world.shape();
     let tiles_count = world.tiles_count();
     let mut snapshot = WorldSnapshot {
@@ -549,10 +585,10 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
     };
 
     for (index, coords) in shape.coords().enumerate() {
-        let visibility = visibility_of(world, viewer, index);
-        snapshot.visibility[index] = visibility as u8;
-        snapshot.tile_sphere[index] = sphere_of(world, viewer, index as TileIndex, visibility);
-        if visibility == TileVisibility::Unexplored {
+        let known = viewer.knows(world, index as TileIndex);
+        snapshot.visibility[index] = visibility_of(world, viewer.nation, index) as u8;
+        snapshot.tile_sphere[index] = sphere_of(world, viewer.nation, index as TileIndex, known);
+        if !known {
             continue;
         }
         let Some(tile) = world.tile(coords) else {
@@ -563,7 +599,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             .artificial()
             .owner()
             .map_or(NO_NATION, |owner| owner.raw());
-        snapshot.tile_flags[index] = flags_of(world, viewer, coords);
+        snapshot.tile_flags[index] = flags_of(world, viewer.nation, coords);
         snapshot.tile_roads[index] = tile.artificial().exits();
     }
 
@@ -573,7 +609,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             continue;
         };
         // a unit is only ever seen where the viewer is actually looking
-        if visibility_of(world, viewer, index as usize) != TileVisibility::Visible {
+        if !viewer.watches(world, index) {
             continue;
         }
         snapshot.unit_ids.push(id.raw());
@@ -587,8 +623,8 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         snapshot.unit_movement_left.push(unit.movement_left());
         snapshot
             .unit_turns_unsupplied
-            .push(turns_unsupplied_of(viewer, unit));
-        snapshot.unit_states.push(unit_state(viewer, unit));
+            .push(turns_unsupplied_of(viewer.nation, unit));
+        snapshot.unit_states.push(unit_state(viewer.nation, unit));
     }
 
     for (id, settlement) in world.settlements().iter() {
@@ -596,7 +632,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             continue;
         };
         // a settlement stays on the map once seen: it is not going anywhere
-        if visibility_of(world, viewer, index as usize) == TileVisibility::Unexplored {
+        if !viewer.knows(world, index) {
             continue;
         }
         snapshot.settlement_ids.push(id.raw());
@@ -611,7 +647,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
             continue;
         };
         // like a settlement: once seen, it stays on the map
-        if visibility_of(world, viewer, index as usize) == TileVisibility::Unexplored {
+        if !viewer.knows(world, index) {
             continue;
         }
         snapshot.building_ids.push(id.raw());
@@ -619,7 +655,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         snapshot.building_owners.push(building.owner().raw());
         snapshot.building_kinds.push(kind_of(&kinds, building));
         snapshot.building_levels.push(building.level());
-        let (state, turns_left, turns_total) = building_state(building, viewer);
+        let (state, turns_left, turns_total) = building_state(building, viewer.nation);
         snapshot.building_states.push(state);
         snapshot.building_turns_left.push(turns_left);
         snapshot.building_turns_total.push(turns_total);
@@ -629,7 +665,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
         let Some(index) = world.tile_index(deposit.position()) else {
             continue;
         };
-        if visibility_of(world, viewer, index as usize) != TileVisibility::Unexplored {
+        if viewer.knows(world, index) {
             snapshot.deposits.push(id, index, deposit);
         }
     }
@@ -638,7 +674,7 @@ pub fn snapshot(world: &World, viewer: NationId, version: StateVersion) -> World
 }
 
 /// Build the catch-up for a viewer that last saw `changes`' starting version.
-pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDelta {
+pub fn delta(world: &World, viewer: Viewer, changes: &TurnChanges) -> WorldDelta {
     let mut delta = WorldDelta {
         meta: meta(world, viewer, changes.version()),
         tile_indices: Vec::with_capacity(changes.tiles_count()),
@@ -681,13 +717,14 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         let Some(coords) = world.tile_coords(index) else {
             continue;
         };
-        let visibility = visibility_of(world, viewer, index as usize);
+        let known = viewer.knows(world, index);
+        let visibility = visibility_of(world, viewer.nation, index as usize);
         delta.tile_indices.push(index);
         delta.visibility.push(visibility as u8);
         delta
             .tile_sphere
-            .push(sphere_of(world, viewer, index, visibility));
-        if visibility == TileVisibility::Unexplored {
+            .push(sphere_of(world, viewer.nation, index, known));
+        if !known {
             delta.elevations.push(0);
             delta.tile_owner.push(NO_NATION);
             delta.tile_flags.push(0);
@@ -701,7 +738,9 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
             .map_or(NO_NATION, |owner| owner.raw());
         delta.elevations.push(elevation);
         delta.tile_owner.push(owner);
-        delta.tile_flags.push(flags_of(world, viewer, coords));
+        delta
+            .tile_flags
+            .push(flags_of(world, viewer.nation, coords));
         let roads = world
             .tile(coords)
             .map_or(0, |tile| tile.artificial().exits());
@@ -746,7 +785,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
     buildings.sort_unstable();
 
     for &index in &dirty_tiles {
-        if visibility_of(world, viewer, index as usize) == TileVisibility::Unexplored {
+        if !viewer.knows(world, index) {
             continue;
         }
         let Some(tile) = world
@@ -767,9 +806,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         match world.units().get(id) {
             Some(unit) => {
                 let index = world.tile_index(unit.position());
-                let visible = index.is_some_and(|index| {
-                    visibility_of(world, viewer, index as usize) == TileVisibility::Visible
-                });
+                let visible = index.is_some_and(|index| viewer.watches(world, index));
                 if visible {
                     delta.unit_ids.push(id.raw());
                     delta.unit_tiles.push(index.unwrap_or_default());
@@ -782,8 +819,8 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
                     delta.unit_movement_left.push(unit.movement_left());
                     delta
                         .unit_turns_unsupplied
-                        .push(turns_unsupplied_of(viewer, unit));
-                    delta.unit_states.push(unit_state(viewer, unit));
+                        .push(turns_unsupplied_of(viewer.nation, unit));
+                    delta.unit_states.push(unit_state(viewer.nation, unit));
                 } else {
                     delta.units_removed.push(id.raw());
                 }
@@ -796,9 +833,7 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         match world.settlements().get(id) {
             Some(settlement) => {
                 let index = world.tile_index(settlement.position());
-                let known = index.is_some_and(|index| {
-                    visibility_of(world, viewer, index as usize) != TileVisibility::Unexplored
-                });
+                let known = index.is_some_and(|index| viewer.knows(world, index));
                 if known {
                     delta.settlement_ids.push(id.raw());
                     delta.settlement_tiles.push(index.unwrap_or_default());
@@ -817,16 +852,14 @@ pub fn delta(world: &World, viewer: NationId, changes: &TurnChanges) -> WorldDel
         match world.buildings().get(id) {
             Some(building) => {
                 let index = world.tile_index(building.position());
-                let known = index.is_some_and(|index| {
-                    visibility_of(world, viewer, index as usize) != TileVisibility::Unexplored
-                });
+                let known = index.is_some_and(|index| viewer.knows(world, index));
                 if known {
                     delta.building_ids.push(id.raw());
                     delta.building_tiles.push(index.unwrap_or_default());
                     delta.building_owners.push(building.owner().raw());
                     delta.building_kinds.push(kind_of(&kinds, building));
                     delta.building_levels.push(building.level());
-                    let (state, turns_left, turns_total) = building_state(building, viewer);
+                    let (state, turns_left, turns_total) = building_state(building, viewer.nation);
                     delta.building_states.push(state);
                     delta.building_turns_left.push(turns_left);
                     delta.building_turns_total.push(turns_total);
@@ -917,11 +950,9 @@ fn building_state(building: &Building, viewer: NationId) -> (u8, u16, u16) {
 /// and keeping it from them would make the generator's work invisible to the one it was done for.
 /// A rival's only shows once the tile is explored, like its borders: an unexplored tile reveals
 /// nothing, whoever it was meant for.
-fn sphere_of(world: &World, viewer: NationId, index: TileIndex, visibility: TileVisibility) -> u16 {
+fn sphere_of(world: &World, viewer: NationId, index: TileIndex, known: bool) -> u16 {
     match world.genesis().sphere_of(index) {
-        Some(nation) if nation == viewer || visibility != TileVisibility::Unexplored => {
-            nation.raw()
-        }
+        Some(nation) if nation == viewer || known => nation.raw(),
         _ => NO_NATION,
     }
 }
@@ -1185,38 +1216,33 @@ fn people_of(
 }
 
 /// The settlements the viewer knows of, `forecast` being its own.
-fn settlements_of(
-    world: &World,
-    viewer: NationId,
-    forecast: &NationForecast,
-) -> Vec<SettlementMeta> {
+fn settlements_of(world: &World, viewer: Viewer, forecast: &NationForecast) -> Vec<SettlementMeta> {
     world
         .settlements()
         .iter()
         .filter(|(_, settlement)| {
             world
                 .tile_index(settlement.position())
-                .is_some_and(|index| {
-                    visibility_of(world, viewer, index as usize) != TileVisibility::Unexplored
-                })
+                .is_some_and(|index| viewer.knows(world, index))
         })
         .map(|(id, settlement)| SettlementMeta {
             id: id.raw(),
             name: settlement.name().to_string(),
-            holdings: (settlement.owner() == viewer)
+            holdings: (settlement.owner() == viewer.nation)
                 .then(|| holdings_of(world, id, settlement, forecast)),
         })
         .collect()
 }
 
-fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta {
+fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
     // the viewer's alone: what a rival holds is not public knowledge
-    let forecast = economy::forecast(world, viewer);
+    let forecast = economy::forecast(world, viewer.nation);
     let settlements = settlements_of(world, viewer, &forecast);
     SnapshotMeta {
         version,
         turn: world.turn(),
-        viewer: viewer.raw(),
+        viewer: viewer.nation.raw(),
+        whole_map: viewer.whole_map,
         active_nation: world.active_nation().raw(),
         nations: world
             .nations()
@@ -1238,7 +1264,7 @@ fn meta(world: &World, viewer: NationId, version: StateVersion) -> SnapshotMeta 
                     roads: None,
                     market: None,
                 };
-                if id == viewer {
+                if id == viewer.nation {
                     let limits = storage::limits_of(world, id);
                     // one there is only so much room for says so before the nation has any of it
                     let shown: BTreeSet<Resource> = forecast

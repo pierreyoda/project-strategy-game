@@ -29,6 +29,8 @@ let turnRefusal: TurnRefusal | null = null;
 let rejection: CommandRejection | null = null;
 /** What each unit can be ordered besides going somewhere. */
 let unitOrders: (unit: number) => UnitOrders | null = () => null;
+/** Whether each projection it was asked for was of the whole map. */
+const wholeMaps: boolean[] = [];
 /** Told what happens in the session. */
 let listener: GameSessionListener = () => {};
 
@@ -44,8 +46,14 @@ vi.mock("../session/gameSession", () => ({
         turnRefusal ? { type: "refused", refusal: turnRefusal } : { type: "complete", turn: 2, version: 2 },
       ),
     cancelTurn: () => {},
-    snapshot: () => Promise.resolve({ kind: "full", snapshot }),
-    project: () => Promise.resolve({ kind: "full", snapshot }),
+    snapshot: (_viewer, wholeMap) => {
+      wholeMaps.push(wholeMap);
+      return Promise.resolve({ kind: "full", snapshot });
+    },
+    project: (_viewer, _since, wholeMap) => {
+      wholeMaps.push(wholeMap);
+      return Promise.resolve({ kind: "full", snapshot });
+    },
     reachable: () => Promise.resolve(null),
     unitOrders: (_viewer, unit) => Promise.resolve(unitOrders(unit)),
     supplyBrought: (_viewer, tile, range) => supplyBrought(tile, range),
@@ -818,6 +826,45 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the whole map, for debugging", () => {
+  let game: ActiveGame;
+
+  beforeEach(async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    game = createActiveGame();
+    await game.startNewGame();
+    wholeMaps.length = 0;
+  });
+
+  it("is sent at once, then with everything that changes, until it is switched off", async () => {
+    await game.toggleWholeMap();
+    await game.endTurn();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([true, [true, true]]);
+    await game.toggleWholeMap();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([false, [true, true, false]]);
+  });
+
+  it("leaves the player where they were", async () => {
+    await game.selectOrInspect({ col: SECOND_UNIT, row: 0 });
+    const { focusTile } = game;
+    // another unit comes first in what is sent
+    snapshot = snapshotOf(
+      COLUMNS,
+      { settlements: [LANDFALL] },
+      ROW.map((tile, index) => ({ ...tile, unit: index === SECOND_UNIT || index === PLAIN })),
+    );
+    await game.toggleWholeMap();
+    expect(game.focusTile, "the camera stays").toBe(focusTile);
+    expect(game.selected).not.toBeNull();
+  });
+
+  it("is kept for the next game", async () => {
+    await game.toggleWholeMap();
+    await game.startNewGame();
+    expect([game.wholeMap, wholeMaps]).toStrictEqual([true, [true, true]]);
   });
 });
 

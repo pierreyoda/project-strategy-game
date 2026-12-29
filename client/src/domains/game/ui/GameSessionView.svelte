@@ -17,6 +17,7 @@
   import AttackSheet from "./attack/AttackSheet.svelte";
   import BuildPanel from "./BuildPanel.svelte";
   import CaptureCard from "./conquest/CaptureCard.svelte";
+  import DebugPanel from "./DebugPanel.svelte";
   import EndingCard from "./conquest/EndingCard.svelte";
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
@@ -83,6 +84,7 @@
   /** Where a panel last sent the camera: a new object each time, for it to go there again. */
   let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
   let dockWidth = $state(0);
+  let debugOpen = $state(false);
 
   const startNewGame = () => {
     // a place in the last game: the map of the new one would open there rather than on its capital
@@ -376,6 +378,9 @@
       style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}
     >
       <div class="aside">
+        {#if debugOpen}
+          <DebugPanel wholeMap={game.wholeMap} onWholeMap={() => void game.toggleWholeMap()} />
+        {/if}
         {#if lines.length > 0}
           <ul class="log" aria-label="Turn log">
             {#each lines as line, index (`${index}-${line}`)}
@@ -427,6 +432,12 @@
       <div class="edge" class:inspecting={game.inspected !== null || game.roadDraft !== null}>
         <div class="line">
           {@render menu?.()}
+          {#if import.meta.env.DEV}
+            <!-- left out of a release build -->
+            <Button size="sm" variant="ghost" aria-pressed={debugOpen} onclick={() => (debugOpen = !debugOpen)}>
+              Debug
+            </Button>
+          {/if}
           <div class="hint">
             {#if game.error}
               <span class="text-danger">{game.error}</span>
@@ -632,6 +643,10 @@
   .line {
     @apply flex items-center gap-3 self-center;
     grid-area: line;
+  }
+  /* over whatever the map shows there */
+  .line > :global(button:not(:hover, [aria-pressed="true"])) {
+    @apply bg-surface/70 backdrop-blur-sm;
   }
   .hint {
     @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;

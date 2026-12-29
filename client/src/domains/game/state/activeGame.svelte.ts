@@ -391,6 +391,12 @@ export type ActiveGame = {
   filterResources: (filter: ResourceFilter) => void;
   /** The nations the political lens names, the viewer's first: see `knownNations`. */
   readonly knownNations: readonly NationMeta[];
+  /**
+   * Whether the map shows everything, for debugging: what the viewer never saw, and the units out of its sight.
+   * It changes nothing of what the viewer knows, nor of what it can order. Kept from game to game.
+   */
+  readonly wholeMap: boolean;
+  toggleWholeMap: () => Promise<void>;
   /** Release the session worker. */
   dispose: () => void;
 };
@@ -417,6 +423,7 @@ type KeptView = {
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
+  wholeMap: boolean;
   skipped: readonly number[];
   justExhausted: readonly number[];
 };
@@ -442,6 +449,7 @@ export const createActiveGame = (): ActiveGame => {
     deal: madeUp,
     lens,
     endingSeen,
+    wholeMap,
     skipped: [...skipped],
     justExhausted: [...justExhausted],
   }));
@@ -492,6 +500,7 @@ export const createActiveGame = (): ActiveGame => {
   let supplyPreview = $state.raw<{ tile: number; tiles: Uint32Array } | null>(null);
   let lens = $state.raw<Lens>(kept?.lens ?? NO_LENS);
   let endingSeen = $state(kept?.endingSeen ?? false);
+  let wholeMap = $state(kept?.wholeMap ?? false);
   /** Only read when a map is shown: nothing follows it. */
   let camera: CameraPlace | null = kept?.camera ?? null;
 
@@ -615,6 +624,8 @@ export const createActiveGame = (): ActiveGame => {
     const applied = applyProjection(world, projection);
     if (projection.kind === "full") {
       map = toHexMapData(applied.state);
+    }
+    if (!world) {
       // the viewer's own unit: at turn 1 it is the only thing there is to look at
       const own = [...applied.state.units.values()].find(({ owner }) => owner === viewer);
       focusTile = own?.tile ?? null;
@@ -668,7 +679,7 @@ export const createActiveGame = (): ActiveGame => {
 
   /** Catch up with everything that changed since the projection currently drawn. */
   const catchUp = async (since: number) => {
-    apply(await session.project(viewer, since));
+    apply(await session.project(viewer, since, wholeMap));
     roadTool.refresh();
     await refreshOrders();
   };
@@ -782,7 +793,7 @@ export const createActiveGame = (): ActiveGame => {
       const ready = await session.start(settings);
       seed = settings.seed;
       viewer = ready.localPlayer;
-      apply(await session.snapshot(ready.localPlayer));
+      apply(await session.snapshot(ready.localPlayer, wholeMap));
     } catch (startError) {
       fail(startError);
     } finally {
@@ -801,7 +812,7 @@ export const createActiveGame = (): ActiveGame => {
     starting = true;
     try {
       await caughtUp;
-      apply(await session.snapshot(viewer));
+      apply(await session.snapshot(viewer, wholeMap));
       await refreshOrders();
     } catch (lost) {
       console.warn("The game in progress could not be kept through the reload:", lost);
@@ -1327,6 +1338,26 @@ export const createActiveGame = (): ActiveGame => {
     },
 
     nextUnit: selectNext,
+
+    get wholeMap() {
+      return wholeMap;
+    },
+    toggleWholeMap: async () => {
+      wholeMap = !wholeMap;
+      if (!world) {
+        // the game being started opens with it
+        return;
+      }
+      try {
+        const projection = await session.snapshot(viewer, wholeMap);
+        // another game may have been started since
+        if (world) {
+          apply(projection);
+        }
+      } catch (lost) {
+        fail(lost);
+      }
+    },
 
     dispose: () => {
       unsubscribe();

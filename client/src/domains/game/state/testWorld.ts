@@ -109,6 +109,7 @@ const meta: ProjectionMeta = {
   version: 1,
   turn: 5,
   viewer: VIEWER,
+  wholeMap: false,
   activeNation: VIEWER,
   nations: [],
   settlements: [],
@@ -307,6 +308,8 @@ export type TestViewer = {
   market?: MarketMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
+  /** Whether the whole map is shown, as the debug menu asks for. */
+  wholeMap?: boolean;
 };
 
 /**
@@ -328,6 +331,7 @@ export const snapshotOf = (
     market,
     alerts = [],
     alertsLog = [],
+    wholeMap = false,
   }: TestViewer,
   tiles: readonly TestTile[],
 ): WorldSnapshotData => {
@@ -357,6 +361,7 @@ export const snapshotOf = (
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
       alerts,
       alertsLog,
+      wholeMap,
     },
     columns,
     rows: tiles.length / columns,

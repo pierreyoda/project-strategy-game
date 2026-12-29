@@ -10,6 +10,7 @@ import {
   type ProjectionMeta,
   type ResourceAmounts,
   type SettlementStage,
+  TileVisibility,
   UNKNOWN_BUILDING_KIND,
   UNKNOWN_UNIT_KIND,
   UnitState,
@@ -107,7 +108,7 @@ export type WorldState = {
   vegetation: Uint8Array;
   /** In meters, zeroed on tiles the viewer has never explored. */
   elevations: Int16Array;
-  /** `TileVisibility` values. */
+  /** `TileVisibility` values: what the viewer really sees, which orders go by. To draw a tile, see `shownAs`. */
   visibility: Uint8Array;
   tileOwner: Uint16Array;
   /** Spheres of influence, as far as the viewer knows them. */
@@ -134,6 +135,12 @@ export type AppliedProjection = {
 
 export const tileIndex = (state: Pick<WorldState, "columns">, { col, row }: OffsetCoords): number =>
   row * state.columns + col;
+
+/** How a tile is drawn: as the viewer sees it, or in plain sight whatever it sees once the whole map is shown. */
+export const shownAs = (
+  { meta, visibility }: Pick<WorldState, "meta" | "visibility">,
+  index: number,
+): TileVisibility => (meta.wholeMap ? TileVisibility.Visible : (visibility[index] as TileVisibility));
 
 /** The edges of a hex, as `neighborAcross` numbers them. */
 const EDGES = [0, 1, 2, 3, 4, 5];

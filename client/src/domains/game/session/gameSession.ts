@@ -38,10 +38,13 @@ export type GameSessionHandle = {
   endTurn: () => Promise<TurnOutcome>;
   /** Stop the turn in progress between two phases. */
   cancelTurn: () => void;
-  /** Everything the viewer can see, from scratch. */
-  snapshot: (viewer: number) => Promise<WorldProjection>;
-  /** What the viewer needs to catch up with `since`: a delta, or a whole new snapshot. */
-  project: (viewer: number, since: number) => Promise<WorldProjection>;
+  /** Everything the viewer can see, from scratch - or with `wholeMap`, what it cannot see too. */
+  snapshot: (viewer: number, wholeMap: boolean) => Promise<WorldProjection>;
+  /**
+   * What the viewer needs to catch up with `since`: a delta, or a whole new snapshot. `wholeMap` is as it was for
+   * `since`: it takes a snapshot to change it.
+   */
+  project: (viewer: number, since: number, wholeMap: boolean) => Promise<WorldProjection>;
   /** Where the viewer's unit can get to this turn, `null` for a unit that is not the viewer's. */
   reachable: (viewer: number, unit: number) => Promise<ReachableData | null>;
   /** What the viewer's unit can be ordered besides going somewhere, `null` likewise. */
@@ -163,12 +166,12 @@ export const createGameSession = (): GameSessionHandle => {
         worker.postMessage({ type: "cancelTurn" } satisfies GameSessionRequest);
       }
     },
-    snapshot: async (viewer) => {
-      const response = await request((id) => ({ type: "snapshot", id, viewer }));
+    snapshot: async (viewer, wholeMap) => {
+      const response = await request((id) => ({ type: "snapshot", id, viewer, wholeMap }));
       return response.type === "projection" ? response.projection : unexpected(response);
     },
-    project: async (viewer, since) => {
-      const response = await request((id) => ({ type: "project", id, viewer, since }));
+    project: async (viewer, since, wholeMap) => {
+      const response = await request((id) => ({ type: "project", id, viewer, since, wholeMap }));
       return response.type === "projection" ? response.projection : unexpected(response);
     },
     reachable: async (viewer, unit) => {

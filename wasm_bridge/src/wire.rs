@@ -864,6 +864,8 @@ pub struct MetaWire {
     pub version: f64,
     pub turn: u32,
     pub viewer: u16,
+    /// Whether the whole map is shown, as the debug menu asks for.
+    pub whole_map: bool,
     pub active_nation: u16,
     pub nations: Vec<NationWire>,
     /// Those of the `settlementIds` buffers.
@@ -1731,6 +1733,7 @@ impl MetaWire {
             version: value.version as f64,
             turn: value.turn,
             viewer: value.viewer,
+            whole_map: value.whole_map,
             active_nation: value.active_nation,
             nations: value.nations.iter().map(NationWire::from).collect(),
             settlements: value.settlements.iter().map(SettlementWire::from).collect(),

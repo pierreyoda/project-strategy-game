@@ -14,7 +14,7 @@ use crate::{
         commands::{self, CommandRejection, GameCommand},
         events::{EventBuffer, GameEvent},
         journal::{ChangeJournal, StateVersion},
-        projection::{self, Projection, WorldSnapshot},
+        projection::{self, Projection, Viewer, WorldSnapshot},
         rng::GameSeed,
         state::{Outcome, World, WorldMut},
         turn::{StepBudget, TurnPhase, TurnProgress, TurnState},
@@ -324,8 +324,8 @@ impl GameSession {
     }
 
     /// Everything the viewer can see, from scratch.
-    pub fn snapshot(&self, viewer: NationId) -> WorldSnapshot {
-        projection::snapshot(&self.world, viewer, self.journal.version())
+    pub fn snapshot(&self, viewer: impl Into<Viewer>) -> WorldSnapshot {
+        projection::snapshot(&self.world, viewer.into(), self.journal.version())
     }
 
     /// What the viewer has to be sent to catch up with `since`.
@@ -333,7 +333,11 @@ impl GameSession {
     /// Returns a full snapshot when `since` is too old to catch up from, or when so much changed
     /// that a delta would cost more. That choice is made here rather than client-side so that there
     /// is exactly one rule for it.
-    pub fn project(&self, viewer: NationId, since: StateVersion) -> Projection {
+    ///
+    /// Whether the whole map is shown is no change of the world: a viewer that turns it on or off starts over
+    /// from a snapshot.
+    pub fn project(&self, viewer: impl Into<Viewer>, since: StateVersion) -> Projection {
+        let viewer = viewer.into();
         match self.journal.changes_since(since) {
             Some(changes) if projection::delta_is_worth_it(&self.world, &changes) => {
                 Projection::Delta(projection::delta(&self.world, viewer, &changes))
@@ -577,7 +581,7 @@ mod tests {
             events::GameEvent,
             genesis::{Homeland, WorldGenesis},
             journal::TurnChanges,
-            projection::{self, BuildingShare, NO_NATION, Projection, tile_flags},
+            projection::{self, BuildingShare, NO_NATION, Projection, Viewer, tile_flags},
             rng::GameSeed,
             state::{World, WorldMut},
             turn::{StepBudget, TurnProgress},
@@ -1268,6 +1272,54 @@ mod tests {
             rival_snapshot.visibility[watched],
             TileVisibility::Unexplored as u8
         );
+    }
+
+    #[test]
+    fn test_the_whole_map_shows_what_the_viewer_never_saw_and_changes_nothing_of_what_it_knows() {
+        let (session, first, _, own, rival) = two_nation_session();
+        let shown = session.snapshot(Viewer {
+            nation: first,
+            whole_map: true,
+        });
+        assert_eq!(shown.unit_ids, vec![own.raw(), rival.raw()]);
+        let there = session.world().tile_index(at(8, 6)).unwrap() as usize;
+        let ground = session.world().tile(at(8, 6)).unwrap();
+        assert_eq!(shown.elevations[there], ground.elevation());
+
+        // what it really sees is still told, for the client to know what can be ordered there
+        let known = session.snapshot(first);
+        assert_eq!(shown.visibility, known.visibility);
+        assert_eq!(known.unit_ids, vec![own.raw()]);
+        assert!(shown.meta.whole_map && !known.meta.whole_map);
+        // and what a rival keeps to itself, it still does
+        assert!(shown.meta.nations[1].resources.is_empty());
+    }
+
+    #[test]
+    fn test_a_delta_of_the_whole_map_follows_the_units_out_of_sight() {
+        let (mut session, first, _, _, rival) = two_nation_session();
+        let since = session.version();
+        session.write(|world| world.unit_mut(rival).unwrap().set_position(at(7, 6)));
+        session.journal.commit();
+
+        let whole = Viewer {
+            nation: first,
+            whole_map: true,
+        };
+        let Projection::Delta(delta) = session.project(whole, since) else {
+            panic!("one unit moved: a delta does");
+        };
+        assert_eq!(delta.unit_ids, vec![rival.raw()]);
+        assert_eq!(
+            delta.unit_tiles,
+            vec![session.world().tile_index(at(7, 6)).unwrap()]
+        );
+        assert!(delta.units_removed.is_empty());
+
+        let Projection::Delta(delta) = session.project(first, since) else {
+            panic!("likewise");
+        };
+        assert!(delta.unit_ids.is_empty(), "out of its sight");
     }
 
     /// `two_nation_world` with the west half of the map in the first nation's sphere of influence
@@ -3965,7 +4017,7 @@ mod tests {
         let (mut session, first, _, own, _) = two_nation_session();
         let mut changes = TurnChanges::new();
         WorldMut::new(&mut session.world, &mut changes).remove_unit(own);
-        let delta = projection::delta(session.world(), first, &changes);
+        let delta = projection::delta(session.world(), first.into(), &changes);
         assert_eq!(delta.units_removed, [own.raw()]);
     }
 

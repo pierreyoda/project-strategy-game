@@ -635,6 +635,8 @@ export type ProjectionMeta = {
   version: number;
   turn: number;
   viewer: number;
+  /** Whether the whole map was asked for, by the debug menu: see `shownAs`. */
+  wholeMap: boolean;
   activeNation: number;
   nations: NationMeta[];
   /** Those of `SettlementsBuffers`. */
@@ -1041,8 +1043,9 @@ export type GameSessionRequest =
   | { type: "start"; id: number; settings: NewGameSettings }
   | { type: "submit"; id: number; command: GameCommand }
   | { type: "endTurn"; id: number }
-  | { type: "snapshot"; id: number; viewer: number }
-  | { type: "project"; id: number; viewer: number; since: number }
+  /** With `wholeMap`, what the viewer cannot see is sent too. */
+  | { type: "snapshot"; id: number; viewer: number; wholeMap: boolean }
+  | { type: "project"; id: number; viewer: number; since: number; wholeMap: boolean }
   /** Where the viewer's unit can get to this turn. */
   | { type: "reachable"; id: number; viewer: number; unit: number }
   /** What the viewer's unit can be ordered besides that. */

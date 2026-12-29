@@ -65,6 +65,21 @@ describe("empty ground", () => {
     expect(reasonOn(OPEN, refused)).toBe(cannot("it has six already"));
   });
 
+  it("is still refused out of sight with the whole map shown, the tile being drawn in plain sight", () => {
+    const view = tileViewOf(
+      worldOf(4, { outposts: NO_OUTPOSTS, wholeMap: true }, [
+        { ...OPEN, visibility: TileVisibility.Unexplored },
+        {},
+        {},
+        {},
+      ]),
+      0,
+      VIEWER,
+    );
+    expect(view.details.visibility).toBe(TileVisibility.Visible);
+    expect(view.slot).toMatchObject({ reason: "No outpost can stand here: it is out of sight." });
+  });
+
   it("is refused next to a rival's unit, not next to the nation's own", () => {
     const beside = (unit: TestTile) => reasonOn(OPEN, NO_OUTPOSTS, [unit, {}, {}]);
     expect(beside({ owner: RIVAL, unit: true })).toBe("No outpost can stand here: a rival's unit is too close.");
