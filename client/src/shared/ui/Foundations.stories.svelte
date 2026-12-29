@@ -9,7 +9,7 @@
   const chapters = [
     ["Foundations", "Palette, type and motion", "foundations-ivory--palette", "settings"],
     ["Controls", "Buttons, panels and badges", "ui-button--variants-and-sizes", "switch"],
-    ["Interface", "Original Landfall scene", "game-interface--landfall", "settlement"],
+    ["Interface", "Settlement and inspector", "game-interface--landfall", "settlement"],
     ["Map", "Buildings and construction", "map-mapentityrenderer--buildings-by-state", "map"],
   ] as const;
   const palette = [

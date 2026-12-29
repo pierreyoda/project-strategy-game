@@ -1,11 +1,11 @@
 <script lang="ts" module>
   import Badge from "../../../../shared/ui/Badge.svelte";
-  import Button from "../../../../shared/ui/Button.svelte";
+
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
   import EntityPortrait from "../../../map/components/EntityPortrait.svelte";
   import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
-  import { formatQuantity } from "../../resources";
+  import { formatChange, formatQuantity } from "../../resources";
   import type { SettlementPage } from "../../session/protocol";
   import type { SettlementView } from "../../state/settlement";
   import type { TileView } from "../../state/tileDetails";
@@ -14,7 +14,7 @@
   import type { PreviewSupply } from "../building/supplyPreview";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import LeaderPortrait from "../leaders/LeaderPortrait.svelte";
-  import { cssColor } from "../tile/tileText";
+
   import SettlementBalance from "./SettlementBalance.svelte";
   import SettlementDivisions from "./SettlementDivisions.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
@@ -94,129 +94,162 @@
   }: SettlementDockProps = $props();
 
   const inHandIndex = $derived(inHand.details.index);
+  const next = $derived(settlement.raise?.next);
   const sections = $derived(SECTIONS.filter(({ id }) => id !== "divisions" || settlement.divisions !== null));
 </script>
 
-<section class="dock" aria-label={settlement.name}>
-  <header>
-    {#if settlement.mayor}
-      <button
-        type="button"
-        class="portrait"
-        aria-label="Mayor"
-        title={settlement.mayor.name}
-        aria-pressed={section === "mayor"}
-        onclick={() => (section = "mayor")}
-      >
-        <LeaderPortrait {seed} leader={settlement.mayor} {tint} />
-      </button>
-    {/if}
-
-    <div class="min-w-0 grow">
-      <div
-        class="flex flex-wrap items-center gap-1 font-display text-[13px] font-bold tracking-widest text-signal uppercase"
-      >
-        <Icon name="territory" size="sm" style={"color:" + cssColor(tint)} />
-        {#if settlement.capital}Capital /
-        {/if}{SETTLEMENT_STAGE_NAMES[settlement.stage]}
-        {#if settlement.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
-      </div>
-      <h2 class="truncate" title={settlement.name}>{settlement.name}</h2>
-    </div>
-    <div class="flex flex-col">
-      <Button variant="ghost" size="sm" icon="close" aria-label="Close" onclick={onClose} />
-      <Button
-        variant="ghost"
-        size="sm"
-        icon="locate"
-        aria-label="Centre the camera on {settlement.name}"
-        onclick={onLocate}
+<section class="dock chamfer" aria-label={settlement.name}>
+  <div class="sky">
+    <svg viewBox="0 0 360 150" preserveAspectRatio="none" aria-hidden="true">
+      <circle cx="266" cy="59" r="44" fill="#ffe4a8" />
+      <path
+        fill="#fff3c9"
+        opacity=".8"
+        d="M92 54h135l-17-4h-19l-16-9h-29l-9 5h-21zM275 41h85V30h-24l-12-4h-19l-11 9z"
       />
+      <path fill="#78a8ac" d="M0 94 93 47l57 42 46-21 36 17 58-38 70 35v68H0z" />
+      <path fill="#4a828e" d="M0 111 68 67l38 23 22-4 38 13 68-17 21 5 41-15 64-15v93H0z" />
+      <path fill="#285a68" d="M0 124 126 86l32 21 58-4 94-7 50-22v76H0z" />
+    </svg>
+    <div class="colony">
+      <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={148} height={171} />
     </div>
-  </header>
-  <nav class="ivory" aria-label="Sections">
-    {#each sections as { id, name, icon } (id)}
-      <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
-        <Icon name={icon} size="lg" />
-        {name}
-      </button>
-    {/each}
-  </nav>
+    <div class="shade"></div>
+    <button
+      class="title"
+      title={settlement.name}
+      aria-label="Centre the camera on {settlement.name}"
+      onclick={onLocate}
+    >
+      <small>
+        <Icon name="territory" size="sm" />
+        {#if settlement.capital}Capital ·
+        {/if}{SETTLEMENT_STAGE_NAMES[settlement.stage]}
+      </small>
+      <span class="name">{settlement.name}</span>
+      {#if settlement.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
+    </button>
+    <button class="close" aria-label="Close settlement" onclick={onClose}>
+      <Icon name="close" />
+    </button>
+  </div>
+  {#if settlement.mayor}<button
+      class="mayor"
+      aria-label="Mayor"
+      title={settlement.mayor.name}
+      aria-pressed={section === "mayor"}
+      onclick={() => (section = "mayor")}
+    >
+      <div class="portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
+      <div><small>Mayor</small><b>{settlement.mayor.name}</b></div>
+      <Icon name="chevron-right" />
+    </button>
+  {/if}
+  <div class="ivory contents">
+    <nav aria-label="Sections">
+      {#each sections as { id, name, icon } (id)}
+        <button type="button" aria-pressed={section === id} onclick={() => (section = id)}>
+          <Icon name={icon} size="lg" />
+          {name}
+        </button>
+      {/each}
+    </nav>
 
-  <div class="ivory body">
-    {#if section === "districts"}
-      <div class="illustration">
-        <span aria-hidden="true">✦<br />N</span>
-        <div class:single={settlement.rings === 1}>
-          <SettlementRing
-            ring={settlement.ring}
-            rings={settlement.rings}
-            {picture}
-            inHand={inHandIndex}
-            {tint}
-            {onPick}
-          />
-        </div>
-      </div>
-      <div class="strip">
-        <b>Districts</b>
-        {districtsText(settlement.districts)}
-        {#if settlement.districts.moreAt !== null}
-          <p class="text-[13px]">One more district from {formatQuantity(settlement.districts.moreAt)} people.</p>
-        {/if}
-      </div>
-      <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
-      {#key inHandIndex}
-        <details open={!inspecting || inHand.slot.state === "settlement"}>
-          <summary class="cursor-pointer px-4 py-2 font-display text-sm font-bold tracking-wider text-accent uppercase">
-            Tile details & orders
+    <div class="scroller">
+      {#if section === "districts"}
+        <button class="growth" onclick={() => (section = "people")}>
+          <span class="flex items-center gap-2">
+            <Icon name="population" size="lg" /><strong>{formatQuantity(settlement.people.count)}</strong><span
+              class:text-success={settlement.people.change > 0}
+              class:text-danger={settlement.people.change < 0}
+            >
+              {formatChange(settlement.people.change)}
+            </span>{#if next}<small class="ml-auto">
+                {SETTLEMENT_STAGE_NAMES[next.stage]} · {formatQuantity(next.people)}
+              </small>{/if}
+          </span>
+          {#if next && next.people > 0}<span class="track">
+              <i style:width={Math.min(100, (100 * settlement.people.count) / next.people) + "%"}></i>
+            </span>{/if}
+        </button>
+
+        <details class="ring">
+          <summary class="heading" title="Show the settlement ring">
+            <span>Districts</span><small>
+              {districtsText(settlement.districts)}<Icon name="chevron-down" size="sm" />
+            </small>
           </summary>
-          <div class="flex flex-col gap-3 px-4 pb-4">
-            <TileInHand
-              tile={inHand}
-              {viewer}
+          {#if settlement.districts.moreAt !== null}
+            <p class="px-4 py-2 text-sm">
+              One more district from {formatQuantity(settlement.districts.moreAt)} people.
+            </p>
+          {/if}
+          <div class="grid place-items-center overflow-auto">
+            <SettlementRing
+              ring={settlement.ring}
+              rings={settlement.rings}
+              {picture}
+              inHand={inHandIndex}
               {tint}
-              {chain}
-              {unavailable}
-              {onBuild}
-              {onDistrict}
-              {onUpgrade}
-              {onSwitch}
-              {onDemolish}
-              {onRaise}
-              {onPreview}
+              {onPick}
             />
           </div>
         </details>
-      {/key}
-    {:else}
-      <div class="flex flex-col gap-3 px-4 py-3.5">
-        {#if section === "balance"}
-          <SettlementBalance balance={settlement.balance} />
-        {:else if section === "mayor" && settlement.mayor}
-          <div class="mayor"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
-          <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
-        {:else if section === "divisions" && settlement.divisions}
-          <SettlementDivisions
-            divisions={settlement.divisions}
-            stage={settlement.level.stage}
-            dark={settlement.dark}
-            {tint}
-            {chain}
-            {unavailable}
-            onRaise={onDivision}
-          />
-        {:else}
-          <div class="illustration -mx-4 -mt-3.5">
-            <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={190} height={219} />
-          </div>
-          <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
-        {/if}
-      </div>
-    {/if}
+        <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
+        {#key inHandIndex}
+          <details open={!inspecting || inHand.slot.state === "settlement"}>
+            <summary
+              class="cursor-pointer px-4 py-2 font-display text-sm font-bold tracking-wider text-accent uppercase"
+            >
+              Tile details & orders
+            </summary>
+            <div class="flex flex-col gap-3 px-4 pb-4">
+              <TileInHand
+                tile={inHand}
+                {viewer}
+                {tint}
+                {chain}
+                {unavailable}
+                {onBuild}
+                {onDistrict}
+                {onUpgrade}
+                {onSwitch}
+                {onDemolish}
+                {onRaise}
+                {onPreview}
+              />
+            </div>
+          </details>
+        {/key}
+      {:else}
+        <div class="flex flex-col gap-3 px-4 py-3.5">
+          {#if section === "balance"}
+            <SettlementBalance balance={settlement.balance} />
+          {:else if section === "mayor" && settlement.mayor}
+            <div class="full-portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
+            <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
+          {:else if section === "divisions" && settlement.divisions}
+            <SettlementDivisions
+              divisions={settlement.divisions}
+              stage={settlement.level.stage}
+              dark={settlement.dark}
+              {tint}
+              {chain}
+              {unavailable}
+              onRaise={onDivision}
+            />
+          {:else}
+            <div class="-mx-4 -mt-3.5 grid place-items-center bg-surface-sunken">
+              <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={190} height={219} />
+            </div>
+            <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
+          {/if}
+        </div>
+      {/if}
+    </div>
   </div>
-  <button class="yield" type="button" onclick={() => (section = "balance")}>
-    <span>Per turn</span>
+  <button class="totals" type="button" onclick={() => (section = "balance")}>
+    <small>Per turn</small>
     {#if Object.values(settlement.balance.total).some(Boolean)}
       <Amounts amounts={settlement.balance.total} sign={1} />
     {:else}Even{/if}
@@ -230,142 +263,229 @@
     width: var(--spacing-dock);
     max-width: 100%;
     height: 100%;
-    max-height: 809px;
-    border-radius: 16px 0;
-    corner-shape: bevel;
+    max-height: 820px;
     overflow: hidden;
-    box-shadow: var(--shadow-overlay);
+    border-radius: 16px 0;
     background: var(--color-navy);
+    color: var(--color-ivory);
+    box-shadow: var(--shadow-overlay);
+    font: 600 16px/1.5 var(--font-display);
   }
-  header {
+  button,
+  summary {
+    cursor: pointer;
+    transition:
+      background 0.16s,
+      color 0.16s;
+  }
+  .totals,
+  .mayor,
+  .close,
+  small,
+  .heading {
     display: flex;
-    flex: none;
     align-items: center;
-    gap: 12px;
-    min-height: 94px;
-    padding: 0 10px 0 16px;
-    background: linear-gradient(112deg, #22627b, #132f44 70%);
-    border-bottom: 3px solid var(--color-amber);
+    gap: 7px;
   }
-  h2 {
-    font: 700 36px/1 var(--font-display);
-    margin-top: 6px;
-    letter-spacing: 0.025em;
-    text-transform: uppercase;
+  .heading small {
+    text-align: right;
   }
-  .mayor {
+  .ring[open] .heading :global(svg) {
+    transform: rotate(180deg);
+  }
+  .mayor:hover,
+  .totals:hover,
+  .close:hover,
+  .mayor[aria-pressed="true"] {
+    background: var(--color-surface-overlay);
+  }
+  .title:hover .name {
+    color: var(--color-amber);
+  }
+  .full-portrait {
     display: grid;
     place-items: center;
     min-height: 220px;
     background: radial-gradient(#85c9c7, #15374a);
-    overflow: hidden;
   }
-  .mayor :global(canvas) {
+  .full-portrait :global(canvas) {
     transform: scale(3);
   }
-  .portrait {
-    align-self: flex-end;
-    height: 86px;
-    width: 75px;
+  .sky {
+    position: relative;
     flex: none;
-    display: grid;
-    align-items: end;
-    justify-items: center;
-    cursor: pointer;
+    height: clamp(110px, 17vh, 154px);
+    background: linear-gradient(#6ab9cf, #ffdf9d 82%);
+    overflow: hidden;
   }
-  .portrait :global(canvas) {
-    transform-origin: bottom;
-    transform: scale(1.24);
+  .sky svg,
+  .shade {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
   }
-  .portrait[aria-pressed="true"] {
-    background: #ffffff18;
+  .shade {
+    background:
+      linear-gradient(90deg, #0d2537f5, #102d4099 38%, transparent 71%),
+      linear-gradient(0deg, #102d40ad, transparent 30%);
+  }
+  .colony {
+    position: absolute;
+    right: 19px;
+    bottom: -29px;
+  }
+  .title {
+    text-align: left;
+    max-width: calc(100% - 68px);
+    position: absolute;
+    left: 19px;
+    bottom: 18px;
+  }
+  small,
+  nav button {
+    font: 700 13px/1.1 var(--font-display);
+    letter-spacing: 0.065em;
+    text-transform: uppercase;
+  }
+  .title small,
+  .mayor small {
+    color: var(--color-signal);
+  }
+  .name {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: clamp(36px, 3vw, 42px);
+    line-height: 1;
+    margin-top: 8px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+  .close {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    background: #102d40c9;
+    padding: 5px;
+  }
+  .mayor {
+    padding: 0 16px;
+    height: 61px;
+    flex: none;
+    border-top: 2px solid var(--color-amber);
+    text-align: left;
+    gap: 14px;
+  }
+  .mayor b {
+    display: block;
+    font-size: 19px;
+    margin-top: 2px;
+    line-height: 1;
+  }
+  .mayor > div:nth-child(2) {
+    flex: 1;
+  }
+  .portrait {
+    height: 68px;
+    width: 60px;
+    position: relative;
+    top: -7px;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    background: linear-gradient(#66b6c8, #193b50);
+  }
+  .contents {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    font-family: var(--font-sans);
+    font-weight: 400;
   }
   nav {
-    display: flex;
-    flex: none;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
     background: var(--color-surface-sunken);
     border-bottom: 1px solid var(--color-line);
   }
   nav button {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
+    display: grid;
+    justify-items: center;
     gap: 5px;
-    height: 59px;
-    font: 700 13px/1 var(--font-display);
-    letter-spacing: 0.045em;
-    text-transform: uppercase;
-    color: var(--color-fg-muted);
-    cursor: pointer;
+    padding: 10px 0;
+    font-size: 12px;
   }
+  nav button[aria-pressed="true"],
   nav button:hover,
-  nav button[aria-pressed="true"] {
+  .growth:hover {
     background: var(--color-surface-raised);
     color: var(--color-accent);
-    box-shadow: inset 0 -3px #1495a9;
+    box-shadow: inset 0 -3px var(--color-accent);
   }
-  button:focus-visible {
-    outline: 2px solid var(--color-accent);
-    outline-offset: -3px;
-  }
-  .body {
-    min-height: 0;
-    flex: 1;
+  .scroller {
     overflow: auto;
-    background: linear-gradient(95deg, #fff8e6, #f9efd6);
+    scrollbar-width: thin;
   }
-  .illustration {
-    position: relative;
+  .growth {
     display: grid;
-    place-items: center;
-    min-height: 228px;
-    background:
-      radial-gradient(ellipse at center, #fbf3d9 35%, transparent 90%),
-      repeating-radial-gradient(ellipse at 115% 127%, transparent 0 9px, #9b815135 10px, transparent 11px 15px), #eddfbe;
+    width: 100%;
+    padding: 12px 17px;
+    gap: 8px;
+    font: 700 18px/1 var(--font-display);
   }
-  .illustration > span {
-    position: absolute;
-    top: 14px;
-    right: 18px;
-    text-align: center;
-    color: #825b30;
-    font: 700 13px var(--font-display);
+  .growth strong {
+    font-size: 22px;
   }
-  .single {
-    zoom: 0.8;
+  .track {
+    height: 5px;
+    background: var(--color-line);
   }
-  .strip {
-    padding: 9px 16px;
-    background: #e6d9bb;
-    border-block: 1px solid var(--color-line);
-    font-size: 14px;
+  .track i {
+    display: block;
+    height: 100%;
+    background: var(--color-accent);
   }
-  .strip b {
-    margin-right: 12px;
-    font: 700 16px var(--font-display);
-    text-transform: uppercase;
-    letter-spacing: 0.045em;
-  }
-  .yield {
-    display: flex;
-    align-items: center;
+  .heading {
     justify-content: space-between;
-    gap: 6px;
-    flex: none;
-    flex-wrap: wrap;
-    min-height: 46px;
-    padding: 6px 13px;
-    cursor: pointer;
-    font: 700 16px/1 var(--font-display);
-  }
-  .yield > span {
-    font-size: 12px;
-    letter-spacing: 0.08em;
+    padding: 8px 17px;
+    background: var(--color-surface-sunken);
+    font: 700 19px/1 var(--font-display);
     text-transform: uppercase;
   }
-  .yield :global(span.inline-flex) {
-    flex-direction: row-reverse;
+  .heading small {
+    color: var(--color-fg-muted);
+  }
+  .totals {
+    justify-content: space-between;
+    padding: 12px 15px;
+    font-weight: 700;
+  }
+
+  @media (width<1080px) {
+    .dock {
+      width: 308px;
+    }
+  }
+  @media (height<620px) {
+    .sky {
+      height: 88px;
+    }
+    .colony {
+      bottom: -39px;
+    }
+    .mayor {
+      height: 48px;
+    }
+    .portrait {
+      transform: scale(0.8);
+    }
+    nav button {
+      padding: 6px 0;
+    }
+    .totals {
+      padding-block: 7px;
+    }
   }
 </style>
