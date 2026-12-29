@@ -2,9 +2,11 @@
 import "ai/common/weights" as weights;
 import "ai/common/threat" as threat;
 import "ai/common/moves" as moves;
+import "ai/common/scouting" as scouting;
 
 // Who holds what: `goals` as `goals::to_hold` lists them, each with the `units` it is given, the closest first. The best
-// at looking around are left to it unless a place in danger lacks someone.
+// at looking around are left to it, unless a settlement has nobody: those not made for it hold one at all times, and
+// the others when a rival could walk into it in its next turn.
 fn holding(view, goals, units, scouts, survey) {
     let goals = goals.map(|goal| {
         // a division that climbs may start from a mountain, and none has to go over one
@@ -14,8 +16,15 @@ fn holding(view, goals, units, scouts, survey) {
     let spare = scouts;
     let groups = [];
     for group in assign(goals, units, |goal, unit| suits(goal, unit, survey.divisions[unit.template])) {
-        if group.task.pressure > 0 && group.units.is_empty() && !spare.is_empty() {
-            let called = spare.filter(|scout| group.task.ways.at(scout.tile) != ());
+        if group.units.is_empty() && !spare.is_empty() && group.task.settlement != () {
+            let threatened = survey.danger.at(group.task.tile) > 0;
+            let called = [];
+            for scout in spare {
+                let roams = scouting::is_made_for_it(survey.divisions[scout.template], survey.divisions);
+                if group.task.ways.at(scout.tile) != () && (threatened || !roams) {
+                    called.push(scout);
+                }
+            }
             if !called.is_empty() {
                 group.units.push(called[0]);
                 spare.retain(|scout| scout.id != called[0].id);

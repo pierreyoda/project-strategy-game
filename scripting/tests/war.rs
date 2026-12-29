@@ -513,6 +513,26 @@ fn test_a_scout_stays_in_a_town_in_danger_that_nobody_else_can_hold() {
 }
 
 #[test]
+fn test_the_last_division_holds_the_town_rather_than_look_around() {
+    let mut game = staged(
+        &PLAIN,
+        at_home(&[("infantry_division", 7, 5)]),
+        Side::default(),
+    );
+    for stops in whereabouts(&mut game, 6) {
+        assert_eq!(stops, [at(6, 5)], "in town");
+    }
+    // where a scout goes and looks
+    let mut game = staged(
+        &PLAIN,
+        at_home(&[("recon_division", 7, 5)]),
+        Side::default(),
+    );
+    let turns = whereabouts(&mut game, 6);
+    assert!(turns.iter().any(|stops| stops[0] != at(6, 5)), "{turns:?}");
+}
+
+#[test]
 fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
     let ours = Side {
         towns: &[(6, 5, SettlementStage::Colony, 2_900)],

@@ -21,8 +21,7 @@ fn curiosity(view, places) {
 // The units that look around for it wherever that takes them, the best at it first: those that see and go the furthest.
 fn scouts(units, divisions) {
     let scouts = units.map(|unit| {
-        let division = divisions[unit.template];
-        #{ unit: unit, talent: division.sight * division.movement }
+        #{ unit: unit, talent: talent(divisions[unit.template]) }
     });
     // on a tie, the one it has had the longest
     scouts.sort(|a, b| if a.talent == b.talent { a.unit.id - b.unit.id } else { b.talent - a.talent });
@@ -30,6 +29,21 @@ fn scouts(units, divisions) {
         scouts.truncate(weights::scouts());
     }
     scouts.map(|scout| scout.unit)
+}
+
+// How good a division is at looking around.
+fn talent(division) {
+    division.sight * division.movement
+}
+
+// Whether a division is made for that: none of those there are is better at it.
+fn is_made_for_it(division, divisions) {
+    for id in divisions.keys() {
+        if talent(divisions[id]) > talent(division) {
+            return false;
+        }
+    }
+    true
 }
 
 // Send some units where there is the most to see for the way it is and what could attack them there, no two for the same

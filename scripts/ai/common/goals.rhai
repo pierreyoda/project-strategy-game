@@ -3,12 +3,15 @@ import "ai/common/weights" as weights;
 import "ai/common/threat" as threat;
 
 // What it wants held, what is in the most danger first: `[#{ kind: "hold", key, tile, needs, pressure }]`, `needs` being
-// what the divisions there have to count for when they are attacked. Each of its settlements has somebody in it at all
-// times, since a lone scout takes an empty one; its outposts, only when someone comes for them.
+// what the divisions there have to count for when they are attacked, and `settlement` its ID if it is one. Each of its
+// settlements has somebody in it at all times, since a lone scout takes an empty one; its outposts, only when someone
+// comes for them.
 fn to_hold(view, survey) {
     let goals = [];
     for seat in view.settlements {
-        goals.push(hold(`settlement ${seat.id}`, seat.tile, survey, weights::settlement()));
+        let goal = hold(`settlement ${seat.id}`, seat.tile, survey, weights::settlement());
+        goal.settlement = seat.id;
+        goals.push(goal);
     }
     for outpost in view.outposts {
         let goal = hold(`outpost ${outpost.id}`, outpost.tile, survey, weights::outpost());
