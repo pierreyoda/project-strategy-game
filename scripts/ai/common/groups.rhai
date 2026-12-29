@@ -47,3 +47,115 @@ fn hold(view, orders, field, group, survey) {
     }
     field
 }
+
+// The divisions that go and take what is to be: all but those who hold something and those that look around. One that lost
+// too much is not of them until it is whole again.
+fn army(units, survey) {
+    let army = [];
+    for unit in units {
+        let strength = unit.strength;
+        if (strength.companies - strength.lost) * 100 >= strength.companies * weights::fit() {
+            army.push(unit);
+        }
+    }
+    army
+}
+
+// Have its army go for a goal: it gathers where supply ends, on that side, and goes from there once enough of them to take
+// it can be on it before they are out of supply for too long to attack. While there are too few, they keep out of reach of
+// whoever is there. They leave so as to be there together: the closest wait for the furthest. Whoever has been out for too
+// long, or would be by then, comes back for supply.
+//
+// Each marches once a turn, and all of them on what was decided for the first, whatever it finds. One that comes up to
+// ground out of sight may be stopped there: the others wait for the next look at the field. Returns whether everyone is
+// done, and the field they leave: `#{ done, field }`.
+fn campaign(view, orders, field, army, goal, survey) {
+    let nearness = moves::nearness(view, goal.tile);
+    let edge = nearness.highest(view.supply);
+    if edge == () {
+        orders.remember("going", ());
+        return #{ done: true, field: field };
+    }
+    let close = -edge.figure <= weights::raid();
+    let danger = if close && goal.strength >= goal.needs { view.tile_map(0) } else { survey.danger };
+    let safe = nearness.copy();
+    safe.add(danger, -100 * weights::detour());
+
+    // how many turns each is away, for those that will be able to attack by then
+    let lasts = if view.shortage == () { 100 } else { view.shortage.no_attack };
+    let ready = 0;
+    let last = 0;
+    let away = #{};
+    for unit in army {
+        let division = survey.divisions[unit.template];
+        let turns = turns_to(nearness.at(unit.tile), division);
+        let unsupplied = unit.turns_unsupplied;
+        if turns == () || turns > lasts - unsupplied || unsupplied >= lasts {
+            continue;
+        }
+        away[`${unit.id}`] = turns;
+        ready += threat::attack_of(unit, division);
+        if turns > last {
+            last = turns;
+        }
+    }
+    let march = view.memory.march;
+    if march == () || march.turn != view.turn {
+        // once on their way, they only turn back when they are far too few
+        let enough = if view.memory.going == goal.key { goal.needs * weights::nerve() / 100 } else { goal.needs };
+        march = #{ turn: view.turn, going: close && ready >= enough, last: last, done: [] };
+    }
+    let going = march.going;
+    last = march.last;
+    orders.remember("going", if going { goal.key } else { () });
+
+    // the closest first, out of the way of the others
+    army.sort(|a, b| (nearness.at(b.tile) ?? -100000) - (nearness.at(a.tile) ?? -100000));
+    let nothing = view.tile_map(0);
+    for unit in army {
+        if march.done.contains(unit.id) {
+            continue;
+        }
+        let division = survey.divisions[unit.template];
+        let turns = away[`${unit.id}`];
+        let unsupplied = unit.turns_unsupplied;
+        let leaves = going && turns != () && (turns >= last || unsupplied > 0 && last <= lasts - unsupplied);
+        field = if leaves {
+            moves::towards(view, orders, field, unit, division, [goal.tile], nothing, weights::farthest())
+        } else {
+            let place = gathering_place(view, field, unit, safe);
+            moves::towards(view, orders, field, unit, division, [place], danger, weights::farthest())
+        };
+        march.done.push(unit.id);
+        let there = field.unit(unit.id).tile;
+        if there != unit.tile && (view.neighbors(there) + [there]).some(|tile| view.visibility(tile) != "visible") {
+            orders.remember("march", march);
+            return #{ done: false, field: field };
+        }
+    }
+    orders.remember("march", march);
+    #{ done: true, field: field }
+}
+
+// Where a unit gathers with the others: the best tile by `safe` that has supply and that none of them is on. Next to one
+// that is taken may be out of supply already.
+fn gathering_place(view, field, unit, safe) {
+    let free = safe.copy();
+    for other in field.mine {
+        if other.id != unit.id {
+            free.set(other.tile, ());
+        }
+    }
+    let place = free.highest(view.supply);
+    if place == () { unit.tile } else { place.tile }
+}
+
+// How many turns a division takes to be next to a place, from as `near` it as `moves::nearness` tells: 0 when it is
+// already, `()` without a way there.
+fn turns_to(near, division) {
+    if near == () {
+        return ();
+    }
+    let left = -near - 2;
+    if left <= 0 { 0 } else { (left + 2 * division.movement - 1) / (2 * division.movement) }
+}

@@ -7,7 +7,7 @@
 
 // The divisions it wants for each of its settlements, and those it wants on top to go and take its rivals'.
 fn garrison() { 1 }
-fn attackers() { 4 }
+fn attackers() { 6 }
 // Those it leaves out of its army, to look around.
 fn scouts() { 1 }
 // Of a hundred credits it nets a turn, those its divisions may take in upkeep.
@@ -15,6 +15,8 @@ fn upkeep_share() { 40 }
 // Of a hundred people a settlement houses, those it keeps when it raises a division.
 fn people_kept() { 50 }
 fn people_kept_pressed() { 20 }
+// Or else, of a hundred that live there.
+fn people_left() { 80 }
 // How much less it wants of a division for each it has of the same kind, out of a hundred.
 fn sameness() { 10 }
 // The turns of upkeep a division is counted to cost.
@@ -29,6 +31,8 @@ fn pressed_share() { 80 }
 // The turns longer it may have a settlement wait for its next level, to have all of it at once.
 fn war_delay() { 5 }
 fn pressed_delay() { 40 }
+// The same for what makes all its arms from then on: a fort and its factory.
+fn works_delay() { 40 }
 // The turns it waits for something to be made or dug before it buys it.
 fn patience() { 25 }
 // What a unit of a good nobody sells counts for, in credits.
@@ -55,7 +59,7 @@ fn soon() { 2 }
 // What its divisions have to count for when attacked, for a hundred of what could come: the ground helps them, and
 // those who come lose some on the way.
 fn held_by() { 60 }
-// What a settlement and an outpost are worth holding, next to each other.
+// What a settlement and an outpost are worth to it, next to each other, to hold or to take.
 fn settlement() { 100 }
 fn outpost() { 20 }
 
@@ -80,3 +84,45 @@ fn stride() { 2 }
 fn farthest() { 80 }
 // The half points it goes out of its way for each point it could be attacked with.
 fn detour() { 1 }
+
+// -- What it goes for: see `goals.rhai`
+
+// What its divisions have to count for when they attack, for a hundred of what holds a place. Played out, it takes six to
+// get through one as strong as each of them that is dug in in a settlement: each attack wears it out for the next.
+fn attack_by() { 550 }
+// What it takes to be in a settlement it has not seen for long: an infantry division.
+fn unseen_guard() { 16 }
+// The chance it gives itself at the least, out of a hundred, for a place it is far too weak for: it can get stronger.
+fn hope() { 20 }
+// How much further than its supply, in half points, a place is worth half of what it is next to it.
+fn long_way() { 40 }
+// How much better another goal has to be for it to change its mind, out of a hundred.
+fn commitment() { 50 }
+
+// -- Its army on its way: see `groups.rhai` and `lines.rhai`
+
+// Of a hundred companies, those a division needs to have left to be sent anywhere.
+fn fit() { 60 }
+// How far out of supply it goes and takes something, in half points: what its slowest walk while they still can attack.
+fn raid() { 8 }
+// Of a hundred of what a goal takes, what they need to go on once they are on their way.
+fn nerve() { 80 }
+// How far from what carries supply already another outpost is of any use, in tiles.
+fn relay_distance() { 4 }
+
+// -- Its fights: see `battle.rhai`
+
+// What a company is worth to it: one of its own, and one of theirs.
+fn own_company() { 120 }
+fn their_company() { 100 }
+// What destroying a division is worth on top of its companies, and driving one off.
+fn destroyed() { 150 }
+fn driven_off() { 60 }
+// How many times what a place is worth to hold it is worth to walk into it, and of a hundred of that, how much it is for
+// nobody to be left there.
+fn prize() { 20 }
+fn way_open() { 25 }
+// How much of the danger of a tile the ground makes up for, by how much it lowers the odds.
+fn cover() { 6 }
+// How many of the turns it plays out it goes on with after each division.
+fn turns_kept() { 8 }

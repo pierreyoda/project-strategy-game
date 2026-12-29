@@ -349,10 +349,15 @@ impl Market {
             .min(ResourceQuantity::MAX - self.stockpile.quantity_of(resource))
     }
 
+    /// What a trade comes to, whether or not the nation can have it: what there is to save up for.
+    pub fn price(&self, lots: &Lots) -> Result<Quote, TradeRefusal> {
+        self.rules.quote(&self.prices, lots)
+    }
+
     /// What a trade comes to, or why the nation cannot have it: it has to hold what it sells, to have room for
     /// what it buys, and to be able to pay for the whole.
     pub fn offer(&self, lots: &Lots) -> Result<Quote, TradeRefusal> {
-        let quote = self.rules.quote(&self.prices, lots)?;
+        let quote = self.price(lots)?;
         for (&resource, &amount) in &quote.sold {
             let held = self.stockpile.quantity_of(resource);
             if held < amount {

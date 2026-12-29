@@ -11,9 +11,18 @@ fn play(orders, field, unit, action) {
         orders.move_unit(unit, played.step.path);
     }
     if played.step.attack != () {
-        orders.attack_unit(unit, played.step.attack);
+        orders.attack(unit, played.step.attack);
     }
     played.board
+}
+
+// How close each tile is to a place on foot, in half points below zero. Nothing where there is no way to it.
+fn nearness(view, place) {
+    let left = view.ways_to([place], 2 * weights::farthest(), false);
+    let nearness = view.tile_map(0);
+    nearness.keep_where(left);
+    nearness.add(left, -100);
+    nearness
 }
 
 // Have a unit get closer to one of some tiles, going around what is dangerous: as far as it goes this turn, and no

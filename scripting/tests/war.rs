@@ -283,8 +283,8 @@ fn test_it_buys_the_arms_it_lacks_with_what_no_settlement_waits_for() {
     assert!(!raised(&orders).is_empty(), "{orders:?}");
 }
 
-#[test]
-fn test_it_builds_a_fort_and_a_factory_where_nobody_sells_arms() {
+/// A nation with all it takes to make its own arms, where nobody sells any: at (6, 5), its rivals at (18, 5).
+fn where_nobody_sells_arms() -> Game {
     let ours = Side {
         towns: &[(6, 5, SettlementStage::Colony, 2_900)],
         units: &[("recon_division", 6, 5)],
@@ -294,15 +294,25 @@ fn test_it_builds_a_fort_and_a_factory_where_nobody_sells_arms() {
     // it knows where they are
     let theirs = Side {
         towns: &[(18, 5, SettlementStage::Foothold, 900)],
+        // for the game to go on
+        units: &[
+            ("heavy_tank_division", 18, 5),
+            ("heavy_tank_division", 18, 4),
+        ],
         ..Side::default()
     };
-    let mut game = staged_with(&PLAIN, ours, theirs, |world, [ours, _]| {
+    staged_with(&PLAIN, ours, theirs, |world, [ours, _]| {
         let mut rules = world.market_rules().expect("there is one").clone();
         rules.goods.remove(&Resource::SmallArms);
         rules.goods.remove(&Resource::Vehicles);
         world.set_market_rules(rules);
         explore(world, ours);
-    });
+    })
+}
+
+#[test]
+fn test_it_builds_a_fort_and_a_factory_where_nobody_sells_arms() {
+    let mut game = where_nobody_sells_arms();
     let orders = orders_over(&mut game, 30);
     let built: Vec<_> = orders
         .iter()
@@ -326,6 +336,27 @@ fn test_it_builds_a_fort_and_a_factory_where_nobody_sells_arms() {
     assert_eq!(shape.distance(fort, at(6, 5)), 3);
     assert!(shape.distance(fort, at(18, 5)) < 12, "on their side");
     assert!(!raised(&orders).is_empty(), "with what the factory made");
+}
+
+#[test]
+fn test_it_switches_off_a_factory_while_there_is_no_room_for_what_it_makes() {
+    let mut game = where_nobody_sells_arms();
+    let orders = orders_over(&mut game, 150);
+    let switched: Vec<_> = orders
+        .iter()
+        .filter_map(|(turn, order)| match order {
+            GameCommand::SwitchBuildings { buildings, on } => Some((*turn, buildings[0], *on)),
+            _ => None,
+        })
+        .filter(|&(_, building, _)| {
+            let building = game.session.world().buildings().get(building).unwrap();
+            building.template().name() == "small_arms_factory"
+        })
+        .collect();
+    let on: Vec<_> = switched.iter().map(|&(_, _, on)| on).collect();
+    assert_eq!(on[..1], [false], "{switched:?}");
+    // off, then on, then off: never the same twice
+    assert!(on.windows(2).all(|two| two[0] != two[1]), "{switched:?}");
 }
 
 #[test]
@@ -355,8 +386,8 @@ fn test_it_raises_no_more_than_what_it_makes_can_keep() {
         ours.count()
     });
     // the garrison and those to attack with, and the scout
-    assert_eq!(armies[1], 6);
-    assert!((2..6).contains(&armies[0]), "{armies:?}");
+    assert_eq!(armies[1], 8);
+    assert!((2..8).contains(&armies[0]), "{armies:?}");
 }
 
 /// Every tile a unit of the AI's was on at the end of each of so many turns, by the order they came in.
@@ -471,17 +502,8 @@ fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
         stock: &[(Resource::Credits, 900), (Resource::SmallArms, 3_000)],
         income: WELL_OFF,
     };
-    let mut game = staged_with(&PLAIN, ours, Side::default(), |world, [ours, _]| {
-        let mut changes = TurnChanges::new();
-        let mut gate = WorldMut::new(world, &mut changes);
-        let units = gate.world().units().iter();
-        let mine = units.filter(|(_, unit)| unit.owner() == ours);
-        let guard = mine.map(|(id, _)| id).next().expect("the infantry");
-        let unit = gate.unit_mut(guard).unwrap();
-        unit.strength_mut().take(Damage {
-            lost: 2,
-            suppressed: 0,
-        });
+    let mut game = staged_with(&PLAIN, ours, Side::default(), |world, _| {
+        wear(world, at(6, 5), 2);
     });
     let orders = orders_over(&mut game, 4);
     let of_interest = orders.iter().filter_map(|(_, order)| match order {
@@ -491,4 +513,163 @@ fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
     });
     let of_interest: Vec<_> = of_interest.collect();
     assert_eq!(of_interest[..2], ["replaced"; 2], "{orders:?}");
+}
+
+/// A field where its rival has a town within reach, and another far away for the game to go on. Each of the rival's units
+/// comes with the companies it has lost.
+fn next_door(units: &[(&'static str, i16, i16)], guard: &[(&'static str, i16, i16, u8)]) -> Game {
+    let theirs: Vec<_> = guard
+        .iter()
+        .map(|&(id, col, row, _)| (id, col, row))
+        .collect();
+    let theirs = Side {
+        towns: &[
+            (14, 5, SettlementStage::Foothold, 900),
+            (25, 5, SettlementStage::Foothold, 900),
+        ],
+        units: &theirs,
+        ..Side::default()
+    };
+    staged_with(&PLAIN, at_home(units), theirs, |world, [ours, _]| {
+        explore(world, ours);
+        for &(_, col, row, lost) in guard {
+            wear(world, at(col, row), lost);
+        }
+    })
+}
+
+/// Have the unit on a tile lose some of its companies.
+fn wear(world: &mut World, tile: CubeCoords, lost: u8) {
+    let units = world.units().iter();
+    let there: Vec<_> = units
+        .filter(|(_, unit)| unit.position() == tile)
+        .map(|(id, _)| id)
+        .collect();
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(world, &mut changes);
+    let unit = gate.unit_mut(there[0]).unwrap();
+    unit.strength_mut().take(Damage {
+        lost,
+        suppressed: 0,
+    });
+}
+
+/// Whose the settlement on a tile is.
+fn holder(game: &Game, tile: CubeCoords) -> NationId {
+    let mut settlements = game.session.world().settlements().iter();
+    let (_, there) = settlements
+        .find(|(_, settlement)| settlement.position() == tile)
+        .expect("there is one");
+    there.owner()
+}
+
+/// How many times it attacked.
+fn attacks(orders: &[(u32, GameCommand)]) -> usize {
+    let attacks = orders
+        .iter()
+        .filter(|(_, order)| matches!(order, GameCommand::AttackUnit { .. }));
+    attacks.count()
+}
+
+#[test]
+fn test_it_walks_into_an_empty_town_within_reach() {
+    let mut game = next_door(
+        &[
+            ("infantry_division", 6, 5),
+            ("infantry_division", 9, 5),
+            ("recon_division", 10, 6),
+        ],
+        &[],
+    );
+    assert_ne!(holder(&game, at(14, 5)), game.ai);
+    orders_over(&mut game, 6);
+    assert_eq!(holder(&game, at(14, 5)), game.ai);
+}
+
+#[test]
+fn test_it_attacks_only_when_it_is_worth_it() {
+    let army = [
+        ("infantry_division", 6, 5),
+        ("infantry_division", 12, 5),
+        ("recon_division", 9, 5),
+    ];
+    let guard = [
+        ("heavy_tank_division", 14, 5, 0),
+        ("infantry_division", 14, 4, 0),
+    ];
+    let mut game = next_door(&army, &guard);
+    assert_eq!(attacks(&orders_over(&mut game, 5)), 0, "far too strong");
+
+    let mut game = next_door(&army, &[("motorized_division", 13, 5, 4)]);
+    assert!(attacks(&orders_over(&mut game, 1)) > 0, "on its last legs");
+}
+
+#[test]
+fn test_an_attack_opens_the_way_for_the_next_division() {
+    let mut game = next_door(
+        &[
+            ("infantry_division", 6, 5),
+            ("light_tank_division", 12, 5),
+            ("light_tank_division", 12, 6),
+            ("recon_division", 9, 5),
+        ],
+        &[("infantry_division", 14, 5, 6)],
+    );
+    let orders = orders_over(&mut game, 1);
+    assert!(attacks(&orders) > 0, "{orders:?}");
+    assert_eq!(holder(&game, at(14, 5)), game.ai, "{orders:?}");
+}
+
+#[test]
+fn test_an_army_gathers_before_it_goes() {
+    let mut game = next_door(
+        &[
+            ("infantry_division", 6, 5),
+            ("light_tank_division", 10, 5),
+            ("light_tank_division", 3, 3),
+            ("light_tank_division", 3, 7),
+            // it sees who holds the town
+            ("recon_division", 11, 5),
+        ],
+        // what holds the town is more than one of them can take on
+        &[("infantry_division", 14, 5, 4)],
+    );
+    let shape = game.session.world().shape();
+    let mut first = None;
+    for turn in 1..=12 {
+        let units = game.session.world().units().iter();
+        let tanks = units.filter(|(_, unit)| unit.template().name() == "light_tank_division");
+        let close = tanks.filter(|(_, unit)| shape.distance(unit.position(), at(14, 5)) <= 5);
+        let close = close.count();
+        if attacks(&orders_over(&mut game, 1)) > 0 {
+            first = Some((turn, close));
+            break;
+        }
+    }
+    let (turn, close) = first.expect("it attacks once they are all there");
+    assert!(turn > 1 && close >= 2, "on turn {turn}, with {close} there");
+}
+
+#[test]
+fn test_an_army_too_weak_for_what_it_wants_waits_where_it_has_supply() {
+    let mut game = next_door(
+        &[
+            ("infantry_division", 6, 5),
+            ("infantry_division", 10, 5),
+            ("infantry_division", 3, 3),
+            ("light_tank_division", 3, 7),
+            // it sees who holds the town
+            ("recon_division", 11, 5),
+        ],
+        &[("heavy_tank_division", 14, 5, 0)],
+    );
+    assert_eq!(attacks(&orders_over(&mut game, 12)), 0);
+    let units = game.session.world().units().iter();
+    let ours = units
+        .filter(|(_, unit)| unit.owner() == game.ai && unit.template().name() != "recon_division");
+    let waiting: Vec<_> = ours
+        .map(|(_, unit)| (unit.position(), unit.turns_unsupplied()))
+        .collect();
+    assert_eq!(waiting.len(), 4);
+    assert!(waiting.iter().all(|&(_, turns)| turns == 0), "{waiting:?}");
 }

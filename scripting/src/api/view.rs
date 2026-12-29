@@ -18,7 +18,7 @@ use asterra_core::{
     },
     simulation::{
         buildings::{BuildingFigures, BuildingTemplate},
-        combat::{Attacked, Chance, Forecast},
+        combat::{Attacked, Chance, Forecast, Shortage},
         conquest::LostSettlement,
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
@@ -105,6 +105,8 @@ struct Knowledge {
     outpost_templates: Vec<TemplateData>,
     outbuilding_templates: Vec<TemplateData>,
     unit_templates: Vec<UnitTemplateData>,
+    /// What becomes of its units out of supply; `None` in a game without combat.
+    shortage: Option<Shortage>,
     /// What it holds, by resource.
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// The most it can hold, of those there is only so much room for.
@@ -644,6 +646,7 @@ impl ScriptView {
             templates: templates_of(BuildingTemplate::is_settled),
             outpost_templates: templates_of(BuildingTemplate::is_outpost),
             outbuilding_templates: templates_of(|template| template.stands_beside().is_some()),
+            shortage: view.shortage(),
             unit_templates: view
                 .unit_templates()
                 .map(|(id, template)| UnitTemplateData {
@@ -1230,6 +1233,22 @@ pub fn register(engine: &mut Engine) {
             let templates = view.0.unit_templates.iter();
             templates.map(UnitTemplateData::to_dynamic).collect()
         })
+        // for how many turns in a row a unit has to be out of supply for it to attack no longer, to be all suppressed,
+        // and to be `losing` so many companies a turn next to an enemy; `()` without combat
+        .register_get("shortage", |view: &mut ScriptView| -> Dynamic {
+            let Some(shortage) = view.0.shortage else {
+                return Dynamic::UNIT;
+            };
+            let mut figures = Map::new();
+            let mut tell = |name: &str, figure: u8| {
+                figures.insert(name.into(), INT::from(figure).into());
+            };
+            tell("no_attack", shortage.no_attack);
+            tell("suppressed", shortage.suppressed);
+            tell("losing", shortage.losing);
+            tell("loses", shortage.loses);
+            Dynamic::from_map(figures)
+        })
         .register_get("outpost_surcharge", |view: &mut ScriptView| -> Dynamic {
             let surcharge = view.0.outpost_surcharge.as_ref();
             surcharge.map_or(Dynamic::UNIT, amounts)
@@ -1259,6 +1278,16 @@ pub fn register(engine: &mut Engine) {
                 let lots = lots_from(&lots)?;
                 let market = view.0.market.as_ref();
                 let quote = market.and_then(|market| market.offer(&lots).ok());
+                Ok(quote.as_ref().map_or(Dynamic::UNIT, taken))
+            },
+        )
+        // the same whether or not it can have it, for what it saves up for: `()` only for what nobody trades
+        .register_fn(
+            "price",
+            |view: &mut ScriptView, lots: Map| -> ScriptResult<Dynamic> {
+                let lots = lots_from(&lots)?;
+                let market = view.0.market.as_ref();
+                let quote = market.and_then(|market| market.price(&lots).ok());
                 Ok(quote.as_ref().map_or(Dynamic::UNIT, taken))
             },
         )

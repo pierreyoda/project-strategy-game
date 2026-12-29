@@ -940,6 +940,9 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
             print(`${view.quote(#{ metals: 7, oil: -2 })}`);
             // more than it can pay for, more than it has room for, and nothing the market trades
             print(`${view.quote(#{ metals: 30 })}|${view.quote(#{ oil: 3 })}|${view.quote(#{ food: 1 })}|`);
+            // what it would come to for all that
+            let price = view.price(#{ metals: 30 });
+            print(`${price != () && price.credits > view.stockpile.credits}|${view.price(#{ food: 1 })}|`);
             if view.turn < 3 {
                 orders.trade(#{ metals: 7, oil: -2 });
             }
@@ -984,6 +987,7 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
             r#"#{"metals": #{"buy": 52, "lot": 10, "room": 4294967295, "sell": 28}, "oil": #{"buy": 40, "lot": 5, "room": 10, "sell": 10}}"#,
             r#"#{"credits": 365, "metals": -70, "oil": 10}"#,
             "|||",
+            "true||",
             "1",
         ]
     );
@@ -994,7 +998,7 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
     assert_eq!(held, [635, 70, 80], "what the quote said");
 
     let (told, refused, ..) = logged_with(None);
-    assert_eq!(told, ["", "", "|||", "1"], "no market");
+    assert_eq!(told, ["", "", "|||", "false||", "1"], "no market");
     assert_eq!(refused, 1, "and nothing to trade at");
 }
 
@@ -1429,6 +1433,7 @@ fn test_a_script_plays_a_turn_out_before_it_orders_it() {
                 keep: 8
             });
             print(`${best.score} ${best.tally.destroyed} ${best.tally.taken.map(|prize| prize.from)}`);
+            print(`${view.shortage.no_attack} turns without supply`);
             print(`${board.theirs.len()} then ${best.board.theirs.len()} of theirs, ${best.board.mine.len()} of mine`);
             for step in best.steps {
                 if !step.path.is_empty() {
@@ -1496,9 +1501,10 @@ fn test_a_script_plays_a_turn_out_before_it_orders_it() {
     let log = logged_by(ai, &events);
     // two attacks to be rid of it, and the third walks in
     assert_eq!(log[0], "2200 100 [0]", "{log:?}");
-    assert_eq!(log[1], "1 then 0 of theirs, 3 of mine");
-    assert_eq!(log.len(), 5, "{log:?}");
-    assert!(log[4].ends_with("2 tiles, attacks "), "{log:?}");
+    assert_eq!(log[1], "9 turns without supply", "what the scenario says");
+    assert_eq!(log[2], "1 then 0 of theirs, 3 of mine");
+    assert_eq!(log.len(), 6, "{log:?}");
+    assert!(log[5].ends_with("2 tiles, attacks "), "{log:?}");
     assert!(rejections(&events).is_empty(), "{events:?}");
     let camp = session.world().settlements().get(camp.unwrap()).unwrap();
     assert_eq!(camp.owner(), ai, "as it was played out");

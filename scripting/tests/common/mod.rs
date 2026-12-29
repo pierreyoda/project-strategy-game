@@ -27,12 +27,16 @@ pub const COMMON: Files = files!("common", "map.rhai");
 pub const AI_COMMON: Files = files!(
     "ai/common",
     "arming.rhai",
+    "battle.rhai",
     "goals.rhai",
     "groups.rhai",
+    "lines.rhai",
     "moves.rhai",
     "scouting.rhai",
+    "sites.rhai",
     "threat.rhai",
     "weights.rhai",
+    "works.rhai",
 );
 
 /// The modules the default AI imports, for it to be loaded with.

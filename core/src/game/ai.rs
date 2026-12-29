@@ -33,7 +33,7 @@ use crate::{
     hex_map::{coordinates::CubeCoords, terrain::TerrainKind, vegetation::Vegetation},
     simulation::{
         buildings::{Building, BuildingTemplate},
-        combat::{self, AttackRefusal, Attacked, Forecast},
+        combat::{self, AttackRefusal, Attacked, Forecast, Shortage},
         conquest::LostSettlement,
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
@@ -458,6 +458,11 @@ impl<'a> NationView<'a> {
     /// The game's unit templates, likewise.
     pub fn unit_templates(&self) -> impl Iterator<Item = (&SimulationID, &UnitTemplate)> {
         self.world.unit_templates()
+    }
+
+    /// What becomes of a unit out of supply, in a game with combat: its rules, likewise.
+    pub fn shortage(&self) -> Option<Shortage> {
+        self.world.combat_rules().map(|rules| rules.shortage)
     }
 
     /// Foreign units standing on a tile this nation is watching right now.

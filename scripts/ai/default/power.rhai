@@ -37,6 +37,30 @@ fn can_raise_plant(view, templates) {
     false
 }
 
+// The cheapest plant to raise, for its army to pay for when its economy has not the means:
+// `#{ kind: "plant", building, cost }` as `arming` tells what it wants, `()` without any or while one is raised.
+fn plant_to_pay_for(view, templates) {
+    let best = ();
+    for building in view.buildings {
+        let template = templates[building.template];
+        if !is_plant(template) {
+            continue;
+        }
+        if building.works != () {
+            return ();
+        }
+        if building.halted || building.cut_off || building.level >= template.levels.len() {
+            continue;
+        }
+        let next = template.levels[building.level];
+        if unfed(view, template.levels[building.level - 1], next) == ()
+            && (best == () || amount(next.cost, "metals") < amount(best.cost, "metals")) {
+            best = #{ kind: "plant", building: building.id, cost: next.cost };
+        }
+    }
+    best
+}
+
 // The plant to build that gives the most electricity, or `()`.
 fn plant_to_build(view, upkeep, pressing) {
     let best = ();

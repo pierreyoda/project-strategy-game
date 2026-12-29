@@ -9,8 +9,9 @@
 //   or a habitat and has none; and with none left, an industry makes room.
 // - what its next level waits for the longest, credits or metals: it builds or raises what makes it.
 // - for either, with no deposit of what it lacks left on its land, it goes beyond: it lays a district out
-//   on one a settlement grows up to, or else builds an outpost that opens the land next to one it knows of. It sends a unit ahead when it has to see the
-//   place first, and when that is out of supply, it builds an outpost that carries supply there.
+//   on one a settlement grows up to, or else builds an outpost that opens the land next to one it knows
+//   of. It sends a unit ahead when it has to see the place first, and when that is out of supply, it builds
+//   an outpost that carries supply there.
 // - the rest of the economy. It starts with one of each: an extractor on a deposit of its own land, then
 //   each industry - what else a district takes - what earns it the most credits first. It then raises
 //   what it has - extractors first, then the lowest level - or failing that builds another extractor, or
@@ -25,6 +26,9 @@
 //   what it makes. What would take too long to come in, it buys.
 // - its divisions: `goals` says what is to be held, and `groups` who holds it. There is always one in each settlement,
 //   and more come back when `threat` tells that its rivals could come for it.
+// - its army is all the others: `goals` says what it goes for, `arming` and `lines` have supply brought close to it, and
+//   `groups` has it gather there and go once it is strong enough. Whoever could attack anything does, when `battle` finds
+//   it worth it: an attack at a time, looking at what came of it before the next.
 // - scouting: `scouting` sends the best unit for it wherever there is the most to see, places it has not seen for long
 //   included, away from what could attack it there: a few tiles at a time, looking again before it goes on. The others
 //   do likewise, but stay where they are supplied.
@@ -46,23 +50,29 @@
 // only says in which order they have their say.
 
 import "ai/common/arming" as arming;
+import "ai/common/battle" as battle;
 import "ai/common/goals" as goals;
 import "ai/common/groups" as groups;
 import "ai/common/scouting" as scouting;
 import "ai/common/threat" as threat;
 import "ai/common/weights" as weights;
+import "ai/common/works" as works;
 
 fn plan(view, orders, rng) {
     let survey = threat::survey(view);
+    let roles = roles(view, survey);
+    let goal = goals::to_take(view, survey, roles.army);
+    orders.remember("goal", if goal == () { () } else { goal.key });
     // called again each time its units looked around, or fought: the economy has its say once
     if view.step == 1 {
-        prosper(view, orders, rng, goals::is_pressed(view, survey));
+        prosper(view, orders, rng, goals::is_pressed(view, survey), goal);
     }
-    march(view, orders, survey);
+    march(view, orders, survey, roles, goal);
 }
 
-// See to its settlements, their economy and the arms for its army: above all for those while they are `pressed`.
-fn prosper(view, orders, rng, pressed) {
+// See to its settlements, their economy and the arms for its army: above all for those while they are `pressed`, and with
+// the way to its `goal`.
+fn prosper(view, orders, rng, pressed, goal) {
     let templates = #{};
     for template in offered(view) + view.outpost_templates + view.outbuilding_templates {
         templates[template.id] = template;
@@ -72,16 +82,25 @@ fn prosper(view, orders, rng, pressed) {
     if orders.count == 0 {
         trade(view, orders, upkeep);
     }
-    arm(view, orders, upkeep, arming::next(view, pressed), pressed);
-    orders.remember("place", place_to_see(view, templates, upkeep));
+    // what its army waits for its economy to make: until then it puts nothing aside, but for a plant
+    let wish = arming::next(view, pressed, goal);
+    let feed = ();
+    if wish != () && wish.kind == "feed" {
+        feed = wish.resource;
+        wish = if feed == "electricity" { plant_to_pay_for(view, templates) } else { () };
+    }
+    orders.remember("feed", feed);
+    let place = arm(view, orders, upkeep, wish, pressed);
+    let factory = works::to_switch(view);
+    if factory != () {
+        orders.switch_buildings([factory.building], factory.on);
+    }
+    orders.remember("place", place_to_see(view, templates, upkeep) ?? place);
 }
 
-// Have its units go where they are of use.
-fn march(view, orders, survey) {
-    if view.units.is_empty() {
-        return;
-    }
-    let field = view.board;
+// Who does what: `held`, the places to hold with the units each is given, the `scouts`, the `army` that goes and takes what
+// is to be, and the `others`, too worn for it.
+fn roles(view, survey) {
     let scouts = scouting::scouts(view.units, survey.divisions);
     let others = without(view.units, scouts);
     let held = groups::holding(view, goals::to_hold(view, survey), others, scouts, survey);
@@ -89,21 +108,54 @@ fn march(view, orders, survey) {
         scouts = without(scouts, group.units);
         others = without(others, group.units);
     }
+    let army = groups::army(others, survey);
+    #{ held: held, scouts: scouts, army: army, others: without(others, army) }
+}
 
+// Have its units go where they are of use, one thing after the other: each is done with a view of what came of the last.
+fn march(view, orders, survey, roles, goal) {
+    if view.units.is_empty() {
+        return;
+    }
+    let field = view.board;
     // the scouts first, for the others to know what they found
     let place = view.memory.place;
     let curiosity = scouting::curiosity(view, if place == () { [] } else { [place] });
     let ordered = orders.count;
-    field = scouting::look_around(view, orders, field, scouts, survey, curiosity, false);
+    field = scouting::look_around(view, orders, field, roles.scouts, survey, curiosity, false);
     if orders.count > ordered {
         orders.look_again();
         return;
     }
 
-    for group in held {
+    let duties = #{};
+    for scout in roles.scouts {
+        duties[`${scout.id}`] = "scout";
+    }
+    for group in roles.held {
+        for unit in group.units {
+            duties[`${unit.id}`] = "hold";
+        }
+    }
+    if battle::engage(view, orders, duties, survey) {
+        orders.look_again();
+        return;
+    }
+
+    if goal != () {
+        let campaign = groups::campaign(view, orders, field, roles.army, goal, survey);
+        field = campaign.field;
+        if !campaign.done || orders.count > ordered {
+            // whoever it came up to, it may attack
+            orders.look_again();
+            return;
+        }
+    }
+    for group in roles.held {
         field = groups::hold(view, orders, field, group, survey);
     }
-    scouting::look_around(view, orders, field, others, survey, curiosity, true);
+    let idle = if goal == () { roles.others + roles.army } else { roles.others };
+    scouting::look_around(view, orders, field, idle, survey, curiosity, true);
 }
 
 // Some units, but for those of a few others.

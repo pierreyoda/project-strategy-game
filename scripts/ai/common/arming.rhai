@@ -1,14 +1,22 @@
 // Its army: which division to have next, and how to come by its equipment. It only says what it wants, a thing at a
 // time; paying for it is the economy's business.
+import "ai/common/lines" as lines;
+import "ai/common/sites" as sites;
 import "ai/common/weights" as weights;
+import "ai/common/works" as works;
 
 // What it wants next for its army, `()` when it has all it wants or cannot raise any yet:
 // - `#{ kind: "replace", unit, cost }`, a company one of its divisions lost;
 // - `#{ kind: "raise", settlement, template, cost }`, a division, and `settlement` is `()` until one can raise it;
-// - `#{ kind: "outpost", template, tile, cost }`, the fort a factory goes with;
+// - `#{ kind: "outpost", template, tile, cost }`, the fort a factory goes with, or what carries supply to its `goal`;
+// - `#{ kind: "road", path, cost }`, for that too;
+// - `#{ kind: "feed", resource, cost }`, what its economy has to make more of before what carries supply could run;
 // - `#{ kind: "beside", template, tile, cost }`, the factory.
 // `pressed` when more could come for it than it has to hold its own: it then raises all the divisions it can.
-fn next(view, pressed) {
+//
+// Whole divisions come first, then as many as its goal takes, armed the cheapest way, and only then the way there: a line
+// nobody holds is a rival's. It is built sooner only when nobody can be raised for now.
+fn next(view, pressed, goal) {
     // the cheapest way to be stronger: the rest of the division is there already
     let worn = ();
     for unit in view.units {
@@ -22,21 +30,25 @@ fn next(view, pressed) {
 
     let missing = wanted(view, pressed) - size(view);
     let seats = view.settlements.filter(|seat| seat.recruits != ());
-    if missing <= 0 || seats.is_empty() {
-        return ();
+    let line = if goal == () || pressed { () } else { lines::next(view, goal) };
+    if missing <= 0 || seats.is_empty() || (line != () && goal.strength >= goal.needs) {
+        return line;
     }
     let best = best_division(view);
     if best == () {
-        return ();
+        return line;
     }
     let kept = if pressed { weights::people_kept_pressed() } else { weights::people_kept() };
     let seat = seat_to_raise(seats, best.raised.people, kept);
     // with the equipment at hand, there is nothing to wait for
     if seat == () || !lacking(view, best.raised.cost).is_empty() {
-        let works = factory_for(view, best, missing);
-        if works != () {
-            return works;
+        let factory = factory_for(view, best, missing);
+        if factory != () {
+            return factory;
         }
+    }
+    if seat == () && line != () {
+        return line;
     }
     #{ kind: "raise", template: best.id, cost: best.raised.cost, settlement: seat }
 }
@@ -74,13 +86,14 @@ fn size(view) {
     size + view.settlements.filter(|seat| seat.raising != ()).len()
 }
 
-// The settlement to raise it: the one that has the most people to spare for it, `kept` of a hundred it houses staying;
-// `()` when none does.
+// The settlement to raise it: the one that has the most people to spare for it, `kept` of a hundred it houses staying, or
+// most of those that live there: one that has just grown has room for many more. `()` when none does.
 fn seat_to_raise(seats, people, kept) {
     let best = ();
     for seat in seats {
         let stay = seat.people - people;
-        if seat.raising == () && seat.recruits >= people && stay * 100 >= seat.housing * kept
+        let enough = stay * 100 >= seat.housing * kept || stay * 100 >= seat.people * weights::people_left();
+        if seat.raising == () && seat.recruits >= people && enough
             && (best == () || stay > best.people - people) {
             best = seat;
         }
@@ -147,7 +160,7 @@ fn is_sold(view, resource, amount) {
 fn is_made(view, resource) {
     for maker in view.outbuilding_templates {
         let level = maker.levels[0];
-        if (level.production[resource] ?? 0) > 0 && (has(view.outbuildings, maker.id) || can_run(view, level)) {
+        if (level.production[resource] ?? 0) > 0 && (has(view.outbuildings, maker.id) || works::can_run(view, level)) {
             return true;
         }
     }
@@ -175,9 +188,27 @@ fn worth(view, cost) {
     worth
 }
 
+// Whether something it built earns it credits. A factory waits for that: one that eats up its first metals leaves it with
+// arms and nobody it can pay.
+fn earns(view) {
+    let earning = view.templates.filter(|template| (template.levels[0].production.credits ?? 0) > 0);
+    let earning = earning.map(|template| template.id);
+    view.buildings.some(|building| building.level > 0 && earning.contains(building.template))
+}
+
+// What the market asks for so much of a resource at once: more and more for each lot.
+fn bill(view, resource, amount) {
+    let lots = #{};
+    lots[resource] = (amount + view.market[resource].lot - 1) / view.market[resource].lot;
+    view.price(lots).credits
+}
+
 // The next thing to build for the equipment a division takes to be made, when that comes cheaper than buying it for
 // the `missing` ones: a fort, then the factory beside it. `()` when it has one, or does without.
 fn factory_for(view, division, missing) {
+    if !earns(view) {
+        return ();
+    }
     for resource in division.raised.cost.keys() {
         if resource == "credits" || resource == "metals" {
             continue;
@@ -194,7 +225,7 @@ fn factory_for(view, division, missing) {
             // one to go beside, if it has none
             let fort = view.outpost_templates.find(|template| template.id == maker.beside);
             let forts = view.outposts.filter(|outpost| outpost.template == maker.beside);
-            if fort == () || !can_run(view, level) {
+            if fort == () || !works::can_run(view, level) {
                 continue;
             }
             let turns = division.raised.cost[resource] * missing / made;
@@ -203,10 +234,10 @@ fn factory_for(view, division, missing) {
                 building += worth(view, fort.levels[0].cost) + worth(view, view.outpost_surcharge ?? #{});
             }
             let stock = view.stockpile[resource] ?? 0;
-            let needed = #{};
-            needed[resource] = division.raised.cost[resource] * missing - stock;
-            if needed[resource] <= 0 || is_sold(view, resource, division.raised.cost[resource] - stock)
-                && worth(view, needed) <= building {
+            let each = division.raised.cost[resource];
+            let needed = each * missing - stock;
+            if needed <= 0 || is_sold(view, resource, each - stock)
+                && bill(view, resource, each) * needed / each <= building {
                 continue;
             }
             if forts.is_empty() {
@@ -223,22 +254,21 @@ fn factory_for(view, division, missing) {
     ()
 }
 
-// Whether what a building uses up comes in, electricity included: credits are for whoever pays to see to.
-fn can_run(view, level) {
-    for resource in level.maintenance.keys() {
-        let used = level.maintenance[resource];
-        let spare = if resource == "credits" {
-            used
-        } else if resource == "electricity" {
-            view.power.balance + view.power.coming
-        } else {
-            view.income[resource] ?? 0
-        };
-        if spare < used {
-            return false;
+// What its economy has to bring in for a factory of its own to run, one resource at a time: `()` when it has one, when
+// nothing is missing, and when it wants no more divisions.
+fn to_feed(view) {
+    let best = best_division(view);
+    if best == () || !earns(view) || wanted(view, false) <= size(view) {
+        return ();
+    }
+    for resource in best.raised.cost.keys() {
+        for maker in view.outbuilding_templates {
+            if (maker.levels[0].production[resource] ?? 0) > 0 {
+                return if has(view.outbuildings, maker.id) { () } else { works::lacks(view, maker.levels[0]) };
+            }
         }
     }
-    true
+    ()
 }
 
 fn outpost_wish(view, template, tile) {
@@ -253,10 +283,9 @@ fn outpost_wish(view, template, tile) {
 }
 
 // Where to build a fort: close to a settlement, on the way to the rival it knows of, on ground that covers whoever
-// holds it, and with room beside it for what goes with one. Only ground in sight can take one, and it is there to stay:
-// it waits for some on the rival's side rather than turn its back on it.
+// holds it, and with room beside it for what goes with one. It may be out of sight yet.
 fn fort_site(view) {
-    let sites = view.outpost_sites;
+    let sites = sites::likely(view);
     let best = pick(sites, (), 0, |tile| {
         let seat = nearest(view, view.settlements, tile);
         let rival = nearest(view, view.foreign_settlements, tile);
@@ -268,7 +297,7 @@ fn fort_site(view) {
         let covered = view.terrain(tile) == "hills" || view.vegetation(tile) == "forest";
         #{
             near: 100 - weights::too_far() * (if beyond < 0 { 0 } else { beyond }),
-            on_the_way: if rival != () && closer <= 0 { 0 } else { 100 + weights::on_the_way() * closer },
+            on_the_way: 100 + weights::on_the_way() * closer,
             ground: if covered { 100 + weights::covered() } else { 100 },
             room: if room { 100 } else { 0 }
         }

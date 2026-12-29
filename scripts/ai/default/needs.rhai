@@ -177,13 +177,24 @@ fn awaited(view, settlement, upkeep) {
     wanted
 }
 
-// Get more of what its settlements' next levels wait for.
+// Get more of what its settlements' next levels wait for, then of what its army waits for: what would feed a supply line,
+// or a factory.
 fn invest(view, orders, rng, upkeep, templates, land) {
     for settlement in view.settlements {
         let wanted = awaited(view, settlement, upkeep);
         if wanted != () {
-            return provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
+            let provided = provide(view, orders, rng, upkeep, templates, land, false, wanted, (), true);
+            if provided != "nothing" {
+                return provided;
+            }
         }
     }
-    "nothing"
+    let fed = view.memory.feed ?? arming::to_feed(view);
+    if fed == () {
+        "nothing"
+    } else if fed == "electricity" {
+        "short"
+    } else {
+        provide(view, orders, rng, upkeep, templates, land, false, fed, (), true)
+    }
 }
