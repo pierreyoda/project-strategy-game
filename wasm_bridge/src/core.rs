@@ -1435,6 +1435,11 @@ mod tests {
         script("common", "module", default_scripts::COMMON)
     }
 
+    /// Those the default AI is made of, likewise.
+    fn ai_modules() -> serde_json::Value {
+        script("ai/common", "module", default_scripts::AI_COMMON)
+    }
+
     /// The default scenario, as the client sends it.
     fn default_scenario() -> serde_json::Value {
         script("default", "scenario", default_scripts::DEFAULT_SCENARIO)
@@ -1532,7 +1537,9 @@ mod tests {
         let mut session = GameSession::new_game(&settings(serde_json::json!({
             "seed": seed,
             "nations": 3,
-            "scripts": [common_module(), three_divisions_each(), default_ai(), default_alerts()],
+            "scripts": [
+                common_module(), ai_modules(), three_divisions_each(), default_ai(), default_alerts(),
+            ],
         })))
         .expect("the settings are valid");
         for _ in 0..turns {
@@ -1708,7 +1715,7 @@ mod tests {
         };
 
         let settings = settings(serde_json::json!({
-            "scripts": [common_module(), default_scenario(), default_ai()],
+            "scripts": [common_module(), ai_modules(), default_scenario(), default_ai()],
         }));
         let mut session = GameSession::new_game(&settings).expect("the settings are valid");
         let ai = NationId::from_index(1);

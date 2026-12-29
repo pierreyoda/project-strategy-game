@@ -47,7 +47,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits, ScriptSource};
 
-use common::DEFAULT_AI;
+use common::{DEFAULT_AI, ai_modules};
 
 const SEED: GameSeed = 20_261_031;
 const SCRIPT_NAME: &str = "under_test";
@@ -131,11 +131,14 @@ fn game_of(
     setup(&mut world, player, scouts);
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &[ScriptSource::new(
-            SCRIPT_NAME,
-            ScriptKind::Ai,
-            files.iter().copied(),
-        )],
+        &ai_modules()
+            .into_iter()
+            .chain([ScriptSource::new(
+                SCRIPT_NAME,
+                ScriptKind::Ai,
+                files.iter().copied(),
+            )])
+            .collect::<Vec<_>>(),
         limits,
     )
     .expect("the script loads");

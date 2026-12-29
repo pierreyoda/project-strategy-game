@@ -41,7 +41,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptKind, ScriptLimits, ScriptSource};
 
-use common::DEFAULT_AI;
+use common::{DEFAULT_AI, ai_modules};
 
 const SEED: GameSeed = 20_261_103;
 
@@ -74,6 +74,11 @@ fn level(
         outpost: None,
         sprite: String::new(),
     }
+}
+
+/// An AI script, with the modules it may import.
+fn with_modules(script: ScriptSource) -> Vec<ScriptSource> {
+    ai_modules().into_iter().chain([script]).collect()
 }
 
 /// `level`, drawing `demand` electricity on top of its upkeep.
@@ -294,11 +299,11 @@ fn game_ruled_by(
     world.set_district_rules(Box::new(FlatDistricts));
     let mut session = GameSession::new(world, SEED, player);
     let engine = ScriptEngine::load_with(
-        &[ScriptSource::new(
+        &with_modules(ScriptSource::new(
             "default_ai",
             ScriptKind::Ai,
             DEFAULT_AI.iter().copied(),
-        )],
+        )),
         ScriptLimits::default(),
     )
     .expect("the default AI loads");

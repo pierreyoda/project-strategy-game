@@ -36,9 +36,9 @@ fn economy(view, orders, rng, templates, upkeep) {
         }
     }
     // one works at a time: a nation that builds everything at once pays for all of it at once. Those cut
-    // off wait for supply, and nothing else waits for them
+    // off wait for supply, and nothing else waits for them; nor for a fort, which its army pays for
     for building in view.buildings + view.outposts {
-        if building.works != () && !building.cut_off {
+        if building.works != () && !building.cut_off && !is_fort(templates[building.template]) {
             return;
         }
     }

@@ -1,6 +1,6 @@
 fn random_neighbor(view, at, rng, filter) {
     let neighbors = [];
-    let neighbor_filter = if filter != () { filter } else { |_tile| true };
+    let neighbor_filter = filter ?? |_tile| true;
     for neighbor in view.neighbors(at) {
         if !neighbor_filter.call(neighbor) {
             continue;

@@ -1,4 +1,4 @@
-// The default AI: it grows its people, keeps an economy going, and scouts with every unit it has.
+// The default AI: it grows its people, keeps an economy going, arms itself, and scouts with every unit it has.
 //
 // Each turn, in this order:
 // - its settlements: it raises one as soon as enough people live there, it can pay for it and there is
@@ -20,6 +20,9 @@
 //   back, so it may keep a settlement waiting for its next level, but only by `road_delay()` turns.
 // - the market: when none of that had it order anything, it buys or sells metals if its settlement's next
 //   level comes sooner for it, and soon. It uses them the turn after.
+// - its army: `arming` says what it is to have next - a division, or the fort and the factory that arm it - and it
+//   puts aside what that takes in a chest of its own: all at once when no settlement waits for it, or else a share of
+//   what it makes. What would take too long to come in, it buys.
 // - scouting: every unit walks to the reachable tile bordering the most ground its nation has never
 //   seen, ties drawn at random. No two units head for - or through - the same tile in a turn: the
 //   second order would be refused, since the first unit stands there by the time it is judged.
@@ -35,13 +38,17 @@
 // It switches off an industry that does, and pulls down a mine that has nothing left to dig.
 //
 // It founds no settlement: what land it builds on is the land it has, and what its outposts open.
-// It trades no other good: what else it needs, it digs for or does without.
-// It builds no fort and no observation post, nor anything beside an outpost, and raises no division: nothing
-// threatens it yet.
+// Its settlements and its people do without the other goods the market sells: it digs for them, or does without.
+//
+// How it wages war is written in the modules of `scripts/ai/common`, and its figures are in `weights`: this script
+// only says in which order they have their say.
+
+import "ai/common/arming" as arming;
+import "ai/common/weights" as weights;
 
 fn plan(view, orders, rng) {
     let templates = #{};
-    for template in offered(view) + view.outpost_templates {
+    for template in offered(view) + view.outpost_templates + view.outbuilding_templates {
         templates[template.id] = template;
     }
     let upkeep = upkeep(view, templates);
@@ -49,6 +56,7 @@ fn plan(view, orders, rng) {
     if orders.count == 0 {
         trade(view, orders, upkeep);
     }
+    arm(view, orders, upkeep, arming::next(view));
     scout(view, orders, rng, place_to_see(view, templates, upkeep));
 }
 

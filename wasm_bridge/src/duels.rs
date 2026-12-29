@@ -6,20 +6,33 @@
 //!
 //! `DUELS` games of at most `TURNS` turns, from the seed `SEED` on. Two versions of the scripts, or of the
 //! engine, play the same games when the last column is the same.
+//!
+//! The scripts are read as it runs, from the repository's `scripts/` or from the folder `SCRIPTS`; the second
+//! nation plays by the AI of the folder `RIVAL`, if there is one: two sets of weights are compared that way. With
+//! `EVERY=25`, how each nation stands is told every 25 turns. Of what the scripts say, `LINES` are shown.
 
 use std::{
     collections::BTreeMap,
+    fs,
     hash::{DefaultHasher, Hash, Hasher},
+    path::{Path, PathBuf},
     thread,
 };
 
 use asterra_core::{
-    game::{ai::ControllerSlot, events::GameEvent, session::GameSession as CoreSession},
-    simulation::ids::{EntityIndex, NationId},
+    game::{
+        ai::{ControllerSlot, NationView},
+        events::GameEvent,
+        session::GameSession as CoreSession,
+    },
+    simulation::{
+        ids::{EntityIndex, NationId, SimulationID},
+        resources::{Resource, ResourceDataStore},
+    },
 };
 use asterra_scripting::{ScriptEngine, ScriptSource};
 
-use crate::{core::GameSession, default_scripts};
+use crate::core::GameSession;
 
 /// The map of a duel, like `DUEL_MAP` in the client.
 const MAP: (i16, i16) = (60, 40);
@@ -34,44 +47,105 @@ struct Played {
     /// The orders that were refused, and what the scripts had to say: neither is expected.
     refused: Vec<String>,
     said: Vec<String>,
+    /// How the nations stood, when asked for.
+    stood: Vec<String>,
     /// The same for two games only if every order was.
     print: u64,
 }
 
-/// The default scripts, as the client sends them.
-fn scripts() -> serde_json::Value {
-    let script = |name: &str, kind: &str, files: default_scripts::Files| {
-        let files: Vec<serde_json::Value> = files
-            .iter()
-            .map(|(name, source)| serde_json::json!({ "name": name, "source": source }))
+/// Every script of a folder like the repository's `scripts/`, as the client sends them.
+fn scripts(folder: &Path) -> serde_json::Value {
+    let script = |name: &str, kind: &str, of: &str| {
+        let entries = fs::read_dir(folder.join(of)).expect("a folder of scripts");
+        let paths = entries.map(|entry| entry.expect("a file").path());
+        let mut paths: Vec<PathBuf> = paths
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "rhai")
+            })
             .collect();
-        serde_json::json!({ "name": name, "kind": kind, "files": files })
+        paths.sort();
+        let files = paths.iter().map(|path| {
+            let name = path.file_name().and_then(|name| name.to_str());
+            let source = fs::read_to_string(path).expect("a script");
+            serde_json::json!({ "name": name, "source": source })
+        });
+        serde_json::json!({ "name": name, "kind": kind, "files": files.collect::<Vec<_>>() })
     };
     serde_json::json!([
-        script("common", "module", default_scripts::COMMON),
-        script("default", "scenario", default_scripts::DEFAULT_SCENARIO),
-        script("default_ai", "ai", default_scripts::DEFAULT_AI),
+        script("common", "module", "common"),
+        script("ai/common", "module", "ai/common"),
+        script("default", "scenario", "scenarios/default"),
+        script("default_ai", "ai", "ai/default"),
     ])
 }
 
-fn play(seed: u32, turns: u32) -> Played {
+fn engine(folder: &Path) -> ScriptEngine {
+    let sources: Vec<crate::wire::ScriptSourceWire> =
+        serde_json::from_value(scripts(folder)).expect("as they are sent");
+    let sources: Vec<ScriptSource> = sources.into_iter().map(ScriptSource::from).collect();
+    ScriptEngine::load(&sources).unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
+}
+
+/// How a nation stands: what it holds, what it makes a turn, and all it has.
+fn standing(session: &CoreSession, nation: NationId) -> String {
+    let world = session.world();
+    let view = NationView::new(world, nation);
+    let forecast = view.forecast();
+    let stocks = [
+        ("cr", Resource::Credits),
+        ("me", Resource::Metals),
+        ("sa", Resource::SmallArms),
+        ("ve", Resource::Vehicles),
+    ]
+    .map(|(name, resource)| {
+        let held = view
+            .stockpile()
+            .map_or(0, |stock| stock.quantity_of(resource));
+        let change = forecast.stocks.get(&resource);
+        let change = change.map_or(0, |turn| i64::from(turn.gained) - i64::from(turn.spent));
+        format!("{name} {held}{change:+}")
+    });
+    let count = |of: Vec<&SimulationID>| {
+        let mut counts = BTreeMap::<String, usize>::new();
+        for id in of {
+            *counts.entry(format!("{id}")).or_default() += 1;
+        }
+        let counts = counts.iter().map(|(id, n)| format!("{n} {id}"));
+        counts.collect::<Vec<_>>().join(", ")
+    };
+    let settlements = view.own_settlements().map(|(id, seat)| {
+        let people = forecast.people.iter().find(|told| told.settlement == id);
+        let people = people.map_or(0, |told| told.people);
+        format!("{} of {people}", seat.stage().name())
+    });
+    format!(
+        "{} | {} | {} | {}",
+        stocks.join(" "),
+        settlements.collect::<Vec<_>>().join(", "),
+        count(view.own_buildings().map(|(_, it)| it.template()).collect()),
+        count(view.own_units().map(|(_, it)| it.template()).collect()),
+    )
+}
+
+fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
+    // first, for what is wrong with a script to be told: the bridge only tells a browser
+    let engines = folders.each_ref().map(|folder| engine(folder));
     let settings = serde_json::json!({
-        "seed": seed, "columns": MAP.0, "rows": MAP.1, "nations": 2, "layout": "duel", "scripts": scripts(),
+        "seed": seed, "columns": MAP.0, "rows": MAP.1, "nations": 2, "layout": "duel",
+        "scripts": scripts(&folders[0]),
     });
     let Ok(game) = GameSession::new_game(&settings.to_string()) else {
         panic!("the settings are valid");
     };
     let mut session: CoreSession = game.into_core();
     // the local player's nation too
-    let sources: Vec<crate::wire::ScriptSourceWire> =
-        serde_json::from_value(scripts()).expect("as they were sent");
-    let sources: Vec<ScriptSource> = sources.into_iter().map(ScriptSource::from).collect();
-    let engine = ScriptEngine::load(&sources).expect("they loaded once");
-    let first = NationId::from_index(0);
-    let controller = engine
-        .controller_for(first, session.seed())
-        .expect("there is an AI script");
-    session.set_controller(first, ControllerSlot::Ai(Box::new(controller)));
+    let nations = [0, 1].map(NationId::from_index);
+    for (nation, engine) in nations.into_iter().zip(&engines) {
+        let controller = engine.controller_for(nation, session.seed());
+        let controller = Box::new(controller.expect("there is an AI script"));
+        session.set_controller(nation, ControllerSlot::Ai(controller));
+    }
 
     let mut played = Played {
         seed,
@@ -79,8 +153,19 @@ fn play(seed: u32, turns: u32) -> Played {
         orders: Default::default(),
         refused: Vec::new(),
         said: Vec::new(),
+        stood: Vec::new(),
         print: 0,
     };
+    let seats = nations.map(|nation| {
+        let view = NationView::new(session.world(), nation);
+        view.own_settlements()
+            .next()
+            .map(|(_, seat)| seat.position())
+    });
+    if let [Some(one), Some(other)] = seats {
+        let apart = session.world().shape().distance(one, other);
+        played.stood.push(format!("{apart} tiles apart"));
+    }
     while session.turn() <= turns && session.begin_turn().is_ok() {
         while session.is_resolving() {
             session.step(Default::default());
@@ -95,9 +180,20 @@ fn play(seed: u32, turns: u32) -> Played {
                     nation, message, ..
                 } => {
                     let turn = session.turn();
-                    played.said.push(format!("{turn}, {nation:?}: {message}"));
+                    let nation = nation.index() + 1;
+                    played.said.push(format!("{turn}, {nation}: {message}"));
                 }
                 _ => {}
+            }
+        }
+        if every > 0 && session.turn().is_multiple_of(every) {
+            for nation in nations {
+                played.stood.push(format!(
+                    "{:>3} {}: {}",
+                    session.turn(),
+                    nation.index() + 1,
+                    standing(&session, nation)
+                ));
             }
         }
     }
@@ -127,6 +223,11 @@ fn asked(name: &str, default: u32) -> u32 {
 #[ignore = "whole games, to run in release and to read"]
 fn duels_of_the_default_ai() {
     let (duels, turns, first) = (asked("DUELS", 8), asked("TURNS", 150), asked("SEED", 1));
+    let (every, lines_told) = (asked("EVERY", 0), asked("LINES", 5) as usize);
+    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let usual = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts");
+    let usual = folder("SCRIPTS").unwrap_or(usual);
+    let folders = &[usual.clone(), folder("RIVAL").unwrap_or(usual)];
     let cores = thread::available_parallelism().map_or(1, |cores| cores.get());
     // half of them: the computer has other things to do
     let side_by_side = (cores / 2).max(1) as u32;
@@ -135,7 +236,7 @@ fn duels_of_the_default_ai() {
         thread::scope(|scope| {
             let games: Vec<_> = batch
                 .iter()
-                .map(|&game| scope.spawn(move || play(first + game, turns)))
+                .map(|&game| scope.spawn(move || play(first + game, turns, every, folders)))
                 .collect();
             all.extend(games.into_iter().map(|game| game.join().expect("played")));
         });
@@ -154,12 +255,15 @@ fn duels_of_the_default_ai() {
             println!("          {}: {}", nation + 1, orders.join(", "));
         }
         for (what, lines) in [("refused", &game.refused), ("said", &game.said)] {
-            for line in lines.iter().take(5) {
+            for line in lines.iter().take(lines_told) {
                 println!("          {what} on {line}");
             }
-            if lines.len() > 5 {
-                println!("          {what}: {} more", lines.len() - 5);
+            if lines.len() > lines_told {
+                println!("          {what}: {} more", lines.len() - lines_told);
             }
+        }
+        for line in &game.stood {
+            println!("          {line}");
         }
     }
     let ended = all.iter().filter(|game| game.won.is_some()).count();

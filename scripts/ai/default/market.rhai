@@ -45,7 +45,7 @@ fn trade(view, orders, upkeep) {
 // brings may still be short of them.
 fn leaves_reserve(view, cost, upkeep) {
     for resource in cost.keys() {
-        if cost[resource] > 0 && amount(view.stockpile, resource)
+        if cost[resource] > 0 && held(view, resource)
             < cost[resource] + reserve_turns() * amount(upkeep, resource) {
             return false;
         }

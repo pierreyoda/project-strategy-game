@@ -6,6 +6,8 @@
 // each test crate has its own copy of this module, and few use all of it
 #![allow(dead_code)]
 
+use asterra_scripting::{ScriptKind, ScriptSource};
+
 /// The files of a script: the name and the source of each.
 pub type Files = &'static [(&'static str, &'static str)];
 
@@ -21,11 +23,21 @@ macro_rules! files {
 /// `scripts/common`: the modules the others import.
 pub const COMMON: Files = files!("common", "map.rhai");
 
+/// `scripts/ai/common`: the modules an AI's behaviour is made of.
+pub const AI_COMMON: Files = files!("ai/common", "arming.rhai", "weights.rhai");
+
+/// The modules the default AI imports, for it to be loaded with.
+pub fn ai_modules() -> [ScriptSource; 2] {
+    [("common", COMMON), ("ai/common", AI_COMMON)]
+        .map(|(name, files)| ScriptSource::new(name, ScriptKind::Module, files.iter().copied()))
+}
+
 /// `scripts/ai/default`.
 pub const DEFAULT_AI: Files = files!(
     "ai/default",
     "beyond.rhai",
     "buildings.rhai",
+    "chest.rhai",
     "economy.rhai",
     "land.rhai",
     "market.rhai",
