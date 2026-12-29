@@ -75,6 +75,7 @@ export function createBackdrop(stage: Container, renderer: Renderer, size: numbe
   flare.anchor.set(0.5);
   flare.position.set(814, 252);
   const horizon = new Sprite(paint(width, height, foreground));
+  const textures = [sky, back, front, craft, flare, horizon].map((sprite) => sprite.texture);
   stage.addChild(sky, stars.view, back, planet.view, front, craft, flare, horizon);
   return {
     draw(time: number, spin: number, tilt: number) {
@@ -95,7 +96,7 @@ export function createBackdrop(stage: Container, renderer: Renderer, size: numbe
     destroy() {
       stars.destroy();
       planet.destroy();
-      for (const sprite of [sky, back, front, craft, flare, horizon]) sprite.texture.destroy(true);
+      for (const texture of textures) texture.destroy(true);
     },
   };
 }

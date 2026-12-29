@@ -3,61 +3,43 @@
   import { prefersReducedMotion } from "svelte/motion";
   import Button from "../../shared/ui/Button.svelte";
   import { enabled, menuMotionKey, mapParticlesKey } from "../../shared/motion";
-  import artwork from "./atlas.png";
-  import { wrap } from "./common";
-  import { createOverlay, labels } from "./overlay";
+  import artwork from "./afterglow.webp";
+  import Wordmark from "./Wordmark.svelte";
   import { createScene } from "./scene";
 
+  const labels = ["New Game", "Planet Generator", "Settings", "Quit"];
+  const icons = [
+    "M-8 -12L12 0 -8 12Z",
+    "M0 -14L12 -7V7L0 14 -12 7V-7Z M-12 -7L0 0 12 -7M0 0V14",
+    "M-12 -9H-6M1 -9H12M-12 0H3M10 0H12M-12 9H-6M1 9H12 M-6 -9a3.5 3.5 0 1 1 7 0a3.5 3.5 0 1 1 -7 0M3 0a3.5 3.5 0 1 1 7 0a3.5 3.5 0 1 1 -7 0M-6 9a3.5 3.5 0 1 1 7 0a3.5 3.5 0 1 1 -7 0",
+    "M0 -14V-1M-7 -10A12 12 0 1 0 7 -10",
+  ];
+
   const { newGame, planets }: { newGame: () => void; planets: () => void } = $props();
-  let canvas: HTMLCanvasElement, foreground: HTMLCanvasElement, settings: HTMLDialogElement, nav: HTMLElement;
+  let canvas: HTMLCanvasElement, settings: HTMLDialogElement, nav: HTMLElement;
   let selected = $state(0),
     pressed = $state(-1);
   let motion = $state(enabled(menuMotionKey)),
     particles = $state(enabled(mapParticlesKey)),
     paused = $state(false);
   let playing = $derived(motion && !prefersReducedMotion.current && !paused);
-  let overlay = $state<ReturnType<typeof createOverlay>>();
   let scene = $state.raw<Awaited<ReturnType<typeof createScene>>>();
-  let phase = 0;
   let timer: number;
   onMount(() => {
-    overlay = createOverlay(foreground);
-    overlay.animate(0.28);
-    document.fonts.load("700 24px Rajdhani").then(() => overlay?.ui(selected, pressed));
-    const image = new Image();
-    image.src = artwork;
-    createScene(canvas, image)
+    let disposed = false;
+    createScene(canvas)
       .then((result) => {
-        if (!canvas?.isConnected) result?.destroy();
+        if (disposed) result?.destroy();
         else scene = result;
       })
       .catch((error) => console.error("Menu animation unavailable", error));
     return () => {
+      disposed = true;
       clearTimeout(timer);
       scene?.destroy();
-      overlay = undefined;
     };
   });
-  $effect(() => overlay?.ui(selected, pressed));
-  $effect(() => {
-    if (!scene || !overlay) return;
-    const background = scene,
-      front = overlay;
-    if (!playing && phase === 0) phase = 0.28;
-    background.draw(phase);
-    front.animate(phase);
-    if (!playing) return;
-    let prev = performance.now();
-    function frame(now: number) {
-      phase = wrap(phase + Math.min(80, now - prev) / 16000);
-      prev = now;
-      background.draw(phase);
-      front.animate(phase);
-      id = requestAnimationFrame(frame);
-    }
-    let id = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(id);
-  });
+  $effect(() => scene?.setPlaying(playing));
   const actions = [
     () => newGame(),
     () => planets(),
@@ -87,18 +69,24 @@
 </script>
 
 <svelte:window onkeydown={keyboard} />
-<div class="grid size-full place-items-center bg-[#010d21]">
+<div class="fixed inset-0 grid place-items-center bg-[#010d21]">
   <main aria-label="Asterra" style:background-image={"url(" + artwork + ")"}>
     <canvas bind:this={canvas} class:invisible={!scene} aria-hidden="true"></canvas>
-    <canvas bind:this={foreground} width="1920" height="1080" aria-hidden="true"></canvas>
+    <Wordmark />
     <nav aria-label="Main menu" bind:this={nav}>
       {#each labels as label, i (label)}
         <button
           aria-label={label}
+          class:active={selected === i}
+          class:pressed={pressed === i}
           onpointerenter={() => (selected = i)}
           onfocus={() => (selected = i)}
           onclick={() => activate(i)}
-        ></button>
+        >
+          <svg aria-hidden="true" viewBox="-18 -18 36 36">
+            <path d={icons[i]} stroke="currentColor" stroke-width="2.3" stroke-linejoin="round" fill="none" />
+          </svg>{label}
+        </button>
       {/each}
     </nav>
   </main>
@@ -141,23 +129,84 @@
     position: relative;
     width: min(100vw, 177.7778dvh);
     aspect-ratio: 16/9;
+    container-type: inline-size;
     background-size: 100% 100%;
   }
+  canvas:active {
+    cursor: grabbing;
+  }
   canvas {
+    cursor: grab;
+    touch-action: none;
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
   }
+
   nav {
     position: absolute;
-    inset: auto 16.28% 6.27%;
-    height: 6.7%;
-    display: grid;
-    grid-template-columns: 274fr 361fr 274fr 218fr;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45cqw;
+    top: 42%;
+    width: 25%;
+    left: 7.45%;
+    --hi: #ffc474;
+    --ink: #091d30;
+    --txt: #fff5e0;
+    --bg: transparent;
+    --line: #cbd2d463;
   }
   nav button {
+    display: flex;
     cursor: pointer;
     outline: none;
+    -webkit-font-smoothing: auto;
+    align-items: center;
+    font: 700 1.53cqw Rajdhani;
+    letter-spacing: 0.1cqw;
+    text-transform: uppercase;
+    position: relative;
+    height: 4.15cqw;
+    gap: 1.15cqw;
+    padding: 0 1.7cqw;
+    white-space: nowrap;
+    color: var(--txt);
+    background: var(--bg);
+    clip-path: polygon(0.7cqw 0, 100% 0, 100% calc(100% - 0.7cqw), calc(100% - 0.7cqw) 100%, 0 100%, 0 0.7cqw);
+    box-shadow: inset 0 -1px var(--line);
+  }
+  nav svg {
+    width: 1.75cqw;
+    height: 1.75cqw;
+    flex: none;
+  }
+  nav button.active {
+    background: var(--hi);
+    color: var(--ink);
+    box-shadow: none;
+  }
+  nav button:active,
+  nav button.pressed {
+    transform: scale(0.97);
+  }
+  nav button.active:after {
+    content: "›";
+    font: 600 2cqw Rajdhani;
+    position: absolute;
+    right: 1.35cqw;
+  }
+
+  nav button:focus-visible {
+    box-shadow: inset 0 0 0 2px #fff1d4;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    nav button {
+      transition:
+        background 0.18s,
+        color 0.18s,
+        transform 0.18s;
+    }
   }
 </style>
