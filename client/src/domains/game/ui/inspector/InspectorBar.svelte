@@ -126,7 +126,12 @@
             · <ConceptTerm id="fog-of-war" text="as last seen" {chain} />
           {/if}
         </div>
-        <h2 class="m-0 font-display text-2xl leading-7 font-bold tracking-wide uppercase">
+        <h2
+          class={[
+            "m-0 font-display font-bold tracking-wide uppercase",
+            slot.state === "built" && slot.building.name.length > 10 ? "text-lg leading-5" : "text-2xl leading-7",
+          ]}
+        >
           {#if slot.state === "built"}
             {slot.building.name} {["", "I", "II", "III"][slot.building.level] ?? slot.building.level}
           {:else}{details.terrainName}{/if}
@@ -136,7 +141,7 @@
             <i class="inline-block size-[9px] shrink-0 rounded-[2px]" style:background={ownershipColor(details)}></i>
             {#if slot.state === "built" && details.ground}
               <span class="sr-only">{ownership}</span><span aria-hidden="true">
-                {details.ground.name} · Level {slot.building.level}
+                {details.ground.name}
               </span>
             {:else}{ownership}{/if}
           </div>
@@ -165,7 +170,7 @@
           )}
         {/if}
         {#if details.road}
-          {@render fact("Road", "Half a point")}
+          {@render fact("Road", "½ point")}
         {/if}
       </div>
     {/if}
@@ -187,7 +192,7 @@
     {/if}
 
     {#if hasBuildingPart(details, slot, viewer)}
-      <div class={["part orders grow flex-wrap", !opens && "pr-11!"]}>
+      <div class={["part orders grow flex-wrap", !opens && "pr-9!"]}>
         <BuildingPart
           {details}
           {slot}
@@ -290,8 +295,22 @@
   .built .facts {
     gap: 10px;
   }
+  .built .facts:has(> :nth-child(4)) {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    gap: 4px 8px;
+  }
+  .built .facts > :global(:nth-child(4)) {
+    grid-column: span 2;
+  }
   .built .reserve {
-    max-width: 149px;
+    max-width: 136px;
+    font-size: 14px;
+  }
+  .built .reserve > div > div:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
   }
   .built .reserve :global(> svg) {
     display: none;

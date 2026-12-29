@@ -116,7 +116,7 @@
 {/snippet}
 
 {#if slot.state === "built" && status}
-  <div class="flex min-w-0 flex-1 basis-22 flex-col gap-0.5">
+  <div class="flex min-w-0 flex-1 basis-20 flex-col gap-0.5">
     <div class="flex items-center gap-2">
       <Pips
         count={slot.building.level}
