@@ -1,5 +1,6 @@
 <script lang="ts">
-  import Button from "../../../../shared/ui/Button.svelte";
+  import Icon from "../../../../shared/ui/Icon.svelte";
+  import TurnPlanet from "./TurnPlanet.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import { EQUIPMENT, RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
@@ -27,10 +28,14 @@
 </script>
 
 <header>
+  <div class="turn">
+    <TurnPlanet />
+    <div><small>Turn</small><b>{turn}</b></div>
+  </div>
   <ul aria-label="People and resources">
-    <li class="people"><GameToolbarPeople {people} {concepts} /></li>
+    <li class="start"><GameToolbarPeople {people} {concepts} /></li>
     {#each RESOURCES as resource (resource)}
-      <li class:apart={resource === EQUIPMENT[0]}>
+      <li class:start={resource === "water" || resource === "metals" || resource === EQUIPMENT[0]}>
         {#if resource === "electricity"}
           <GameToolbarGrid {grid} {concepts} onclick={onGrid} />
         {:else}
@@ -39,97 +44,159 @@
       </li>
     {/each}
   </ul>
-  <div class="end">
-    {#if market}
-      <Tooltip
-        title="Market"
-        content="Buy what you lack and sell what you can spare, for credits."
-        hotkey={MARKET_HOTKEY}
-      >
-        <Button class="market" icon="balance" aria-label="Market" aria-pressed={market.open} onclick={market.onToggle}>
-          <span class="max-lg:hidden">Market</span>
-        </Button>
-      </Tooltip>
-    {/if}
-    <div class="turn">
-      Turn
-      <span>{turn}</span>
-    </div>
-  </div>
+
+  {#if market}
+    <Tooltip
+      title="Market"
+      content="Buy what you lack and sell what you can spare, for credits."
+      hotkey={MARKET_HOTKEY}
+    >
+      <button type="button" class="market" aria-label="Market" aria-pressed={market.open} onclick={market.onToggle}>
+        <Icon name="balance" size="lg" /><span>Market</span>
+      </button>
+    </Tooltip>
+  {/if}
 </header>
 
 <style>
-  header {
+  header,
+  ul,
+  .turn,
+  .market {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+  }
+  header {
     height: var(--spacing-toolbar);
+    padding: 8px 12px 0;
+    gap: 7px;
+    position: relative;
+    z-index: 15;
     flex: none;
-    padding: 0 17px;
-    background: linear-gradient(var(--color-surface-raised), var(--color-surface-sunken));
-    border-bottom: 2px solid var(--color-line-strong);
-    box-shadow: 0 3px 14px #06182655;
+    color: var(--color-ivory);
+    font: 700 21px/1 var(--font-display);
+    font-variant-numeric: tabular-nums;
   }
   ul {
-    display: flex;
     flex: 1;
-    align-items: center;
     min-width: 0;
+    height: 100%;
     overflow-x: auto;
-    scrollbar-width: none;
+    scrollbar-width: thin;
   }
   li {
     flex: 1 0 auto;
-    height: 40px;
-    border-right: 1px solid #456173;
+    height: 100%;
+    background: #102d40f7;
+    corner-shape: bevel;
   }
-  .people {
-    flex-grow: 1.04;
+  .start:not(:first-child) {
+    margin-left: 7px;
   }
-  li:has(+ .apart) {
-    border-right-color: #a4a287;
+  .start,
+  .turn {
+    border-top-left-radius: 11px;
   }
-  .end {
-    display: flex;
-    align-items: center;
-    gap: 18px;
-    padding-left: 18px;
+  li:has(+ .start),
+  li:last-child,
+  .turn {
+    border-bottom-right-radius: 11px;
   }
-  .end :global(.market) {
-    color: var(--color-amber);
-    background: #23485c;
-    border: 0;
-  }
-  .end :global(.market[aria-pressed="true"]),
-  .end :global(.market:hover) {
-    color: var(--color-ink);
-    background: var(--color-amber);
+  .turn,
+  ul,
+  .market {
+    filter: drop-shadow(0 3px 4px #07172366);
   }
   .turn {
-    display: grid;
-    justify-items: center;
-    min-width: 57px;
-    color: var(--color-amber);
+    corner-shape: bevel;
+  }
+  .turn {
+    height: 100%;
+    padding: 0 18px 0 12px;
+    gap: 11px;
+    background:
+      radial-gradient(circle at 20% 130%, #346f80, transparent 65%),
+      radial-gradient(ellipse at 30% 0%, #355267, transparent 70%), #0d2537;
+    border-right: 1px solid #bc9865;
+  }
+  .turn b {
+    display: block;
+    font-size: 30px;
+  }
+  small {
     font: 700 13px/1 var(--font-display);
-    letter-spacing: 0.105em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
   }
-  .turn span {
-    font-size: 26px;
-    letter-spacing: 0;
-    color: var(--color-fg);
-    font-variant-numeric: tabular-nums;
+  .turn small {
+    color: #ffd185;
+    display: block;
   }
-  @media (width<1100px) {
-    header {
+  .market {
+    cursor: pointer;
+    gap: 6px;
+    background: var(--color-amber);
+    color: var(--color-ink);
+    padding: 10px 12px;
+    margin: 0;
+    font-size: 15px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+  }
+  .market[aria-pressed="true"],
+  .market:hover,
+  .market:focus-visible {
+    background: var(--color-ivory);
+  }
+
+  @media (width<1480px) {
+    .market span {
+      display: none;
+    }
+  }
+  @media (width<1200px) {
+    .turn {
+      gap: 6px;
       padding: 0 8px;
     }
-    .end {
-      gap: 6px;
-      padding-left: 6px;
+    .market {
+      padding: 9px;
+    }
+  }
+  @media (width<1000px) {
+    header {
+      gap: 0;
+      padding: 0;
+    }
+    ul {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(max-content, 1fr));
     }
     .turn {
-      min-width: 40px;
+      min-width: 66px;
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      border: 0;
+    }
+    li:nth-child(n + 6) {
+      border-top: 1px solid #ffffff25;
+    }
+    li.start:not(:first-child) {
+      margin: 0;
+    }
+    li:nth-child(3),
+    li:nth-child(9) {
+      border-left: 4px solid transparent;
+      background-clip: padding-box;
+    }
+    header li,
+    header .turn,
+    header li.start,
+    header li:has(+ .start),
+    header li:last-child {
+      border-radius: 0;
     }
   }
 </style>

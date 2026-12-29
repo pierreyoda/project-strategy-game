@@ -19,7 +19,7 @@
   --color-navy: #102d40;
   --color-amber: #ffbf69;
   --color-signal: #76deed;
-  --spacing-toolbar: 63px;
+  --spacing-toolbar: 64px;
   --spacing-dock: 344px;
 
   /* Surfaces, from back to front. */
@@ -133,5 +133,11 @@
   :root {
     --animate-dwell-ready: none;
     --default-transition-duration: 0s;
+  }
+}
+
+@media (width < 1000px) {
+  :root {
+    --spacing-toolbar: 110px;
   }
 }
