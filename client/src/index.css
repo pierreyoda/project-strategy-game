@@ -14,41 +14,49 @@
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
 
-  /* Surfaces, from back to front. */
-  --color-ground: #090e14;
-  --color-surface-sunken: #0a1017;
-  --color-surface: #0f161f;
-  --color-surface-raised: #16202b;
-  --color-surface-overlay: #1c2836;
-  --color-line: #243243;
-  --color-line-strong: #405670;
+  --color-ivory: #fff4db;
+  --color-ink: #172e3c;
+  --color-navy: #102d40;
+  --color-amber: #ffbf69;
+  --color-signal: #76deed;
+  --spacing-toolbar: 63px;
+  --spacing-dock: 342px;
 
-  /* Text: all pass WCAG AA (4.5:1) on every surface. */
-  --color-fg: #e2e9f1;
-  --color-fg-muted: #9aa8b8;
-  --color-fg-subtle: #8293a7;
+  /* Surfaces, from back to front. */
+  --color-ground: #0d2232;
+  --color-surface-sunken: #0d2537;
+  --color-surface: #102d40;
+  --color-surface-raised: #193b50;
+  --color-surface-overlay: #214458;
+  --color-line: #325165;
+  --color-line-strong: #57818e;
+
+  /* Text on navy surfaces. */
+  --color-fg: #fff4db;
+  --color-fg-muted: #c6d9df;
+  --color-fg-subtle: #aac4ce;
 
   /* Interaction, and statuses. */
-  --color-accent: #3ec6e8;
-  --color-accent-hover: #74d8f1;
-  --color-accent-press: #22a9cc;
-  --color-on-accent: #03141b;
-  --color-success: #4cc38a;
-  --color-warning: #f0b43c;
-  --color-danger: #f06560;
-  --color-danger-fill: #c9413c;
-  --color-danger-fill-hover: #b5382f;
+  --color-accent: #76deed;
+  --color-accent-hover: #a3edf5;
+  --color-accent-press: #49c2da;
+  --color-on-accent: #102d40;
+  --color-success: #8edeb3;
+  --color-warning: #ffd17a;
+  --color-danger: #ff9979;
+  --color-danger-fill: #aa402f;
+  --color-danger-fill-hover: #913121;
 
   /* Resources, mirroring `core::simulation::resources::Resource`. */
-  --color-resource-credits: #f2c14e;
-  --color-resource-water: #4d9bf5;
-  --color-resource-food: #6cc35a;
-  --color-resource-electricity: #a68cf7;
-  --color-resource-metals: #a9b6c4;
-  --color-resource-oil: #e08a4a;
-  --color-resource-uranium: #cde34a;
-  --color-resource-small_arms: #e79ab4;
-  --color-resource-vehicles: #57c7b8;
+  --color-resource-credits: #ffd17a;
+  --color-resource-water: #77d5ff;
+  --color-resource-food: #c7df77;
+  --color-resource-electricity: #ffd170;
+  --color-resource-metals: #bfd3e4;
+  --color-resource-oil: #afa9d9;
+  --color-resource-uranium: #aeef94;
+  --color-resource-small_arms: #ffb691;
+  --color-resource-vehicles: #94d5dc;
 
   /* Chamfered corners, cut by the `chamfer` utility. */
   --radius-cut-sm: 3px;
@@ -87,5 +95,43 @@
     color: var(--color-fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Rebind semantic colors locally so nested controls work on either material. */
+@layer base {
+  .ivory {
+    color-scheme: light;
+    --color-surface: var(--color-ivory);
+    --color-surface-sunken: #eee3ca;
+    --color-surface-raised: #fff8e6;
+    --color-surface-overlay: #f9efd6;
+    --color-line: #cfc4aa;
+    --color-line-strong: #988e76;
+    --color-fg: var(--color-ink);
+    --color-fg-muted: #475c65;
+    --color-fg-subtle: #516677;
+    --color-accent: #096980;
+    --color-on-accent: #fff8e6;
+    --color-success: #216e56;
+    --color-danger: #ae3f26;
+    --color-warning: #894c10;
+    --color-resource-credits: #895414;
+    --color-resource-water: #126697;
+    --color-resource-food: #52691b;
+    --color-resource-electricity: #955111;
+    --color-resource-metals: #475d72;
+    --color-resource-oil: #5b497d;
+    --color-resource-uranium: #33732e;
+    --color-resource-small_arms: #9c4426;
+    --color-resource-vehicles: #15616b;
+    background: var(--color-surface);
+    color: var(--color-fg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --animate-dwell-ready: none;
+    --default-transition-duration: 0s;
   }
 }

@@ -5,6 +5,7 @@ import theme from "./theme";
 
 const preview: Preview = {
   parameters: {
+    options: { storySort: { order: ["Foundations", "UI", "Game", "Map"] } },
     controls: {
       matchers: {
         color: /(background|color)$/i,
@@ -14,6 +15,7 @@ const preview: Preview = {
     backgrounds: {
       options: {
         ground: { name: "Ground", value: "var(--color-ground)" },
+        ivory: { name: "Ivory", value: "var(--color-ivory)" },
         surface: { name: "Surface", value: "var(--color-surface)" },
       },
     },
