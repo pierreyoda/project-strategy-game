@@ -89,11 +89,27 @@
   const startNewGame = () => {
     // a place in the last game: the map of the new one would open there rather than on its capital
     framing = null;
+    dismissed = null;
     void game.startNewGame();
   };
 
   const settlement = $derived(game.settlement);
-  // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
+  // The ring owns its selection. Mirror it in the bar without creating a second map selection.
+  let dismissed = $state<number | null>(null);
+  const dockedTile = $derived(
+    game.settlementPage === "districts" &&
+      !game.selected &&
+      !game.roadTool?.on &&
+      game.inHand?.details.index !== dismissed
+      ? game.inHand
+      : null,
+  );
+  const inspection = $derived(game.inspected ?? dockedTile);
+  const pickDistrict = (tile: number) => {
+    dismissed = null;
+    game.showTile(tile);
+  };
+  // Keep the picture stable when the settlement itself has not moved.
   const seat = $derived(settlement?.tile ?? null);
   const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
   const rings = $derived(settlement?.rings ?? 1);
@@ -108,6 +124,7 @@
 
   /** Open a settlement in the dock, the map making way for it when the dock would hide it. */
   const openSettlement = async (id: number, tile?: number, page?: SettlementPage) => {
+    dismissed = null;
     game.openSettlement(id, tile, page);
     // the dock's width is known once it is there
     await tick();
@@ -293,7 +310,10 @@
           hoveredTile = game.marketOpen ? null : tile;
           game.hoverTile(hoveredTile);
         }}
-        onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
+        onTileClick={(tile, shift) => {
+          dismissed = null;
+          void game.selectOrInspect(tile, shift);
+        }}
         onTileDoubleClick={openSettlementAt}
         onTileOrder={(tile) => void game.orderTo(tile)}
         {framing}
@@ -322,7 +342,8 @@
           tint={nationColor(game.viewer)}
           chain={concepts}
           unavailable={game.slowTurn ? WHILE_RESOLVING : null}
-          onPick={(tile) => game.showTile(tile)}
+          inspecting={inspection === game.inHand}
+          onPick={pickDistrict}
           onBuild={(template) => void game.orderBuild(index, template)}
           onDistrict={() => void game.orderDistrict(index)}
           onUpgrade={() => void game.orderUpgrade(index)}
@@ -412,7 +433,11 @@
               onDisband={() => void game.orderDisband()}
             />
           {/if}
-          <div class="tools" class:crowded={game.selected !== null}>
+          <div
+            class="tools"
+            class:crowded={game.selected !== null}
+            class:rail={!game.selected && !game.gridOpen && game.lens.kind === "none" && !debugOpen}
+          >
             {#if game.roadTool}
               <BuildPanel road={game.roadTool.on} onRoad={() => game.toggleRoadTool()} />
             {/if}
@@ -429,7 +454,7 @@
         </div>
       </div>
 
-      <div class="edge" class:inspecting={game.inspected !== null || game.roadDraft !== null}>
+      <div class="edge" class:inspecting={inspection !== null || game.roadDraft !== null}>
         <div class="line">
           {@render menu?.()}
           {#if import.meta.env.DEV}
@@ -474,8 +499,8 @@
           </div>
         </div>
 
-        {#if game.inspected}
-          {@const { details, slot, figures } = game.inspected}
+        {#if inspection}
+          {@const { details, slot, figures } = inspection}
           <div class="inspector">
             <InspectorBar
               {details}
@@ -488,11 +513,14 @@
               onBuild={(template) => void game.orderBuild(details.index, template)}
               onDistrict={() => void game.orderDistrict(details.index)}
               onUpgrade={() => void game.orderUpgrade(details.index)}
-              onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onSwitch={(on) => switchBuilding(inspection, on)}
               onDemolish={() => void game.orderDemolish(details.index)}
               onPreview={(range) => void game.previewSupply(details.index, range)}
-              onOpen={(id) => void openSettlement(id, details.index)}
-              onClose={() => game.closeInspection()}
+              onOpen={game.inspected ? (id) => void openSettlement(id, details.index) : undefined}
+              onClose={() => {
+                if (game.inspected) game.closeInspection();
+                else dismissed = details.index;
+              }}
             />
           </div>
         {/if}
@@ -517,7 +545,7 @@
             <div class="turn">
               <Button
                 variant="primary"
-                size="sm"
+                size="lg"
                 icon="turn"
                 class={{ invisible: game.slowTurn }}
                 disabled={!game.world}
@@ -622,6 +650,47 @@
   .tools {
     @apply flex flex-wrap items-end justify-end gap-3;
   }
+  @media (min-height: 640px) and (min-width: 900px) {
+    .tools.rail {
+      position: fixed;
+      right: 16px;
+      top: calc(var(--spacing-toolbar) + 16px);
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+      padding: 3px;
+      background: var(--color-navy);
+      border-radius: var(--radius-cut-lg) 0;
+      corner-shape: bevel;
+    }
+    .rail :global(section) {
+      background: transparent;
+      border: 0;
+      backdrop-filter: none;
+    }
+    .rail :global(section > div) {
+      padding: 0;
+    }
+    .rail :global(.tool-label) {
+      display: none;
+    }
+    .rail :global(.lens-buttons) {
+      flex-direction: column;
+      gap: 0;
+    }
+    .rail :global(button) {
+      width: 44px;
+      height: 45px;
+      border-radius: 0;
+      border-bottom: 1px solid var(--color-line);
+      color: var(--color-ivory);
+    }
+    .rail :global(button:hover),
+    .rail :global(button[aria-pressed="true"]) {
+      color: var(--color-amber);
+      background: var(--color-surface-raised);
+    }
+  }
   /* one over the other beside a unit's panel, which they would otherwise push over the middle of the map */
   @container (60rem <= width < 84rem) {
     .tools.crowded {
@@ -629,16 +698,14 @@
     }
   }
 
-  /* the line of hints and the turn's controls, and between them the inspected tile or the road being planned when there
-     is one: in the middle of the edge when there is room, else under them for the whole width */
   .edge {
     @apply grid items-end gap-x-3 gap-y-2;
     grid-template: "line controls" auto / minmax(0, 1fr) auto;
   }
   .edge.inspecting {
     grid-template:
-      "line line line" auto
-      ". inspector controls" auto / minmax(0, 1fr) auto minmax(max-content, 1fr);
+      "inspector inspector" auto
+      "line controls" auto / minmax(0, 1fr) auto;
   }
   .line {
     @apply flex items-center gap-3 self-center;
@@ -651,27 +718,18 @@
   .hint {
     @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;
   }
-  /* over the three columns, it must not widen any: that room is the inspected tile's */
-  .edge.inspecting .line {
-    @apply w-0 min-w-full;
-  }
   .inspector {
-    @apply min-w-0;
+    @apply flex min-w-0 items-start justify-center;
     grid-area: inspector;
+    max-height: 44vh;
+    overflow: auto;
   }
   .controls {
-    @apply flex items-center justify-end gap-3;
+    @apply flex flex-wrap items-center justify-end gap-3;
     grid-area: controls;
   }
   .turn {
     @apply grid *:[grid-area:1/1];
-  }
-  @container (width < 68rem) {
-    .edge.inspecting {
-      grid-template:
-        "line controls" auto
-        "inspector inspector" auto / minmax(0, 1fr) auto;
-    }
   }
   /* one over the other, off the middle of the map: that is where the unit just clicked often is */
   @container (width < 60rem) {
@@ -683,7 +741,7 @@
   @container (width < 36rem) {
     .edge,
     .edge.inspecting {
-      grid-template: "line" auto "controls" auto "inspector" auto / minmax(0, 1fr);
+      grid-template: "inspector" auto "line" auto "controls" auto / minmax(0, 1fr);
     }
     .bottom.docked .log li:nth-last-child(n + 2) {
       @apply hidden;

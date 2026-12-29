@@ -15,7 +15,9 @@
 <!-- What is built on the map itself rather than from a tile's panel: roads, so far. -->
 <Panel variant="glass" padding="sm" aria-label="Build on the map">
   <div class="flex items-center justify-between gap-3">
-    <span class="pl-1 font-display text-2xs font-semibold tracking-wider text-fg-muted uppercase">Build</span>
+    <span class="tool-label pl-1 font-display text-2xs font-semibold tracking-wider text-fg-muted uppercase">
+      Build
+    </span>
     <Tooltip
       title="Road"
       content="From a settlement, a building, an outpost or a road to anywhere but over mountains. Units and supply go twice as far along it, or more."

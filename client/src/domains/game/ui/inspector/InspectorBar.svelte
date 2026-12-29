@@ -106,33 +106,46 @@
 -->
 <div class="flex max-w-310 min-w-0 flex-col items-center gap-2">
   {#if inTray}
-    <div class="glass flex w-full flex-wrap items-center gap-2 p-2">
+    <div class="ivory glass flex w-full flex-wrap items-center gap-2 p-2">
       <BuildingChoices {choices} {tint} {unavailable} onChoose={choose} {onPreview} />
     </div>
   {/if}
 
-  <section class="bar glass" aria-label="Tile {details.coords.col}, {details.coords.row}">
-    <div class="part">
-      <TileHex {details} {tint} width={48} />
+  <section
+    class="bar glass ivory"
+    class:built={slot.state === "built"}
+    aria-label="Tile {details.coords.col}, {details.coords.row}"
+  >
+    <div class="part site">
+      <TileHex {details} {tint} width={63} />
       <div class="flex min-w-0 flex-col gap-px">
-        <h2 class="m-0 font-display text-xl leading-[22px] font-bold tracking-wide uppercase">{details.terrainName}</h2>
-        <div class="text-xs text-fg-subtle tabular-nums">
-          Tile {details.coords.col}, {details.coords.row}
+        <div class="font-display text-[13px] font-bold tracking-widest text-signal uppercase">
+          {#if slot.state === "built"}{details.terrainName} · <span class="sr-only">Tile</span>{:else}Tile{/if}
+          {details.coords.col}, {details.coords.row}
           {#if details.visibility === TileVisibility.Fogged}
             · <ConceptTerm id="fog-of-war" text="as last seen" {chain} />
           {/if}
         </div>
+        <h2 class="m-0 font-display text-2xl leading-7 font-bold tracking-wide uppercase">
+          {#if slot.state === "built"}
+            {slot.building.name} {["", "I", "II", "III"][slot.building.level] ?? slot.building.level}
+          {:else}{details.terrainName}{/if}
+        </h2>
         {#if ownership}
-          <div class="flex items-center gap-1.5 text-xs text-fg-subtle">
+          <div class="flex items-center gap-1.5 text-[13px] text-ivory" title={ownership}>
             <i class="inline-block size-[9px] shrink-0 rounded-[2px]" style:background={ownershipColor(details)}></i>
-            {ownership}
+            {#if slot.state === "built" && details.ground}
+              <span class="sr-only">{ownership}</span><span aria-hidden="true">
+                {details.ground.name} · Level {slot.building.level}
+              </span>
+            {:else}{ownership}{/if}
           </div>
         {/if}
       </div>
     </div>
 
     {#if details.terrain !== null}
-      <div class="part gap-5!">
+      <div class="part facts">
         {@render fact("Elevation", `${formatQuantity(details.elevation)} m`)}
         {#if details.movementCost !== undefined}
           {@render fact("Move", String(details.movementCost))}
@@ -159,7 +172,7 @@
 
     {#if details.deposit}
       {@const deposit = details.deposit}
-      <div class="part">
+      <div class="part reserve">
         <Icon name={deposit.resource} size="lg" style="color: var(--color-resource-{deposit.resource})" />
         <div class="flex flex-col gap-px">
           <div class="flex items-center gap-2 font-medium whitespace-nowrap">
@@ -174,7 +187,7 @@
     {/if}
 
     {#if hasBuildingPart(details, slot, viewer)}
-      <div class={["part grow flex-wrap", !opens && "pr-11!"]}>
+      <div class={["part orders grow flex-wrap", !opens && "pr-11!"]}>
         <BuildingPart
           {details}
           {slot}
@@ -221,8 +234,7 @@
     border: 1px solid var(--color-line);
     border-radius: var(--radius-cut-lg) 0;
     corner-shape: bevel;
-    background: color-mix(in oklab, var(--color-surface) 86%, transparent);
-    backdrop-filter: blur(12px);
+    box-shadow: var(--shadow-overlay);
   }
   /* its parts are ruled apart on their left and top edges, the outer ones hidden under the bar's own: so
      that a bar too narrow for one line wraps with its rules where they should be */
@@ -231,17 +243,18 @@
     display: flex;
     flex-wrap: wrap;
     max-width: 100%;
-    min-height: 84px;
+    min-height: 92px;
+    flex: none;
     overflow: hidden;
   }
   .part {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     min-width: 0;
     margin: -1px 0 0 -1px;
-    padding: 10px 16px;
+    padding: 8px 12px;
     border-top: 1px solid var(--color-line);
     border-left: 1px solid var(--color-line);
   }
@@ -256,8 +269,46 @@
     content: "";
     pointer-events: none;
   }
+  .facts {
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .site {
+    max-width: min(100%, 260px);
+    overflow-wrap: anywhere;
+  }
+  .reserve {
+    flex-wrap: wrap;
+  }
+  .built .site {
+    max-width: 210px;
+  }
+  .built .orders {
+    flex: 1 1 336px;
+    justify-content: space-between;
+  }
+  .built .facts {
+    gap: 10px;
+  }
+  .built .reserve {
+    max-width: 149px;
+  }
+  .built .reserve :global(> svg) {
+    display: none;
+  }
+  .built .part {
+    padding-inline: 9px;
+  }
+  .site {
+    background: var(--color-navy);
+    color: var(--color-ivory);
+    border-right: 3px solid #198f9e;
+    --color-fg-muted: var(--color-ivory);
+    --color-accent: var(--color-signal);
+    --color-line-strong: #57818e;
+  }
   .label {
-    font: 600 11px/16px var(--font-display);
+    font: 700 12px/16px var(--font-display);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--color-fg-subtle);

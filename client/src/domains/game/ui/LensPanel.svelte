@@ -44,8 +44,8 @@
 
 <Panel variant="glass" padding="sm" aria-label="Map lenses">
   <div class="flex items-center justify-between gap-3">
-    <span class="pl-1 font-display text-2xs font-semibold tracking-wider text-fg-muted uppercase">Lens</span>
-    <div class="flex items-center gap-1">
+    <span class="tool-label pl-1 font-display text-2xs font-semibold tracking-wider text-fg-muted uppercase">Lens</span>
+    <div class="lens-buttons flex items-center gap-1">
       {#each LENS_KINDS as kind (kind)}
         <Tooltip title={LENS_NAMES[kind]} content={LENS_HINTS[kind]} hotkey={LENS_HOTKEYS[kind]}>
           <Button

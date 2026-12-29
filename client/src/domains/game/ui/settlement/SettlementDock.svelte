@@ -3,7 +3,8 @@
   import Button from "../../../../shared/ui/Button.svelte";
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
-  import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
+  import EntityPortrait from "../../../map/components/EntityPortrait.svelte";
+  import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
   import { formatQuantity } from "../../resources";
   import type { SettlementPage } from "../../session/protocol";
   import type { SettlementView } from "../../state/settlement";
@@ -166,7 +167,7 @@
       </div>
       <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
       {#key inHandIndex}
-        <details open={!inspecting}>
+        <details open={!inspecting || inHand.slot.state === "settlement"}>
           <summary class="cursor-pointer px-4 py-2 font-display text-sm font-bold tracking-wider text-accent uppercase">
             Tile details & orders
           </summary>
@@ -193,6 +194,7 @@
         {#if section === "balance"}
           <SettlementBalance balance={settlement.balance} />
         {:else if section === "mayor" && settlement.mayor}
+          <div class="mayor"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
           <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
         {:else if section === "divisions" && settlement.divisions}
           <SettlementDivisions
@@ -205,6 +207,9 @@
             onRaise={onDivision}
           />
         {:else}
+          <div class="illustration -mx-4 -mt-3.5">
+            <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={190} height={219} />
+          </div>
           <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
         {/if}
       </div>
@@ -247,6 +252,16 @@
     margin-top: 6px;
     letter-spacing: 0.025em;
     text-transform: uppercase;
+  }
+  .mayor {
+    display: grid;
+    place-items: center;
+    min-height: 220px;
+    background: radial-gradient(#85c9c7, #15374a);
+    overflow: hidden;
+  }
+  .mayor :global(canvas) {
+    transform: scale(3);
   }
   .portrait {
     align-self: flex-end;
