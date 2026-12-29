@@ -126,7 +126,7 @@
         {#if settlement.capital}Capital ·
         {/if}{SETTLEMENT_STAGE_NAMES[settlement.stage]}
       </small>
-      <span class="name">{settlement.name}</span>
+      <span class="name" class:long={settlement.name.length > 9}>{settlement.name}</span>
       {#if settlement.dark}<Badge tone="danger" size="sm">No power</Badge>{/if}
     </button>
     <button class="close" aria-label="Close settlement" onclick={onClose}>
@@ -184,7 +184,7 @@
               One more district from {formatQuantity(settlement.districts.moreAt)} people.
             </p>
           {/if}
-          <div class="grid place-items-center overflow-auto">
+          <div class="ring-map grid place-items-center">
             <SettlementRing
               ring={settlement.ring}
               rings={settlement.rings}
@@ -290,6 +290,9 @@
   .heading small {
     text-align: right;
   }
+  .ring-map {
+    zoom: 0.88;
+  }
   .ring[open] .heading :global(svg) {
     transform: rotate(180deg);
   }
@@ -363,6 +366,10 @@
     font-weight: 700;
     text-transform: uppercase;
   }
+  .name.long {
+    font-size: clamp(25px, 2.1vw, 30px);
+    text-shadow: 0 1px 5px var(--color-navy);
+  }
   .close {
     position: absolute;
     top: 7px;
@@ -379,6 +386,7 @@
     gap: 14px;
   }
   .mayor b {
+    overflow-wrap: anywhere;
     display: block;
     font-size: 19px;
     margin-top: 2px;
@@ -425,6 +433,7 @@
     box-shadow: inset 0 -3px var(--color-accent);
   }
   .scroller {
+    overscroll-behavior: contain;
     overflow: auto;
     scrollbar-width: thin;
   }
@@ -458,6 +467,7 @@
     color: var(--color-fg-muted);
   }
   .totals {
+    flex-wrap: wrap;
     justify-content: space-between;
     padding: 12px 15px;
     font-weight: 700;

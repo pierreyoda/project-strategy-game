@@ -124,3 +124,20 @@
     await expect(within(canvasElement).queryByRole("button", { name: "Mayor" })).toBeNull();
   }}
 />
+
+<Story
+  name="Long name and crowded balance"
+  args={{
+    settlement: {
+      ...LANDFALL,
+      name: "Glasswater",
+      balance: {
+        ...LANDFALL.balance,
+        total: { ...LANDFALL.balance.total, oil: 10, uranium: 4, small_arms: 1200, vehicles: 17 },
+      },
+    },
+    inHand: RING[1],
+    inspecting: true,
+  }}
+  template={docked}
+/>
