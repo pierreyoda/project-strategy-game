@@ -83,12 +83,14 @@
 
   /** Where a panel last sent the camera: a new object each time, for it to go there again. */
   let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
+  let lastSettlement = $state<number | null>(null);
   let dockWidth = $state(0);
   let debugOpen = $state(false);
 
   const startNewGame = () => {
     // a place in the last game: the map of the new one would open there rather than on its capital
     framing = null;
+    lastSettlement = null;
     dismissed = null;
     void game.startNewGame();
   };
@@ -112,6 +114,13 @@
   // Keep the picture stable when the settlement itself has not moved.
   const seat = $derived(settlement?.tile ?? null);
   const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
+  const tagged = $derived(game.people.settlements.find((s) => s.id === (settlement?.id ?? lastSettlement)));
+  const taggedTile = $derived(tagged && game.world?.settlements.get(tagged.id)?.tile);
+  const locate = () => {
+    if (settlement) framing = { tile: settlement.tile, insetLeft: dockWidth, settlementRings: settlement.rings };
+    else if (tagged) void openSettlement(tagged.id);
+    else if (game.focusTile !== null) framing = { tile: game.focusTile, insetLeft: 0 };
+  };
   const rings = $derived(settlement?.rings ?? 1);
   const wanted = $derived(seat === null ? null : { tile: seat, ...ringSizeOf(rings) });
   let picture = $state.raw<HTMLCanvasElement | null>(null);
@@ -129,7 +138,8 @@
     // the dock's width is known once it is there
     await tick();
     if (game.settlement) {
-      framing = { tile: game.settlement.tile, insetLeft: dockWidth, unlessShown: true };
+      lastSettlement = game.settlement.id;
+      locate();
     }
   };
 
@@ -317,6 +327,16 @@
         onTileDoubleClick={openSettlementAt}
         onTileOrder={(tile) => void game.orderTo(tile)}
         {framing}
+        center={!game.gridOpen && !debugOpen && (tagged || game.focusTile !== null)
+          ? {
+              insetLeft: settlement ? dockWidth : 0,
+              label: tagged ? "Center " + tagged.name : "Center map",
+              onclick: locate,
+            }
+          : null}
+        tag={tagged && taggedTile !== undefined && !game.roadTool?.on && !game.selected && game.lens.kind === "none"
+          ? { tile: taggedTile, name: tagged.name, count: tagged.count, onclick: () => void openSettlement(tagged.id) }
+          : null}
         inspectedTile={game.inspected?.details.index ?? null}
         handTile={game.inHand?.details.index ?? null}
         {openTiles}
@@ -352,7 +372,7 @@
           onRaise={() => void game.orderRaise(settlement.id)}
           onDivision={(template) => void game.orderDivision(settlement.id, template)}
           onPreview={(range) => void game.previewSupply(index, range)}
-          onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
+          onLocate={locate}
           onClose={() => game.closeSettlement()}
         />
       </div>
@@ -654,7 +674,7 @@
     .tools.rail {
       position: fixed;
       right: 16px;
-      top: calc(var(--spacing-toolbar) + 16px);
+      top: calc(var(--spacing-toolbar) + 154px);
       display: flex;
       flex-direction: column;
       gap: 0;

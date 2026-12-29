@@ -1,8 +1,10 @@
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
+  import type { Snippet } from "svelte";
+  import SettlementTag from "./settlement/SettlementTag.svelte";
+  import MapControls from "./MapControls.svelte";
   import SettlementDock from "./settlement/SettlementDock.svelte";
-  import { formatQuantity } from "../resources";
+
   import type { SettlementPage } from "../session/protocol";
   import { LANDFALL as city, RING } from "./settlement/settlementSamples";
   import { YOU } from "./tile/tileSamples";
@@ -46,16 +48,16 @@
         <svg viewBox="0 0 122 141" aria-hidden="true"><polygon points="61,2 120,36 120,105 61,139 2,105 2,36" /></svg>
       </button>
     {/each}
-    <button
-      class="citytag"
-      onclick={() => {
-        open = true;
-        page = "districts";
-      }}
-    >
-      <Icon name="territory" size="sm" />
-      {city.name} <span>{formatQuantity(city.people.count)}</span>
-    </button>
+    <div class="citytag">
+      <SettlementTag
+        name={city.name}
+        count={city.people.count}
+        onclick={() => {
+          open = true;
+          page = "districts";
+        }}
+      />
+    </div>
   </div>
 
   <div class="relative">
@@ -92,25 +94,19 @@
       />
     </aside>
   {/if}
-  <div class="tools chamfer">
-    <button disabled={zoom >= 1.4} aria-label="Zoom in" onclick={() => (zoom = Math.min(1.4, zoom + 0.2))}>
-      <Icon name="plus" size="lg" />
-    </button>
-    <button
-      aria-label="Center Landfall"
-      onclick={() => {
+  <div class="tools">
+    <MapControls
+      centerLabel="Center Landfall"
+      atMax={zoom >= 1.4}
+      atMin={zoom <= 0.8}
+      onZoom={(d) => (zoom = Math.min(1.4, Math.max(0.8, zoom + d * 0.2)))}
+      onCenter={() => {
         zoom = 1;
         open = true;
         pick(0);
       }}
-    >
-      <Icon name="locate" size="lg" />
-    </button>
-    <button disabled={zoom <= 0.8} aria-label="Zoom out" onclick={() => (zoom = Math.max(0.8, zoom - 0.2))}>
-      <Icon name="minus" size="lg" />
-    </button>
+    />
   </div>
-
   <div class="bottom">
     {#if notice}<button class="notice" onclick={() => (notice = "")}>{notice}<Icon name="close" /></button>{/if}
     {#if selected}
@@ -160,10 +156,7 @@
       background 0.16s,
       color 0.16s;
   }
-  button:disabled {
-    opacity: 0.5;
-    cursor: default;
-  }
+
   .hex {
     position: absolute;
     width: 122px;
@@ -184,31 +177,17 @@
     stroke-width: 4;
     filter: drop-shadow(0 1px 2px #172e3c);
   }
-  .citytag,
-  .tools,
   .notice {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     background: var(--color-navy);
     color: var(--color-ivory);
     box-shadow: var(--shadow-overlay);
   }
-  .citytag,
-  .notice,
-  .tools button {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
   .citytag {
     position: absolute;
     top: 43px;
-    transform: translateX(-50%);
-    padding: 3px 9px;
-    border-bottom: 2px solid var(--color-amber);
-    text-transform: uppercase;
-    font-weight: 700;
-  }
-  .citytag span {
-    color: var(--color-signal);
   }
   aside {
     position: absolute;
@@ -228,14 +207,6 @@
     top: calc(var(--spacing-toolbar) + 16px);
     border-radius: 10px 0;
     overflow: hidden;
-  }
-  .tools button {
-    padding: 11px;
-    border-bottom: 1px solid var(--color-line);
-  }
-  .tools button:hover,
-  .citytag:hover {
-    background: var(--color-surface-overlay);
   }
   .bottom {
     position: absolute;

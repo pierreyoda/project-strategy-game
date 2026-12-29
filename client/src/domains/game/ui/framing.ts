@@ -7,7 +7,16 @@ const MARGIN = 24;
 export type CameraView = { left: number; top: number; width: number; height: number; scale: number };
 
 /** How a tile is brought into view: see `GameView`'s `framing`. */
-export type Framing = { insetLeft: number; unlessShown?: boolean };
+export type Framing = { insetLeft: number; unlessShown?: boolean; settlementRings?: number };
+
+/** Landfall's close-up, reduced when necessary to fit the whole ring above the inspector. */
+export function settlementZoom(width: number, height: number, hexWidth: number, hexHeight: number, rings: number) {
+  return Math.min(
+    2.2,
+    Math.max(1, (width - 96) / (hexWidth * (1 + 2 * rings))),
+    Math.max(1, (height - 200) / (hexHeight * (1 + 1.5 * rings))),
+  );
+}
 
 /**
  * How far the camera has to go, in the world's own units, for `target` to be in the middle of what a panel leaves of
@@ -20,11 +29,14 @@ export type Framing = { insetLeft: number; unlessShown?: boolean };
 export const cameraMove = (
   target: Point,
   view: CameraView,
-  { insetLeft, unlessShown = false }: Framing,
+  { insetLeft, unlessShown = false, settlementRings }: Framing,
   { period, around }: { period: number; around: number },
 ): Point | null => {
   const { left, top, width, height, scale } = view;
-  const middle = { x: left + (width + insetLeft) / (2 * scale), y: top + height / (2 * scale) };
+  const middle = {
+    x: left + (width + insetLeft) / (2 * scale),
+    y: top + (height - (settlementRings ? 120 : 0)) / (2 * scale),
+  };
   const east = target.x - middle.x;
   const by = { x: east - period * Math.round(east / period), y: target.y - middle.y };
   // where it is on the screen as things are
