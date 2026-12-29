@@ -4,8 +4,14 @@
   import Icon from "./Icon.svelte";
   import { icons, type IconName } from "./icons";
   import EntityPortrait from "../../domains/map/components/EntityPortrait.svelte";
-  import { SETTLEMENT_SPRITES } from "../../domains/map/entities";
+  import { SETTLEMENT_SPRITES, SettlementStage } from "../../domains/map/entities";
   const { Story } = defineMeta({ title: "Foundations/Ivory", parameters: { layout: "padded" } });
+  const chapters = [
+    ["Foundations", "Palette, type and motion", "foundations-ivory--palette", "settings"],
+    ["Controls", "Buttons, panels and badges", "ui-button--variants-and-sizes", "switch"],
+    ["Interface", "Original Landfall scene", "game-interface--landfall", "settlement"],
+    ["Map", "Buildings and construction", "map-mapentityrenderer--buildings-by-state", "map"],
+  ] as const;
   const palette = [
     "navy",
     "ink",
@@ -24,6 +30,48 @@
     "danger",
   ];
 </script>
+
+<Story name="Field guide" asChild>
+  <main
+    class="mx-auto my-6 max-w-5xl overflow-hidden rounded-tl-cut-lg rounded-br-cut-lg bg-navy shadow-overlay chamfer"
+  >
+    <div
+      class="relative isolate overflow-hidden border-b-4 border-amber bg-linear-to-br from-surface-raised via-navy to-[#307e89] px-8 py-12 md:px-12"
+    >
+      <div class="absolute -right-4 -bottom-5 -z-10 origin-right scale-75 opacity-35 sm:scale-100 sm:opacity-100">
+        <EntityPortrait sprite={SETTLEMENT_SPRITES[SettlementStage.City]} tint={0x2488b7} width={310} height={358} />
+      </div>
+      <div class="flex items-center gap-3 font-display text-base font-bold tracking-widest text-signal uppercase">
+        <img alt="" src="./favicon.png" width="36" height="36" /> Asterra · Field guide
+      </div>
+      <h1 class="mt-7 font-display text-6xl leading-none font-bold tracking-wide text-ivory uppercase">Ivory</h1>
+      <p class="mt-1 mb-6 max-w-sm text-lg text-ivory">The interface and artwork of Asterra</p>
+      <a
+        target="_top"
+        href="./?path=/story/game-interface--ivory-landfall"
+        class="inline-flex items-center gap-3 rounded-tl-cut-lg rounded-br-cut-lg bg-amber px-5 py-3 font-display text-lg font-bold text-ink uppercase chamfer hover:bg-ivory"
+      >
+        Explore Landfall <Icon name="chevron-right" size="lg" />
+      </a>
+    </div>
+    <div class="ivory grid grid-cols-1 gap-px bg-line sm:grid-cols-2">
+      {#each chapters as [title, subtitle, id, icon] (id)}
+        <a
+          target="_top"
+          href={"./?path=/story/" + id}
+          class="flex items-center gap-4 bg-surface px-6 py-5 hover:bg-surface-sunken"
+        >
+          <Icon name={icon} size="xl" class="text-accent" />
+          <div class="grow">
+            <h2 class="font-display text-xl font-bold uppercase">{title}</h2>
+            <p class="text-sm text-fg-muted">{subtitle}</p>
+          </div>
+          <Icon name="chevron-right" />
+        </a>
+      {/each}
+    </div>
+  </main>
+</Story>
 
 <Story name="Palette" asChild>
   <div class="grid gap-5">

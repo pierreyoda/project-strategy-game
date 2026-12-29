@@ -6,6 +6,7 @@
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import DepositRenderer from "../../map/components/DepositRenderer.svelte";
   import type { SettlementPage } from "../session/protocol";
+  import IvoryScene from "./IvoryScene.svelte";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import SettlementDock from "./settlement/SettlementDock.svelte";
   import { LANDFALL, RING } from "./settlement/settlementSamples";
@@ -51,15 +52,7 @@
 >
   <div class="relative h-screen overflow-hidden">
     <div class="absolute top-[44%] left-1/2" style:margin-left={open ? "171px" : "0"}>
-      <div class="absolute -top-[704px] -left-[1158px]">
-        <MapStoryStage {map} zoom={2.2}>
-          {#snippet children(pixi, layout)}
-            <DepositRenderer {pixi} {map} {layout} {deposits} />
-            <MapEntityRenderer {pixi} {map} {layout} {entities} />
-            <MapParticleRenderer {pixi} {map} {layout} {entities} {deposits} />
-          {/snippet}
-        </MapStoryStage>
-      </div>
+      {@render terrain()}
       {#if !open}<button class="relative bg-surface px-3 py-1" onclick={() => (open = true)}>Landfall</button>{/if}
     </div>
     {#if open}
@@ -100,4 +93,34 @@
       />
     </div>
   </div>
+</Story>
+
+{#snippet terrain()}
+  <div class="absolute -top-[704px] -left-[1158px]">
+    <MapStoryStage {map} zoom={2.2}>
+      {#snippet children(pixi, layout)}
+        <DepositRenderer {pixi} {map} {layout} {deposits} />
+        <MapEntityRenderer {pixi} {map} {layout} {entities} />
+        <MapParticleRenderer {pixi} {map} {layout} {entities} {deposits} />
+      {/snippet}
+    </MapStoryStage>
+  </div>
+{/snippet}
+
+<Story
+  name="Ivory Landfall"
+  asChild
+  play={async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Map · Solar power plant/i }));
+    await expect(canvas.getByRole("button", { name: /^Solar power plant, level 1, tile/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(canvas.getByRole("heading", { name: /Solar power plant I/i })).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: /^Map · Mine/i }));
+    await expect(canvas.getByRole("heading", { name: /Mine II/i })).toBeVisible();
+  }}
+>
+  <IvoryScene {terrain} />
 </Story>

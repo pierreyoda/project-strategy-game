@@ -1,6 +1,10 @@
 import type { StorybookConfig } from "@storybook/svelte-vite";
 
 const config: StorybookConfig = {
+  staticDirs: [
+    { from: "../node_modules/@fontsource/rajdhani/files", to: "/rajdhani" },
+    { from: "../node_modules/@fontsource/barlow/files", to: "/barlow" },
+  ],
   stories: ["../src/**/*.mdx", "../src/**/*.stories.@(ts|svelte)"],
   addons: ["@storybook/addon-svelte-csf", "@storybook/addon-docs", "@storybook/addon-a11y"],
   framework: "@storybook/svelte-vite",

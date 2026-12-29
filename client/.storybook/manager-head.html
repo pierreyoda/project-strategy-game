@@ -1,0 +1,50 @@
+<style>
+  @font-face {
+    font-family: Rajdhani;
+    font-weight: 700;
+    src: url("./rajdhani/rajdhani-latin-700-normal.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: Barlow;
+    font-weight: 400;
+    src: url("./barlow/barlow-latin-400-normal.woff2") format("woff2");
+  }
+  @font-face {
+    font-family: Barlow;
+    font-weight: 700;
+    src: url("./barlow/barlow-latin-700-normal.woff2") format("woff2");
+  }
+  .sidebar-header a {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font:
+      700 24px/1 Rajdhani,
+      sans-serif;
+    text-transform: uppercase;
+    color: #fff4db;
+    letter-spacing: 0.075em;
+  }
+  .sidebar-header a::before {
+    content: "";
+    width: 35px;
+    height: 38px;
+    background: url("./favicon.png") center/contain no-repeat;
+  }
+  .sidebar-subheading button:first-child {
+    color: #ffbf69;
+    font:
+      700 14px/1 Rajdhani,
+      sans-serif;
+    letter-spacing: 0.12em;
+  }
+  #storybook-explorer-tree .sidebar-item[data-selected="true"] {
+    background: #fff4db;
+    color: #172e3c;
+    border-left: 4px solid #ffbf69;
+    border-radius: 0;
+  }
+  #storybook-explorer-tree .sidebar-item[data-selected="true"] svg {
+    color: #096980;
+  }
+</style>
