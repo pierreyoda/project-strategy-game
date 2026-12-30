@@ -16,23 +16,32 @@
   const {
     terrain,
     study,
+    grid = midGameGrid,
+    onGrid,
+    ring = RING,
+    onPower,
     stocks = midGame,
     market,
   }: {
     terrain: Snippet;
-    study?: Snippet;
+    study?: Snippet<[typeof pick]>;
+    grid?: typeof midGameGrid;
+    onGrid?: () => void;
+    ring?: typeof RING;
+    onPower?: (tile: number) => void;
     stocks?: typeof midGame;
     market?: { open: boolean; onToggle: () => void };
   } = $props();
   let page = $state<SettlementPage>("districts");
   let open = $state(true);
-  let selected = $state.raw<(typeof RING)[number] | null>(RING[1]);
+  let selection = $state<number | null>(1);
+  const selected = $derived(ring.find((t) => t.details.index === selection) ?? null);
   let zoom = $state(1);
   let notice = $state("");
   const tint = YOU.color;
 
   function pick(index: number) {
-    selected = RING.find((t) => t.details.index === index) ?? null;
+    selection = index;
     page = "districts";
     notice = "";
   }
@@ -44,7 +53,7 @@
 <div class="field" class:open class:studying={!!study}>
   <div class="world" style:transform={"scale(" + zoom + ")"}>
     {@render terrain()}
-    {#each RING as tile (tile.details.index)}
+    {#each ring as tile (tile.details.index)}
       <button
         type="button"
         class="hex"
@@ -75,17 +84,17 @@
       turn={37}
       resources={stocks}
       people={midGamePeople}
-      grid={midGameGrid}
+      {grid}
       market={market ?? { open: false, onToggle: () => preview("Market") }}
-      onGrid={() => preview("Electricity grid")}
+      onGrid={onGrid ?? (() => preview("Electricity grid"))}
     />
   </div>
 
   {#if open}
     <aside>
       <SettlementDock
-        settlement={city}
-        inHand={selected ?? RING[0]}
+        settlement={{ ...city, ring }}
+        inHand={selected ?? ring[0]}
         bind:section={page}
         inspecting={selected !== null}
         picture={null}
@@ -96,7 +105,7 @@
         onLocate={() => (zoom = 1)}
         onBuild={() => preview("Build")}
         onUpgrade={() => preview("Upgrade")}
-        onSwitch={() => preview("Switch power")}
+        onSwitch={() => (onPower && selected ? onPower(selected.details.index) : preview("Switch power"))}
         onDemolish={() => preview("Demolish")}
         onDistrict={() => preview("Expand district")}
         onRaise={() => preview("Raise settlement")}
@@ -127,10 +136,10 @@
           figures={selected.figures}
           {tint}
           viewer={YOU.nation}
-          onClose={() => (selected = null)}
+          onClose={() => (selection = null)}
           onBuild={() => preview("Build")}
           onUpgrade={() => preview("Upgrade")}
-          onSwitch={() => preview("Switch power")}
+          onSwitch={() => (onPower && selected ? onPower(selected.details.index) : preview("Switch power"))}
           onDemolish={() => preview("Demolish")}
           onDistrict={() => preview("Expand district")}
         />
@@ -139,7 +148,7 @@
   </div>
 </div>
 
-{#if study}{@render study()}{/if}
+{#if study}{@render study(pick)}{/if}
 
 <style>
   .studying.open .world {
