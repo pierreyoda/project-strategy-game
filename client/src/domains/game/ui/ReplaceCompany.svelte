@@ -46,22 +46,54 @@
 </script>
 
 <!-- Having one of a division's lost companies replaced: what it takes, or what is in the way. -->
-<div class="mt-2.5 border-t border-line pt-2.5 text-xs">
-  <OrderTooltip unavailable={unavailable ?? refusal} lacking={offer?.lacking} cost={offer?.cost} class="w-full">
+<div class="offer pt-[9px] text-xs">
+  <OrderTooltip
+    unavailable={unavailable ?? refusal}
+    lacking={offer?.lacking}
+    cost={offer?.cost}
+    class="w-full shrink-0"
+  >
     {#snippet children(greyed)}
-      <Button size="sm" class="w-full" disabled={greyed} onclick={onReplace}>Replace a company</Button>
+      <Button size="sm" class="replace w-full" disabled={greyed} onclick={onReplace}>Replace a company</Button>
     {/snippet}
   </OrderTooltip>
-  {#if offer}
-    <p class="m-0 mt-1.5 text-fg-muted">
-      {#each asked as { text, lacking }, index (text)}{index > 0 ? ", " : ""}<span class={{ "text-danger": lacking }}>
-          {text}
-        </span>{/each}
-    </p>
-    {#each offer.lacking as shortfall (shortfall.resource)}
-      <p class="m-0 text-danger">Missing {shortfallText(shortfall).replace(" more ", " ")}: {comesText(shortfall)}</p>
-    {/each}
-  {:else}
-    <p class="m-0 mt-1.5 text-fg-subtle">{refusal}</p>
-  {/if}
+  <div>
+    {#if offer}
+      <p class="m-0 text-fg-muted">
+        {#each asked as { text, lacking }, index (text)}{index > 0 ? ", " : ""}<span class={{ "text-danger": lacking }}>
+            {text}
+          </span>{/each}
+      </p>
+      {#each offer.lacking as shortfall (shortfall.resource)}
+        <p class="m-0 text-danger">Missing {shortfallText(shortfall).replace(" more ", " ")}: {comesText(shortfall)}</p>
+      {/each}
+    {:else}
+      <p class="m-0 text-fg-subtle">{refusal}</p>
+    {/if}
+  </div>
 </div>
+
+<style>
+  .offer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    line-height: 1.35;
+  }
+  .offer :global(.replace) {
+    background: var(--color-accent);
+    color: var(--color-ivory);
+  }
+  @container (width >= 440px) {
+    .offer > :global(span) {
+      width: 158px;
+    }
+  }
+  @container (width < 440px) {
+    .offer {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+    }
+  }
+</style>

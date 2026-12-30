@@ -2,7 +2,6 @@
   import Badge from "../../../shared/ui/Badge.svelte";
   import Button from "../../../shared/ui/Button.svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
-  import Panel from "../../../shared/ui/Panel.svelte";
   import { unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
@@ -53,98 +52,259 @@
   const disbandWarning = $derived(
     `${returned === "" ? "Nothing comes back" : `Only ${returned} come back`}: its people do not return`,
   );
+  const strength = $derived(unit.strength);
+  const active = $derived(strength.companies - strength.suppressed - strength.lost);
 </script>
 
-<Panel title="Unit" variant="glass" padding="sm" class="w-72">
-  {#snippet actions()}
-    {#if selected.skipped}
-      <Badge>Skipped</Badge>
-    {:else if unit.hasAttacked}
-      <Badge tone="warning">Attacked</Badge>
-    {:else if selected.spent}
-      <Badge tone="warning">Spent</Badge>
-    {:else}
-      <Badge tone="accent">Ready</Badge>
-    {/if}
-  {/snippet}
-
-  <div class="flex items-center gap-3">
-    <UnitPortrait type={unit.type} tint={nationColor(viewer)} />
-    <div class="min-w-0">
-      <div class="truncate font-display text-base font-semibold tracking-wide uppercase">
-        {unitTypeName(unit.type)}
-      </div>
-      <div class="font-display text-xs text-fg-subtle tabular-nums">Designation {unit.id + 1}</div>
-    </div>
-  </div>
-
-  <dl class="mt-3 grid grid-cols-[1fr_auto] items-center gap-x-2 gap-y-1.5 text-sm">
-    <dt class="flex items-center gap-2 text-fg-muted"><Icon name="health" />Strength</dt>
-    <dd><CompanyDots strength={unit.strength} class="ml-auto" /></dd>
-    {#if combat}
-      <dt class="flex items-center gap-2 text-fg-muted">
-        <Icon name="attack" /><span><ConceptTerm id="attack" {chain} />, defence</span>
-      </dt>
-      <dd class="text-right font-display font-semibold tabular-nums">{unit.attack}, {unit.defence}</dd>
-      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="target" />Attacks left</dt>
-      <dd class={["text-right font-display font-semibold tabular-nums", attacksLeft === 0 && "text-fg-subtle"]}>
-        {attacksLeft} / 1
-      </dd>
-      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="defense" />Position</dt>
-      <dd class="text-right">
-        {#if unit.dugIn}
-          <Badge tone="success" size="sm">Dug in</Badge>
-        {:else}
-          <span class="font-display font-semibold text-fg-muted">Not dug in</span>
-        {/if}
-      </dd>
-    {/if}
-    <dt class="flex items-center gap-2 text-fg-muted"><Icon name="movement" />Movement</dt>
-    <dd class={["text-right font-display font-semibold tabular-nums", still && "text-fg-subtle"]}>
-      {unit.movementLeft} / {unit.movement}
-    </dd>
-    <dt class="flex items-center gap-2 text-fg-muted"><Icon name="map" />Sight</dt>
-    <dd class="text-right font-display font-semibold tabular-nums">{unit.sight}</dd>
-    <dt class="flex items-center gap-2 text-fg-muted">
-      <Icon name="supply" /><ConceptTerm id="supply" {chain} />
-    </dt>
-    <dd class="text-right">
-      {#if supply.alarming}
-        <Badge tone="warning" size="sm">{supply.label}</Badge>
+<section class="ivory" aria-label="Unit">
+  <header class="flex items-center gap-3">
+    <div class="status">
+      {#if selected.skipped}
+        <Badge>Skipped</Badge>
+      {:else if unit.hasAttacked}
+        <Badge tone="warning">Attacked</Badge>
+      {:else if selected.spent}
+        <Badge tone="warning">Spent</Badge>
       {:else}
-        <span class="font-display font-semibold">{supply.label}</span>
+        <Badge tone="accent">Ready</Badge>
       {/if}
-    </dd>
-    {#if paid}
-      <dt class="flex items-center gap-2 text-fg-muted">
-        <Icon name="credits" /><ConceptTerm id="upkeep" {chain} />
-      </dt>
-      <dd class="flex items-center justify-end gap-2">
-        {#if selected.pay.short}<Badge tone="warning" size="sm">Unpaid</Badge>{/if}
-        <span class="inline-flex gap-1.5 font-display font-semibold">
-          <Amounts amounts={selected.pay.upkeep} sign={-1} />
-          <span class="font-sans font-normal text-fg-subtle">/ turn</span>
+    </div>
+    <div class="portrait">
+      <UnitPortrait type={unit.type} tint={nationColor(viewer)} />
+    </div>
+    <div class="min-w-0">
+      <h2>
+        {unitTypeName(unit.type)}
+      </h2>
+      <div class="font-display text-sm text-signal">Designation {unit.id + 1}</div>
+    </div>
+  </header>
+  <div class="body">
+    <dl class="grid text-sm">
+      <dt class="strength"><Icon name="health" />Strength</dt>
+      <dd class="strength">
+        <CompanyDots {strength} />
+        <strong>{active} / {strength.companies}</strong>
+        <span class="detail">
+          {#if strength.lost}{strength.lost} lost{:else if strength.suppressed}{strength.suppressed} suppressed{:else}Full
+            strength{/if}
         </span>
       </dd>
+      {#if combat}
+        <dt class="flex items-center gap-2 text-fg-muted">
+          <Icon name="attack" /><span><ConceptTerm id="attack" {chain} />, defence</span>
+        </dt>
+        <dd class="text-right font-display font-semibold tabular-nums">{unit.attack}, {unit.defence}</dd>
+        <dt class="flex items-center gap-2 text-fg-muted"><Icon name="target" />Attacks left</dt>
+        <dd class={["text-right font-display font-semibold tabular-nums", attacksLeft === 0 && "text-fg-subtle"]}>
+          {attacksLeft} / 1
+        </dd>
+        <dt class="flex items-center gap-2 text-fg-muted"><Icon name="defense" />Position</dt>
+        <dd class="text-right">
+          {#if unit.dugIn}
+            <Badge tone="success" size="sm">Dug in</Badge>
+          {:else}
+            <span class="font-display font-semibold text-fg-muted">Not dug in</span>
+          {/if}
+        </dd>
+      {/if}
+      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="movement" />Movement</dt>
+      <dd class={["text-right font-display font-semibold tabular-nums", still && "text-fg-subtle"]}>
+        {unit.movementLeft} / {unit.movement}
+      </dd>
+      <dt class="flex items-center gap-2 text-fg-muted"><Icon name="map" />Sight</dt>
+      <dd class="text-right font-display font-semibold tabular-nums">{unit.sight}</dd>
+      <dt class="flex items-center gap-2 text-fg-muted">
+        <Icon name="supply" /><ConceptTerm id="supply" {chain} />
+      </dt>
+      <dd class="text-right">
+        {#if supply.alarming}
+          <Badge tone="warning" size="sm">{supply.label}</Badge>
+        {:else}
+          <span class="font-display font-semibold">{supply.label}</span>
+        {/if}
+      </dd>
+      {#if paid}
+        <dt class="flex items-center gap-2 text-fg-muted">
+          <Icon name="credits" /><ConceptTerm id="upkeep" {chain} />
+        </dt>
+        <dd class="upkeep flex-wrap gap-2">
+          {#if selected.pay.short}<Badge tone="warning" size="sm">Unpaid</Badge>{/if}
+          <span class="inline-flex flex-wrap gap-1.5 font-display font-semibold">
+            <Amounts amounts={selected.pay.upkeep} sign={-1} />
+            <span class="font-sans font-normal text-fg-subtle">/ turn</span>
+          </span>
+        </dd>
+      {/if}
+    </dl>
+    {#if supply.cost}
+      <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
+        {supply.cost.text}
+      </p>
     {/if}
-  </dl>
-  {#if supply.cost}
-    <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
-      {supply.cost.text}
-    </p>
-  {/if}
-  {#if selected.replacement}
-    <ReplaceCompany replacement={selected.replacement} {unavailable} {onReplace} />
-  {/if}
-  <!-- asked of one unit, never of the next one selected -->
-  {#key unit.id}
-    <div class="mt-2 -ml-2">
-      <ConfirmButton label="Disband" icon="demolish" warning={disbandWarning} {unavailable} onConfirm={onDisband} />
-    </div>
-  {/key}
-
-  {#snippet footer()}
+    {#if selected.replacement}
+      <ReplaceCompany replacement={selected.replacement} {unavailable} {onReplace} />
+    {/if}
+  </div>
+  <footer>
     <Button variant="ghost" size="sm" disabled={selected.skipped} onclick={onSkip}>Skip</Button>
-    <Button size="sm" class="ml-auto" disabled={!hasNext} onclick={onNext}>Next unit</Button>
-  {/snippet}
-</Panel>
+    {#key unit.id}
+      <ConfirmButton label="Disband" icon="demolish" warning={disbandWarning} {unavailable} onConfirm={onDisband} />
+    {/key}
+    <Button size="sm" class="next" disabled={!hasNext} onclick={onNext}>Next unit</Button>
+  </footer>
+</section>
+
+<style>
+  section {
+    width: 462px;
+    max-width: 100%;
+    container-type: inline-size;
+    max-height: calc(100dvh - var(--spacing-toolbar) - 32px);
+    overflow: auto;
+    scrollbar-width: thin;
+    border: 1px solid #142d40;
+    border-radius: 14px 0;
+    corner-shape: bevel;
+    box-shadow: 0 6px 20px #06182877;
+    font-variant-numeric: tabular-nums;
+  }
+  .body {
+    padding: 0 15px 9px;
+  }
+  .status {
+    position: absolute;
+    inset: 9px auto auto 14px;
+    display: flex;
+  }
+  .status :global(span) {
+    background: var(--color-signal);
+    color: #102d40;
+  }
+  header {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    flex-direction: row-reverse;
+    justify-content: space-between;
+
+    padding: 32px 27px 8px 16px;
+    min-height: 91px;
+    background:
+      radial-gradient(circle at 81% 58%, #ffe4a8 0 40px, transparent 41px),
+      linear-gradient(112deg, #102d40 36%, #458295 80%, #8bc2bc);
+    color: var(--color-ivory);
+    border-bottom: 3px solid var(--color-amber);
+  }
+  header::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: #163447b5;
+    clip-path: polygon(0 100%, 43% 74%, 55% 83%, 70% 45%, 80% 75%, 95% 48%, 100% 57%, 100% 100%);
+  }
+  .portrait {
+    transform: translate(-17px, -10px) scale(1.86);
+  }
+  h2 {
+    font: 700 25px/1.1 var(--font-display);
+    letter-spacing: 0.035em;
+    text-transform: uppercase;
+  }
+  header h2 + div {
+    color: var(--color-signal);
+    font-size: 14px;
+  }
+
+  dl {
+    margin: 0 -15px;
+    grid-template-columns: auto 1fr auto 1fr;
+  }
+  dt,
+  dd {
+    display: flex;
+    align-items: center;
+    min-height: 31px;
+    border-bottom: 1px solid #142d401a;
+  }
+  dt {
+    padding-left: 14px;
+    font-size: 13px;
+    gap: 5px;
+  }
+  dd {
+    justify-content: end;
+    font-size: 16px;
+    padding-right: 14px;
+  }
+  dd:nth-of-type(even):not(:last-of-type) {
+    border-right: 1px solid var(--color-line);
+  }
+  dd.strength,
+  dd.upkeep,
+  dd:last-of-type:nth-of-type(even) {
+    grid-column: 2/-1;
+  }
+  .strength {
+    background: #142d40;
+    color: var(--color-ivory);
+    --color-warning: #ffcb83;
+    min-height: 42px;
+  }
+  dt.strength {
+    font: 700 14px var(--font-display);
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-signal);
+  }
+  dd.strength {
+    justify-content: flex-start;
+    padding-left: 14px;
+    gap: 10px;
+    font: 700 17px var(--font-display);
+  }
+  .detail {
+    margin-left: auto;
+    color: var(--color-amber);
+    font: 600 14px var(--font-display);
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    padding: 7px 12px;
+    border-top: 1px solid var(--color-line);
+    background: #142d40;
+    color: var(--color-ivory);
+    --color-fg-muted: #b7d1dc;
+    --color-fg: #fff4db;
+    --color-surface-raised: #214458;
+  }
+  footer :global(.next) {
+    background: var(--color-amber);
+    border-color: var(--color-amber);
+    color: #102d40;
+    min-width: 120px;
+    height: 34px;
+  }
+  @container (width < 440px) {
+    dl {
+      grid-template-columns: auto 1fr;
+    }
+    dd:nth-of-type(even):not(:last-of-type) {
+      border: 0;
+      border-bottom: 1px solid #142d401a;
+    }
+    .detail {
+      display: none;
+    }
+    h2 {
+      font-size: 18px;
+    }
+    footer :global(.next) {
+      min-width: 0;
+    }
+  }
+</style>
