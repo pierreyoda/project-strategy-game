@@ -13,7 +13,7 @@
   import GameToolbar from "./toolbar/GameToolbar.svelte";
   import { midGame, midGamePeople, midGameGrid } from "./toolbar/toolbarSamples";
 
-  const { terrain }: { terrain: Snippet } = $props();
+  const { terrain, study }: { terrain: Snippet; study?: Snippet } = $props();
   let page = $state<SettlementPage>("districts");
   let open = $state(true);
   let selected = $state.raw<(typeof RING)[number] | null>(RING[1]);
@@ -31,7 +31,7 @@
   }
 </script>
 
-<div class="field" class:open>
+<div class="field" class:open class:studying={!!study}>
   <div class="world" style:transform={"scale(" + zoom + ")"}>
     {@render terrain()}
     {#each RING as tile (tile.details.index)}
@@ -129,7 +129,35 @@
   </div>
 </div>
 
+{#if study}{@render study()}{/if}
+
 <style>
+  .studying.open .world {
+    left: 50%;
+  }
+  .studying .tools {
+    display: none;
+  }
+  @media (width<1080px) {
+    .studying.open .world {
+      left: 40%;
+    }
+    .studying aside {
+      display: none;
+    }
+    .studying.open .bottom {
+      left: 16px;
+    }
+  }
+  @media (width<600px) {
+    .studying .world {
+      top: 700px;
+    }
+    .studying .bottom {
+      margin-top: 580px;
+    }
+  }
+
   .field {
     --dock: 344px;
     position: relative;
