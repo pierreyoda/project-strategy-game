@@ -12,10 +12,11 @@
     map: HexMapData;
     /** Fixed for the stage's life, like a camera that does not move: 1 draws hexes 64 px tall, as `GameView` does. */
     zoom?: number;
+    muted?: boolean;
     /** What the story draws over the terrain, in the same world. */
     children?: Snippet<[PixiContext, HexLayout]>;
   };
-  const { map, zoom = 1, children }: MapStoryStageProps = $props();
+  const { map, zoom = 1, muted = false, children }: MapStoryStageProps = $props();
 
   /** `GameView`'s own layout, so that the renderers are drawn at the sizes the game draws them. */
   const layout = createHexLayout(32);
@@ -64,6 +65,6 @@
 -->
 <canvas bind:this={canvas} class="block" style:width="{width}px" style:height="{height}px"></canvas>
 {#if pixi}
-  <HexMapRenderer {pixi} {map} {layout} />
+  <HexMapRenderer {muted} {pixi} {map} {layout} />
   {@render children?.(pixi, layout)}
 {/if}
