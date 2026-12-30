@@ -14,6 +14,9 @@ export const TRAIT_KIND_NAMES: Record<TraitKind, string> = {
 
 /** What effects of the same size do: "+20%" of "metals from its buildings". */
 export type EffectLine = {
+  /** What they move, and of what: the same figure of each. */
+  figure: EffectFigure;
+  of: readonly EffectMeta["of"][];
   change: string;
   what: string;
   /** Whether the settlement is better off for it. */
@@ -107,6 +110,8 @@ export const effectLines = (effects: readonly EffectMeta[]): EffectLine[] => {
     const { what, more, unit } = WORDINGS[figure];
     const units = unit ? ` ${unit[Math.abs(amount) === 1 ? 0 : 1]}` : "";
     return {
+      figure,
+      of,
       change: `${formatChange(amount)}${by === "percent" ? "%" : units}`,
       what: what(of, by),
       good: amount > 0 === (more === "good"),

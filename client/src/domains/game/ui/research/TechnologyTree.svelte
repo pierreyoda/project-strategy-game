@@ -1,0 +1,381 @@
+<script lang="ts">
+  import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
+
+  import Icon from "../../../../shared/ui/Icon.svelte";
+  import { type ResearchView, type TechnologyStatus, routeTo, statusOf, turnsTo } from "../../state/research";
+  import GainArt from "./GainArt.svelte";
+  import TechnologyDetails from "./TechnologyDetails.svelte";
+  import { type Templates, costText, gainsOf, turnsText } from "./technologyText";
+  import { type CardSize, type TreeNode, layoutTree } from "./treeLayout";
+
+  type TechnologyTreeProps = {
+    research: ResearchView;
+    templates: Templates;
+    tint: number;
+    /** Smaller cards, for a small window. */
+    compact?: boolean;
+    unavailable?: string | null;
+    /** Research a technology and all it needs: at once, or `later`, once what is queued is known. */
+    onPick: (technology: string, later: boolean) => void;
+    /** Take one out of the queue, with what waits for it. */
+    onDrop: (technology: string) => void;
+  };
+  const {
+    research,
+    templates,
+    tint,
+    compact = false,
+    unavailable = null,
+    onPick,
+    onDrop,
+  }: TechnologyTreeProps = $props();
+
+  const WIDE: CardSize = { width: 232, height: 64, across: 47, down: 12 };
+  const COMPACT: CardSize = { width: 186, height: 58, across: 30, down: 10 };
+  /** Room for the names of the columns, over the cards. */
+  const HEADS = 26;
+
+  const id = $props.id();
+  const size = $derived(compact ? COMPACT : WIDE);
+  // laid out again when the tree itself changes, and not with every point put into it
+  const shape = $derived(JSON.stringify(research.technologies.map(({ id, tier, needs }) => ({ id, tier, needs }))));
+  const layout = $derived(layoutTree(JSON.parse(shape) as TreeNode[], size));
+  const cards = $derived(
+    layout.cards.flatMap((place) => {
+      const technology = research.technologies.find(({ id }) => id === place.id);
+      return technology ? [{ ...place, technology, status: statusOf(research, technology) }] : [];
+    }),
+  );
+
+  /** The card under the pointer, or with the keyboard's focus. */
+  let pointed = $state.raw<{ id: string; card: HTMLElement } | null>(null);
+  const shown = $derived(cards.find(({ id }) => id === pointed?.id) ?? null);
+  /** It and all that leads to it, known or not. */
+  const path = $derived(
+    shown &&
+      new Set(
+        routeTo({ ...research, own: { ...research.own, known: [] } }, shown.id).map((technology) => technology.id),
+      ),
+  );
+  const links = $derived(
+    layout.links
+      .map((link) => ({ ...link, lit: path !== null && path.has(link.from) && path.has(link.to) }))
+      // those of the path over the others
+      .sort((one, other) => Number(one.lit) - Number(other.lit)),
+  );
+
+  const STATUS_TEXTS: Record<TechnologyStatus, string> = {
+    known: "Known",
+    current: "Being researched",
+    queued: "Queued",
+    open: "",
+    closed: "Needs others first",
+  };
+  const statusText = (technology: string, status: TechnologyStatus): string =>
+    status === "known" ? STATUS_TEXTS.known : `${STATUS_TEXTS[status]} ${turnsText(turnsTo(research, technology))}`;
+
+  const point = (technology: string) => (event: Event) => {
+    if (event.currentTarget instanceof HTMLElement) {
+      pointed = { id: technology, card: event.currentTarget };
+    }
+  };
+  const leave = (technology: string) => () => {
+    if (pointed?.id === technology) {
+      pointed = null;
+    }
+  };
+
+  // Beside its card, over what it leads to, or else under or over it: never over the path it is reached by. In the top
+  // layer, as `Tooltip` is, for the board not to cut it.
+  const beside = (card: HTMLElement) => (popover: HTMLElement) => {
+    popover.showPopover();
+    return autoUpdate(card, popover, async () => {
+      const { x, y } = await computePosition(card, popover, {
+        placement: "right-start",
+        strategy: "fixed",
+        middleware: [
+          offset(14),
+          flip({ crossAxis: false, fallbackPlacements: ["bottom-start", "top-start"], padding: 8 }),
+          shift({ padding: 8 }),
+        ],
+      });
+      popover.style.left = `${x}px`;
+      popover.style.top = `${y}px`;
+    });
+  };
+</script>
+
+<div
+  class={["tree", { compact, pointing: path !== null }]}
+  style:width="{layout.width}px"
+  style:height="{layout.height + HEADS}px"
+>
+  {#each layout.columns as { tier, x } (tier)}
+    <div class="band" style:left="{x - size.across / 2}px" style:width="{size.width + size.across}px"></div>
+    <div class="head" style:left="{x}px" style:width="{size.width}px">
+      {costText(research.technologies.filter((technology) => technology.tier === tier))}
+    </div>
+  {/each}
+  <svg width={layout.width} height={layout.height} style:top="{HEADS}px" aria-hidden="true">
+    {#each links as { from, to, path, lit } (`${from} ${to}`)}
+      <path d={path} class={{ known: research.own.known.includes(from), lit }} />
+    {/each}
+  </svg>
+  {#each cards as { id: technologyId, x, y, technology, status } (technologyId)}
+    {@const gains = gainsOf(templates, technology)}
+    {@const place = research.own.queue.indexOf(technologyId)}
+    <!-- the card's own controls are what is acted on: this only knows whether the pointer is over any of them -->
+    <div
+      role="presentation"
+      class={["card", status, { lit: path?.has(technologyId) }]}
+      style:left="{x}px"
+      style:top="{y + HEADS}px"
+      style:width="{size.width}px"
+      style:height="{size.height}px"
+      data-technology={technologyId}
+      onpointerenter={point(technologyId)}
+      onpointerleave={leave(technologyId)}
+      onfocusin={(event) =>
+        event.target instanceof HTMLElement && event.target.matches(":focus-visible") && point(technologyId)(event)}
+      onfocusout={leave(technologyId)}
+    >
+      <button
+        type="button"
+        class="pick"
+        aria-describedby={pointed?.id === technologyId ? `${id}-details` : undefined}
+        aria-disabled={status === "known" || status === "current" || unavailable !== null}
+        onclick={({ shiftKey }) => {
+          if (status !== "known" && status !== "current" && unavailable === null) {
+            onPick(technologyId, shiftKey);
+          }
+        }}
+      >
+        {#if gains.length > 0}<GainArt gain={gains[0]} {tint} size={compact ? 38 : 52} />{/if}
+        <span class="text">
+          <b>{technology.name}</b>
+          <small>{gains.map(({ short }) => short).join(", ")}</small>
+          <span class="sr-only">{statusText(technologyId, status)}</span>
+        </span>
+        {#if status === "known"}<Icon name="check" size="md" />{/if}
+      </button>
+      {#if place >= 0}
+        <i class="order" aria-hidden="true">{place + 1}</i>
+        {#if unavailable === null}
+          <button
+            type="button"
+            class="drop"
+            aria-label="Take {technology.name} out of the queue"
+            onclick={() => onDrop(technologyId)}
+          >
+            <Icon name="close" size="xs" />
+          </button>
+        {/if}
+      {/if}
+    </div>
+  {/each}
+</div>
+
+{#if shown && pointed}
+  <div {@attach beside(pointed.card)} id="{id}-details" popover="manual" role="tooltip">
+    <TechnologyDetails technology={shown.technology} {research} {templates} {tint} {unavailable} />
+  </div>
+{/if}
+
+<style>
+  .tree {
+    position: relative;
+    flex: none;
+  }
+  .band {
+    position: absolute;
+    top: 0;
+    bottom: -14px;
+  }
+  .band:nth-of-type(4n + 1) {
+    background: #ffffff07;
+  }
+  .head {
+    position: absolute;
+    top: 0;
+    text-align: center;
+    font: 600 13px/18px var(--font-display);
+    letter-spacing: 0.06em;
+    color: var(--color-fg-subtle);
+  }
+
+  svg {
+    position: absolute;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+  path {
+    fill: none;
+    stroke: #57818e;
+    stroke-width: 1.5;
+    transition: stroke 0.12s;
+  }
+  path.known {
+    stroke: var(--color-signal);
+  }
+  .pointing path {
+    stroke: #57818e66;
+  }
+  .pointing path.lit {
+    stroke: var(--color-amber);
+    stroke-width: 3;
+  }
+
+  /* what can be researched is paper, what is known is teal, the rest is still to come */
+  .card {
+    position: absolute;
+    transition: opacity 0.12s;
+  }
+  .open,
+  .current,
+  .queued {
+    --card: var(--color-ivory);
+    --card-text: var(--color-ink);
+    --card-note: #475c65;
+    --card-line: #cfc4aa;
+  }
+  .current {
+    --card: #ffe3ae;
+    --card-line: var(--color-amber);
+  }
+  .known {
+    --card: #1d5a66;
+    --card-text: var(--color-ivory);
+    --card-note: #cdeef2;
+    --card-line: var(--color-signal);
+  }
+  .closed {
+    --card: #193b50;
+    --card-text: #dbe6e8;
+    --card-note: #aac4ce;
+    --card-line: #48707f;
+  }
+  .pointing .card:not(.lit) {
+    opacity: 0.42;
+  }
+  .lit {
+    --card-line: var(--color-amber);
+  }
+
+  .pick {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 9px 0 5px;
+    text-align: left;
+    background: var(--card);
+    color: var(--card-text);
+    border: 1px solid var(--card-line);
+    border-radius: 9px 0;
+    corner-shape: bevel;
+    outline: none;
+  }
+  .pick:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+  .pick:focus-visible {
+    outline: 3px solid var(--color-amber);
+    outline-offset: 1px;
+  }
+  .pick > :global(svg) {
+    flex: none;
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+  }
+  b {
+    font: 700 16px/1.1 var(--font-display);
+  }
+  small {
+    font-size: 12.5px;
+    line-height: 1.2;
+    color: var(--card-note);
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .compact .pick {
+    gap: 7px;
+    padding-right: 6px;
+  }
+  .compact b {
+    font-size: 14.5px;
+  }
+  .compact small {
+    font-size: 11.5px;
+    line-height: 1.15;
+  }
+
+  .order {
+    position: absolute;
+    left: -15px;
+    top: -13px;
+    width: 24px;
+    height: 25px;
+    display: grid;
+    place-items: center;
+    font: 700 15px/1 var(--font-display);
+    background: var(--color-amber);
+    color: var(--color-ink);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+    pointer-events: none;
+  }
+  .drop {
+    position: absolute;
+    top: -9px;
+    right: -9px;
+    width: 24px;
+    height: 24px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    background: var(--color-navy);
+    color: var(--color-ivory);
+    border: 1px solid var(--color-amber);
+    border-radius: 6px 0;
+    corner-shape: bevel;
+    opacity: 0;
+  }
+  .card:hover .drop,
+  .card:focus-within .drop {
+    opacity: 1;
+  }
+  .drop:hover {
+    background: var(--color-danger-fill);
+  }
+  .drop:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+
+  [popover] {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 300px;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    background: none;
+    pointer-events: none;
+    filter: drop-shadow(0 8px 14px #071723aa);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    path,
+    .card {
+      transition: none;
+    }
+  }
+</style>

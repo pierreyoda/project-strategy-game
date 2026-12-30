@@ -59,6 +59,7 @@
     "@types/electron-squirrel-startup": "1.0.2",
     "@typescript-eslint/eslint-plugin": "8.76.0",
     "@typescript-eslint/parser": "8.76.0",
+    "d3-dag": "2.0.0",
     "d3-scale": "4.0.3",
     "d3-shape": "3.2.1",
     "electron": "45.7.0",
