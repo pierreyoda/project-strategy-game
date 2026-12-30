@@ -15,6 +15,7 @@
 
   const {
     terrain,
+    unitView = false,
     study,
     grid = midGameGrid,
     onGrid,
@@ -24,6 +25,7 @@
     market,
   }: {
     terrain: Snippet;
+    unitView?: boolean;
     study?: Snippet<[typeof pick]>;
     grid?: typeof midGameGrid;
     onGrid?: () => void;
@@ -50,23 +52,25 @@
   }
 </script>
 
-<div class="field" class:open class:studying={!!study}>
+<div class="field" class:open={open && !unitView} class:studying={!!study}>
   <div class="world" style:transform={"scale(" + zoom + ")"}>
     {@render terrain()}
-    {#each ring as tile (tile.details.index)}
-      <button
-        type="button"
-        class="hex"
-        class:chosen={selected === tile}
-        aria-pressed={selected === tile}
-        aria-label={"Map · " + tileLabel(tile)}
-        onclick={() => pick(tile.details.index)}
-        style:left={tile.at.x * 121.94 + "px"}
-        style:top={tile.at.y * 140.8 + "px"}
-      >
-        <svg viewBox="0 0 122 141" aria-hidden="true"><polygon points="61,2 120,36 120,105 61,139 2,105 2,36" /></svg>
-      </button>
-    {/each}
+    {#if !unitView}
+      {#each ring as tile (tile.details.index)}
+        <button
+          type="button"
+          class="hex"
+          class:chosen={selected === tile}
+          aria-pressed={selected === tile}
+          aria-label={"Map · " + tileLabel(tile)}
+          onclick={() => pick(tile.details.index)}
+          style:left={tile.at.x * 121.94 + "px"}
+          style:top={tile.at.y * 140.8 + "px"}
+        >
+          <svg viewBox="0 0 122 141" aria-hidden="true"><polygon points="61,2 120,36 120,105 61,139 2,105 2,36" /></svg>
+        </button>
+      {/each}
+    {/if}
     <div class="citytag">
       <SettlementTag
         name={city.name}
@@ -90,7 +94,7 @@
     />
   </div>
 
-  {#if open}
+  {#if open && !unitView}
     <aside>
       <SettlementDock
         settlement={{ ...city, ring }}
@@ -128,7 +132,7 @@
   </div>
   <div class="bottom">
     {#if notice}<button class="notice" onclick={() => (notice = "")}>{notice}<Icon name="close" /></button>{/if}
-    {#if selected}
+    {#if selected && !unitView}
       <div class="inspector">
         <InspectorBar
           details={selected.details}
