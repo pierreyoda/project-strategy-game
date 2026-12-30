@@ -15,6 +15,7 @@
 
   const {
     terrain,
+    inspection,
     unitView = false,
     study,
     grid = midGameGrid,
@@ -25,6 +26,7 @@
     market,
   }: {
     terrain: Snippet;
+    inspection?: Pick<import("svelte").ComponentProps<typeof InspectorBar>, "chain" | "unavailable" | "onPreview">;
     unitView?: boolean;
     study?: Snippet<[typeof pick]>;
     grid?: typeof midGameGrid;
@@ -135,6 +137,8 @@
     {#if selected && !unitView}
       <div class="inspector">
         <InspectorBar
+          {...inspection}
+          onOpen={inspection && !open ? () => (open = true) : undefined}
           details={selected.details}
           slot={selected.slot}
           figures={selected.figures}
