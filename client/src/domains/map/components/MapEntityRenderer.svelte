@@ -6,8 +6,10 @@
   import {
     COMPANY_LAYOUTS,
     type CompanyState,
+    type EntityPlacement,
     type EntityStrength,
     type MapEntity,
+    SPRITE_FRAME,
     USE_NATO_COUNTERS,
     companyRows,
     companyStates,
@@ -108,11 +110,15 @@
     return shape;
   };
 
-  /** A frame of an entity's sprite, scaled to the hex it stands on. */
-  const entitySprite = (layout: HexLayout, texture: Texture, tint?: number): Sprite => {
-    const sprite = new Sprite({ texture, anchor: 0.5 });
+  const FITTED: EntityPlacement = { scale: 1, x: 0, y: 0 };
+  /** A frame of an entity's sprite, scaled to the hex it stands on, or placed on it beside another. */
+  const entitySprite = (layout: HexLayout, texture: Texture, tint?: number, placement = FITTED): Sprite => {
+    const { scale, x, y } = placement;
+    const [width, height] = [layout.width, 2 * layout.size];
+    const position = { x: (x / SPRITE_FRAME.width) * width, y: (y / SPRITE_FRAME.height) * height };
+    const sprite = new Sprite({ texture, anchor: 0.5, position });
     // after the texture, which sizes the sprite to the texture's own dimensions
-    sprite.setSize(layout.width, 2 * layout.size);
+    sprite.setSize(scale * width, scale * height);
     if (tint !== undefined) {
       sprite.tint = tint;
     }
@@ -203,11 +209,12 @@
           continue;
         }
         const { base, mark } = frames;
+        const { placement } = entity;
         const parts = spriteCopy.addChild(new Container({ position }));
-        parts.addChild(entitySprite(layout, entity.disabled ? greyTexture(base) : base));
+        parts.addChild(entitySprite(layout, entity.disabled ? greyTexture(base) : base, undefined, placement));
         if (mark) {
           // drawn white, so that tinting it gives the owner's color rather than a blend of the two
-          parts.addChild(entitySprite(layout, mark, entity.disabled ? greyTint(entity.tint) : entity.tint));
+          parts.addChild(entitySprite(layout, mark, entity.disabled ? greyTint(entity.tint) : entity.tint, placement));
         }
         if (entity.strength) {
           parts.addChild(strengthRow(drawn, layout, entity.strength));

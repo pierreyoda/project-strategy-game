@@ -13,17 +13,16 @@ export const DEFAULT_NATIONS = 8;
 export const DUELISTS = 2;
 /**
  * The map a duel is played on, at the size that leaves room to grow and still has the two meet early.
- * Over 200 seeds:
- * - on the ground that is safely its own, each nation has the water and metals of a full-grown town, and the
- *   oil or uranium, on 92% of the maps; those of a city on 42%: past a town, the middle is worth fighting for;
- * - the tanks each starts with can be in the middle on turn 7, its infantry on turn 12: well before a first
- *   division more, around turn 30.
+ * Out of eight sizes compared, on 280 maps and in 60 games of a scripted general against the default AI:
+ * - on the ground that is safely its own, each nation has the water and metals of a full-grown city on 92% of the
+ *   maps; the oil or uranium as well on 11% only, so that the middle is worth fighting for;
+ * - posts built one after another bring supply up to the rival by turn 45 in 90% of the games, typically on turn 24.
  *
- * At 44 x 28 a city can be fed on 18% of the maps only; at 60 x 40 on 88%, but the infantry meets on turn 17, and
- * bringing supply up to the rival takes 1,660 credits instead of 1,170. Measure again once settlements can be
- * founded or taken, or when the divisions, the supply or the deposits change.
+ * At 42 x 28 a city can be fed on 70% of the maps only. At 60 x 40 it always can, mostly without the middle, and
+ * supply is up to the rival by turn 45 in 5% of the games. Measure again once settlements can be founded, or when
+ * what each side starts with, the divisions, the supply or the deposits change.
  */
-export const DUEL_MAP = { layout: "duel", columns: 60, rows: 40, nations: DUELISTS } as const;
+export const DUEL_MAP = { layout: "duel", columns: 46, rows: 32, nations: DUELISTS } as const;
 /** More nations than this is not a planet anyone would want to tune by hand. */
 export const MAX_NATIONS = 64;
 

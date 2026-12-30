@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { GARRISONED_SETTLEMENT, garrisonPlacement } from "../../map/entities";
 import { TerrainKind } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
 import { nationColor } from "../nations";
@@ -290,6 +291,27 @@ describe("units on the map", () => {
     expect(counters).toStrictEqual([
       { tile: 0, strength: { companies: 4, suppressed: 0, lost: 0 } },
       { tile: 1, strength: { companies: 4, suppressed: 1, lost: 2 } },
+    ]);
+  });
+
+  it("share the tile of a settlement they stand in, and have any other to themselves", () => {
+    // one settlement under the viewer's unit, one with nobody in it
+    const settlements = {
+      ids: new Uint32Array([0, 1]),
+      tiles: new Uint32Array([0, 3]),
+      owners: new Uint16Array([0, 0]),
+      stages: new Uint8Array([0, 2]),
+    };
+    // and a mine on the tile of the first
+    const mine = buildings([0, 0, 0, 1, 0, 0, 0]);
+    const full = { ...withUnits(), settlements, buildings: mine };
+    const drawn = mapEntitiesOf(applyProjection(null, { kind: "full", snapshot: full }).state);
+    expect(drawn.map(({ tile, sprite, placement }) => [tile, sprite.base, placement])).toStrictEqual([
+      [0, "mine_1.png", GARRISONED_SETTLEMENT],
+      [0, "settlement_foothold.png", GARRISONED_SETTLEMENT],
+      [3, "settlement_town.png", undefined],
+      [0, "infantry_division_formation.png", garrisonPlacement("infantry_division")],
+      [1, "infantry_division_formation.png", undefined],
     ]);
   });
 

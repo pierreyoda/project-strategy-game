@@ -1,7 +1,18 @@
 <script module lang="ts">
   import { defineMeta } from "@storybook/addon-svelte-csf";
 
-  import { type EntityStrength, type MapEntity, UNIT_TYPES, buildingDrawing, unitDrawing } from "../entities";
+  import {
+    type EntityStrength,
+    GARRISONED_SETTLEMENT,
+    type MapEntity,
+    SETTLEMENT_SPRITES,
+    SETTLEMENT_TOKENS,
+    SettlementStage,
+    UNIT_TYPES,
+    buildingDrawing,
+    garrisonPlacement,
+    unitDrawing,
+  } from "../entities";
   import type { HexMapData } from "../hexMap";
   import { TerrainKind } from "../terrain";
   import MapEntityRenderer from "./MapEntityRenderer.svelte";
@@ -46,6 +57,26 @@
       return { id: tile, tile, ...unitDrawing(type)!, tint: TINTS[column % 2], strength };
     }),
   );
+
+  const STAGES = Object.values(SettlementStage);
+  const garrisonsMap: HexMapData = {
+    columns,
+    rows: STAGES.length + 2,
+    terrain: new Uint8Array(columns * (STAGES.length + 2)).fill(TerrainKind.Flat),
+    elevations: new Int16Array(columns * (STAGES.length + 2)),
+  };
+  const garrisons = STAGES.flatMap((stage, row) =>
+    UNIT_TYPES.flatMap((type, column): MapEntity[] => {
+      const tile = (row + 1) * columns + column + 1;
+      const tint = TINTS[column % 2];
+      const [sprite, token] = [SETTLEMENT_SPRITES[stage], SETTLEMENT_TOKENS[stage]];
+      const strength = STRENGTHS[column % STRENGTHS.length];
+      return [
+        { id: tile, tile, sprite, token, tint, placement: GARRISONED_SETTLEMENT },
+        { id: -tile, tile, ...unitDrawing(type)!, tint, strength, placement: garrisonPlacement(type) },
+      ];
+    }),
+  );
 </script>
 
 <!-- Buildings at work on the first row, switched off or stopped on the second, still going up on the third. -->
@@ -68,6 +99,19 @@
       <MapStoryStage {map} zoom={args.zoom ?? 2}>
         {#snippet children(pixi, layout)}
           <MapEntityRenderer {pixi} {map} {layout} entities={units} />
+        {/snippet}
+      </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<!-- Every division in a settlement of every stage: both can be told, and whose they are. -->
+<Story name="Divisions in settlements" args={{ zoom: 2 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <MapStoryStage map={garrisonsMap} zoom={args.zoom ?? 2}>
+        {#snippet children(pixi, layout)}
+          <MapEntityRenderer {pixi} map={garrisonsMap} {layout} entities={garrisons} />
         {/snippet}
       </MapStoryStage>
     {/key}

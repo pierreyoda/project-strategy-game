@@ -1,10 +1,12 @@
 import type { MapConstruction } from "../../map/constructions";
 import {
   DISTRICT_SPRITE,
+  GARRISONED_SETTLEMENT,
   type MapEntity,
   SETTLEMENT_SPRITES,
   SETTLEMENT_TOKENS,
   buildingDrawing,
+  garrisonPlacement,
   unitDrawing,
 } from "../../map/entities";
 import { nationColor } from "../nations";
@@ -26,8 +28,9 @@ import { type WorldState, shownAs } from "./worldState";
  * Districts come first, buildings next and units last: a district is ground marked out, the
  * simulation can still raise an extractor on its settlement's tile, a unit stands on whatever it
  * stands on, and the draw order keeps the list's order on a tile, so the settlement covers its
- * buildings and a unit covers all of them (see `inDrawOrder`). The ids of the four sets overlap, so
- * a district's, a building's and a unit's are offset past any settlement's.
+ * buildings and a unit covers all of them (see `inDrawOrder`). In a settlement, a unit is drawn smaller
+ * and in front of it, so that both show. The ids of the four sets overlap, so a district's, a building's
+ * and a unit's are offset past any settlement's.
  */
 export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
   const entities: MapEntity[] = [];
@@ -48,6 +51,10 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
   });
   // a counter or a settlement is drawn over the building of its tile, chimneys and all
   const covered = new Set([...world.settlements.values(), ...world.units.values()].map(({ tile }) => tile));
+  const occupied = new Set([...world.units.values()].map(({ tile }) => tile));
+  const garrisoned = new Set([...world.settlements.values()].map(({ tile }) => tile).filter((it) => occupied.has(it)));
+  // what stands on the tile of a guarded settlement moves with it, and stays covered
+  const placement = (tile: number) => (garrisoned.has(tile) ? { placement: GARRISONED_SETTLEMENT } : {});
   const cutOff = cutOffOf(world.meta);
   for (const { id, tile, owner, sprite, level, state } of world.buildings.values()) {
     const drawing = buildingDrawing(sprite, level);
@@ -58,6 +65,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         id: BUILDING_ID_OFFSET + id,
         tile,
         ...drawing,
+        ...placement(tile),
         tint: nationColor(owner),
         // still going up: faded, a rival's as much as the viewer's - scaffolding shows from afar
         ghost,
@@ -73,6 +81,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
       tile,
       sprite: SETTLEMENT_SPRITES[stage],
       token: SETTLEMENT_TOKENS[stage],
+      ...placement(tile),
       tint: nationColor(owner),
     });
   }
@@ -84,6 +93,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         id: UNIT_ID_OFFSET + id,
         tile,
         ...drawing,
+        ...(garrisoned.has(tile) && { placement: garrisonPlacement(type) }),
         tint: nationColor(owner),
         strength,
         // a rival's turn is over whatever it has left

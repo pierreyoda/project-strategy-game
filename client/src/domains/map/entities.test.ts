@@ -1,6 +1,35 @@
 import { describe, expect, it } from "vitest";
 
-import { COMPANY_LAYOUTS, companyRows, companyStates, describeStrength } from "./entities";
+import {
+  COMPANY_LAYOUTS,
+  GARRISONED_SETTLEMENT,
+  SPRITE_FRAME,
+  UNIT_TYPES,
+  companyRows,
+  companyStates,
+  describeStrength,
+  garrisonPlacement,
+} from "./entities";
+
+describe("a unit in a settlement", () => {
+  it.each(UNIT_TYPES)("is drawn smaller, in front of it and to the left: %s", (type) => {
+    const placement = garrisonPlacement(type);
+    expect(placement?.scale).toBeLessThan(GARRISONED_SETTLEMENT.scale);
+    expect(placement?.x).toBeLessThan(GARRISONED_SETTLEMENT.x);
+    expect(placement?.y).toBeGreaterThan(GARRISONED_SETTLEMENT.y);
+    // its feet end up where the strength row hides them, as they do in the open
+    const { y, height, strip } = COMPANY_LAYOUTS.painted;
+    const row = ((y - height / 2) / height) * SPRITE_FRAME.height;
+    const reach = ((strip?.height ?? 0) / 2 / height) * SPRITE_FRAME.height;
+    const feet = 310 * placement!.scale + placement!.y;
+    expect(Math.abs(feet - row)).toBeLessThan(reach);
+  });
+
+  it("is nowhere for a type there is no art of", () => {
+    expect(garrisonPlacement("dragon")).toBeUndefined();
+    expect(garrisonPlacement(null)).toBeUndefined();
+  });
+});
 
 describe("a unit's strength", () => {
   it("is drawn active companies first, then the suppressed, then the lost", () => {

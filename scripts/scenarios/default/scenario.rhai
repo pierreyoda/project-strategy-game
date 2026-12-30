@@ -71,9 +71,14 @@ fn nation(slot) {
 // there - water, mountains, a tile taken - starts on the nearest tile it can walk to from the capital.
 fn starting_units(slot, view, rng) {
     let capital = axial(0, 0);
-    // land it can drive onto, or the capital when there is none around
+    // for the scout, land it can drive onto, or the capital when there is none around
     let beside = map::random_neighbor(view, capital, rng, |tile| {
         view.entry_cost(tile) != () && view.terrain(tile) != "mountains"
     });
-    [#{ unit: "recon_division", at: beside ?? capital }]
+    [
+        // someone in the capital from the first turn, or a lone scout takes it. Listed first, it is the one that
+        // stays there when the scout has nowhere else to go
+        #{ unit: "infantry_division", at: capital },
+        #{ unit: "recon_division", at: beside ?? capital }
+    ]
 }

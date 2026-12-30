@@ -39,7 +39,7 @@ use crate::{
 };
 
 /// The map of a duel, like `DUEL_MAP` in the client.
-const MAP: (i16, i16) = (60, 40);
+const MAP: (i16, i16) = (46, 32);
 
 /// How a game went.
 struct Played {

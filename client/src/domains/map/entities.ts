@@ -30,6 +30,15 @@ export type EntitySprite = {
 /** The frame every sprite is drawn in, in pixels: fitted to the hex it stands on, whose centre is its own. */
 export const SPRITE_FRAME = { width: 1110, height: 1280 };
 
+/** Where a sprite is drawn when it shares its tile, rather than fitted to the hex. */
+export type EntityPlacement = {
+  /** Its size, 1 for its own, about the centre of its frame. */
+  scale: number;
+  /** How far from the centre of the hex, in the frame's pixels. */
+  x: number;
+  y: number;
+};
+
 /**
  * The shape standing in for a sprite while hexes are too small on screen to read one.
  *
@@ -57,6 +66,8 @@ export type MapEntity = {
   token: EntityToken | null;
   /** Color of the sprite's mark and of the token, in the owner's colors. */
   tint: number;
+  /** Left out by an entity that has its tile to itself. Moves its sprite, not its token nor its strength row. */
+  placement?: EntityPlacement;
   /** Steps of strength to draw at the foot of a unit's counter. Left out by anything that is not a unit. */
   strength?: EntityStrength;
   /** Whether the entity has nothing left to do this turn, which dims its sprite. */
@@ -224,6 +235,30 @@ export const UNIT_SPRITES: Record<UnitType, EntitySprite> = {
   mountaineer_division: unitSprite("mountaineer_division"),
   heavy_tank_division: unitSprite("heavy_tank_division"),
   recon_division: unitSprite("recon_division"),
+};
+
+/** A settlement with a unit in it: at its own size, moved up and to the right to make room. */
+export const GARRISONED_SETTLEMENT: EntityPlacement = { scale: 1, x: 60, y: -120 };
+
+/** How small each unit is drawn in a settlement: they end up about as wide as each other, whatever their art. */
+const GARRISON_SCALES: Record<UnitType, number> = {
+  infantry_division: 0.64,
+  motorized_division: 0.56,
+  light_tank_division: 0.52,
+  mountaineer_division: 0.64,
+  heavy_tank_division: 0.48,
+  recon_division: 0.6,
+};
+/** Where the units' feet are in their frame, and where a settlement's garrison stands: behind the strength row. */
+const [UNIT_FEET_Y, GARRISON_FEET_Y] = [310, 290];
+
+/** A unit in a settlement: smaller, in front of it and to the left. */
+export const garrisonPlacement = (type: string | null): EntityPlacement | undefined => {
+  if (type === null || !isUnitType(type)) {
+    return undefined;
+  }
+  const scale = GARRISON_SCALES[type];
+  return { scale, x: -225, y: GARRISON_FEET_Y - UNIT_FEET_Y * scale };
 };
 
 /** One size for every counter: a unit's weight is read from its strength row, not from its token. */

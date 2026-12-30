@@ -856,8 +856,11 @@ fn test_what_a_slot_leaves_to_chance_is_the_seeds() {
     let planet = ["....", "~*^.", "...."];
     let start = |slot, seed| {
         let units = starting_units(&engine, slot, &planet, seed).expect("answers");
-        units.into_iter().map(|unit| unit.from_capital)
+        units
+            .into_iter()
+            .map(|unit| (unit.template.name().to_owned(), unit.from_capital))
     };
+    let capital = CubeCoords::from_axial_coords(0, 0);
     let beside = |from: CubeCoords| CubeCoords::from(OffsetCoords::new(1, 1)) + from;
     let mut places = std::collections::BTreeSet::new();
     for seed in 0..40 {
@@ -867,14 +870,30 @@ fn test_what_a_slot_leaves_to_chance_is_the_seeds() {
             units,
             "and nothing else"
         );
-        let recon = OffsetCoords::from(beside(units[0]));
+        let [(guard, home), (recon, around)] = &units[..] else {
+            panic!("a guard and a scout: {units:?}");
+        };
+        assert_eq!(
+            (guard.as_str(), *home),
+            ("infantry_division", capital),
+            "in the capital, whatever the seed"
+        );
+        assert_eq!(recon, "recon_division");
+        let recon = OffsetCoords::from(beside(*around));
         places.insert((recon.col(), recon.row()));
     }
     // the four of the six tiles around it that are neither water nor mountains
     assert_eq!(places, [(1, 0), (2, 0), (1, 2), (2, 2)].into());
-    // with none, in the capital
+    // with none, in the capital: the guard is listed first, and is the one to get it
     let islet = starting_units(&engine, 0, &["~~~", "~*~", "~~~"], 7).expect("answers");
-    assert_eq!(islet[0].from_capital, CubeCoords::from_axial_coords(0, 0));
+    let islet: Vec<_> = islet
+        .iter()
+        .map(|unit| (unit.template.name(), unit.from_capital))
+        .collect();
+    assert_eq!(
+        islet,
+        [("infantry_division", capital), ("recon_division", capital)]
+    );
 }
 
 /// A settlement with `districts` of them, as the district rules are handed it.
