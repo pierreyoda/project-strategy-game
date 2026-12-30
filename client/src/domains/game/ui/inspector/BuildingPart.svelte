@@ -164,7 +164,7 @@
       {@render progress(slot.building.turnsLeft, slot.building.turnsTotal)}
     {/if}
   </div>
-  <div class="flex max-w-full flex-wrap items-start gap-1 self-center">
+  <div class="flex max-w-full flex-wrap items-start gap-[7px] self-center [&>div]:gap-0.5">
     {#if figures.upgrade && !status.upgrading}
       <div class="flex flex-col items-start gap-1" {@attach previewsSupply(figures.upgrade.outpost?.supply, onPreview)}>
         <OrderButton

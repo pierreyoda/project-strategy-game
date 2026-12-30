@@ -104,7 +104,7 @@
   Everything known of the tile the player clicked, on one line along the bottom of the map, and the orders it
   takes: one click each, the map whole behind it.
 -->
-<div class="flex max-w-310 min-w-0 flex-col items-center gap-2">
+<div class:survey={slot.state === "built"} class="flex max-w-310 min-w-0 flex-col items-center gap-2">
   {#if inTray}
     <div class="ivory glass flex w-full flex-wrap items-center gap-2 p-2">
       <BuildingChoices {choices} {tint} {unavailable} onChoose={choose} {onPreview} />
@@ -126,12 +126,7 @@
             · <ConceptTerm id="fog-of-war" text="as last seen" {chain} />
           {/if}
         </div>
-        <h2
-          class={[
-            "m-0 font-display font-bold tracking-wide uppercase",
-            slot.state === "built" && slot.building.name.length > 10 ? "text-lg leading-5" : "text-2xl leading-7",
-          ]}
-        >
+        <h2 class="m-0 font-display font-bold tracking-wide uppercase">
           {#if slot.state === "built"}
             {slot.building.name} {["", "I", "II", "III"][slot.building.level] ?? slot.building.level}
           {:else}{details.terrainName}{/if}
@@ -215,7 +210,7 @@
     {/if}
 
     {#if opens}
-      <div class="part grow pr-11!">
+      <div class="part settlement grow pr-11!">
         <Button size="sm" onclick={() => onOpen?.(opens.settlement)}>
           Open {opens.name}
           <Icon name="chevron-right" size="sm" />
@@ -236,100 +231,135 @@
 
 <style>
   .glass {
-    border: 1px solid var(--color-line);
+    border: 1px solid #142d40;
     border-radius: var(--radius-cut-lg) 0;
     corner-shape: bevel;
-    box-shadow: var(--shadow-overlay);
+    box-shadow: 0 5px 18px #102d4055;
   }
-  /* its parts are ruled apart on their left and top edges, the outer ones hidden under the bar's own: so
-     that a bar too narrow for one line wraps with its rules where they should be */
   .bar {
     position: relative;
     display: flex;
     flex-wrap: wrap;
     max-width: 100%;
-    min-height: 92px;
+    min-height: 74px;
     flex: none;
     overflow: hidden;
   }
   .part {
-    position: relative;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     min-width: 0;
     margin: -1px 0 0 -1px;
-    padding: 8px 12px;
+    padding: 5px 10px;
     border-top: 1px solid var(--color-line);
     border-left: 1px solid var(--color-line);
-  }
-  /* its top rule carried on to the bar's end, past a row's last part */
-  .part::after {
-    position: absolute;
-    top: -1px;
-    left: 100%;
-    width: 100vw;
-    height: 1px;
-    background: var(--color-line);
-    content: "";
-    pointer-events: none;
-  }
-  .facts {
-    gap: 18px;
-    flex-wrap: wrap;
   }
   .site {
     max-width: min(100%, 260px);
     overflow-wrap: anywhere;
-  }
-  .reserve {
-    flex-wrap: wrap;
-  }
-  .built .site {
-    max-width: 210px;
-  }
-  .built .orders {
-    flex: 1 1 336px;
-    justify-content: space-between;
-  }
-  .built .facts {
-    gap: 10px;
-  }
-  .built .facts:has(> :nth-child(4)) {
-    display: grid;
-    grid-template-columns: repeat(3, auto);
-    gap: 4px 8px;
-  }
-  .built .facts > :global(:nth-child(4)) {
-    grid-column: span 2;
-  }
-  .built .reserve {
-    max-width: 136px;
-    font-size: 14px;
-  }
-  .built .reserve > div > div:first-child {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-  }
-  .built .reserve :global(> svg) {
-    display: none;
-  }
-  .built .part {
-    padding-inline: 9px;
-  }
-  .site {
-    background: var(--color-navy);
+    background: linear-gradient(125deg, #2c5968, #112d41 75%);
     color: var(--color-ivory);
-    border-right: 3px solid #198f9e;
+    border-right: 3px solid var(--color-amber);
     --color-fg-muted: var(--color-ivory);
     --color-accent: var(--color-signal);
     --color-line-strong: #57818e;
   }
+  .site h2 {
+    font-size: 19px;
+    line-height: 20px;
+  }
+  .site [title] {
+    justify-content: center;
+  }
+  .facts {
+    flex-wrap: wrap;
+    justify-content: space-evenly;
+    gap: 10px;
+  }
   .label {
-    font: 700 12px/16px var(--font-display);
+    font: 700 11px/13px var(--font-display);
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--color-fg-subtle);
+  }
+  .facts b {
+    font-size: 17px;
+    font-weight: 700;
+  }
+  .reserve {
+    flex-wrap: wrap;
+    background: #f5e1b9;
+  }
+  .survey {
+    width: 686px;
+    container-type: inline-size;
+  }
+  .built {
+    width: 100%;
+  }
+  .built .site {
+    max-width: 198px;
+  }
+  .built .orders {
+    flex: 1 1 336px;
+    justify-content: space-between;
+    gap: 6px;
+    padding-block: 6px;
+  }
+  .built .reserve {
+    font-size: 14px;
+    border-bottom: 2px solid #d89c49;
+  }
+  .built .reserve :global(> svg) {
+    display: none;
+  }
+  .built .facts b {
+    font-size: 16px;
+    line-height: 18px;
+  }
+  @container (min-width: 630px) {
+    .built {
+      display: grid;
+      grid-template-columns: 126px minmax(0, 1fr) auto;
+      grid-template-rows: auto auto;
+    }
+    .built:has(.settlement) {
+      grid-template-rows: auto auto auto;
+    }
+    .built .site {
+      grid-row: 1/-1;
+      flex-direction: column;
+      justify-content: center;
+      text-align: center;
+      padding: 5px;
+      gap: 1px;
+    }
+    .built .site > :global(:first-child) {
+      zoom: 0.85;
+    }
+    .built .facts {
+      gap: 5px;
+      justify-content: space-around;
+      padding: 4px 8px;
+    }
+    .built .facts > div + div {
+      border-left: 1px solid var(--color-line);
+      padding-left: 9px;
+    }
+    .built .reserve {
+      padding: 4px 34px 4px 9px;
+    }
+    .built .reserve > div > div:first-child {
+      gap: 6px;
+    }
+    .built .facts:not(:has(+ .reserve)) {
+      padding-right: 34px;
+      grid-column: 2/-1;
+    }
+    .built .orders,
+    .built .settlement {
+      grid-column: 2/-1;
+    }
   }
 </style>
