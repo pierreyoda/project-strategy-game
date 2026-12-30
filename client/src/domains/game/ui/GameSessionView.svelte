@@ -463,7 +463,7 @@
           {/if}
           <MapTools
             crowded={game.selected !== null}
-            rail={!game.selected && !game.gridOpen && game.lens.kind === "none" && !debugOpen}
+            rail={!game.selected && !game.gridOpen && !debugOpen}
             road={game.roadTool?.on}
             onRoad={() => game.toggleRoadTool()}
           >

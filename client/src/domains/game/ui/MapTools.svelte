@@ -35,33 +35,15 @@
       flex-direction: column;
       gap: 7px;
     }
-    .rail :global(section[aria-label="Map lenses"]) {
-      padding: 3px;
-      background: #142d40;
-      border: 0;
-      backdrop-filter: none;
-      border-radius: 11px 0;
-      corner-shape: bevel;
-      box-shadow: 0 4px 12px #102d4055;
+    .rail {
+      --lens-direction: column;
+      --lens-pointer: block;
     }
-    .rail :global(section > div) {
-      padding: 0;
-    }
-    .rail :global(.tool-label) {
-      display: none;
-    }
-    .rail :global(.lens-buttons) {
-      flex-direction: column;
-      gap: 0;
-    }
-    .rail :global(.lens-buttons button) {
-      width: 44px;
-      height: 45px;
-      color: var(--color-ivory);
-    }
-    .rail :global(.lens-buttons button:is(:hover, [aria-pressed="true"])) {
-      color: var(--color-amber);
-      background: #30526b;
+    .rail :global(.legend) {
+      position: absolute;
+      right: calc(100% + 8px);
+      top: calc(var(--step) * 45px);
+      --legend-room: calc(100dvh - var(--spacing-toolbar) - 276px - var(--step) * 45px);
     }
   }
   @container (60rem <= width < 84rem) {
