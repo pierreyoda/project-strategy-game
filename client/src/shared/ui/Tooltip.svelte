@@ -137,6 +137,8 @@
   bind:this={tooltip}
   {id}
   popover="manual"
+  style:border-color="var(--tooltip-border, var(--color-line-strong))"
+  style:border-top-color="var(--tooltip-border, var(--color-amber))"
   role={interactive ? "group" : "tooltip"}
   onpointerenter={interactive ? () => show(0) : undefined}
   onpointerleave={interactive ? leave : undefined}
