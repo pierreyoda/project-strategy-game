@@ -4,8 +4,9 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import { type ResearchView, type TechnologyStatus, routeTo, statusOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
+  import ResearchMeter from "./ResearchMeter.svelte";
   import TechnologyDetails from "./TechnologyDetails.svelte";
-  import { type Templates, costText, gainsOf, turnsText } from "./technologyText";
+  import { type Templates, costText, gainsOf, pointsText, turnsText } from "./technologyText";
   import { type CardSize, type TreeNode, layoutTree } from "./treeLayout";
 
   type TechnologyTreeProps = {
@@ -78,6 +79,9 @@
   };
   const statusText = (technology: string, status: TechnologyStatus): string =>
     status === "known" ? STATUS_TEXTS.known : `${STATUS_TEXTS[status]} ${turnsText(turnsTo(research, technology))}`;
+  /** Whether a card shows how far it is: the one points go to, and those left with some. */
+  const isUnderway = (status: TechnologyStatus, done: number): boolean =>
+    status === "current" || (status !== "known" && done > 0);
 
   const point = (technology: string) => (event: Event) => {
     if (event.currentTarget instanceof HTMLElement) {
@@ -130,6 +134,8 @@
   {#each cards as { id: technologyId, x, y, technology, status } (technologyId)}
     {@const gains = gainsOf(templates, technology)}
     {@const place = research.own.queue.indexOf(technologyId)}
+    {@const done = research.own.progress[technologyId] ?? 0}
+    {@const underway = isUnderway(status, done)}
     <!-- the card's own controls are what is acted on: this only knows whether the pointer is over any of them -->
     <div
       role="presentation"
@@ -147,7 +153,7 @@
     >
       <button
         type="button"
-        class="pick"
+        class={["pick", { ivory: status !== "known" && status !== "closed" }]}
         aria-describedby={pointed?.id === technologyId ? `${id}-details` : undefined}
         aria-disabled={status === "known" || status === "current" || unavailable !== null}
         onclick={({ shiftKey }) => {
@@ -157,15 +163,23 @@
         }}
       >
         {#if gains.length > 0}<GainArt gain={gains[0]} {tint} size={compact ? 38 : 52} />{/if}
-        <span class="text">
+        <span class={["text", { underway }]}>
           <b>{technology.name}</b>
           <small>{gains.map(({ short }) => short).join(", ")}</small>
           <span class="sr-only">{statusText(technologyId, status)}</span>
+          {#if underway}
+            <span class="progress">
+              <ResearchMeter {done} cost={technology.cost} next={status === "current" ? research.own.points : 0} />
+              <span>{pointsText(done, technology.cost)}<span class="sr-only"> points</span></span>
+            </span>
+          {/if}
         </span>
         {#if status === "known"}<Icon name="check" size="md" />{/if}
       </button>
       {#if place >= 0}
-        <i class="order" aria-hidden="true">{place + 1}</i>
+        <span class="place" aria-hidden="true">
+          <i>{place + 1}</i><span>{turnsText(turnsTo(research, technologyId))}</span>
+        </span>
         {#if unavailable === null}
           <button
             type="button"
@@ -277,13 +291,25 @@
       --card-text: #a9bcc4;
       --card-note: #8fa9b4;
     }
-    .order,
     .pick > :global(:first-child) {
       opacity: 0.45;
+    }
+    .place,
+    .progress > :global(:first-child) {
+      opacity: 0.7;
+    }
+    .pick {
+      box-shadow: none;
     }
   }
   .lit {
     --card-line: var(--color-amber);
+  }
+  /* the one points go to stands out of the paper around it */
+  .current .pick {
+    box-shadow:
+      0 0 0 2px var(--card-line),
+      0 0 18px #ffbf6980;
   }
 
   .pick {
@@ -343,19 +369,57 @@
     line-height: 1.15;
   }
 
-  .order {
+  /* one line of what it brings leaves room for how far it is */
+  .underway small {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+  .progress {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 7px;
+    margin-top: 2px;
+    font: 700 14px/1 var(--font-display);
+    font-variant-numeric: tabular-nums;
+  }
+  .compact .progress {
+    gap: 6px;
+    font-size: 13px;
+  }
+
+  /* its place in the queue, and in how long it is known: over the card's edge */
+  .place {
     position: absolute;
     left: -15px;
     top: -13px;
+    display: flex;
+    font: 700 13px/1 var(--font-display);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .place i {
+    z-index: 1;
     width: 24px;
     height: 25px;
     display: grid;
     place-items: center;
-    font: 700 15px/1 var(--font-display);
+    font-size: 15px;
+    font-style: normal;
     background: var(--color-amber);
     color: var(--color-ink);
     clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
-    pointer-events: none;
+  }
+  /* clear of the card's name, in the smaller cards too */
+  .place span {
+    align-self: start;
+    margin: 2px 0 0 -12px;
+    padding: 1px 8px 1px 16px;
+    background: var(--color-navy);
+    color: var(--color-ivory);
+    border: 1px solid var(--color-amber);
+    border-radius: 0 0 6px;
+    corner-shape: bevel;
   }
   .drop {
     position: absolute;

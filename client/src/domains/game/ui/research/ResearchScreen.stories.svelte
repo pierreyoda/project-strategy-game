@@ -25,8 +25,12 @@
   name="Mid game"
   asChild
   play={async ({ canvas, userEvent }) => {
+    await expect(canvas.getByRole("button", { name: /^Power grid.*Being researched 3 turns.*28 \/ 50/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Deep drilling.*45\.5 \/ 130/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /^Motorization/ }));
-    await expect(canvas.getByRole("button", { name: /^Motorization.*Being researched/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Motorization.*Being researched.*0 \/ 50/ })).toBeVisible();
+    // what was put into the other one stays
+    await expect(canvas.getByRole("button", { name: /^Power grid.*Queued.*28 \/ 50/ })).toBeVisible();
     await userEvent.keyboard("{Shift>}");
     await userEvent.click(canvas.getByRole("button", { name: /^Central bank/ }));
     await userEvent.keyboard("{/Shift}");

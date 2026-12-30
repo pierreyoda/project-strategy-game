@@ -150,13 +150,13 @@ export const technologies: TechnologyMeta[] = [
 /** The first turn: nothing known, nothing queued. */
 export const atStart: ResearchView = { technologies, own: researchOfNone({ points: 0.8 }) };
 
-/** Some of it known, one under way and more to come. */
+/** Some of it known, one under way, one put aside with points in it, and more to come. */
 export const midway: ResearchView = {
   technologies,
   own: researchOfNone({
     points: 10,
     known: ["scientific_method", "irrigation", "mechanized_mining", "census", "assembly_lines"],
-    progress: { power_grid: 28 },
+    progress: { power_grid: 28, deep_drilling: 45.5 },
     queue: ["power_grid", "urban_planning", "peer_review", "automation"],
   }),
 };

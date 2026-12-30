@@ -4,7 +4,8 @@
   import type { TechnologyMeta } from "../../session/protocol";
   import { type ResearchView, leftOf, routeTo, statusOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
-  import { type Templates, gainsOf, turnsText } from "./technologyText";
+  import ResearchMeter from "./ResearchMeter.svelte";
+  import { type Templates, gainsOf, pointsText, turnsText } from "./technologyText";
 
   type TechnologyDetailsProps = {
     technology: TechnologyMeta;
@@ -58,12 +59,21 @@
   {/if}
   {#if status !== "known"}
     <footer>
-      {#if route.length > 1 && !queued}
-        {route.length - 1} to research first · {formatQuantity(points)} points in all
+      {#if progress > 0 || status === "current"}
+        <span class="progress">
+          <ResearchMeter
+            done={progress}
+            cost={technology.cost}
+            next={status === "current" ? research.own.points : 0}
+            height={12}
+          />
+          <strong>{pointsText(progress, technology.cost)} points</strong>
+        </span>
+      {:else if route.length > 1 && !queued}
+        {route.length - 1} to research first · {formatQuantity(points)} points in all<br />
       {:else}
-        {formatQuantity(technology.cost)} points{#if progress > 0}, {formatQuantity(progress)} done{/if}
+        {formatQuantity(technology.cost)} points<br />
       {/if}
-      <br />
       {#if unavailable !== null}
         {unavailable}
       {:else if status === "current"}
@@ -176,6 +186,18 @@
     line-height: 1.45;
     color: var(--color-fg-muted);
     border-top: 1px solid var(--color-line);
+  }
+  .progress {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 10px;
+    margin: 2px 0 6px;
+  }
+  footer strong {
+    font: 700 16px/1 var(--font-display);
+    color: var(--color-fg);
+    font-variant-numeric: tabular-nums;
   }
   footer b {
     font-weight: 600;

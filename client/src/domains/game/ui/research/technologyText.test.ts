@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { TechnologyMeta } from "../../session/protocol";
 import { technologies, templates } from "./researchSamples";
-import { costText, gainsOf, turnsText } from "./technologyText";
+import { costText, gainsOf, pointsText, turnsText } from "./technologyText";
 
 const gains = (name: string) =>
   gainsOf(
@@ -56,6 +56,7 @@ describe("what a technology brings, in words", () => {
 
   it("counts turns and points", () => {
     expect([null, 1, 1200].map(turnsText)).toStrictEqual(["—", "1 turn", "1,200 turns"]);
+    expect([pointsText(0, 15), pointsText(45.5, 1300)]).toStrictEqual(["0 / 15", "45.5 / 1,300"]);
     const tier = (tier: number) => costText(technologies.filter((technology) => technology.tier === tier));
     expect([tier(1), tier(5)]).toStrictEqual(["10 to 15 points", "480 points"]);
   });

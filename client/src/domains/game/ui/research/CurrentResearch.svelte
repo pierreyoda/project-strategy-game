@@ -1,43 +1,44 @@
 <script lang="ts">
+  import Icon from "../../../../shared/ui/Icon.svelte";
   import { formatQuantity } from "../../resources";
-  import { type ResearchView, queueOf, turnsTo } from "../../state/research";
+  import { type ResearchView, isLearned, queueOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
-  import { type Templates, gainsOf, turnsText } from "./technologyText";
+  import ResearchMeter from "./ResearchMeter.svelte";
+  import { type Templates, gainsOf, pointsText } from "./technologyText";
 
   type CurrentResearchProps = { research: ResearchView; templates: Templates; tint: number };
   const { research, templates, tint }: CurrentResearchProps = $props();
 
-  const listed = new Intl.ListFormat("en", { type: "conjunction" });
-
   const current = $derived(queueOf(research).at(0) ?? null);
-  const gains = $derived(current ? gainsOf(templates, current) : []);
+  const gain = $derived(current ? gainsOf(templates, current).at(0) : undefined);
   const done = $derived(current ? (research.own.progress[current.id] ?? 0) : 0);
-  const shareOf = (points: number): number => (current ? Math.min(100, (100 * points) / current.cost) : 0);
-  const learned = $derived(research.technologies.every(({ id }) => research.own.known.includes(id)));
+  const turns = $derived(current ? turnsTo(research, current.id) : null);
 </script>
 
-<!-- The project of the moment, and how far it is. -->
-<div class={["current", { idle: !current && !learned }]}>
+<!-- The project of the moment, how far it is and for how long yet: the card it has in the tree, larger. -->
+<div class="current ivory">
   {#if current}
-    {#if gains.length > 0}<GainArt gain={gains[0]} {tint} size={58} />{/if}
+    {#if gain}<GainArt {gain} {tint} size={60} />{/if}
     <div class="text">
-      <span class="line"><b>{current.name}</b><em>{turnsText(turnsTo(research, current.id))}</em></span>
-      <!-- what is done, then what the next turn adds -->
-      <span class="meter" aria-hidden="true">
-        <i style:width="{shareOf(done)}%"></i>
-        <i class="next" style:width="{Math.min(shareOf(research.own.points), 100 - shareOf(done))}%"></i>
+      <b>{current.name}</b>
+      <!-- a meter of its own for each project: it fills as turns go by, and never from one project to the next -->
+      {#key current.id}<ResearchMeter {done} cost={current.cost} next={research.own.points} height={14} />{/key}
+      <span class="figures">
+        <strong>{pointsText(done, current.cost)} points</strong>
+        {#if research.own.points > 0}<small>+{formatQuantity(research.own.points)} next turn</small>{/if}
       </span>
-      <small>
-        {formatQuantity(done)} of {formatQuantity(current.cost)} points<span class="brings">
-          . Brings {listed.format(gains.map(({ short }) => short))}
-        </span>
-      </small>
     </div>
-  {:else if learned}
+    <div class="turns">
+      <strong>{turns === null ? "—" : formatQuantity(turns)}</strong>
+      <small>{turns === 1 ? "turn" : "turns"} left</small>
+    </div>
+  {:else if isLearned(research)}
+    <Icon name="check" size="xl" class="text-accent" />
     <div class="text"><b>Everything is known</b><small>There is nothing left to research.</small></div>
   {:else}
+    <Icon name="warning" size="xl" class="text-danger" />
     <div class="text">
-      <b>Nothing is being researched</b>
+      <b class="text-danger">Nothing is being researched</b>
       <small>{formatQuantity(research.own.points)} points are lost each turn. Pick a technology.</small>
     </div>
   {/if}
@@ -47,57 +48,68 @@
   .current {
     flex: 0 1 400px;
     min-width: 0;
+    height: 72px;
     display: flex;
     align-items: center;
     gap: 12px;
+    padding: 0 12px 0 6px;
+    border-radius: 10px 0;
+    corner-shape: bevel;
+  }
+  .current > :global(svg) {
+    flex: none;
+    margin-left: 8px;
   }
   .text {
     flex: 1;
     min-width: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
   }
-  .line {
+  b {
+    font: 700 19px/1 var(--font-display);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .figures {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
     gap: 10px;
-  }
-  b {
-    font: 700 19px/1.1 var(--font-display);
-  }
-  em {
-    font: 700 16px/1 var(--font-display);
-    color: #ffd185;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
-  .meter {
-    height: 8px;
-    display: flex;
+  .figures small {
     overflow: hidden;
-    background: #0a1d2b;
-    border-radius: 4px 0;
-    corner-shape: bevel;
+    text-overflow: ellipsis;
   }
-  i {
-    background: var(--color-amber);
-  }
-  .next {
-    background: repeating-linear-gradient(115deg, #ffbf69aa 0 4px, #ffbf6933 4px 7px);
+  .figures strong {
+    font: 700 16px/1 var(--font-display);
   }
   small {
     font-size: 13px;
-    line-height: 1.25;
+    line-height: 1.2;
     color: var(--color-fg-muted);
   }
-  .idle b {
-    color: var(--color-danger);
+  .turns {
+    display: grid;
+    justify-items: center;
+    padding-left: 12px;
+    border-left: 1px solid var(--color-line);
+    white-space: nowrap;
+  }
+  .turns strong {
+    font: 700 34px/0.95 var(--font-display);
+    color: var(--color-accent);
   }
   @container research (width < 1240px) {
     .current {
-      flex-basis: 320px;
+      flex-basis: 340px;
     }
-    .brings {
+    /* said by the points a turn, a little further */
+    .figures small {
       display: none;
     }
   }

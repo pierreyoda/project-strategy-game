@@ -152,6 +152,9 @@ export const gainsOf = (templates: Templates, { unlocks, effects }: TechnologyMe
 export const turnsText = (turns: number | null): string =>
   turns === null ? "—" : turns === 1 ? "1 turn" : `${formatQuantity(turns)} turns`;
 
+/** How far a technology is: "28 / 50". */
+export const pointsText = (done: number, cost: number): string => `${formatQuantity(done)} / ${formatQuantity(cost)}`;
+
 /** What has to be learned first: "Needs Drilling". */
 export const lockText = ({ name }: Lock): string => `Needs ${name}`;
 
