@@ -2,6 +2,8 @@
   import { defineMeta } from "@storybook/addon-svelte-csf";
   import type { ComponentProps } from "svelte";
 
+  import { buildingDrawing, SETTLEMENT_SPRITES, SettlementStage } from "../../../map/entities";
+  import { nationColor } from "../../nations";
   import CaptureCard from "./CaptureCard.svelte";
 
   const { Story } = defineMeta({
@@ -15,9 +17,13 @@
 </script>
 
 {#snippet onMap(args: ComponentProps<typeof CaptureCard>)}
+  {@const drawing =
+    args.prize.kind === "settlement"
+      ? { sprite: SETTLEMENT_SPRITES[SettlementStage.City], token: null }
+      : buildingDrawing("logistics_node_3", 3)!}
   <!-- stands in for the map -->
   <div class="flex bg-[repeating-linear-gradient(60deg,#173a2a_0_24px,#1d4a8a_24px_48px,#7a5a2c_48px_72px)] p-8">
-    <CaptureCard {...args} />
+    <CaptureCard entities={[{ id: 0, tile: args.prize.tile, tint: nationColor(1), ...drawing }]} {...args} />
   </div>
 {/snippet}
 
