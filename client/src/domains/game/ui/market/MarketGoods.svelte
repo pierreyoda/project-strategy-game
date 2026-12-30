@@ -107,21 +107,21 @@
   }
   th,
   td {
-    @apply border-b border-line px-2 text-left font-normal first:pl-5 last:pr-5;
+    @apply border-b border-line px-[7px] text-left font-normal first:pl-[15px] last:pr-3.5;
   }
   thead th {
-    @apply h-9 font-display text-xs font-semibold tracking-widest whitespace-nowrap text-fg-subtle uppercase;
+    @apply h-[30px] font-display text-xs font-semibold tracking-widest whitespace-nowrap text-fg-subtle uppercase;
   }
   tbody tr {
-    @apply relative h-12 transition-colors duration-150 hover:bg-surface-raised/50;
+    @apply relative h-[50px] transition-colors duration-150 hover:bg-surface-raised/50;
     &.picked {
-      background: #dae6df;
-      box-shadow: inset 4px 0 var(--color-accent);
+      background: #f9e3b8;
+      box-shadow: inset 4px 0 #c87b25;
     }
   }
   /* the whole line picks the good, but for the amount */
   button {
-    @apply flex w-full cursor-pointer items-center gap-3 text-left outline-none;
+    @apply flex w-full cursor-pointer items-center gap-2 text-left outline-none;
     &::after {
       @apply absolute inset-0 content-[""];
     }
