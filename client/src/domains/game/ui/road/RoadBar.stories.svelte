@@ -37,7 +37,6 @@
 </script>
 
 {#snippet over(args: ComponentProps<typeof RoadBar>)}
-  <!-- stands in for the map, which the bar's glass lets show through -->
   <div
     class="flex justify-center bg-[repeating-linear-gradient(60deg,#173a2a_0_24px,#1d4a8a_24px_48px,#7a5a2c_48px_72px)] p-8"
   >
