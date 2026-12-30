@@ -13,7 +13,17 @@
   import GameToolbar from "./toolbar/GameToolbar.svelte";
   import { midGame, midGamePeople, midGameGrid } from "./toolbar/toolbarSamples";
 
-  const { terrain, study }: { terrain: Snippet; study?: Snippet } = $props();
+  const {
+    terrain,
+    study,
+    stocks = midGame,
+    market,
+  }: {
+    terrain: Snippet;
+    study?: Snippet;
+    stocks?: typeof midGame;
+    market?: { open: boolean; onToggle: () => void };
+  } = $props();
   let page = $state<SettlementPage>("districts");
   let open = $state(true);
   let selected = $state.raw<(typeof RING)[number] | null>(RING[1]);
@@ -63,10 +73,10 @@
   <div class="relative">
     <GameToolbar
       turn={37}
-      resources={midGame}
+      resources={stocks}
       people={midGamePeople}
       grid={midGameGrid}
-      market={{ open: false, onToggle: () => preview("Market") }}
+      market={market ?? { open: false, onToggle: () => preview("Market") }}
       onGrid={() => preview("Electricity grid")}
     />
   </div>
