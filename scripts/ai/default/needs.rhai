@@ -17,7 +17,7 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
     let feed = ();
     for building in view.buildings {
         let template = seats::template_of(templates, building);
-        if building.level == 0 || building.level >= template.levels.len() || building.cut_off
+        if building.level == 0 || building.level >= template.unlocked || building.cut_off
             || (at != () && building.settlement != at) {
             continue;
         }
@@ -61,7 +61,7 @@ fn provide(view, orders, rng, upkeep, templates, land, pressing, what, settlemen
         if at != () && seat.id != at {
             continue;
         }
-        for template in view.templates_of(seat.id) {
+        for template in seats::offered_in(view, seat.id) {
             let first = template.levels[0];
             let tile = ();
             if template.deposit != () {

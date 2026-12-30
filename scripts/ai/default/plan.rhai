@@ -24,6 +24,8 @@
 // - its army: `arming` says what it is to have next - a division, or the fort and the factory that arm it - and it
 //   puts aside what that takes in a chest of its own: all at once when no settlement waits for it, or else a share of
 //   what it makes. What would take too long to come in, it buys.
+// - its research: `research` picks what it has the most use for, a technology ahead. What it raises and builds is what
+//   it knows how to, and a laboratory is one more industry to it.
 // - its divisions: `goals` says what is to be held, and `groups` who holds it. There is always one in each settlement,
 //   and more come back when `threat` tells that its rivals could come for it.
 // - its army is all the others: `goals` says what it goes for, `arming` and `lines` have supply brought close to it, and
@@ -63,6 +65,7 @@ import "ai/default/economy" as economy;
 import "ai/default/market" as market;
 import "ai/default/means" as means;
 import "ai/default/power" as power;
+import "ai/default/research" as research;
 import "ai/default/seats" as seats;
 
 fn plan(view, orders, rng) {
@@ -100,6 +103,7 @@ fn prosper(view, orders, rng, pressed, goal) {
         orders.switch_buildings([factory.building], factory.on);
     }
     orders.remember("place", beyond::place_to_see(view, templates, upkeep) ?? place);
+    research::choose(view, orders, upkeep);
 }
 
 // Who does what: `held`, the places to hold with the units each is given, the `scouts`, the `army` that goes and takes what

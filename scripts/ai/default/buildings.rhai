@@ -5,14 +5,14 @@ import "ai/default/means" as means;
 import "ai/default/seats" as seats;
 import "ai/default/worth" as worth;
 
-// Raise a building it has: extractors first, then the lowest level, then in the order they were
+// Raise a building it has, as far as it knows how to: extractors first, then the lowest level, then in the order they were
 // built. Plants are left to `power::raise_plant`, and what its people want to `needs::settle`.
 fn raise(view, orders, upkeep, templates) {
     let raisable = [];
     for building in view.buildings {
         let template = seats::template_of(templates, building);
         if means::is_plant(template) || worth::is_homely(template) || building.halted || building.switched_off
-            || building.cut_off || building.level >= template.levels.len() {
+            || building.cut_off || building.level >= template.unlocked || !worth::is_of_use(view, template) {
             continue;
         }
         let levels = template.levels;
@@ -30,10 +30,12 @@ fn raise(view, orders, upkeep, templates) {
     let outcome = "nothing";
     for entry in raisable {
         let building = entry.building;
-        let levels = seats::template_of(templates, building).levels;
+        let template = seats::template_of(templates, building);
+        let levels = template.levels;
         let current = levels[building.level - 1];
         let next = levels[building.level];
-        if !means::within_means(view, upkeep, current, next) || !worth::is_worth_it(view, upkeep, current, next) {
+        if !means::within_means(view, upkeep, current, next)
+            || !worth::is_industry_worth_it(view, upkeep, template, current, next) {
             continue;
         }
         if means::powered(view, means::power_of(next) - means::power_of(current)) {
@@ -49,7 +51,7 @@ fn raise(view, orders, upkeep, templates) {
 fn extract(view, orders, upkeep, sites, built, only_new) {
     let outcome = "nothing";
     for site in sites {
-        for template in view.templates_of(site.settlement) {
+        for template in seats::offered_in(view, site.settlement) {
             if template.deposit != site.deposit.resource || worth::is_homely(template)
                 || (only_new && built.contains(template.id)) {
                 continue;
@@ -70,7 +72,7 @@ fn extract(view, orders, upkeep, sites, built, only_new) {
 }
 
 // The industry to build, and the `settlement` to build it in: the one it has fewest of, then the one that
-// earns the most credits - what everything else is paid with. With `only_new`, one it has none of. `short`
+// earns the most - credits above all, what everything else is paid with. With `only_new`, one it has none of. `short`
 // tells whether one was within its means but for electricity.
 fn industry_to_build(view, upkeep, land, built, only_new) {
     let best = #{ template: (), settlement: (), short: false };
@@ -80,8 +82,8 @@ fn industry_to_build(view, upkeep, land, built, only_new) {
         if !land::has_spare_room(land, settlement.id) {
             continue;
         }
-        for template in view.templates_of(settlement.id) {
-            if !worth::is_industry(template) {
+        for template in seats::offered_in(view, settlement.id) {
+            if !worth::is_industry(template) || !worth::is_of_use(view, template) {
                 continue;
             }
             let count = means::amount(built, template.id);
@@ -89,14 +91,14 @@ fn industry_to_build(view, upkeep, land, built, only_new) {
             // a district laid out for what it cannot build yet would only tie its metals down
             let whole = land::with_its_ground(view, land, first, settlement.id);
             if (only_new && count > 0) || !means::within_means(view, upkeep, means::unbuilt(), whole)
-                || !worth::is_worth_it(view, upkeep, means::unbuilt(), whole) {
+                || !worth::is_industry_worth_it(view, upkeep, template, means::unbuilt(), whole) {
                 continue;
             }
             if !means::powered(view, means::power_of(first)) {
                 best.short = true;
                 continue;
             }
-            let earned = means::amount(first.production, "credits") - means::amount(first.maintenance, "credits");
+            let earned = worth::earned(first);
             if best.template == () || count < best_count || (count == best_count && earned > best_earned) {
                 best.template = template;
                 best.settlement = settlement.id;
@@ -109,7 +111,7 @@ fn industry_to_build(view, upkeep, land, built, only_new) {
 }
 
 // Switch off an industry a next level would come sooner without - one that uses up the metals it takes,
-// say - and switch it on again once it no longer would.
+// say - or one of no use any more, and switch it on again once it no longer would.
 fn rest(view, orders, upkeep, templates) {
     for building in view.buildings {
         let template = seats::template_of(templates, building);
@@ -117,7 +119,9 @@ fn rest(view, orders, upkeep, templates) {
             continue;
         }
         let level = template.levels[building.level - 1];
-        let worth_it = if building.switched_off {
+        let worth_it = if !worth::is_of_use(view, template) {
+            false
+        } else if building.switched_off {
             means::powered(view, means::power_of(level)) && means::unfed(view, means::unbuilt(), level) == ()
                 && worth::is_worth_it(view, upkeep, means::unbuilt(), worth::free_of_charge(level))
         } else {

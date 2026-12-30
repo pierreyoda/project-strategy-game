@@ -53,11 +53,11 @@ fn next(view, goal) {
     #{ kind: "outpost", template: carrier.id, tile: site.tile, cost: cost }
 }
 
-// The outpost that carries supply on, `()` for none.
+// The outpost that carries supply on, `()` for none it can build.
 fn carrier(view) {
     for template in view.outpost_templates {
         let supply = template.levels[0].outpost.supply;
-        if supply != () && supply > 0 {
+        if supply != () && supply > 0 && template.unlocked > 0 {
             return template;
         }
     }

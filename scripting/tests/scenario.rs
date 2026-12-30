@@ -26,7 +26,7 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
-    research::{Technology, Unlock},
+    research::{Research, Technology, Unlock},
     resources::{Resource, ResourceDataStore, ResourceQuantity},
     roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
@@ -227,6 +227,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         fission_reactor,
         workshop,
         recycling_plant,
+        research_lab,
         farm,
         habitat,
         outposts @ ..,
@@ -235,8 +236,14 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         vehicle_factory,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings, the outposts and what goes with them, got {buildings:?}");
+        panic!("twelve buildings, the outposts and what goes with them, got {buildings:?}");
     };
+
+    let points = research_lab.levels().iter();
+    let points: Vec<_> = points
+        .map(|level| level.production[&Resource::Research])
+        .collect();
+    assert_eq!(points, [5, 10, 16]);
 
     assert_eq!(mine.r#type(), "mine");
     assert_eq!(mine.deposit(), Some(Resource::Metals), "it extracts");
@@ -322,7 +329,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             per_food: 1_000,
             per_water: 2_000,
             per_credit: 400,
-            per_research: 0,
+            per_research: 1_000,
             growth: 4,
             leaving: 5,
             fewest: 10,
@@ -568,7 +575,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .all(|level| level.production.is_empty() && level.power_demand() > 0)
     );
     assert!(
-        buildings[..10]
+        buildings[..11]
             .iter()
             .flat_map(|template| template.levels())
             .all(|level| level.housing == 0)
@@ -584,11 +591,69 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .map(|level| level.sprite.as_str())
             .collect();
         let expected: Vec<String> = (1..=template.max_level())
-            .map(|n| format!("{}_{n}", template.r#type()))
+            .map(|n| match template.r#type() {
+                // TODO: until it has its own art
+                "research_lab" => format!("workshop_{n}"),
+                own => format!("{own}_{n}"),
+            })
             .collect();
         assert_eq!(sprites, expected, "the client's naming, by default");
         assert!(template.levels().iter().all(|level| level.turns >= 1));
     }
+}
+
+#[test]
+fn test_the_default_scenario_has_all_but_the_basics_learned() {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).expect("loads");
+    let scenario = engine.scenario().unwrap();
+    let technologies = scenario.technologies();
+    let named = SimulationID::new_abstract_id;
+
+    // every second and third level of what is built, by one technology each, and of the first ones the lab's alone
+    let mut free = Vec::new();
+    let mut levels = 0;
+    for template in scenario.building_templates() {
+        for level in 1..=template.max_level() {
+            let unlock = Unlock::Building {
+                template: template.id().clone(),
+                level,
+            };
+            match technologies.unlocking(&unlock) {
+                Some(_) => levels += 1,
+                None => free.push((template.r#type().to_string(), level)),
+            }
+        }
+    }
+    assert!(free.iter().all(|&(_, level)| level == 1), "{free:?}");
+    assert!(!free.contains(&("research_lab".to_string(), 1)));
+    let units = scenario.unit_templates().filter(|template| {
+        let template = template.id().clone();
+        technologies.unlocking(&Unlock::Unit { template }).is_none()
+    });
+    let units: Vec<String> = units.map(|it| it.r#type().to_string()).collect();
+    assert_eq!(units, ["infantry_division", "recon_division"]);
+
+    // each does something, and nothing is unlocked that there is none of
+    let unlocks: Vec<&Unlock> = technologies.iter().flat_map(|it| &it.unlocks).collect();
+    assert_eq!(unlocks.len(), levels + 4);
+    for technology in technologies.iter() {
+        let is_of_use =
+            !technology.unlocks.is_empty() || technology.effects.iter().next().is_some();
+        assert!(is_of_use, "{}", technology.name);
+    }
+
+    // a nation of a few hundred people learns to build a lab in a dozen turns
+    let lab = technologies.get(&named("scientific_method")).unwrap();
+    assert_eq!((lab.tier, lab.cost), (1, 10));
+    let points = scenario.people_rules().research(800);
+    assert_eq!(points.hundredths(), 80);
+    // the furthest there is takes half of the others, and all of them take a while
+    let nobody = Research::default();
+    let last = technologies.route_to(&nobody, &named("total_mobilization"));
+    assert_eq!(last.last(), Some(&named("total_mobilization")));
+    assert_eq!(last.len(), 11);
+    let costs: u32 = technologies.iter().map(|technology| technology.cost).sum();
+    assert_eq!((technologies.iter().count(), costs), (28, 5_460));
 }
 
 #[test]
