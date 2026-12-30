@@ -15,7 +15,7 @@
   import AlertRow from "./alerts/AlertRow.svelte";
   import AttackCard from "./attack/AttackCard.svelte";
   import AttackSheet from "./attack/AttackSheet.svelte";
-  import BuildPanel from "./BuildPanel.svelte";
+  import MapTools from "./MapTools.svelte";
   import CaptureCard from "./conquest/CaptureCard.svelte";
   import DebugPanel from "./DebugPanel.svelte";
   import EndingCard from "./conquest/EndingCard.svelte";
@@ -461,14 +461,12 @@
               onDisband={() => void game.orderDisband()}
             />
           {/if}
-          <div
-            class="tools"
-            class:crowded={game.selected !== null}
-            class:rail={!game.selected && !game.gridOpen && game.lens.kind === "none" && !debugOpen}
+          <MapTools
+            crowded={game.selected !== null}
+            rail={!game.selected && !game.gridOpen && game.lens.kind === "none" && !debugOpen}
+            road={game.roadTool?.on}
+            onRoad={() => game.toggleRoadTool()}
           >
-            {#if game.roadTool}
-              <BuildPanel road={game.roadTool.on} onRoad={() => game.toggleRoadTool()} />
-            {/if}
             {#if game.world}
               <LensPanel
                 lens={game.lens}
@@ -478,7 +476,7 @@
                 onFilter={(filter) => game.filterResources(filter)}
               />
             {/if}
-          </div>
+          </MapTools>
         </div>
       </div>
 
@@ -649,7 +647,6 @@
     container-type: inline-size;
   }
   .corner > :global(:not(.tools)),
-  .tools > :global(*),
   .log,
   .inspector,
   .line > :global(button),
@@ -678,57 +675,6 @@
   .corner {
     @apply ml-auto flex flex-wrap items-end justify-end gap-3;
   }
-  .tools {
-    @apply flex flex-wrap items-end justify-end gap-3;
-  }
-  @media (min-height: 640px) and (min-width: 900px) {
-    .tools.rail {
-      position: fixed;
-      right: 16px;
-      top: calc(var(--spacing-toolbar) + 154px);
-      display: flex;
-      flex-direction: column;
-      gap: 0;
-      padding: 3px;
-      background: var(--color-navy);
-      border-radius: var(--radius-cut-lg) 0;
-      corner-shape: bevel;
-    }
-    .rail :global(section) {
-      background: transparent;
-      border: 0;
-      backdrop-filter: none;
-    }
-    .rail :global(section > div) {
-      padding: 0;
-    }
-    .rail :global(.tool-label) {
-      display: none;
-    }
-    .rail :global(.lens-buttons) {
-      flex-direction: column;
-      gap: 0;
-    }
-    .rail :global(button) {
-      width: 44px;
-      height: 45px;
-      border-radius: 0;
-      border-bottom: 1px solid var(--color-line);
-      color: var(--color-ivory);
-    }
-    .rail :global(button:hover),
-    .rail :global(button[aria-pressed="true"]) {
-      color: var(--color-amber);
-      background: var(--color-surface-raised);
-    }
-  }
-  /* one over the other beside a unit's panel, which they would otherwise push over the middle of the map */
-  @container (60rem <= width < 84rem) {
-    .tools.crowded {
-      @apply flex-col;
-    }
-  }
-
   .edge {
     @apply grid items-end gap-x-3 gap-y-2;
     grid-template: "line controls" auto / minmax(0, 1fr) auto;
