@@ -402,6 +402,7 @@
           {#if game.gridOpen}
             <div class="grid-panel">
               <GridPanel
+                tint={nationColor(game.viewer)}
                 grid={game.grid}
                 buildings={game.gridBuildings}
                 outposts={game.outpostChanges}
@@ -800,10 +801,10 @@
   }
   /* over the corner's panels when it is tall: what it asks comes first */
   .grid-panel {
-    @apply pointer-events-auto mt-3 flex max-h-[calc(100%-4.5rem)];
+    @apply pointer-events-auto mt-4 mr-1 flex max-h-[calc(100%-4.5rem)] w-[396px] max-w-full;
   }
   /* no room for both side by side: the panel goes under the alerts, and is as much shorter */
-  @container (width < 33.25rem) {
+  @container (width < 37.25rem) {
     .alerts + .grid-panel {
       @apply max-h-[calc(100%-8.25rem)];
     }
