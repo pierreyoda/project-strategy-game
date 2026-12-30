@@ -291,7 +291,9 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Research",
     kind: "Mechanic",
     icon: "research",
-    summary: conceptText("Turns [[electricity]] and people into new buildings and units, one project at a time."),
+    summary: conceptText(
+      "What a [[nation]] learns, one technology after the other: better buildings, new [[division|divisions]], and more out of what it has. Its [[population|people]] make a few points a turn, laboratories many more. With nothing to research, they are lost.",
+    ),
   },
   settlement: {
     id: "settlement",

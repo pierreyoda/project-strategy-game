@@ -1021,6 +1021,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
             AlertPlace::Panel(panel) => Self::Panel {
                 panel: match panel {
                     AlertPanel::Electricity => "electricity",
+                    AlertPanel::Research => "research",
                 },
             },
             AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },

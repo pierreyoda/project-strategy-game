@@ -26,6 +26,8 @@
     fromPeople: number;
     /** The viewer's colour, for what is drawn of its buildings and divisions. */
     tint?: number;
+    /** The technology to open on, `null` for what is being researched. */
+    sought?: string | null;
     /** Why nothing can be picked for now; `null` lets it be. */
     unavailable?: string | null;
     /** Research these, one after the other, and nothing else. */
@@ -38,6 +40,7 @@
     turn,
     fromPeople,
     tint = 0x488ba9,
+    sought = null,
     unavailable = null,
     onResearch,
     onClose,
@@ -58,11 +61,11 @@
   const art = $derived(queue.length > 0 ? gainsOf(templates, queue[0]).find(({ sprite }) => sprite) : undefined);
   const fromBuildings = $derived(Math.max(0, Math.round((research.own.points - fromPeople) * 100) / 100));
 
-  /** Bring what is researched into view, or what could be: a small window shows part of the tree. */
+  /** Bring what was asked for into view, what is researched or what could be: a small window shows part of the tree. */
   const showWork = () => {
-    const { technologies } = research;
-    const at = queue[0] ?? technologies.find((technology) => statusOf(research, technology) === "open");
-    const card = at && board.querySelector(`[data-technology="${CSS.escape(at.id)}"]`);
+    const open = research.technologies.find((technology) => statusOf(research, technology) === "open");
+    const at = sought ?? queue[0]?.id ?? open?.id;
+    const card = at === undefined ? null : board.querySelector(`[data-technology="${CSS.escape(at)}"]`);
     if (card instanceof HTMLElement) {
       board.scrollLeft = card.offsetLeft - (board.clientWidth - card.offsetWidth) / 2;
       board.scrollTop = card.offsetTop - (board.clientHeight - card.offsetHeight) / 2;
@@ -133,6 +136,7 @@
       {research}
       {templates}
       {tint}
+      {sought}
       {unavailable}
       compact={width < ROOMY}
       onPick={(technology, later) =>

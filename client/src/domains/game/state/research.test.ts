@@ -3,8 +3,11 @@ import { describe, expect, it } from "vitest";
 import type { ResearchMeta } from "../session/protocol";
 import {
   type ResearchView,
+  isLearned,
+  isResearchKey,
   leftOf,
   lockOn,
+  projectOf,
   researchOf,
   researchedLater,
   researchedNow,
@@ -20,6 +23,16 @@ const viewOf = (overrides: Partial<ResearchMeta> = {}): ResearchView => ({
   own: researchOfNone(overrides),
 });
 const idsOf = (technologies: { id: string }[]) => technologies.map(({ id }) => id);
+
+describe("isResearchKey", () => {
+  const press = (key: string, held = {}) =>
+    isResearchKey({ key, ctrlKey: false, metaKey: false, altKey: false, ...held });
+
+  it("is T, whatever the case, and no shortcut of the system's", () => {
+    expect([press("t"), press("T"), press("r")]).toStrictEqual([true, true, false]);
+    expect(press("t", { metaKey: true })).toBe(false);
+  });
+});
 
 describe("research", () => {
   it("is there for a scenario that has some", () => {
@@ -80,6 +93,18 @@ describe("research", () => {
     expect(turnsTo(viewOf({ points: 0.7, progress: { census: 7.9 } }), "census")).toBe(3);
   });
 
+  it("tells what is under way", () => {
+    expect(projectOf(viewOf({ queue: ["drilling", "census"], progress: { drilling: 5 } }))).toStrictEqual({
+      name: "Drilling",
+      done: 5,
+      cost: 10,
+      turns: 2,
+    });
+    expect(projectOf(viewOf())).toBeNull();
+    expect(isLearned(viewOf())).toBe(false);
+    expect(isLearned(viewOf({ known: idsOf(TECHNOLOGIES) }))).toBe(true);
+  });
+
   it("tells what keeps a level or a division from being ordered", () => {
     const { meta } = worldOf(1, { research: researchOfNone({ queue: ["drilling"] }), outposts: NO_OUTPOSTS }, [{}]);
     const mine = (level: number) => lockOn(meta, { type: "building", template: "mine", level });
@@ -91,6 +116,9 @@ describe("research", () => {
       queued: false,
       turns: 20,
     });
+    // it would come last: after the census and its own needs
+    const behind = worldOf(1, { research: researchOfNone({ queue: ["census"] }) }, [{}]).meta;
+    expect(lockOn(behind, { type: "building", template: "mine", level: 2 })).toMatchObject({ queued: false, turns: 8 });
     const known = worldOf(1, { research: researchOfNone({ known: ["drilling"] }) }, [{}]).meta;
     expect(lockOn(known, { type: "building", template: "mine", level: 2 })).toBeNull();
     expect(lockOn(worldOf(1, {}, [{}]).meta, { type: "building", template: "mine", level: 2 })).toBeNull();

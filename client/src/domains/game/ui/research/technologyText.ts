@@ -16,6 +16,7 @@ import type {
   TechnologyMeta,
   Unlock,
 } from "../../session/protocol";
+import type { Lock } from "../../state/research";
 import { type EffectLine, effectLines } from "../settlement/effectText";
 
 /** What the tree is written from, besides the research itself. */
@@ -150,6 +151,9 @@ export const gainsOf = (templates: Templates, { unlocks, effects }: TechnologyMe
 /** "1 turn", "12 turns", and a dash for what no points are made for. */
 export const turnsText = (turns: number | null): string =>
   turns === null ? "—" : turns === 1 ? "1 turn" : `${formatQuantity(turns)} turns`;
+
+/** What has to be learned first: "Needs Drilling". */
+export const lockText = ({ name }: Lock): string => `Needs ${name}`;
 
 /** What a tier's technologies cost: "50 points", or "10 to 15 points" when they differ. */
 export const costText = (technologies: readonly TechnologyMeta[]): string => {

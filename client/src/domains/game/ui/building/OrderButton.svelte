@@ -3,6 +3,7 @@
   import Button from "../../../../shared/ui/Button.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
   import type { ResourceAmounts } from "../../session/protocol";
+  import type { Lock } from "../../state/research";
   import type { Shortfall } from "../../state/stocks";
   import Amounts from "./Amounts.svelte";
   import OrderTooltip from "./OrderTooltip.svelte";
@@ -16,6 +17,8 @@
     turns?: number;
     /** Why the order cannot be given, as its tooltip; `null` lets it be. */
     unavailable?: string | null;
+    /** What the nation has to learn first, which greys it as well. */
+    lock?: Lock;
     /** What the nation's stocks lack to pay for it, which greys it as well and has it say when they will not. */
     lacking?: readonly Shortfall[];
     /** As wide as its panel, what it costs at the other end from its name. */
@@ -31,6 +34,7 @@
     cost,
     turns,
     unavailable = null,
+    lock,
     lacking = [],
     wide = false,
     layout = "inline",
@@ -40,7 +44,7 @@
 </script>
 
 <!-- An order to the simulation, with what it asks, and why it waits when it cannot be given. -->
-<OrderTooltip class={layout === "stacked" ? "flex-col gap-1" : undefined} {unavailable} {lacking} {cost}>
+<OrderTooltip class={layout === "stacked" ? "flex-col gap-1" : undefined} {unavailable} {lock} {lacking} {cost}>
   {#snippet children(greyed)}
     <Button
       size={wide || layout === "stacked" ? "md" : "sm"}

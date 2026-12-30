@@ -125,7 +125,7 @@ export type Lock = {
   name: string;
   /** Whether it is being researched already, or waits to be. */
   queued: boolean;
-  /** How many turns from now it is known: see `turnsTo`. */
+  /** How many turns from now it is known, or would be if it was queued now. */
   turns: number | null;
 };
 
@@ -137,6 +137,26 @@ const unlocks = ({ unlocks }: TechnologyMeta, wanted: Unlock): boolean =>
       (unlock.type !== "building" || wanted.type !== "building" || unlock.level === wanted.level),
   );
 
+/** What is being researched, for the toolbar: how much of it is done, and for how long yet. */
+export type Project = { name: string; done: number; cost: number; turns: number | null };
+
+/** `null` with nothing in the queue. */
+export const projectOf = (research: ResearchView): Project | null => {
+  const current = queueOf(research).at(0);
+  return current
+    ? {
+        name: current.name,
+        done: research.own.progress[current.id] ?? 0,
+        cost: current.cost,
+        turns: turnsTo(research, current.id),
+      }
+    : null;
+};
+
+/** Whether there is nothing left to learn. */
+export const isLearned = ({ technologies, own }: ResearchView): boolean =>
+  technologies.every(({ id }) => own.known.includes(id));
+
 /** What keeps the viewer from having a level of a building or a division, `null` when nothing does. */
 export const lockOn = (meta: ProjectionMeta, wanted: Unlock): Lock | null => {
   const research = researchOf(meta);
@@ -145,5 +165,7 @@ export const lockOn = (meta: ProjectionMeta, wanted: Unlock): Lock | null => {
     return null;
   }
   const { id, name } = technology;
-  return { technology: id, name, queued: research.own.queue.includes(id), turns: turnsTo(research, id) };
+  const queue = researchedLater(research, id);
+  const turns = turnsTo({ ...research, own: { ...research.own, queue } }, id);
+  return { technology: id, name, queued: research.own.queue.includes(id), turns };
 };

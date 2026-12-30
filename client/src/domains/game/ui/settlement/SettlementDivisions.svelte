@@ -4,6 +4,7 @@
   import { formatQuantity } from "../../resources";
   import type { DivisionChoice, SettlementDivisions } from "../../state/divisions";
   import { shortfallText } from "../../state/stocks";
+  import { lockText } from "../research/technologyText";
   import Amounts from "../building/Amounts.svelte";
   import OrderButton from "../building/OrderButton.svelte";
   import PeopleCount from "../building/PeopleCount.svelte";
@@ -31,7 +32,11 @@
   const { raising, recruits, from, choices } = $derived(divisions);
   const listed = new Intl.ListFormat("en", { type: "conjunction" });
   /** What it is short of, whoever is raised already: "360 more people and 15 more vehicles needed". */
-  const needed = ({ missing, lacking }: DivisionChoice): string | null => {
+  const needed = ({ missing, lacking, lock }: DivisionChoice): string | null => {
+    if (lock) {
+      // the rest is worth telling once it can be raised at all
+      return lockText(lock);
+    }
     const people = recruits && missing > 0 ? [`${formatQuantity(missing)} more people`] : [];
     const all = [...people, ...lacking.map(shortfallText)];
     return all.length > 0 ? `${listed.format(all)} needed` : null;
@@ -71,8 +76,9 @@
     </div>
     <OrderButton
       label="Raise"
-      unavailable={unavailable ?? refusal}
+      unavailable={unavailable ?? (choice.lock ? null : refusal)}
       cost={choice.cost}
+      lock={choice.lock}
       lacking={choice.lacking}
       onclick={() => onRaise(choice.template)}
     />

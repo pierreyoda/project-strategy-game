@@ -18,7 +18,10 @@ const LEVELS: &[(&str, AlertLevel)] = &[
     ("warning", AlertLevel::Warning),
     ("notice", AlertLevel::Notice),
 ];
-const PANELS: &[(&str, AlertPanel)] = &[("electricity", AlertPanel::Electricity)];
+const PANELS: &[(&str, AlertPanel)] = &[
+    ("electricity", AlertPanel::Electricity),
+    ("research", AlertPanel::Research),
+];
 const PAGES: &[(&str, SettlementPage)] = &[
     ("districts", SettlementPage::Districts),
     ("balance", SettlementPage::Balance),

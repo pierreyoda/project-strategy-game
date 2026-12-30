@@ -3,7 +3,18 @@ import { describe, expect, it } from "vitest";
 import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type DistrictOffer, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
-import { MINE, PLANT, RIVAL, type TestTile, VIEWER, holdingsOf, offerOf, worldOf } from "./testWorld";
+import {
+  MINE,
+  NO_OUTPOSTS,
+  PLANT,
+  RIVAL,
+  type TestTile,
+  VIEWER,
+  holdingsOf,
+  offerOf,
+  researchOfNone,
+  worldOf,
+} from "./testWorld";
 import { settlementGroundOf, slotFiguresOf, slotOf, tileDetailsOf } from "./tileDetails";
 
 /** The slot of a world's only tile, and its figures, with `grid` for the viewer's electricity. */
@@ -187,6 +198,31 @@ describe("what the nation cannot pay for", () => {
   it("counts for upgrades as well", () => {
     const { upgrade } = figuresOf({ building: [MINE, 1, 0, 0, 0] });
     expect(upgrade?.lacking).toMatchObject([{ resource: "credits", missing: (upgrade?.cost.credits ?? 0) - 80 }]);
+  });
+});
+
+describe("what the nation has yet to learn", () => {
+  const figuresOf = (tile: TestTile, research = researchOfNone()) => {
+    const state = worldOf(1, { research }, [{ owner: VIEWER, ...tile }]);
+    const details = tileDetailsOf(state, 0);
+    return slotFiguresOf(state, details, slotOf(details, VIEWER));
+  };
+
+  it("keeps a level from being ordered until it is known", () => {
+    const mine: TestTile = { building: [MINE, 1, 0, 0, 0] };
+    expect(figuresOf(mine).upgrade?.lock).toMatchObject({ technology: "drilling", queued: false });
+    expect(figuresOf(mine, researchOfNone({ queue: ["drilling"] })).upgrade?.lock).toMatchObject({ queued: true });
+    expect(figuresOf(mine, researchOfNone({ known: ["drilling"] })).upgrade).not.toHaveProperty("lock");
+  });
+
+  it("offers what it cannot build yet all the same", () => {
+    const research = researchOfNone();
+    const outposts = { ...NO_OUTPOSTS, surcharge: { credits: 10 } };
+    const state = worldOf(1, { research, outposts }, [{ supplied: true }]);
+    const details = tileDetailsOf(state, 0);
+    const offered = slotFiguresOf(state, details, slotOf(details, VIEWER)).outposts ?? [];
+    expect(offered.map(({ template, lock }) => [template, lock?.name])).toContainEqual(["node", "Beacons"]);
+    expect(offered.some(({ lock }) => lock === undefined)).toBe(true);
   });
 });
 

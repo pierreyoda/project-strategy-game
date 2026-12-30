@@ -14,6 +14,8 @@
     tint: number;
     /** Smaller cards, for a small window. */
     compact?: boolean;
+    /** The technology the tree was opened for, its path lit until a card is pointed at. */
+    sought?: string | null;
     unavailable?: string | null;
     /** Research a technology and all it needs: at once, or `later`, once what is queued is known. */
     onPick: (technology: string, later: boolean) => void;
@@ -25,6 +27,7 @@
     templates,
     tint,
     compact = false,
+    sought = null,
     unavailable = null,
     onPick,
     onDrop,
@@ -50,12 +53,14 @@
   /** The card under the pointer, or with the keyboard's focus. */
   let pointed = $state.raw<{ id: string; card: HTMLElement } | null>(null);
   const shown = $derived(cards.find(({ id }) => id === pointed?.id) ?? null);
+  /** Whether the pointer or the keyboard has been on a card, since the tree was opened for one. */
+  let explored = $state(false);
+  const lit = $derived(shown?.id ?? (explored ? null : sought));
   /** It and all that leads to it, known or not. */
   const path = $derived(
-    shown &&
-      new Set(
-        routeTo({ ...research, own: { ...research.own, known: [] } }, shown.id).map((technology) => technology.id),
-      ),
+    lit === null
+      ? null
+      : new Set(routeTo({ ...research, own: { ...research.own, known: [] } }, lit).map((technology) => technology.id)),
   );
   const links = $derived(
     layout.links
@@ -77,6 +82,7 @@
   const point = (technology: string) => (event: Event) => {
     if (event.currentTarget instanceof HTMLElement) {
       pointed = { id: technology, card: event.currentTarget };
+      explored = true;
     }
   };
   const leave = (technology: string) => () => {

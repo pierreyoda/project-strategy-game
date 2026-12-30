@@ -30,6 +30,7 @@ import {
 } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
+import { type Lock, lockOn } from "./research";
 import { type Shortfall, lackingOf, stocksOf } from "./stocks";
 import { type WorldState, shownAs } from "./worldState";
 
@@ -169,6 +170,8 @@ export type SlotOption = {
   cost?: ResourceAmounts;
   /** What the nation's stocks lack to pay for it, left out when they can. */
   lacking?: Shortfall[];
+  /** What has to be learned first, left out when nothing has. */
+  lock?: Lock;
   turns?: number;
   /** Why it suits the tile, as a badge: an extractor on a deposit of what it extracts. */
   favoured?: string;
@@ -218,6 +221,7 @@ export type SlotFigures = {
   upgrade?: {
     cost: ResourceAmounts;
     lacking?: Shortfall[];
+    lock?: Lock;
     turns: number;
     /** What the building would come to at that level, each turn. */
     output?: ResourceAmounts;
@@ -475,6 +479,12 @@ const lackingFor = (meta: ProjectionMeta, cost: ResourceAmounts): { lacking?: Sh
   return lacking.length > 0 ? { lacking } : {};
 };
 
+/** What keeps the viewer's nation from a level of a building, left out when nothing does. */
+const lockFor = (meta: ProjectionMeta, template: string, level: number): { lock?: Lock } => {
+  const lock = lockOn(meta, { type: "building", template, level });
+  return lock ? { lock } : {};
+};
+
 /** What a template asks and gives at its first level, `surcharge` added to its price, as the panels offer it. */
 const optionOf = (
   { id, type, levels: [first] }: Pick<BuildingTemplateMeta, "id" | "type" | "levels">,
@@ -488,6 +498,7 @@ const optionOf = (
     sprite: first?.sprite ?? null,
     cost,
     ...lackingFor(meta, cost),
+    ...lockFor(meta, id, 1),
     turns: first?.turns ?? 0,
     output: withoutPower(first?.production),
     upkeep: withoutPower(first?.maintenance),
@@ -512,7 +523,8 @@ const fullOf = (meta: ProjectionMeta, level: BuildingLevelMeta | undefined): { f
     const { quantity, limit, income } = stocks[resource];
     return limit !== null && quantity >= limit && income === 0;
   });
-  return makes.length > 0 && full && powerOf(level) <= 0 && !level?.housing ? { full: makes } : {};
+  const others = powerOf(level) > 0 || level?.housing || level?.production.research;
+  return makes.length > 0 && full && !others ? { full: makes } : {};
 };
 
 /** What can stand beside an outpost next to a tile, and why not for what cannot. */
@@ -635,6 +647,7 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
     upgrade: next && {
       cost: next.cost,
       ...lackingFor(world.meta, next.cost),
+      ...lockFor(world.meta, template.id, building.level + 1),
       turns: next.turns,
       output: withoutPower(next.production),
       upkeep: withoutPower(next.maintenance),

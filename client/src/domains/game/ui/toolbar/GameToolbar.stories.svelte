@@ -11,6 +11,7 @@
   import { heldText } from "../grid/gridText";
   import GameToolbar from "./GameToolbar.svelte";
 
+  import { idle, learned, midway } from "../research/researchSamples";
   import { midGame, midGameGrid, midGamePeople } from "./toolbarSamples";
   const { Story } = defineMeta({
     title: "Game/Toolbar",
@@ -55,10 +56,35 @@
     grid: midGameGrid,
     people: midGamePeople,
     market: { open: false, onToggle: () => {} },
+    research: { research: midway, open: false, onToggle: () => {} },
   }}
 />
 
-<!-- In a scenario without a market. -->
+<!-- Its screen open, and nothing being researched: the flask turns red. -->
+<Story
+  name="Research"
+  args={{
+    turn: 42,
+    resources: midGame,
+    grid: midGameGrid,
+    people: midGamePeople,
+    market: { open: false, onToggle: () => {} },
+    research: { research: midway, open: true, onToggle: () => {} },
+  }}
+/>
+<Story
+  name="Nothing researched"
+  args={{
+    turn: 42,
+    resources: midGame,
+    grid: midGameGrid,
+    people: midGamePeople,
+    market: { open: false, onToggle: () => {} },
+    research: { research: idle, open: false, onToggle: () => {} },
+  }}
+/>
+
+<!-- In a scenario without a market nor research. -->
 <Story name="No market" args={{ turn: 42, resources: midGame, grid: midGameGrid, people: midGamePeople }} />
 
 <!-- As the game wires it: rest on a figure for its card, its stock as of this turn under the summary. -->
@@ -92,5 +118,6 @@
     grid: extremesGrid,
     people: extremesPeople,
     market: { open: true, onToggle: () => {} },
+    research: { research: learned, open: false, onToggle: () => {} },
   }}
 />

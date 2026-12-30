@@ -1,6 +1,7 @@
 import { DISTRICT_SPRITE, type EntitySprite, buildingDrawing } from "../../../map/entities";
 import type { OutpostLevelMeta, ResourceAmounts } from "../../session/protocol";
 import type { GridEffect } from "../../state/grid";
+import type { Lock } from "../../state/research";
 import type { Shortfall } from "../../state/stocks";
 import { type SlotFigures, type SlotOption, buildingName } from "../../state/tileDetails";
 
@@ -13,6 +14,8 @@ export type Choice = {
   cost: ResourceAmounts;
   /** What the nation's stocks lack to pay for it, left out when they can. */
   lacking?: readonly Shortfall[];
+  /** What has to be learned first, left out when nothing has. */
+  lock?: Lock;
   turns: number;
   favoured?: string;
   output?: ResourceAmounts;
@@ -34,6 +37,7 @@ const ofOption = (option: SlotOption): Choice => ({
   sprite: buildingDrawing(option.sprite, 1)?.sprite ?? null,
   cost: option.cost ?? {},
   lacking: option.lacking,
+  lock: option.lock,
   turns: option.turns ?? 0,
   favoured: option.favoured,
   output: option.output,

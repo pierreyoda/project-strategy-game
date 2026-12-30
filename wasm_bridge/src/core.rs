@@ -2490,7 +2490,7 @@ mod tests {
         for _ in 0..2 {
             resolve_turn(&mut session);
         }
-        let events = session.drain_events().ok().expect("they are written");
+        let events = session.drain_events().expect("they are written");
         let told = events.matches("technologyDiscovered").count();
         assert_eq!(told, 1, "its own alone: {events}");
         for viewer in 0..2 {

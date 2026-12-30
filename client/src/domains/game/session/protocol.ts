@@ -820,7 +820,7 @@ export type AlertPlace =
   | { type: "tile"; col: number; row: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
-export type AlertPanel = "electricity";
+export type AlertPanel = "electricity" | "research";
 
 /** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
 export type SettlementPage = "districts" | "balance" | "people" | "divisions" | "mayor";

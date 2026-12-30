@@ -36,6 +36,7 @@ pub enum AlertLevel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AlertPanel {
     Electricity,
+    Research,
 }
 
 /// A side of a settlement an alert leads to.
