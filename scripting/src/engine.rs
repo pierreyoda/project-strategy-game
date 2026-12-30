@@ -213,7 +213,8 @@ impl Runtime {
             .set_max_expr_depths(64, 32)
             .set_max_string_size(64 * 1024)
             .set_max_array_size(4096)
-            .set_max_map_size(1024);
+            // all that is nested in a map counts: the buildings an AI can have come to 260 for each settlement
+            .set_max_map_size(16 * 1024);
         let sink = Rc::clone(&printed);
         engine.on_print(move |text| sink.borrow_mut().push(text.to_string()));
         let sink = Rc::clone(&printed);
