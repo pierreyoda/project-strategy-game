@@ -13,6 +13,7 @@
   const { lock, onQueued }: LockedOrderProps = $props();
 
   const access = researchAccess();
+  const queued = $derived(lock.status === "current" || lock.status === "queued");
   const queue = async () => {
     if (access?.research) {
       await access.order(researchedLater(access.research, lock.technology));
@@ -24,7 +25,7 @@
 <!-- What a nation has to learn for an order: what a greyed button says when pointed at, with a way to learn it. -->
 <div class="flex flex-col gap-1.5 tabular-nums">
   <span class="font-display text-2xs font-semibold tracking-widest text-fg-subtle uppercase">
-    {lock.queued ? "Being researched" : "Not known yet"}
+    {lock.status === "current" ? "Being researched" : queued ? "Queued" : "Not known yet"}
   </span>
   <span class="flex items-center gap-2 whitespace-nowrap">
     <Icon name="research" size="sm" style="color: var(--color-resource-research)" />
@@ -33,7 +34,7 @@
   </span>
   {#if access?.research}
     <div class="mt-1 flex gap-1.5 border-t border-line pt-2.5">
-      {#if !lock.queued}
+      {#if !queued}
         <Button variant="primary" size="sm" class="grow" onclick={() => void queue()}>Queue it</Button>
       {/if}
       <Button variant="secondary" size="sm" class="grow" onclick={() => access.show(lock.technology)}>

@@ -109,16 +109,24 @@ describe("research", () => {
     const { meta } = worldOf(1, { research: researchOfNone({ queue: ["drilling"] }), outposts: NO_OUTPOSTS }, [{}]);
     const mine = (level: number) => lockOn(meta, { type: "building", template: "mine", level });
     expect(mine(1)).toBeNull();
-    expect(mine(2)).toStrictEqual({ technology: "drilling", name: "Drilling", queued: true, turns: 4 });
+    expect(mine(2)).toStrictEqual({ technology: "drilling", name: "Drilling", status: "current", turns: 4 });
     expect(lockOn(meta, { type: "unit", template: "infantry" })).toStrictEqual({
       technology: "drafts",
       name: "Drafts",
-      queued: false,
+      status: "closed",
       turns: 20,
     });
     // it would come last: after the census and its own needs
     const behind = worldOf(1, { research: researchOfNone({ queue: ["census"] }) }, [{}]).meta;
-    expect(lockOn(behind, { type: "building", template: "mine", level: 2 })).toMatchObject({ queued: false, turns: 8 });
+    expect(lockOn(behind, { type: "building", template: "mine", level: 2 })).toMatchObject({
+      status: "open",
+      turns: 8,
+    });
+    const waiting = worldOf(1, { research: researchOfNone({ queue: ["census", "drilling"] }) }, [{}]).meta;
+    expect(lockOn(waiting, { type: "building", template: "mine", level: 2 })).toMatchObject({
+      status: "queued",
+      turns: 8,
+    });
     const known = worldOf(1, { research: researchOfNone({ known: ["drilling"] }) }, [{}]).meta;
     expect(lockOn(known, { type: "building", template: "mine", level: 2 })).toBeNull();
     expect(lockOn(worldOf(1, {}, [{}]).meta, { type: "building", template: "mine", level: 2 })).toBeNull();

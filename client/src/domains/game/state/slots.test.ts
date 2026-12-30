@@ -210,8 +210,8 @@ describe("what the nation has yet to learn", () => {
 
   it("keeps a level from being ordered until it is known", () => {
     const mine: TestTile = { building: [MINE, 1, 0, 0, 0] };
-    expect(figuresOf(mine).upgrade?.lock).toMatchObject({ technology: "drilling", queued: false });
-    expect(figuresOf(mine, researchOfNone({ queue: ["drilling"] })).upgrade?.lock).toMatchObject({ queued: true });
+    expect(figuresOf(mine).upgrade?.lock).toMatchObject({ technology: "drilling", status: "open" });
+    expect(figuresOf(mine, researchOfNone({ queue: ["drilling"] })).upgrade?.lock).toMatchObject({ status: "current" });
     expect(figuresOf(mine, researchOfNone({ known: ["drilling"] })).upgrade).not.toHaveProperty("lock");
   });
 

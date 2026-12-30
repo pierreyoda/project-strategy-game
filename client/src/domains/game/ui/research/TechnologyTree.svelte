@@ -235,7 +235,6 @@
   /* what can be researched is paper, what is known is teal, the rest is still to come */
   .card {
     position: absolute;
-    transition: opacity 0.12s;
   }
   .open,
   .current,
@@ -261,8 +260,27 @@
     --card-note: #aac4ce;
     --card-line: #48707f;
   }
+  /* off the path, each fades into the board, its words still easy to read */
   .pointing .card:not(.lit) {
-    opacity: 0.42;
+    --card-line: transparent;
+    &:is(.open, .current, .queued) {
+      --card: #8f9793;
+      --card-note: var(--card-text);
+    }
+    &.known {
+      --card: #163f4b;
+      --card-text: #bfd0d3;
+      --card-note: #9dbcc2;
+    }
+    &.closed {
+      --card: #132f40;
+      --card-text: #a9bcc4;
+      --card-note: #8fa9b4;
+    }
+    .order,
+    .pick > :global(:first-child) {
+      opacity: 0.45;
+    }
   }
   .lit {
     --card-line: var(--color-amber);
@@ -282,6 +300,7 @@
     border-radius: 9px 0;
     corner-shape: bevel;
     outline: none;
+    transition: background 0.12s;
   }
   .pick:not([aria-disabled="true"]) {
     cursor: pointer;

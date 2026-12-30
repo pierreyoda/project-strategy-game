@@ -44,7 +44,7 @@
     await userEvent.hover(canvas.getByRole("group", { name: "" }));
     await userEvent.click(await canvas.findByRole("button", { name: "Queue it" }));
     // the focus goes back to the order, whose tooltip fades in again
-    await waitFor(() => expect(canvas.getByText("Being researched")).toBeVisible());
+    await waitFor(() => expect(canvas.getByText("Queued")).toBeVisible());
   }}
 >
   <OrderButton

@@ -46,14 +46,15 @@
     onClose,
   }: ResearchScreenProps = $props();
 
-  /** From how wide on the cards are full size, and how much each project of the queue takes in the header. */
-  const ROOMY = 1440;
+  /** From what size on the cards are full size, and how much each project of the queue takes in the header. */
+  const ROOMY = { width: 1440, height: 800 };
   const [HEADER_REST, QUEUED_WIDTH] = [900, 175];
 
   const id = $props.id();
   let screen: HTMLElement;
   let board: HTMLElement;
-  let width = $state(ROOMY);
+  let width = $state(ROOMY.width);
+  let height = $state(ROOMY.height);
 
   const queue = $derived(queueOf(research));
   const waiting = $derived(queue.slice(1));
@@ -61,14 +62,21 @@
   const art = $derived(queue.length > 0 ? gainsOf(templates, queue[0]).find(({ sprite }) => sprite) : undefined);
   const fromBuildings = $derived(Math.max(0, Math.round((research.own.points - fromPeople) * 100) / 100));
 
+  /** How far to scroll to have what starts there in the middle: not at all if the whole of it shows already. */
+  const awayFrom = (start: number, size: number, room: number): number =>
+    start >= 0 && start + size <= room ? 0 : start + (size - room) / 2;
+
   /** Bring what was asked for into view, what is researched or what could be: a small window shows part of the tree. */
   const showWork = () => {
     const open = research.technologies.find((technology) => statusOf(research, technology) === "open");
     const at = sought ?? queue[0]?.id ?? open?.id;
     const card = at === undefined ? null : board.querySelector(`[data-technology="${CSS.escape(at)}"]`);
-    if (card instanceof HTMLElement) {
-      board.scrollLeft = card.offsetLeft - (board.clientWidth - card.offsetWidth) / 2;
-      board.scrollTop = card.offsetTop - (board.clientHeight - card.offsetHeight) / 2;
+    if (card) {
+      const [seen, view] = [card.getBoundingClientRect(), board.getBoundingClientRect()];
+      board.scrollBy(
+        awayFrom(seen.left - view.left, seen.width, view.width),
+        awayFrom(seen.top - view.top, seen.height, view.height),
+      );
     }
   };
 
@@ -86,6 +94,7 @@
   class="screen"
   bind:this={screen}
   bind:clientWidth={width}
+  bind:clientHeight={height}
   role="dialog"
   aria-labelledby="{id}-title"
   tabindex="-1"
@@ -138,7 +147,7 @@
       {tint}
       {sought}
       {unavailable}
-      compact={width < ROOMY}
+      compact={width < ROOMY.width || height < ROOMY.height}
       onPick={(technology, later) =>
         onResearch(later ? researchedLater(research, technology) : researchedNow(research, technology))}
       onDrop={(technology) => onResearch(researchedWithout(research, technology))}

@@ -92,6 +92,20 @@
   </div>
 </Story>
 
+<!-- Smaller cards as well in one that is wide but short: none of the tree is out of sight. -->
+<Story
+  name="Short window"
+  asChild
+  play={async ({ canvas }) => {
+    const board = canvas.getByRole("button", { name: /^Optics/ }).closest(".board");
+    await waitFor(() => expect(board?.scrollHeight).toBe(board?.clientHeight));
+  }}
+>
+  <div class="h-[749px] w-[1440px]">
+    <ResearchScreen research={midway} {templates} turn={37} fromPeople={5} onResearch={() => {}} onClose={() => {}} />
+  </div>
+</Story>
+
 <!-- A small window: the tree scrolls, and opens on what is being researched. -->
 <Story
   name="Small window"

@@ -123,8 +123,7 @@ export type Lock = {
   /** Its ID, and what it is called. */
   technology: string;
   name: string;
-  /** Whether it is being researched already, or waits to be. */
-  queued: boolean;
+  status: TechnologyStatus;
   /** How many turns from now it is known, or would be if it was queued now. */
   turns: number | null;
 };
@@ -167,5 +166,5 @@ export const lockOn = (meta: ProjectionMeta, wanted: Unlock): Lock | null => {
   const { id, name } = technology;
   const queue = researchedLater(research, id);
   const turns = turnsTo({ ...research, own: { ...research.own, queue } }, id);
-  return { technology: id, name, queued: research.own.queue.includes(id), turns };
+  return { technology: id, name, status: statusOf(research, technology), turns };
 };
