@@ -2,7 +2,7 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import TurnPlanet from "./TurnPlanet.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
-  import { EQUIPMENT, RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
+  import { EQUIPMENT, HELD_RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
   import { MARKET_HOTKEY } from "../../state/market";
   import type { NationPeople } from "../../state/people";
@@ -34,7 +34,7 @@
   </div>
   <ul aria-label="People and resources">
     <li class="start"><GameToolbarPeople {people} {concepts} /></li>
-    {#each RESOURCES as resource (resource)}
+    {#each HELD_RESOURCES as resource (resource)}
       <li class:start={resource === "water" || resource === "metals" || resource === EQUIPMENT[0]}>
         {#if resource === "electricity"}
           <GameToolbarGrid {grid} {concepts} onclick={onGrid} />

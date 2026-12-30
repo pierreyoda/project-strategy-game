@@ -4,6 +4,7 @@ import { RESOURCES, type ResourceStock, type StoredResource } from "../resources
 import { type BuildingLevelMeta, BuildingState, type GridMeta, type ProjectionMeta } from "../session/protocol";
 import { balanceText, effectText, heldText } from "../ui/grid/gridText";
 import { NO_GRID, balanceOf, effectOfSwitch, effectOfWorks, gridBuildingsOf, gridOf } from "./grid";
+import { NO_OUTPOSTS } from "./testWorld";
 import type { BuildingView, WorldState } from "./worldState";
 
 const GRID: GridMeta = { supply: 7, demand: 5, settlements: 1, coming: -3, short: [], dark: [] };
@@ -153,10 +154,7 @@ describe("the buildings on the grid", () => {
   it("name those cut off, which are off the grid whatever their switch says", () => {
     const world = worldOf(GRID, building(0, "mine", 1), building(1, "mine", 1));
     const [viewer, rival] = world.meta.nations;
-    world.meta.nations = [
-      { ...viewer, outposts: { surcharge: {}, refusal: null, buildings: [], hosts: {}, cutOff: [1] } },
-      rival,
-    ];
+    world.meta.nations = [{ ...viewer, outposts: { ...NO_OUTPOSTS, cutOff: [1] } }, rival];
     expect(gridBuildingsOf(world).map(({ id, cutOff }) => [id, cutOff])).toStrictEqual([
       [0, false],
       [1, true],

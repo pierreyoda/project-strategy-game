@@ -277,9 +277,8 @@ struct TemplateData {
 struct LevelData {
     /// What it comes to.
     figures: BuildingFigures,
-    /// What it has room for, and what an outpost does at it: nothing moves those.
+    /// What it has room for, which nothing moves.
     stores: Storage,
-    outpost: Option<OutpostLevel>,
 }
 
 impl TemplateData {
@@ -301,7 +300,6 @@ impl TemplateData {
                 .map(|level| LevelData {
                     figures: level.under(effects),
                     stores: level.stores.clone(),
-                    outpost: level.outpost.map(|outpost| outpost.under(effects)),
                 })
                 .collect(),
             unlocked,
@@ -1440,7 +1438,10 @@ impl TemplateData {
                 figures.insert("stores".into(), amounts(&data.stores));
                 figures.insert(
                     "outpost".into(),
-                    data.outpost.as_ref().map_or(Dynamic::UNIT, outpost_figures),
+                    level
+                        .outpost
+                        .as_ref()
+                        .map_or(Dynamic::UNIT, outpost_figures),
                 );
                 Dynamic::from_map(figures)
             })

@@ -2203,7 +2203,16 @@ mod tests {
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
-                .map(|nation| nation["outposts"].clone())
+                .map(|nation| {
+                    let mut shown = nation["outposts"].clone();
+                    if let Some(shown) = shown.as_object_mut() {
+                        let figures = shown
+                            .remove("buildingFigures")
+                            .expect("each comes to something");
+                        assert_eq!(figures["fort"][0]["outpost"]["stopsRivals"], true);
+                    }
+                    shown
+                })
                 .collect()
         };
         assert_eq!(
@@ -2402,6 +2411,107 @@ mod tests {
         let refusal = session.submit(&too_much).ok().flatten().expect("refused");
         let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
         assert_eq!(refusal["kind"], "tradeRefused");
+    }
+
+    /// A game with a lab and two technologies, on 800 people a capital.
+    fn start_learned_game() -> GameSession {
+        let source = r#"
+            scenario.define_population(#{ per_research: 1000 });
+            scenario.define_building_template(#{ id: "lab", levels: [
+                #{ turns: 1, production: #{ research: 5 } },
+                #{ turns: 1, production: #{ research: 10 } }
+            ] });
+            scenario.define_outpost_template(#{ id: "post", levels: [#{ turns: 1, sight: 1, supply: 2 }] });
+            scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 1,
+                effects: #{ sight: 1, production: #{ research: percent(10) } }
+            });
+            scenario.define_technology(#{
+                id: "review", name: "Peer review", tier: 2, cost: 20, needs: ["drill"],
+                unlocks: #{ buildings: #{ lab: 2 } }
+            });
+            fn district(settlement) { #{ turns: 1 } }
+            fn nation(slot) {
+                #{ definition: `nation_${slot}`, name: `Nation ${slot}`, population: 800 }
+            }
+            fn starting_units(slot, view, rng) { [] }
+        "#;
+        let rival = r#"
+            fn plan(view, orders, rng) {
+                if view.turn == 1 { orders.research(view.research_route("review")); }
+            }
+        "#;
+        GameSession::new_game(&settings(serde_json::json!({
+            "scripts": [script("learned", "scenario", source), script("rival", "ai", rival)],
+        })))
+        .expect("the settings are valid")
+    }
+
+    #[test]
+    fn test_a_viewer_is_shown_its_own_research_and_no_other() {
+        let mut session = start_learned_game();
+        let shown = |session: &GameSession, viewer: u16| -> serde_json::Value {
+            meta_of(&session.snapshot(viewer, false).meta())
+        };
+        let meta = shown(&session, 0);
+        assert_eq!(
+            meta["technologies"],
+            serde_json::json!([
+                {
+                    "id": "drill", "name": "Drill", "tier": 1, "needs": [], "cost": 1, "unlocks": [],
+                    "effects": [
+                        { "figure": "production", "of": "research", "percent": 10, "units": 0 },
+                        { "figure": "sight", "of": null, "percent": 0, "units": 1 }
+                    ]
+                },
+                {
+                    "id": "review", "name": "Peer review", "tier": 2, "needs": ["drill"], "cost": 20,
+                    "unlocks": [{ "type": "building", "template": "lab", "level": 2 }], "effects": []
+                }
+            ])
+        );
+        let research =
+            |meta: &serde_json::Value, of: usize| meta["nations"][of]["research"].clone();
+        assert_eq!(
+            research(&meta, 0),
+            serde_json::json!({ "points": 0.8, "known": [], "progress": {}, "queue": [], "lost": 0.0 })
+        );
+        let people = &meta["settlements"][0]["holdings"]["people"];
+        assert_eq!(people["changes"]["research"], 0.8);
+        let sight = |meta: &serde_json::Value| {
+            let figures = &meta["nations"][0]["outposts"]["buildingFigures"]["post"][0];
+            figures["outpost"]["sight"].clone()
+        };
+        assert_eq!(sight(&meta), 1);
+
+        // what a rival learns is not told: neither what it knows, nor that it did
+        let queue = serde_json::json!({ "type": "research", "queue": ["drill", "review"] });
+        order(&mut session, queue);
+        for _ in 0..2 {
+            resolve_turn(&mut session);
+        }
+        let events = session.drain_events().ok().expect("they are written");
+        let told = events.matches("technologyDiscovered").count();
+        assert_eq!(told, 1, "its own alone: {events}");
+        for viewer in 0..2 {
+            let meta = shown(&session, viewer);
+            let (own, other) = (usize::from(viewer), usize::from(1 - viewer));
+            assert!(research(&meta, other).is_null(), "{viewer}");
+            let own = research(&meta, own);
+            assert_eq!(own["known"], serde_json::json!(["drill"]));
+            assert_eq!(own["queue"], serde_json::json!(["review"]));
+            // two turns of 0.8, one of which the first took
+            assert_eq!(own["progress"], serde_json::json!({ "review": 0.6 }));
+        }
+        let meta = shown(&session, 0);
+        assert_eq!(sight(&meta), 2, "its outposts see further");
+        let labs = &meta["settlements"][0]["holdings"]["buildingFigures"]["lab"];
+        assert_eq!(labs[0]["production"]["research"], 5.5);
+
+        // what cannot be researched is refused, and says so
+        let refused = serde_json::json!({ "type": "research", "queue": ["drill"] }).to_string();
+        let refusal = session.submit(&refused).ok().flatten().expect("refused");
+        assert_eq!(meta_of(&refusal)["kind"], "researchRefused");
     }
 
     #[test]

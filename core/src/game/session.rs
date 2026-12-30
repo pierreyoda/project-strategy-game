@@ -3870,6 +3870,7 @@ mod tests {
         let share = |id: BuildingId, changes: &[(Resource, i64)]| BuildingShare {
             id: id.raw(),
             changes: changes.iter().copied().collect(),
+            research: Default::default(),
         };
         let electricity = |change| (Resource::Electricity, change);
 

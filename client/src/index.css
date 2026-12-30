@@ -57,6 +57,7 @@
   --color-resource-uranium: #aeef94;
   --color-resource-small_arms: #ffb691;
   --color-resource-vehicles: #94d5dc;
+  --color-resource-research: #8fdcd3;
 
   /* Chamfered corners, cut by the `chamfer` utility. */
   --radius-cut-sm: 3px;
@@ -125,6 +126,7 @@
     --color-resource-uranium: #33732e;
     --color-resource-small_arms: #9c4426;
     --color-resource-vehicles: #15616b;
+    --color-resource-research: #106b66;
     background: var(--color-surface);
     color: var(--color-fg);
   }

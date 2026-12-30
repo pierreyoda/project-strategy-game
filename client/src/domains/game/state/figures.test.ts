@@ -51,6 +51,25 @@ const rowOf = (
 const viewAt = (world: ReturnType<typeof rowOf>, tile: number) => tileViewOf(world, tile, VIEWER).figures;
 
 describe("a building's figures", () => {
+  it("are those of the nation, out of any settlement", () => {
+    const outpost = { supply: 6, sight: 3, opensLand: false, stopsRivals: false, shelters: 0 };
+    const own = figures({ cost: { credits: 240 }, outpost });
+    const outposts = {
+      ...NO_OUTPOSTS,
+      buildings: [{ id: 0, changes: {} }],
+      buildingFigures: { node: [own, figures({ cost: { credits: 390 }, outpost: { ...outpost, supply: 9 } })] },
+    };
+    const node: TestTile = { owner: VIEWER, building: [NODE, 1, 0, 0, 0] };
+    const built = viewAt(worldOf(1, { outposts }, [node]), 0);
+    expect(built).toMatchObject({ outpost, upgrade: { cost: { credits: 390 }, outpost: { supply: 9 } } });
+    // and so is what the next one costs, on open land
+    const open = viewAt(worldOf(1, { outposts: { ...outposts, surcharge: { credits: 10 } } }, [{ supplied: true }]), 0);
+    expect(open.outposts?.find(({ template }) => template === "node")).toMatchObject({
+      cost: { credits: 250 },
+      outpost,
+    });
+  });
+
   it("are those of the settlement it belongs to, however far", () => {
     const mine: TestTile = { owner: VIEWER, deposit: ["metals", 2], building: [MINE, 1, 0, 0, 0] };
     const buildings = [{ id: 0, changes: {} }];

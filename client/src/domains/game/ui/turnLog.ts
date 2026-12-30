@@ -1,7 +1,10 @@
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
 import { nationName, type NationNames } from "../nations";
-import type { Fight, FightSide, GameEvent } from "../session/protocol";
+import type { Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
+
+/** What technologies are called, by their IDs. */
+export type TechnologyNames = readonly Pick<TechnologyMeta, "id" | "name">[];
 
 /** "lost 1 company, had 2 suppressed and fell back": what a fight did to one side, `null` for nothing to tell. */
 const tollText = (
@@ -41,7 +44,12 @@ const fightText = ({ attacker, defender, fellBack, cornered }: Fight, viewer: nu
  * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
  * viewer's to read.
  */
-const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): string | null => {
+const describeEvent = (
+  event: GameEvent,
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames,
+): string | null => {
   switch (event.type) {
     case "turnStarted":
       return `— Turn ${event.turn} —`;
@@ -105,6 +113,10 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
       return event.nation === viewer ? "A settlement went dark: its works wait." : null;
     case "famineStarted":
       return event.nation === viewer ? "Famine: people leave a settlement that cannot feed them all." : null;
+    case "technologyDiscovered": {
+      const name = technologies.find(({ id }) => id === event.technology)?.name ?? event.technology;
+      return event.nation === viewer ? `${name} was discovered.` : null;
+    }
     case "depositExhausted":
       return event.nation === viewer ? "A deposit ran dry." : null;
     case "resourceShortage":
@@ -146,10 +158,15 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
 };
 
 /** An entry of the turn log, in words: `null` for one that has none for the viewer. Every word of it is decided here. */
-export const logLineOf = (entry: GameLogEntry, viewer: number, nations: NationNames): string | null => {
+export const logLineOf = (
+  entry: GameLogEntry,
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames = [],
+): string | null => {
   switch (entry.kind) {
     case "event":
-      return describeEvent(entry.event, viewer, nations);
+      return describeEvent(entry.event, viewer, nations, technologies);
     case "rejected":
       return entry.rejection.message;
     case "turnRefused":

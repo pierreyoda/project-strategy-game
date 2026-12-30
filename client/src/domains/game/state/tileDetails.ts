@@ -456,9 +456,9 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   };
 };
 
-/** Figures without the electricity, which is no stock to pay from nor to add to. */
-const storedOf = (amounts: ResourceAmounts | undefined): ResourceAmounts | undefined =>
-  amounts && Object.fromEntries(Object.entries(amounts).filter(([resource]) => isStored(resource as Resource)));
+/** Figures without the electricity, which the panels tell apart: a balance, not something to add to. */
+const withoutPower = (amounts: ResourceAmounts | undefined): ResourceAmounts | undefined =>
+  amounts && Object.fromEntries(Object.entries(amounts).filter(([resource]) => resource !== "electricity"));
 
 /** The sum of two costs. */
 const costsTogether = (first: ResourceAmounts, second: ResourceAmounts): ResourceAmounts => {
@@ -489,8 +489,8 @@ const optionOf = (
     cost,
     ...lackingFor(meta, cost),
     turns: first?.turns ?? 0,
-    output: storedOf(first?.production),
-    upkeep: storedOf(first?.maintenance),
+    output: withoutPower(first?.production),
+    upkeep: withoutPower(first?.maintenance),
     housing: first?.housing || undefined,
     ...storesOf(first),
     grid: effectOfWorks(gridOf(meta, meta.viewer), powerOf(first)),
@@ -519,18 +519,21 @@ const fullOf = (meta: ProjectionMeta, level: BuildingLevelMeta | undefined): { f
 const besideOptionsOf = (world: WorldState, { outpostSite }: TileDetails): SlotOption[] =>
   (outpostSite?.beside ?? []).flatMap(({ template, refusal }) => {
     const defined = world.meta.buildingTemplates.find(({ id }) => id === template);
-    return defined ? [{ ...optionOf(defined, world.meta), ...(refusal !== null && { refusal }) }] : [];
+    const levels = defined && levelsIn(outpostsOf(world.meta), defined);
+    return levels ? [{ ...optionOf({ ...defined, levels }, world.meta), ...(refusal !== null && { refusal }) }] : [];
   });
 
 /** The outposts that can stand on a tile, each at its template's price and what those there are already add. */
 const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails): SlotOption[] => {
-  const surcharge = outpostsOf(world.meta)?.surcharge;
-  if (outpostSite?.refusal !== null || !surcharge) {
+  const own = outpostsOf(world.meta);
+  if (outpostSite?.refusal !== null || !own?.surcharge) {
     return [];
   }
+  const { surcharge } = own;
   return world.meta.buildingTemplates.flatMap((template) => {
-    const outpost = template.levels[0]?.outpost;
-    return outpost ? [{ ...optionOf(template, world.meta, surcharge), outpost }] : [];
+    const levels = levelsIn(own, template);
+    const outpost = levels[0]?.outpost;
+    return outpost ? [{ ...optionOf({ ...template, levels }, world.meta, surcharge), outpost }] : [];
   });
 };
 
@@ -619,8 +622,8 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
   const unpaid = (building.state & BuildingState.Halted) !== 0;
   const power = powerOf(current);
   return {
-    output: storedOf(current?.production),
-    upkeep: storedOf(current?.maintenance),
+    output: withoutPower(current?.production),
+    upkeep: withoutPower(current?.maintenance),
     power,
     housing: current?.housing || undefined,
     ...storesOf(current),
@@ -633,8 +636,8 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
       cost: next.cost,
       ...lackingFor(world.meta, next.cost),
       turns: next.turns,
-      output: storedOf(next.production),
-      upkeep: storedOf(next.maintenance),
+      output: withoutPower(next.production),
+      upkeep: withoutPower(next.maintenance),
       power: powerOf(next),
       housing: next.housing || undefined,
       ...storesOf(next),

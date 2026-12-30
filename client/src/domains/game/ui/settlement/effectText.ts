@@ -26,7 +26,7 @@ const WORKS: Record<WorksOf, string> = { buildings: "buildings", districts: "dis
 
 type Of = EffectMeta["of"];
 
-/** "metals", "food and water", "everything but electricity". */
+/** "metals", "food and water", "everything but electricity and research". */
 const resourcesText = (of: readonly Of[]): string => {
   const named = RESOURCES.filter((resource) => of.includes(resource));
   const others = RESOURCES.filter((resource) => !of.includes(resource));
@@ -34,7 +34,8 @@ const resourcesText = (of: readonly Of[]): string => {
   if (others.length === 0) {
     return "everything";
   }
-  return others.length === 1 ? `everything but ${name(others[0])}` : listed.format(named.map(name));
+  // what is left out is the shorter to say
+  return others.length < 3 ? `everything but ${listed.format(others.map(name))}` : listed.format(named.map(name));
 };
 
 /** "buildings and its next level", "all works". */

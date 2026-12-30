@@ -1,7 +1,11 @@
-import type { BuildingLevelMeta, BuildingTemplateMeta, SettlementHoldings } from "../session/protocol";
+import type { BuildingFigures, BuildingLevelMeta, BuildingTemplateMeta, SettlementHoldings } from "../session/protocol";
+import { outpostsOf } from "./outposts";
 import { type WorldState, tilesBetween } from "./worldState";
 
-/** What buildings come to where they stand: a settlement may have them cost, make or take something else. */
+/**
+ * What buildings come to where they stand: a settlement, or the technologies of a nation, may have them cost, make or
+ * take something else.
+ */
 
 /** One of the viewer's settlements, with what belongs to it. */
 type Held = { id: number; holdings: SettlementHoldings };
@@ -27,15 +31,24 @@ export const hostOf = (world: WorldState, tile: number): SettlementHoldings | nu
   return nearest?.holdings ?? null;
 };
 
-/** The settlement of the viewer's a building belongs to: none for an outpost, nor for a rival's. */
-export const ownerOf = (world: WorldState, building: number): SettlementHoldings | null =>
-  heldOf(world).find(({ holdings }) => holdings.buildings.some(({ id }) => id === building))?.holdings ?? null;
+/** Something the viewer's buildings belong to, with what they come to in it. */
+type Owner = { buildingFigures: Record<string, BuildingFigures[]> };
 
-/** A template's levels as a settlement has them, or as the scenario defines them for none. */
+/**
+ * What one of the viewer's buildings belongs to: its settlement, or else what the nation has out of any. `null` for a
+ * rival's.
+ */
+export const ownerOf = (world: WorldState, building: number): Owner | null => {
+  const outposts = outpostsOf(world.meta);
+  const owners = [...heldOf(world).map(({ holdings }) => holdings), ...(outposts ? [outposts] : [])];
+  return owners.find(({ buildings }) => buildings.some(({ id }) => id === building)) ?? null;
+};
+
+/** A template's levels as an owner has them, or as the scenario defines them for none. */
 export const levelsIn = (
-  settlement: Pick<SettlementHoldings, "buildingFigures"> | null,
+  owner: Owner | null,
   { id, levels }: Pick<BuildingTemplateMeta, "id" | "levels">,
 ): BuildingLevelMeta[] => {
-  const own = settlement?.buildingFigures[id];
+  const own = owner?.buildingFigures[id];
   return own ? levels.map((level, index) => ({ ...level, ...own[index] })) : levels;
 };

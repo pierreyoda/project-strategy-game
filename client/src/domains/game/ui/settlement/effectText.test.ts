@@ -42,6 +42,11 @@ describe("what effects do, in words", () => {
       "bad: +10% water and food for its people",
     ]);
     expect(read(...RESOURCES.filter(isStored).map((of) => by("production", of, 15)))).toStrictEqual([
+      "good: +15% everything but electricity and research from its buildings",
+    ]);
+    const all = RESOURCES.map((of) => by("production", of, 15));
+    expect(read(...all)).toStrictEqual(["good: +15% everything from its buildings"]);
+    expect(read(...all.filter(({ of }) => of !== "electricity"))).toStrictEqual([
       "good: +15% everything but electricity from its buildings",
     ]);
     expect(read(by("cost", "buildings", 10), by("cost", "levels", 10), by("cost", "districts", -25))).toStrictEqual([

@@ -254,7 +254,7 @@
 
   const lines = $derived(
     game.log
-      .map((entry) => logLineOf(entry, game.viewer, nations))
+      .map((entry) => logLineOf(entry, game.viewer, nations, game.world?.meta.technologies))
       // filtered before it is cut, so that the lines nobody reads do not crowd out the others
       .filter((line) => line !== null)
       .slice(-LOG_SHOWN),

@@ -50,6 +50,7 @@ impl BuildingLevel {
             maintenance: effects.flow(Stat::Maintenance, &self.maintenance),
             production: effects.flow(Stat::Production, &self.production),
             housing: effects.moved(Stat::Housing, self.housing),
+            outpost: self.outpost.map(|outpost| outpost.under(effects)),
         }
     }
 
@@ -70,8 +71,8 @@ impl BuildingLevel {
     }
 }
 
-/// What a level of a building comes to in the settlement it belongs to, once everything that bears on that
-/// settlement is counted: see `BuildingLevel::under`.
+/// What a level of a building comes to where it stands, once everything that bears on its settlement, or on its
+/// whole nation out of any, is counted: see `BuildingLevel::under`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingFigures {
     pub cost: ConstructionCosts,
@@ -80,6 +81,8 @@ pub struct BuildingFigures {
     pub maintenance: Flow,
     pub production: Flow,
     pub housing: u32,
+    /// What an outpost does at it.
+    pub outpost: Option<OutpostLevel>,
 }
 
 impl BuildingFigures {

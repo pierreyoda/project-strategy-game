@@ -18,7 +18,7 @@ use asterra_core::{
         events::GameEvent,
         projection::{
             BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LeaderMeta, NationMeta,
-            OutpostsMeta, PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
+            OutpostsMeta, PeopleMeta, ResearchMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
             SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
@@ -28,12 +28,14 @@ use asterra_core::{
         buildings::{BuildingFigures, HaltCause},
         combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
         conquest::{BuildingsFate, Prize, PrizeOf},
-        effects::Flow,
+        effects::{Effects, Figure, Flow},
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         market::{Lots, Market, Rate},
+        outposts::OutpostLevel,
         people::{rules::Need, traits::Trait},
         power::Grid,
         recruiting::{ReplaceRefusal, Replacement},
+        research::{Technology, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::planning::{RoadPlan, RoadRefusal},
     },
@@ -269,6 +271,9 @@ pub enum CommandWire {
         #[serde(deserialize_with = "read_lots")]
         lots: Lots,
     },
+    /// These, one after the other, and nothing else.
+    #[serde(rename_all = "camelCase")]
+    Research { queue: Vec<String> },
 }
 
 /// Lots by the names the client knows the resources by.
@@ -344,6 +349,12 @@ impl From<CommandWire> for GameCommand {
                 on,
             },
             CommandWire::Trade { lots } => Self::Trade { lots },
+            CommandWire::Research { queue } => Self::Research {
+                queue: queue
+                    .iter()
+                    .map(|id| SimulationID::new_abstract_id(id))
+                    .collect(),
+            },
         }
     }
 }
@@ -876,6 +887,8 @@ pub struct MetaWire {
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
     pub unit_templates: Vec<UnitTemplateWire>,
+    /// What there is to research, in the order the scenario defines it: nothing in one without research.
+    pub technologies: Vec<TechnologyWire>,
     /// What the client says of the rules of combat; `null` in a scenario without any.
     pub combat: Option<CombatWire>,
     /// How the game ended; `null` while it goes on.
@@ -1105,15 +1118,21 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     production: named(&level.production),
                     housing: level.housing,
                     stores: named(&level.stores),
-                    outpost: level.outpost.map(|does| OutpostLevelWire {
-                        supply: does.supply,
-                        sight: does.sight,
-                        opens_land: does.opens,
-                        stops_rivals: does.stops_rivals,
-                        shelters: does.shelters,
-                    }),
+                    outpost: level.outpost.map(OutpostLevelWire::from),
                 })
                 .collect(),
+        }
+    }
+}
+
+impl From<OutpostLevel> for OutpostLevelWire {
+    fn from(value: OutpostLevel) -> Self {
+        Self {
+            supply: value.supply,
+            sight: value.sight,
+            opens_land: value.opens,
+            stops_rivals: value.stops_rivals,
+            shelters: value.shelters,
         }
     }
 }
@@ -1170,6 +1189,49 @@ pub struct NationWire {
     pub roads: Option<RoadsWire>,
     /// The viewer's only, likewise, and `null` in a scenario without one.
     pub market: Option<MarketWire>,
+    /// The viewer's only, likewise, and `null` in a scenario without any.
+    pub research: Option<ResearchWire>,
+}
+
+/// What a nation knows and learns, like `projection::ResearchMeta` in the `core` crate. Points go to the
+/// hundredth.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchWire {
+    /// What its next turn gives.
+    pub points: f64,
+    /// The IDs of the technologies it knows.
+    pub known: Vec<String>,
+    /// The points it already put into others, by ID.
+    pub progress: BTreeMap<String, f64>,
+    /// The IDs of those it researches, one after the other.
+    pub queue: Vec<String>,
+    /// The points of its last turn that went to nothing.
+    pub lost: f64,
+}
+
+/// Something to research, like `research::Technology` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TechnologyWire {
+    pub id: String,
+    pub name: String,
+    /// How far down the tree it is, from 1: after everything it needs.
+    pub tier: u8,
+    /// By their IDs.
+    pub needs: Vec<String>,
+    /// In points.
+    pub cost: u32,
+    pub unlocks: Vec<UnlockWire>,
+    pub effects: Vec<EffectWire>,
+}
+
+/// What a technology lets a nation have, by the ID of its template.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UnlockWire {
+    Building { template: String, level: u8 },
+    Unit { template: String },
 }
 
 /// How a nation fell, like `conquest::Fall` in the `core` crate.
@@ -1500,6 +1562,9 @@ pub struct OutpostsWire {
     pub hosts: BTreeMap<u32, u32>,
     /// Those out of supply, and the buildings that stop with them.
     pub cut_off: Vec<u32>,
+    /// What each level of the outposts, and of what stands beside them, comes to for the nation, by the
+    /// template's `id`: like `SettlementHoldingsWire::building_figures`, which has the others.
+    pub building_figures: BTreeMap<String, Vec<BuildingFiguresWire>>,
 }
 
 /// A settlement the viewer knows of, like `projection::SettlementMeta` in the `core` crate.
@@ -1599,6 +1664,9 @@ pub struct BuildingFiguresWire {
     pub maintenance: BTreeMap<&'static str, f64>,
     pub production: BTreeMap<&'static str, f64>,
     pub housing: u32,
+    /// Only there for an outpost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outpost: Option<OutpostLevelWire>,
 }
 
 /// A level of a settlement's, like `settlements::SettlementLevel` in the `core` crate.
@@ -1645,7 +1713,7 @@ pub struct PeopleWire {
     /// What they eat and drink, whether or not there is enough of it.
     pub meals: BTreeMap<&'static str, ResourceQuantity>,
     /// What they change of the turn: their taxes, less what they do eat and drink.
-    pub changes: BTreeMap<&'static str, i64>,
+    pub changes: ChangesWire,
 }
 
 /// How many people a settlement houses, by what houses them.
@@ -1668,12 +1736,31 @@ pub struct DistrictWire {
     pub turns_total: u16,
 }
 
+/// What something changes of the next turn: whole units of what is stored, and research to the hundredth.
+#[derive(Clone, Debug, Serialize)]
+pub struct ChangesWire {
+    #[serde(flatten)]
+    pub stocks: BTreeMap<&'static str, i64>,
+    /// Left out when it makes none, like the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub research: Option<f64>,
+}
+
+impl ChangesWire {
+    fn new(stocks: &BTreeMap<Resource, i64>, research: Figure) -> Self {
+        Self {
+            stocks: named(stocks),
+            research: Some(decimal(research)).filter(|&points| points > 0.0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildingShareWire {
     pub id: u32,
     /// What it changes of the next turn, as `economy::Share` in the `core` crate counts it.
-    pub changes: BTreeMap<&'static str, i64>,
+    pub changes: ChangesWire,
 }
 
 /// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
@@ -1765,6 +1852,11 @@ impl MetaWire {
                     }),
                 })
                 .collect(),
+            technologies: value
+                .technologies
+                .iter()
+                .map(TechnologyWire::from)
+                .collect(),
             combat: value.combat.as_ref().map(CombatWire::from),
             outcome: value.outcome.map(|outcome| OutcomeWire {
                 winner: outcome.winner.raw(),
@@ -1802,6 +1894,46 @@ impl From<&NationMeta> for NationWire {
             }),
             roads: value.roads.as_ref().map(RoadsWire::from),
             market: value.market.as_ref().map(MarketWire::from),
+            research: value.research.as_ref().map(ResearchWire::from),
+        }
+    }
+}
+
+impl From<&ResearchMeta> for ResearchWire {
+    fn from(value: &ResearchMeta) -> Self {
+        let progress = value.progress.iter();
+        Self {
+            points: decimal(value.points),
+            known: value.known.clone(),
+            progress: progress
+                .map(|(id, &points)| (id.clone(), decimal(points)))
+                .collect(),
+            queue: value.queue.clone(),
+            lost: decimal(value.lost),
+        }
+    }
+}
+
+impl From<&Technology> for TechnologyWire {
+    fn from(value: &Technology) -> Self {
+        let named = |id: &SimulationID| id.name().to_string();
+        let unlocks = value.unlocks.iter().map(|unlock| match unlock {
+            Unlock::Building { template, level } => UnlockWire::Building {
+                template: named(template),
+                level: *level,
+            },
+            Unlock::Unit { template } => UnlockWire::Unit {
+                template: named(template),
+            },
+        });
+        Self {
+            id: named(&value.id),
+            name: value.name.clone(),
+            tier: value.tier,
+            needs: value.needs.iter().map(named).collect(),
+            cost: value.cost,
+            unlocks: unlocks.collect(),
+            effects: effects_of(&value.effects),
         }
     }
 }
@@ -1856,15 +1988,26 @@ impl From<&OutpostsMeta> for OutpostsWire {
                 .collect(),
             hosts: value.hosts.clone(),
             cut_off: value.cut_off.clone(),
+            building_figures: figures_of(&value.building_figures),
         }
     }
+}
+
+fn figures_of(
+    figures: &BTreeMap<String, Vec<BuildingFigures>>,
+) -> BTreeMap<String, Vec<BuildingFiguresWire>> {
+    let figures = figures.iter().map(|(template, levels)| {
+        let levels = levels.iter().map(BuildingFiguresWire::from);
+        (template.clone(), levels.collect())
+    });
+    figures.collect()
 }
 
 impl From<&BuildingShare> for BuildingShareWire {
     fn from(value: &BuildingShare) -> Self {
         Self {
             id: value.id,
-            changes: named(&value.changes),
+            changes: ChangesWire::new(&value.changes, value.research),
         }
     }
 }
@@ -1911,14 +2054,7 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
                 .map(BuildingShareWire::from)
                 .collect(),
             mayor: value.mayor.as_ref().map(LeaderWire::from),
-            building_figures: value
-                .building_figures
-                .iter()
-                .map(|(template, levels)| {
-                    let levels = levels.iter().map(BuildingFiguresWire::from);
-                    (template.clone(), levels.collect())
-                })
-                .collect(),
+            building_figures: figures_of(&value.building_figures),
         }
     }
 }
@@ -1940,25 +2076,26 @@ impl From<&Trait> for TraitWire {
             id: value.id.name().to_string(),
             name: value.name.clone(),
             kind: value.kind.name(),
-            effects: value
-                .effects
-                .iter()
-                .map(|(stat, modifier)| EffectWire {
-                    figure: stat.figure(),
-                    of: stat.of(),
-                    percent: modifier.percent,
-                    units: modifier.units,
-                })
-                .collect(),
+            effects: effects_of(&value.effects),
         }
     }
+}
+
+fn effects_of(effects: &Effects) -> Vec<EffectWire> {
+    let moved = effects.iter().map(|(stat, modifier)| EffectWire {
+        figure: stat.figure(),
+        of: stat.of(),
+        percent: modifier.percent,
+        units: modifier.units,
+    });
+    moved.collect()
 }
 
 impl From<&BuildingFigures> for BuildingFiguresWire {
     fn from(value: &BuildingFigures) -> Self {
         let per_turn = |flow: &Flow| {
             flow.iter()
-                .map(|(&resource, figure)| (resource.name(), figure.hundredths() as f64 / 100.0))
+                .map(|(&resource, &figure)| (resource.name(), decimal(figure)))
                 .collect()
         };
         Self {
@@ -1967,8 +2104,14 @@ impl From<&BuildingFigures> for BuildingFiguresWire {
             maintenance: per_turn(&value.maintenance),
             production: per_turn(&value.production),
             housing: value.housing,
+            outpost: value.outpost.map(OutpostLevelWire::from),
         }
     }
+}
+
+/// A figure with what it has over a whole.
+fn decimal(figure: Figure) -> f64 {
+    figure.hundredths() as f64 / 100.0
 }
 
 impl From<&SettlementLevelMeta> for SettlementLevelWire {
@@ -2003,7 +2146,7 @@ impl From<&PeopleMeta> for PeopleWire {
                 buildings: value.housed_by_buildings,
             },
             meals: named(&value.meals),
-            changes: named(&value.changes),
+            changes: ChangesWire::new(&value.changes, value.research),
         }
     }
 }

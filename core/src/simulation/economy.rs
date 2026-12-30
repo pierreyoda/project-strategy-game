@@ -287,12 +287,9 @@ pub struct NationForecast {
 
 impl NationForecast {
     /// What a settlement or a building has to do with it: nothing for one without a share.
-    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i64> {
-        self.shares
-            .iter()
-            .find(|share| share.consumer == consumer)
-            .map(|share| share.changes.clone())
-            .unwrap_or_default()
+    pub fn share_of(&self, consumer: Consumer) -> Share {
+        let share = self.shares.iter().find(|share| share.consumer == consumer);
+        share.cloned().unwrap_or_else(|| Share::of(consumer))
     }
 }
 
