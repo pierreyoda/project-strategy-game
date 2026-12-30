@@ -376,6 +376,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::MissingDeposit { .. } => "missingDeposit",
             CommandRejection::NoSettlement => "noSettlement",
             CommandRejection::AtMaxLevel => "atMaxLevel",
+            CommandRejection::Locked { .. } => "locked",
             CommandRejection::WorksUnderWay => "worksUnderWay",
             CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",

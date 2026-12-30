@@ -20,13 +20,15 @@ use crate::{
         conquest,
         districts::{self, District},
         economy::{self, ConstructionCosts},
-        ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        ids::{
+            BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId, WithSimulationID,
+        },
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
         outposts,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
-        research::ResearchRefusal,
+        research::{ResearchRefusal, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -160,6 +162,10 @@ pub enum CommandRejection {
     /// A building needs a settlement to belong to, and the issuer has none.
     NoSettlement,
     AtMaxLevel,
+    /// The issuer has to know this technology first.
+    Locked {
+        technology: String,
+    },
     /// Works are already under way on the building or the settlement: one level at a time.
     WorksUnderWay,
     /// The settlement's next level, or the unit it was asked to raise, takes more people than it has.
@@ -213,6 +219,7 @@ impl std::fmt::Display for CommandRejection {
             }
             Self::NoSettlement => write!(f, "a building needs a settlement to belong to"),
             Self::AtMaxLevel => write!(f, "it is at its last level"),
+            Self::Locked { technology } => write!(f, "{technology} has to be researched first"),
             Self::WorksUnderWay => write!(f, "works are already under way"),
             Self::TooFewPeople { missing } => write!(f, "{missing} more people needed"),
             Self::NoDistrict => write!(f, "it needs a district laid out on the tile"),
@@ -487,6 +494,7 @@ fn construct_building(
                 reason: "an outpost belongs to no settlement",
             });
         }
+        unlocked(state, issuer, building_level(template, 1))?;
         if let Some(beside) = definition.stands_beside() {
             let ordered = construct_beside(definition, beside, tile, issuer, state)?;
             return Ok(place(template, ordered, issuer, world, events));
@@ -545,7 +553,7 @@ fn construct_building(
         }
         // as that settlement has it, whose building it will be
         let level = state
-            .building_figures(definition, 1, Some(settlement))
+            .building_figures(definition, 1, issuer, Some(settlement))
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
         affordable(state, issuer, &level.cost)?;
         Ordered {
@@ -607,12 +615,14 @@ fn construct_beside(
 ) -> Result<Ordered, CommandRejection> {
     let host = outposts::host_for(state, issuer, definition, beside, tile)
         .map_err(|reason| CommandRejection::IllegalPlacement { reason })?;
-    let level = definition.first_level();
+    let level = state
+        .building_figures(definition, 1, issuer, None)
+        .ok_or_else(|| CommandRejection::UnknownDefinition(definition.id().clone()))?;
     affordable(state, issuer, &level.cost)?;
     Ok(Ordered {
         position: state.shape().wrap(tile).unwrap_or(tile),
         seat: Seat::Beside(host),
-        cost: level.cost.clone(),
+        cost: level.cost,
         turns: level.turns,
     })
 }
@@ -634,6 +644,7 @@ fn build_outpost(
                 reason: "only an outpost stands away from a settlement",
             });
         }
+        unlocked(state, issuer, building_level(template, 1))?;
         if let Some(reason) = outposts::site_refusal(state, issuer, tile) {
             return Err(CommandRejection::IllegalPlacement { reason });
         }
@@ -643,8 +654,10 @@ fn build_outpost(
             .ok_or(CommandRejection::IllegalPlacement {
                 reason: "the tile is off the map",
             })?;
-        let level = definition.first_level();
-        let mut cost = level.cost.clone();
+        let level = state
+            .building_figures(definition, 1, issuer, None)
+            .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        let mut cost = level.cost;
         let surcharge = state
             .outpost_surcharge(issuer)
             .map_err(CommandRejection::OutpostRefused)?;
@@ -693,8 +706,9 @@ fn upgrade_building(
             .checked_add(1)
             .ok_or(CommandRejection::AtMaxLevel)?;
         let next = state
-            .building_figures(definition, level, target.settlement())
+            .building_figures(definition, level, issuer, target.settlement())
             .ok_or(CommandRejection::AtMaxLevel)?;
+        unlocked(state, issuer, building_level(target.template(), level))?;
         affordable(state, issuer, &next.cost)?;
         (level, next.cost, next.turns)
     };
@@ -903,6 +917,8 @@ fn raise_unit(
         let definition = state
             .unit_template(template)
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        let template = template.clone();
+        unlocked(state, issuer, Unlock::Unit { template })?;
         let terms = recruiting::terms_of(state, settlement, definition)?.clone();
         affordable(state, issuer, &terms.cost)?;
         (terms, state.population_of(seat))
@@ -1079,6 +1095,21 @@ impl From<TradeRefusal> for CommandRejection {
             }
             refusal => Self::TradeRefused(refusal),
         }
+    }
+}
+
+fn building_level(template: &SimulationID, level: u8) -> Unlock {
+    let template = template.clone();
+    Unlock::Building { template, level }
+}
+
+/// Refuse what the issuer has yet to learn how to have.
+fn unlocked(state: &World, issuer: NationId, wanted: Unlock) -> Result<(), CommandRejection> {
+    match state.locked_behind(issuer, &wanted) {
+        Some(technology) => Err(CommandRejection::Locked {
+            technology: technology.name.clone(),
+        }),
+        None => Ok(()),
     }
 }
 

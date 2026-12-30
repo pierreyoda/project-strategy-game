@@ -31,7 +31,7 @@ use crate::{
         fog::{self, FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
-            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
+            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId, WithSimulationID,
         },
         infrastructure::Infrastructure,
         logistics::SupplyMap,
@@ -43,7 +43,7 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
-        research::{Technologies, Unlock},
+        research::{Technologies, Technology, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
@@ -345,30 +345,67 @@ impl World {
             .name_place(self.names_seed, tile, &taken)
     }
 
-    /// Everything that moves the figures of a settlement, added up: for now, what its mayor's traits do.
+    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, and what does
+    /// all over its nation.
     ///
-    /// The one place where effects are gathered. Whatever comes to have some - a technology of its
-    /// nation's, one of its buildings, an event - is chained here, and every figure below follows.
+    /// Effects are gathered here and in `effects_across`, and nowhere else. Whatever comes to have some - one
+    /// of its buildings, an event - is chained here, and every figure below follows.
     pub fn effects_on(&self, settlement: SettlementId) -> Effects {
         let mayor = self.mayor_of(settlement);
+        let owner = self.settlements.get(settlement).map(Settlement::owner);
         mayor
             .into_iter()
             .flat_map(|mayor| mayor.traits())
             .filter_map(|id| self.trait_named(id))
             .map(|had| &had.effects)
+            .chain(owner.and_then(|owner| self.effects_across(owner)))
             .sum()
     }
 
-    /// What level `level` of a building template comes to in a settlement: what an order for one is judged
-    /// by, and what the turn makes of it. As it is defined for an outpost, which belongs to none.
+    /// Likewise, of everything a nation has, its outposts and what stands beside them included: what the
+    /// technologies it knows do.
+    pub fn effects_across(&self, nation: NationId) -> Option<&Effects> {
+        let nation = self.nations.get(nation)?;
+        Some(nation.research().effects())
+    }
+
+    /// What moves the figures of something of a nation's, in a settlement or in none.
+    pub fn effects_over(&self, owner: NationId, settlement: Option<SettlementId>) -> Effects {
+        settlement.map_or_else(
+            || self.effects_across(owner).cloned().unwrap_or_default(),
+            |settlement| self.effects_on(settlement),
+        )
+    }
+
+    /// What level `level` of a building template comes to for a nation, in one of its settlements or, for an
+    /// outpost and what stands beside one, in none: what an order for one is judged by, and what the turn
+    /// makes of it.
     pub fn building_figures(
         &self,
         template: &BuildingTemplate,
         level: u8,
+        owner: NationId,
         settlement: Option<SettlementId>,
     ) -> Option<BuildingFigures> {
-        let effects = settlement.map(|settlement| self.effects_on(settlement));
-        Some(template.level(level)?.under(&effects.unwrap_or_default()))
+        let effects = self.effects_over(owner, settlement);
+        Some(template.level(level)?.under(&effects))
+    }
+
+    /// The technology a nation has to know first to have something: none, and nothing is in the way.
+    pub fn locked_behind(&self, nation: NationId, unlock: &Unlock) -> Option<&Technology> {
+        let research = self.nations.get(nation)?.research();
+        let technology = self.technologies.unlocking(unlock)?;
+        (!research.knows(&technology.id)).then_some(technology)
+    }
+
+    /// The highest level a nation can raise a building of `template` to: 0 for one it cannot build at all.
+    pub fn unlocked_level(&self, nation: NationId, template: &BuildingTemplate) -> u8 {
+        let unlocked = (1..=template.max_level()).take_while(|&level| {
+            let template = template.id().clone();
+            let unlock = Unlock::Building { template, level };
+            self.locked_behind(nation, &unlock).is_none()
+        });
+        unlocked.last().unwrap_or(0)
     }
 
     /// The level a settlement was raised to, as it has it.
@@ -608,13 +645,11 @@ impl World {
     /// Register a script-defined unit template. Definitions are set up before the game starts, so
     /// this does not go through the mutation gate.
     pub fn register_unit_template(&mut self, template: UnitTemplate) {
-        use crate::simulation::ids::WithSimulationID;
         self.unit_templates.insert(template.id().clone(), template);
     }
 
     /// Register a script-defined building template. See `register_unit_template`.
     pub fn register_building_template(&mut self, template: BuildingTemplate) {
-        use crate::simulation::ids::WithSimulationID;
         self.building_templates
             .insert(template.id().clone(), template);
     }

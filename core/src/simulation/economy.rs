@@ -607,7 +607,12 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         return None;
     }
     let template = state.building_template(building.template())?;
-    let level = state.building_figures(template, building.level(), building.settlement())?;
+    let level = state.building_figures(
+        template,
+        building.level(),
+        building.owner(),
+        building.settlement(),
+    )?;
     let extracted = template.deposit().map(|resource| {
         let deposit = state.tile(building.position()).and_then(|tile| {
             tile.natural().deposits().iter().copied().find(|&deposit| {

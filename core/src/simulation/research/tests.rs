@@ -16,18 +16,26 @@ use crate::{
     simulation::{
         buildings::{Building, BuildingLevel, BuildingTemplate},
         economy,
-        effects::{Effects, Figure},
+        effects::{Effects, Figure, Modifier, Project, Stat},
+        fog::TileVisibility,
         ids::{BuildingId, NationId, SettlementId, SimulationID},
+        military::{Recruitment, Unit, UnitTemplate},
         nations::Nation,
+        outposts::OutpostLevel,
         people::rules::PeopleRules,
         resources::{Resource, ResourceDataStore},
-        settlements::Settlement,
+        settlements::{Settlement, SettlementLevel, SettlementLevels},
+        strength::Recovery,
     },
 };
 
 use super::{Research, ResearchRefusal, Technologies, Technology, Unlock};
 
 const LAB: &str = "lab";
+/// An outpost, and what goes with it.
+const POST: &str = "post";
+const FORGE: &str = "forge";
+const TANK: &str = "tank";
 
 fn at(col: i16, row: i16) -> CubeCoords {
     OffsetCoords::new(col, row).into()
@@ -94,9 +102,36 @@ impl School {
             outpost: None,
             sprite: String::new(),
         };
-        let levels = vec![level(5), level(10)];
-        let lab = BuildingTemplate::new(named(LAB), LAB.to_string(), None, levels);
-        world.register_building_template(lab);
+        let template = |id, levels| BuildingTemplate::new(named(id), id.to_string(), None, levels);
+        world.register_building_template(template(LAB, vec![level(5), level(10)]));
+        let post = |sight, supply| BuildingLevel {
+            maintenance: Default::default(),
+            production: Default::default(),
+            outpost: Some(OutpostLevel {
+                sight,
+                supply: Some(supply),
+                ..OutpostLevel::default()
+            }),
+            ..level(0)
+        };
+        world.register_building_template(template(POST, vec![post(5, 4), post(6, 5)]));
+        let forge = BuildingLevel {
+            maintenance: Default::default(),
+            production: [(Resource::Metals, 10)].into(),
+            ..level(0)
+        };
+        world.register_building_template(template(FORGE, vec![forge]).beside(named(POST)));
+        let tank = UnitTemplate::new(named(TANK), TANK.to_string(), 4, 2, 4, Recovery::All);
+        world.register_unit_template(tank.raised_for(Recruitment {
+            cost: [(Resource::Credits, 10)].into(),
+            people: 100,
+            turns: 1,
+        }));
+        world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
+            supply: Some(5),
+            recruits_above: Some(100),
+            ..SettlementLevel::default()
+        }]));
         world.set_people_rules(PeopleRules {
             per_research: 1_000,
             ..PeopleRules::default()
@@ -115,6 +150,10 @@ impl School {
             world.set_population(seat, 800);
             (nation, seat)
         });
+        // who sees 6 tiles away, for outposts to stand clear of the town
+        let scout = UnitTemplate::new(named("scout"), String::new(), 6, 6, 4, Recovery::All);
+        world.register_unit_template(scout.clone());
+        world.place_unit(Unit::recruit(&scout, first, at(3, 4)));
         Self {
             session: GameSession::new(world, 7, first),
             first,
@@ -132,6 +171,42 @@ impl School {
             world.building_mut(id).expect("just built").advance_works();
             id
         })
+    }
+
+    /// Have it learn something at once.
+    fn learn(&mut self, id: &str) {
+        let first = self.first;
+        self.session.write(|world| {
+            let technologies = world.world().technologies().clone();
+            let research = world.nation_mut(first).expect("it is there").research_mut();
+            let queue = research.queue().to_vec();
+            research.follow(technologies.route_to(research, &named(id)));
+            research.advance(&technologies, Figure::whole(1_000));
+            research.follow(queue);
+        });
+    }
+
+    fn build(&mut self, template: &str, col: i16, row: i16) -> Result<(), CommandRejection> {
+        let (template, tile) = (named(template), at(col, row));
+        let is_outpost = template == named(POST);
+        self.session.submit(if is_outpost {
+            GameCommand::BuildOutpost { template, tile }
+        } else {
+            GameCommand::ConstructBuilding { template, tile }
+        })
+    }
+
+    fn on_tile(&self, col: i16, row: i16) -> BuildingId {
+        let tile = self.session.world().tile(at(col, row));
+        tile.expect("on the map").artificial().buildings()[0]
+    }
+
+    fn held(&self, resource: Resource) -> u32 {
+        let nation = self.session.world().nations().get(self.first);
+        nation
+            .expect("it is there")
+            .resources()
+            .quantity_of(resource)
     }
 
     fn research(&mut self, queue: &[&str]) -> Result<(), CommandRejection> {
@@ -419,6 +494,154 @@ fn test_each_nation_learns_for_itself() {
     let rival = rival.expect("it is there").research();
     assert_eq!((rival.known().count(), rival.queue().len()), (0, 0));
     assert!(school.state().knows(&named("wheel")));
+}
+
+/// `writing` lets a nation have laboratories, and `maths` better ones; `wheel` the outposts and what goes with
+/// them, and `cart` the tanks.
+fn locking() -> Vec<Technology> {
+    let mut technologies = tree();
+    let of = |id: &str, technologies: &mut Vec<Technology>, unlocks: Vec<Unlock>| {
+        let mut known = technologies.iter_mut();
+        let known = known.find(|it| it.id == named(id)).expect("in the tree");
+        known.unlocks = unlocks;
+    };
+    let tank = Unlock::Unit {
+        template: named(TANK),
+    };
+    of("writing", &mut technologies, vec![level_of(LAB, 1)]);
+    of("maths", &mut technologies, vec![level_of(LAB, 2)]);
+    of(
+        "wheel",
+        &mut technologies,
+        vec![level_of(POST, 2), level_of(FORGE, 1)],
+    );
+    of("cart", &mut technologies, vec![tank]);
+    technologies
+}
+
+fn locked(technology: &str) -> Result<(), CommandRejection> {
+    Err(CommandRejection::Locked {
+        technology: technology.to_uppercase(),
+    })
+}
+
+#[test]
+fn test_what_a_technology_unlocks_is_locked_until_it_is_known() {
+    let mut school = School::new(locking());
+    let raise = |town| GameCommand::RaiseUnit {
+        settlement: town,
+        template: named(TANK),
+    };
+    let town = school.town;
+    let credits = school.held(Resource::Credits);
+
+    assert_eq!(school.build(LAB, 3, 3), locked("writing"));
+    let raised = school.session.submit(raise(town));
+    assert_eq!(raised, locked("cart"));
+    // the first level of an outpost is anybody's, what goes with it is not
+    school.build(POST, 6, 4).expect("nothing is in the way");
+    school.play_turn();
+    assert_eq!(school.build(FORGE, 7, 4), locked("wheel"));
+    let post = school.on_tile(6, 4);
+    let upgrade = |building| GameCommand::UpgradeBuilding { building };
+    assert_eq!(school.session.submit(upgrade(post)), locked("wheel"));
+    assert_eq!(school.held(Resource::Credits), credits - 100, "the post's");
+
+    school.learn("wheel");
+    school.build(FORGE, 7, 4).expect("it is known");
+    school.session.submit(upgrade(post)).expect("likewise");
+    assert_eq!(school.session.submit(raise(town)), locked("cart"));
+    school.learn("cart");
+    school.session.submit(raise(town)).expect("likewise");
+}
+
+#[test]
+fn test_a_level_can_be_reached_only_through_those_under_it() {
+    let mut school = School::new(locking());
+    let levels = |school: &School| {
+        let world = school.session.world();
+        [LAB, POST, FORGE].map(|id| {
+            let template = world.building_template(&named(id)).expect("defined");
+            world.unlocked_level(school.first, template)
+        })
+    };
+    assert_eq!(levels(&school), [0, 1, 0]);
+    school.learn("writing");
+    assert_eq!(levels(&school), [1, 1, 0]);
+    school.learn("maths");
+    school.learn("wheel");
+    assert_eq!(levels(&school), [2, 2, 1]);
+}
+
+#[test]
+fn test_a_building_works_at_a_level_its_nation_could_not_raise_it_to() {
+    let mut school = School::new(locking());
+    // as one taken from a rival would stand
+    let lab = school.lab(3);
+    assert_eq!(school.points().hundredths(), 580);
+    let raised = school
+        .session
+        .submit(GameCommand::UpgradeBuilding { building: lab });
+    assert_eq!(raised, locked("maths"));
+    school.play_turn();
+    let building = school.session.world().buildings().get(lab);
+    assert_eq!(building.map(Building::level), Some(1));
+}
+
+#[test]
+fn test_a_technology_moves_the_figures_of_all_a_nation_has() {
+    let mut technologies = tree();
+    technologies[2].effects = [
+        (Stat::Production(Resource::Research), Modifier::percent(10)),
+        (Stat::Production(Resource::Metals), Modifier::percent(50)),
+        (Stat::Cost(Project::Building), Modifier::percent(-20)),
+        (Stat::Supply, Modifier::units(1)),
+        (Stat::Sight, Modifier::units(2)),
+    ]
+    .into_iter()
+    .collect();
+    let mut school = School::new(technologies);
+    school.lab(3);
+    school.build(POST, 6, 4).expect("nothing is in the way");
+    school.play_turn();
+    school.build(FORGE, 7, 4).expect("nor there");
+    school.play_turn();
+    let reach = |school: &School| {
+        let world = school.session.world();
+        let first = school.first;
+        let seen = |col| {
+            world
+                .fog_of(first)
+                .unwrap()
+                .visibility(world.tile_index(at(col, 4)).unwrap() as usize)
+                == TileVisibility::Visible
+        };
+        let far = |is: &dyn Fn(i16) -> bool| (0..25).filter(|&col| is(col)).max();
+        let supplied = far(&|col| world.supplies(first, at(col, 4)));
+        (far(&seen), supplied)
+    };
+    assert_eq!(school.points().hundredths(), 580);
+    assert_eq!(reach(&school), (Some(11), Some(10)));
+    let metals = school.held(Resource::Metals);
+    school.play_turn();
+    assert_eq!(school.held(Resource::Metals), metals + 10);
+
+    school.learn("wheel");
+    // what people make is theirs: a lab's is 10% more
+    assert_eq!(school.points().hundredths(), 630);
+    school.play_turn();
+    assert_eq!(school.held(Resource::Metals), metals + 25);
+    school.play_turn();
+    assert_eq!(reach(&school), (Some(13), Some(11)));
+    let credits = school.held(Resource::Credits);
+    school.build(POST, 6, 6).expect("nothing is in the way");
+    assert_eq!(school.held(Resource::Credits), credits - 80);
+
+    let world = school.session.world();
+    assert_eq!(
+        world.effects_across(school.second),
+        Some(&Effects::default())
+    );
 }
 
 #[test]

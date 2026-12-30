@@ -242,6 +242,8 @@ pub struct Research {
     queue: Vec<SimulationID>,
     /// The points of its last turn that went to nothing.
     lost: Figure,
+    /// What all it knows does. Kept rather than added up every time a figure is read.
+    effects: Effects,
 }
 
 impl Research {
@@ -263,6 +265,10 @@ impl Research {
 
     pub fn lost(&self) -> Figure {
         self.lost
+    }
+
+    pub fn effects(&self) -> &Effects {
+        &self.effects
     }
 
     /// Research `queue` from now on, which `Technologies::refusal` found nothing against. What was given to
@@ -287,6 +293,7 @@ impl Research {
             left = given - cost;
             self.progress.remove(id);
             self.known.insert(id.clone());
+            self.effects = [&self.effects, &technology.effects].into_iter().sum();
             completed.push(self.queue.remove(0));
         }
         // someone who has nothing left to learn loses nothing by it

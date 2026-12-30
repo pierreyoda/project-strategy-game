@@ -23,6 +23,7 @@ use super::{
     buildings::{Building, BuildingTemplate},
     districts::DISTRICT_REACH,
     economy::ConstructionCosts,
+    effects::{Effects, Stat},
     fog::TileVisibility,
     ids::{BuildingId, NationId, SimulationID, WithSimulationID},
     military::Unit,
@@ -51,6 +52,21 @@ pub struct OutpostLevel {
     pub stops_rivals: bool,
     /// How much harder it makes attacking a unit of its nation's that stands on it: see `combat`.
     pub shelters: u8,
+}
+
+impl OutpostLevel {
+    /// What it comes to for a nation under `effects`.
+    pub fn under(&self, effects: &Effects) -> Self {
+        let moved = |stat, figure: u8| {
+            let moved = effects.moved(stat, figure);
+            u8::try_from(moved).unwrap_or(u8::MAX)
+        };
+        Self {
+            supply: self.supply.map(|range| moved(Stat::Supply, range)),
+            sight: moved(Stat::Sight, self.sight),
+            ..*self
+        }
+    }
 }
 
 impl Default for OutpostLevel {
@@ -111,7 +127,12 @@ pub fn able_to_work<'a>(world: &'a World, building: &Building) -> Option<&'a Out
 
 /// How far an outpost watches around itself, whatever becomes of it.
 pub fn sight_of(world: &World, building: &Building) -> u8 {
-    at_work(world, building).map_or(IDLE_SIGHT, |level| level.sight.max(IDLE_SIGHT))
+    let effects = world.effects_across(building.owner());
+    let level = at_work(world, building);
+    let sight = level
+        .zip(effects)
+        .map(|(level, effects)| level.under(effects).sight);
+    sight.unwrap_or(IDLE_SIGHT).max(IDLE_SIGHT)
 }
 
 /// The buildings of a nation that are cut off, in ID order: its outposts out of supply, what stands next to
