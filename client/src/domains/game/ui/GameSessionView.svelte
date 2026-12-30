@@ -594,6 +594,9 @@
   {#if game.market && game.marketOpen}
     <div class="over">
       <MarketDesk
+        nation={nationName(nations, game.viewer)}
+        turn={game.turn}
+        tint={nationColor(game.viewer)}
         market={game.market}
         stocks={game.stocks}
         deal={game.deal}

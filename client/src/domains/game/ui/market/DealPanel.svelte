@@ -24,13 +24,15 @@
 
 <!-- The deal being made up, as one: all of it is made, or none. -->
 <section aria-labelledby="{id}-title">
-  <h3 id="{id}-title" class="m-0 font-display text-sm font-semibold tracking-wider uppercase">Your deal</h3>
+  <h3 id="{id}-title" class="m-0 font-display text-base font-semibold tracking-[.08em] text-signal uppercase">
+    Your deal
+  </h3>
   {#if lines.length === 0}
     <p class="m-0 mt-3 text-fg-muted">Set what to buy or sell with − and +. Several goods can go in one deal.</p>
   {:else}
-    <ul class="m-0 mt-3 flex list-none flex-col gap-2 p-0">
+    <ul class="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
       {#each lines as line (line.resource)}
-        <li class="line">
+        <li class="line border-b border-white/10 py-0.5">
           <span>{lineText(line)}</span>
           <b class={line.cost > 0 ? "text-danger" : "text-success"}>{@render credits(formatChange(-line.cost))}</b>
         </li>
@@ -38,7 +40,7 @@
     </ul>
   {/if}
 
-  <div class="mt-auto pt-4">
+  <div class="mt-auto pt-2">
     <div class="line total">
       <span>{cost < 0 ? "You get" : "You pay"}</span>
       <b>{@render credits(formatQuantity(Math.abs(cost)), "md")}</b>
@@ -50,13 +52,13 @@
     <Button
       variant="primary"
       size="lg"
-      class="mt-3.5 w-full"
+      class="mt-[7px] !h-[38px] w-full"
       disabled={lines.length === 0 || refusal !== null}
       onclick={onDeal}
     >
       Make the deal
     </Button>
-    <p class="m-0 mt-2 min-h-8 text-xs text-fg-subtle" aria-live="polite">{refusal ?? ""}</p>
+    <p class="m-0 mt-2 text-xs text-fg-subtle empty:mt-0" aria-live="polite">{refusal ?? ""}</p>
   </div>
 </section>
 
@@ -73,7 +75,7 @@
     }
   }
   .total {
-    @apply mb-1 border-t border-line-strong pt-2.5 text-base;
+    @apply mb-1 border-t border-line-strong pt-[5px] text-base;
     b {
       @apply text-[26px]/7.5;
     }
