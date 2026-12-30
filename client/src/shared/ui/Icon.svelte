@@ -5,25 +5,43 @@
 <script lang="ts">
   import type { LucideProps } from "@lucide/svelte";
 
+  import { resourceGlyphs } from "./resourceGlyphs";
   import { icons, type IconName } from "./icons";
 
   type IconProps = Omit<LucideProps, "size"> & {
     name: IconName;
+    glyph?: boolean;
     size?: keyof typeof iconSizes;
     /** Accessible name. Without one, the icon is decorative and hidden from assistive technologies. */
     label?: string;
   };
-  const { name, size = "md", label, ...rest }: IconProps = $props();
+  const { name, glyph = false, size = "md", label, ...rest }: IconProps = $props();
 
   const Drawing = $derived(icons[name]);
+  const path = $derived(glyph && name in resourceGlyphs ? resourceGlyphs[name as keyof typeof resourceGlyphs] : null);
 </script>
 
 <!-- Colored by `currentColor`: set a `text-*` class on the icon or its parent. -->
-<Drawing
-  size={iconSizes[size]}
-  strokeWidth={1.75}
-  role={label ? "img" : undefined}
-  aria-label={label}
-  aria-hidden={label ? undefined : true}
-  {...rest}
-/>
+{#if path}
+  <svg
+    viewBox="-2 -2 28 28"
+    width={iconSizes[size]}
+    height={iconSizes[size]}
+    fill="currentColor"
+    role={label ? "img" : undefined}
+    aria-label={label}
+    aria-hidden={label ? undefined : true}
+    {...rest}
+  >
+    <path fill-rule="evenodd" d={path} />
+  </svg>
+{:else}
+  <Drawing
+    size={iconSizes[size]}
+    strokeWidth={1.75}
+    role={label ? "img" : undefined}
+    aria-label={label}
+    aria-hidden={label ? undefined : true}
+    {...rest}
+  />
+{/if}

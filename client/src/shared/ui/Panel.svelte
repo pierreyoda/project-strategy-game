@@ -4,6 +4,8 @@
 
   type PanelProps = HTMLAttributes<HTMLElement> & {
     title?: string;
+    eyebrow?: string;
+    illustration?: Snippet;
     /** `glass` lets the map show through, `inset` is a well nested in another panel. */
     variant?: "solid" | "glass" | "inset" | "ivory";
     padding?: "none" | "sm" | "md";
@@ -14,6 +16,8 @@
   };
   const {
     title,
+    eyebrow,
+    illustration,
     variant = "solid",
     padding = "md",
     actions,
@@ -40,7 +44,16 @@
   ]}
   {...rest}
 >
-  {#if title || actions}
+  {#if title && (illustration || eyebrow)}
+    <header class="mast">
+      <div class="relative z-10">
+        {#if eyebrow}<small>{eyebrow}</small>{/if}
+        <h2 id="{id}-title">{title}</h2>
+      </div>
+      {#if illustration}<div class="art" aria-hidden="true">{@render illustration()}</div>{/if}
+      {#if actions}<div class="relative flex items-center gap-1">{@render actions()}</div>{/if}
+    </header>
+  {:else if title || actions}
     <header class="flex min-h-10 items-center gap-2 border-b-2 border-amber bg-navy py-1 pr-1.5 pl-3 text-ivory">
       {#if title}
         <h2 id="{id}-title" class="font-display text-base font-bold tracking-wider text-ivory uppercase">
@@ -59,3 +72,36 @@
     <footer class="flex items-center gap-2 border-t border-line px-3 py-2">{@render footer()}</footer>
   {/if}
 </section>
+
+<style>
+  .mast {
+    position: relative;
+    display: flex;
+    align-items: center;
+    font: 600 16px/1.15 var(--font-display);
+    overflow: hidden;
+    padding: 6px 15px;
+    justify-content: space-between;
+    background: linear-gradient(112deg, #102d40 32%, #458295 80%, #8bc2bc);
+    color: var(--color-ivory);
+    border-bottom: 3px solid var(--color-amber);
+  }
+  .art {
+    position: absolute;
+    right: 43px;
+    bottom: -22px;
+  }
+
+  .mast :is(small, h2) {
+    text-transform: uppercase;
+    letter-spacing: 0.055em;
+    font-weight: 700;
+  }
+  .mast small {
+    font-size: 12px;
+    color: var(--color-signal);
+  }
+  .mast h2 {
+    font-size: 26px;
+  }
+</style>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  import ResourceGlyph from "./ResourceGlyph.svelte";
+  import Icon from "../../../../shared/ui/Icon.svelte";
   import type { Resource } from "../../resources";
   import type { GameConceptId } from "../../concepts";
   import { type ConceptChain, conceptOwner } from "../concepts/chain.svelte";
@@ -34,7 +34,7 @@
   {onclick}
   {@attach concepts && conceptOwner(concepts, of)}
 >
-  <span class="glyph" style:color><ResourceGlyph resource={of} /></span>
+  <span class="glyph" style:color><Icon glyph name={of} class="size-full" /></span>
   <span class="sr-only">{name}</span>
   <span class="stock">{@render children()}</span>
 </button>

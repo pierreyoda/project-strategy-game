@@ -14,7 +14,7 @@
   };
   const {
     tone = "neutral",
-    variant = "soft",
+    variant = "solid",
     size = "md",
     icon,
     class: className,
