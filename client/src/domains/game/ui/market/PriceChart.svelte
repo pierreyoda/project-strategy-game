@@ -33,10 +33,6 @@
 
 <!-- What a good cost over the last turns, against what it usually does, and what this deal would make of it. -->
 <div>
-  <div class="flex flex-wrap items-baseline gap-x-3">
-    <h3 class="m-0 font-display text-sm font-semibold tracking-wider uppercase">{name}</h3>
-    <p class="m-0 text-xs text-fg-subtle tabular-nums">{about}</p>
-  </div>
   <Chart
     label="{name}. {about}"
     x={[FIRST, AFTER]}
@@ -45,8 +41,14 @@
     pad={{ top: 12, right: 4, bottom: 24, left: 44 }}
     class="mt-2"
   >
+    {#snippet heading()}
+      <div class="flex flex-wrap items-baseline gap-x-3">
+        <h3 class="m-0 font-display text-sm font-semibold tracking-wider uppercase">{name}</h3>
+        <p class="m-0 text-xs text-fg-subtle tabular-nums">{about}</p>
+      </div>
+    {/snippet}
     <ChartReference y={good.buy} />
-    <ChartAxisY ticks={priceTicks(shown, good.buy, range)} />
+    <ChartAxisY grid ticks={priceTicks(shown, good.buy, range)} />
     <ChartAxisX
       ticks={[
         { x: FIRST, text: whenText(FIRST) },
@@ -57,7 +59,7 @@
     {#if after !== null}
       <ChartLine points={next} color="var(--color-warning)" dashed ended />
     {/if}
-    <ChartLine points={prices} color="var(--color-resource-{good.resource})" ended />
+    <ChartLine points={prices} color="var(--color-signal)" ended />
     {#snippet over()}
       <ChartReadout points={[...prices, ...next.slice(1)]}>
         {#snippet children({ x, y })}

@@ -55,13 +55,13 @@
       >
         <ConceptTerm id="market" {chain} />
       </h2>
-      <p class="m-0 min-w-0 text-xs text-fg-subtle">
+      <p class="m-0 min-w-0 text-xs text-ivory">
         Buying raises a price and selling lowers it. Each eases back a little every turn.
       </p>
-      <Button variant="ghost" size="sm" icon="close" class="ml-auto" aria-label="Close" onclick={onClose} />
+      <Button variant="close" icon="close" class="ml-auto" aria-label="Close" onclick={onClose} />
     </header>
     <div class="body">
-      <div class="goods">
+      <div class="goods ivory">
         <MarketGoods
           {market}
           {stocks}
@@ -70,11 +70,11 @@
           onPick={(resource) => (chosen = resource)}
           {onLots}
         />
-        <div class="px-5 pt-4 pb-4.5">
+        <div class="mt-2">
           <PriceChart good={picked} {after} />
         </div>
       </div>
-      <div class="deal">
+      <div class="deal ivory">
         <DealPanel {summary} {unavailable} {onDeal} />
       </div>
     </div>
@@ -93,7 +93,9 @@
     container: desk / inline-size;
   }
   header {
-    @apply flex min-h-12 items-center gap-3 border-b border-line py-1.5 pr-2 pl-5;
+    @apply flex min-h-12 items-center gap-3 border-b-[3px] border-amber py-1.5 pr-2 pl-5;
+    background: linear-gradient(112deg, #102d40 32%, #458295 80%, #8bc2bc);
+    color: var(--color-ivory);
   }
   .body {
     @apply flex;
