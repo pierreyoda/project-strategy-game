@@ -43,6 +43,7 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
+        research::{Technologies, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
@@ -116,6 +117,8 @@ pub struct World {
     storage: Storage,
     /// What the scenario makes of the market; none, and nothing is traded.
     market_rules: Option<MarketRules>,
+    /// The scenario's technologies; none, and there is no research.
+    technologies: Technologies,
     /// The scenario's figures for combat, and the seed attacks are drawn from; none, and units neither fight
     /// nor hold any ground.
     combat_rules: Option<(CombatRules, GameSeed)>,
@@ -162,6 +165,7 @@ impl World {
             road_rules: None,
             storage: Storage::new(),
             market_rules: None,
+            technologies: Technologies::default(),
             combat_rules: None,
             attacks_made: 0,
             fog: FogOfWar::new(shape.tiles_count()),
@@ -497,6 +501,10 @@ impl World {
         self.market_rules.as_ref()
     }
 
+    pub fn technologies(&self) -> &Technologies {
+        &self.technologies
+    }
+
     pub fn combat_rules(&self) -> Option<&CombatRules> {
         self.combat_rules.as_ref().map(|(rules, _)| rules)
     }
@@ -679,6 +687,21 @@ impl World {
             panic!("{reason}");
         }
         self.market_rules = Some(rules);
+    }
+
+    /// Set what there is to research, once every template is known: what a technology unlocks has to be
+    /// among them. See `register_unit_template`.
+    pub fn set_technologies(&mut self, technologies: Technologies) {
+        for unlock in technologies.iter().flat_map(|it| &it.unlocks) {
+            let known = match unlock {
+                Unlock::Building { template, level } => self
+                    .building_template(template)
+                    .is_some_and(|template| template.level(*level).is_some()),
+                Unlock::Unit { template } => self.unit_template(template).is_some(),
+            };
+            assert!(known, "a technology unlocks nothing there is: {unlock:?}");
+        }
+        self.technologies = technologies;
     }
 
     /// Set the scenario's figures for combat, and the seed of the playthrough, which attacks are drawn from.

@@ -5,6 +5,7 @@ use super::{
     conquest::{Fall, Losses},
     ids::{LeaderId, SettlementId, SimulationID},
     market::Prices,
+    research::Research,
     roads::works::RoadWorks,
 };
 
@@ -27,6 +28,8 @@ pub struct Nation {
     road_works: Vec<RoadWorks>,
     /// What it has made of the market's prices.
     prices: Prices,
+    /// What it knows, and what it learns.
+    research: Research,
     /// What its units came under.
     attacks_suffered: AttacksSuffered,
     /// The settlements it lost.
@@ -49,6 +52,7 @@ impl Nation {
             power_supply: 0,
             road_works: Vec::new(),
             prices: Prices::default(),
+            research: Research::default(),
             attacks_suffered: AttacksSuffered::default(),
             losses: Losses::default(),
             fall: None,
@@ -139,6 +143,14 @@ impl Nation {
 
     pub fn prices_mut(&mut self) -> &mut Prices {
         &mut self.prices
+    }
+
+    pub fn research(&self) -> &Research {
+        &self.research
+    }
+
+    pub fn research_mut(&mut self) -> &mut Research {
+        &mut self.research
     }
 
     pub fn losses(&self) -> &Losses {

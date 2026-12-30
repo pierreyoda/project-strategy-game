@@ -321,6 +321,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             per_food: 1_000,
             per_water: 2_000,
             per_credit: 400,
+            per_research: 0,
             growth: 4,
             leaving: 5,
             fewest: 10,
@@ -1521,8 +1522,8 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_population(#{ per_foods: 1000 })",
-            "the population has no `per_foods`; it takes per_food, per_water, per_credit, growth, \
-             leaving, fewest, district_housing, founders",
+            "the population has no `per_foods`; it takes per_food, per_water, per_credit, \
+             per_research, growth, leaving, fewest, district_housing, founders",
         ),
         (
             "scenario.define_population(#{ growth: 101 })",

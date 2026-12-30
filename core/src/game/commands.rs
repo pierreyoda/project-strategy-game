@@ -26,6 +26,7 @@ use crate::{
         nations::Nation,
         outposts,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
+        research::ResearchRefusal,
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -116,6 +117,9 @@ pub enum GameCommand {
     /// Buy and sell goods at the issuer's market, at once: so many lots of each, bought above zero and sold
     /// below, what the whole comes to being paid or earned in credits. All of it or, if it cannot be, none.
     Trade { lots: Lots },
+    /// Research these technologies from now on, one after the other, and nothing else: each one's needs are
+    /// known already or earlier in the queue. Those left out keep the points they were given.
+    Research { queue: Vec<SimulationID> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -176,6 +180,8 @@ pub enum CommandRejection {
     AttackRefused(AttackRefusal),
     /// The market does not make the trade, whatever the issuer holds.
     TradeRefused(TradeRefusal),
+    /// There is no following the queue.
+    ResearchRefused(ResearchRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
     DependedOn,
     /// Rejected by a rule that has not been written yet.
@@ -218,6 +224,7 @@ impl std::fmt::Display for CommandRejection {
             }
             Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
+            Self::ResearchRefused(refusal) => write!(f, "no research: {refusal}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
@@ -281,6 +288,7 @@ pub fn apply(
             switch_buildings(buildings, *on, issuer, world)
         }
         GameCommand::Trade { lots } => trade(lots, issuer, world, events),
+        GameCommand::Research { queue } => research(queue, issuer, world),
     }
 }
 
@@ -1043,6 +1051,23 @@ fn trade(
         nation: Some(issuer),
         message: quote.told(),
     });
+    Ok(())
+}
+
+fn research(
+    queue: &[SimulationID],
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+) -> Result<(), CommandRejection> {
+    let unknown = CommandRejection::UnknownEntity(EntityRef::Nation(issuer));
+    let state = world.world();
+    let learner = state.nations().get(issuer).ok_or(unknown.clone())?;
+    let refusal = state.technologies().refusal(learner.research(), queue);
+    if let Some(refusal) = refusal {
+        return Err(CommandRejection::ResearchRefused(refusal));
+    }
+    let learner = world.nation_mut(issuer).ok_or(unknown)?;
+    learner.research_mut().follow(queue.to_vec());
     Ok(())
 }
 

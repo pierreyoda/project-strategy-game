@@ -385,6 +385,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::AttackRefused(_) => "attackRefused",
             CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
+            CommandRejection::ResearchRefused(_) => "researchRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
@@ -582,6 +583,11 @@ pub enum EventWire {
         nation: u16,
         /// The nation that took its last settlement.
         by: u16,
+    },
+    /// Told to the nation it is about alone.
+    TechnologyDiscovered {
+        nation: u16,
+        technology: String,
     },
     GameWon {
         nation: u16,
@@ -787,6 +793,10 @@ impl From<&GameEvent> for EventWire {
             GameEvent::NationFell { nation, by } => Self::NationFell {
                 nation: nation.raw(),
                 by: by.raw(),
+            },
+            GameEvent::TechnologyDiscovered { nation, technology } => Self::TechnologyDiscovered {
+                nation: nation.raw(),
+                technology: technology.name().to_string(),
             },
             GameEvent::GameWon { nation } => Self::GameWon {
                 nation: nation.raw(),

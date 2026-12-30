@@ -28,6 +28,7 @@ use crate::{
         outposts,
         people::rules::Outlook,
         recruiting,
+        research::run_research,
         resources::ResourceDataStore,
         roads::{self, works::run_road_works},
         storage,
@@ -457,6 +458,8 @@ impl GameSession {
             economy::run_settlement_works(&mut world, nation, &mut self.events);
             recruiting::run_raising(&mut world, nation, &mut self.events);
             run_road_works(&mut world, nation, &mut self.events);
+            // last: what a technology changes is for the next turn
+            run_research(&mut world, nation, forecast.research, &mut self.events);
         }
         state.advance_cursor(end - start.min(end));
         end >= nations.len()
@@ -4065,6 +4068,7 @@ mod tests {
             per_food: 100,
             per_water: 200,
             per_credit: 50,
+            per_research: 0,
             growth: 10,
             leaving: 20,
             fewest: 5,

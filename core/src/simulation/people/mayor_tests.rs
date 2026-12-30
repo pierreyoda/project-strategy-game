@@ -187,6 +187,7 @@ impl Town {
             per_food: 1_000,
             per_water: 2_000,
             per_credit: 400,
+            per_research: 1_000,
             growth: 4,
             leaving: 5,
             fewest: 10,

@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use asterra_core::{
     game::{
         ai::{ControllerSlot, NationView, stub_ai_for},
+        events::GameEvent,
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
         projection::{Projection, Viewer, WorldDelta, WorldSnapshot},
@@ -296,12 +297,14 @@ impl GameSession {
     /// Everything buffered since the last drain, as a JSON array of `EventWire`.
     #[wasm_bindgen(js_name = drainEvents)]
     pub fn drain_events(&mut self) -> Result<String, JsError> {
-        let events: Vec<EventWire> = self
-            .inner
-            .drain_events()
-            .iter()
-            .map(EventWire::from)
-            .collect();
+        let viewer = self.inner.local_player();
+        // what a rival learns is its own to know: not even the client is told
+        let is_told = |event: &&GameEvent| match event {
+            GameEvent::TechnologyDiscovered { nation, .. } => *nation == viewer,
+            _ => true,
+        };
+        let events = self.inner.drain_events();
+        let events: Vec<EventWire> = events.iter().filter(is_told).map(EventWire::from).collect();
         serde_json::to_string(&events).map_err(to_js_error)
     }
 

@@ -21,6 +21,8 @@ pub struct PeopleRules {
     pub per_water: u32,
     /// How many pay a credit between them every turn; zero, and there are no taxes.
     pub per_credit: u32,
+    /// How many make a point of research between them every turn; zero, and they make none.
+    pub per_research: u32,
     /// How much a settlement grows by in a turn when nothing holds it back, in percent.
     pub growth: u8,
     /// How much of it leaves in a turn it goes unfed or has no room for all of it, in percent.
@@ -85,6 +87,11 @@ impl PeopleRules {
         let paying = effects.on(Stat::Taxes).apply(people).hundredths();
         let taxes = paying.checked_div(100 * u64::from(self.per_credit));
         quantity(taxes.unwrap_or(0))
+    }
+
+    /// The research so many people make in a turn.
+    pub fn research(&self, people: u32) -> Figure {
+        Figure::shared(people, self.per_research)
     }
 
     /// What so many people eat and drink in a turn, under `effects`: whole units, for each to have its
@@ -214,6 +221,7 @@ mod tests {
         per_food: 1000,
         per_water: 2000,
         per_credit: 400,
+        per_research: 1000,
         growth: 4,
         leaving: 5,
         fewest: 10,

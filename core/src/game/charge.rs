@@ -38,7 +38,7 @@ impl<I: Ord> Share<I> {
 /// The settlements and the units of its nation a controller commands: all of them by default.
 ///
 /// The buildings of a settlement go with it. What is the whole nation's - its outposts and what stands beside
-/// them, its roads, its market - goes with all of its settlements.
+/// them, its roads, its market, its research - goes with all of its settlements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Charge {
     pub settlements: Share<SettlementId>,
@@ -106,7 +106,8 @@ impl Charge {
             }
             GameCommand::BuildOutpost { .. }
             | GameCommand::LayRoad { .. }
-            | GameCommand::Trade { .. } => the_nation(),
+            | GameCommand::Trade { .. }
+            | GameCommand::Research { .. } => the_nation(),
         };
         outside.map(CommandRejection::OutOfCharge)
     }
