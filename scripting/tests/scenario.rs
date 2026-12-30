@@ -26,6 +26,7 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
+    research::{Technology, Unlock},
     resources::{Resource, ResourceDataStore, ResourceQuantity},
     roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
@@ -1418,6 +1419,78 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "the market is defined twice",
         ),
         (
+            "scenario.define_research(#{ costs: [15, -1] })",
+            "the research's `costs` holds -1, which is out of range",
+        ),
+        (
+            "scenario.define_research(#{ costs: [] }); scenario.define_research(#{ costs: [] })",
+            "the research is defined twice",
+        ),
+        (
+            r#"scenario.define_technology(#{ id: "drill", name: "Drill", tier: 0, cost: 5 })"#,
+            "technology `drill` is of tier 0; the first is 1",
+        ),
+        (
+            r#"scenario.define_technology(#{ id: "drill", name: "Drill", tier: 1, cost: 5 })"#,
+            "technology `drill` does nothing; give it `unlocks` or `effects`",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ roads: 1 }
+            })"#,
+            "technology `drill`'s `unlocks` has no `roads`; it takes buildings, units",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, effects: #{ speed: 1 }
+            })"#,
+            "technology `drill` moves `speed`, which is no figure of a settlement",
+        ),
+        (
+            r#"scenario.define_research(#{ costs: [15] });
+               scenario.define_technology(#{
+                   id: "drill", name: "Drill", tier: 2, effects: #{ taxes: 1 }
+               })"#,
+            "technology `drill` has no `cost`, and `define_research` gives tier 2 none",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ units: ["mole"] }
+            })"#,
+            "technology `drill` unlocks `mole`, which is no unit template the scenario defines",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: 2 } }
+            })"#,
+            "technology `drill` unlocks `mine`, which is no building or outpost template the scenario defines",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "mine", levels: [#{ turns: 1 }] });
+               scenario.define_technology(#{
+                   id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: [1, 2] } }
+               })"#,
+            "technology `drill` unlocks level 2 of `mine`, which goes from 1 to 1",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: "all" } }
+            })"#,
+            "technology `drill`'s `unlocks` gives `mine` level all, which is none",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, needs: ["steel"], effects: #{ taxes: 1 }
+            })"#,
+            "technology `drill` needs `steel`, which is none the scenario defines",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "lab", levels: [#{ turns: 1, maintenance: #{ research: 1 } }]
+            })"#,
+            "level 1 of `lab`'s `maintenance` holds research, which is only ever made",
+        ),
+        (
             "scenario.define_storage(#{ credits: 100 })",
             "the storage limits credits, which take no room",
         ),
@@ -1664,6 +1737,62 @@ fn test_a_nation_answered_wrong_is_refused_for_its_slot() {
         let message = failure(answer);
         assert!(message.contains(expected), "{hooks}: {message}");
     }
+}
+
+#[test]
+fn test_a_scenario_defines_what_there_is_to_research() {
+    let source = format!(
+        r#"
+        scenario.define_unit_template(#{{ id: "mole", movement: 4, sight: 2, companies: 3 }});
+        scenario.define_building_template(#{{
+            id: "mine", levels: [#{{ turns: 1 }}, #{{ turns: 1 }}, #{{ turns: 1 }}]
+        }});
+        // in any order: what a technology needs may come after it
+        scenario.define_technology(#{{
+            id: "steel", name: "Steel", tier: 2, needs: ["drill"], cost: 40,
+            unlocks: #{{ buildings: #{{ mine: [2, 3] }} }}
+        }});
+        scenario.define_technology(#{{
+            id: "drill", name: "Drill", tier: 1,
+            unlocks: #{{ units: ["mole"] }}, effects: #{{ taxes: percent(5) }}
+        }});
+        scenario.define_research(#{{ costs: [15, 50] }});
+        {HOOKS}
+        "#
+    );
+    let engine = load(&source).expect("it loads");
+    let technologies = engine.scenario().unwrap().technologies();
+    let named = SimulationID::new_abstract_id;
+    let level = |level| Unlock::Building {
+        template: named("mine"),
+        level,
+    };
+    let expected = [
+        Technology {
+            id: named("steel"),
+            name: "Steel".to_string(),
+            tier: 2,
+            needs: vec![named("drill")],
+            cost: 40,
+            unlocks: vec![level(2), level(3)],
+            effects: Effects::default(),
+        },
+        Technology {
+            id: named("drill"),
+            name: "Drill".to_string(),
+            tier: 1,
+            needs: vec![],
+            cost: 15,
+            unlocks: vec![Unlock::Unit {
+                template: named("mole"),
+            }],
+            effects: [(Stat::Taxes, Modifier::percent(5))].into_iter().collect(),
+        },
+    ];
+    assert_eq!(technologies.iter().cloned().collect::<Vec<_>>(), expected);
+
+    let none = load(HOOKS).expect("a scenario needs no research");
+    assert!(none.scenario().unwrap().technologies().is_empty());
 }
 
 #[test]

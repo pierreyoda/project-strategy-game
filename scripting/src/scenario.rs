@@ -24,6 +24,7 @@ use asterra_core::{
         nations::Nation,
         outposts::OutpostRules,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        research::Technologies,
         resources::{Resource, ResourceDataStore},
         roads::planning::RoadRules,
         settlements::{SettlementLevels, checked_name},
@@ -125,6 +126,13 @@ impl Scenario {
         self.definitions.market_rules.clone()
     }
 
+    /// What there is to research: nothing, unless it says.
+    pub fn technologies(&self) -> Technologies {
+        self.definitions
+            .technologies()
+            .expect("checked as it was loaded")
+    }
+
     /// What fighting comes to: nobody does, unless it says.
     pub fn combat_rules(&self) -> Option<CombatRules> {
         self.definitions.combat_rules.clone()
@@ -223,7 +231,7 @@ impl Scenario {
         );
         setup.set_culture(self.culture(&what, fields.optional_text("culture")?)?);
         let stockpile = fields.stocks("stockpile")?;
-        let mut income = fields.quantities("income")?;
+        let mut income = fields.running("income")?;
         // the one income that does not flow into a stockpile: it is there every turn, and gone
         setup.set_power_supply(income.remove(&Resource::Electricity).unwrap_or(0));
         let resources = setup.resources_mut();

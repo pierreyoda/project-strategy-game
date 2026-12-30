@@ -22,7 +22,7 @@ use asterra_core::{
         conquest::LostSettlement,
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
-        effects::{Effects, Flow},
+        effects::{Effects, Figure, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         market::{Market, Quote},
@@ -32,6 +32,7 @@ use asterra_core::{
         people::rules::{Need, Outlook},
         power::Grid,
         recruiting::Replacement,
+        research::{Research, Technologies, Technology, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::{
             self, Exits,
@@ -113,6 +114,10 @@ struct Knowledge {
     storage: Storage,
     /// The market as it has it, if there is one.
     market: Option<Market>,
+    /// What there is to research, what it knows of it, and the points its next turn gives.
+    technologies: Technologies,
+    research: Research,
+    research_points: Figure,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
     /// figure its player is shown. Only those that change.
     income: BTreeMap<Resource, i64>,
@@ -264,6 +269,8 @@ struct TemplateData {
     /// The template of the outposts it goes with, if it does.
     beside: Option<ImmutableString>,
     levels: Vec<LevelData>,
+    /// The highest of them its nation can have: 0 when it cannot build one.
+    unlocked: u8,
 }
 
 #[derive(Debug)]
@@ -276,8 +283,13 @@ struct LevelData {
 }
 
 impl TemplateData {
-    /// A template as a settlement under `effects` has it.
-    fn new(id: &SimulationID, template: &BuildingTemplate, effects: &Effects) -> Self {
+    /// A template as a settlement under `effects` has it, or as all of its nation does.
+    fn new(
+        id: &SimulationID,
+        template: &BuildingTemplate,
+        effects: &Effects,
+        unlocked: u8,
+    ) -> Self {
         Self {
             id: template_name(id),
             kind: template.r#type().into(),
@@ -289,9 +301,10 @@ impl TemplateData {
                 .map(|level| LevelData {
                     figures: level.under(effects),
                     stores: level.stores.clone(),
-                    outpost: level.outpost,
+                    outpost: level.outpost.map(|outpost| outpost.under(effects)),
                 })
                 .collect(),
+            unlocked,
         }
     }
 }
@@ -311,6 +324,8 @@ struct UnitTemplateData {
     upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     raised: Option<Recruitment>,
+    /// Whether its nation knows what it takes to raise one.
+    unlocked: bool,
     /// What its nation has back of one it disbands.
     disbanded: ConstructionCosts,
 }
@@ -482,6 +497,16 @@ impl ScriptView {
             .into_iter()
             .map(|outlook| (outlook.settlement, outlook))
             .collect();
+        let templates_under = |effects: &Effects, which: fn(&BuildingTemplate) -> bool| {
+            let templates = view.building_templates();
+            templates
+                .filter(|(_, template)| which(template))
+                .map(|(id, template)| {
+                    let unlocked = view.unlocked_level(template);
+                    TemplateData::new(id, template, effects, unlocked)
+                })
+                .collect()
+        };
         // its districts' terms are worked out by the scenario's script here, before the AI's runs:
         // the engine runs one script at a time
         let settlements = view
@@ -500,11 +525,7 @@ impl ScriptView {
                         name: mayor.id_card().name().to_string().into(),
                         traits: mayor.traits().iter().map(template_name).collect(),
                     }),
-                    templates: templates_under(
-                        view,
-                        &view.effects_on(id),
-                        BuildingTemplate::is_settled,
-                    ),
+                    templates: templates_under(&view.effects_on(id), BuildingTemplate::is_settled),
                     district_housing: view.district_housing(id),
                     works: settlement
                         .works()
@@ -595,7 +616,8 @@ impl ScriptView {
         let (outbuildings, outposts) = apart
             .into_iter()
             .partition(|building| building.beside.is_some());
-        let templates_of = |which| templates_under(view, &Effects::default(), which);
+        let effects = view.effects_across();
+        let templates_of = |which| templates_under(&effects, which);
         let stockpile = view
             .stockpile()
             .map(|held| {
@@ -661,29 +683,20 @@ impl ScriptView {
                     climbs: template.climbs(),
                     upkeep: template.upkeep().clone(),
                     raised: template.recruitment().cloned(),
+                    unlocked: view.unlocks_unit(id),
                     disbanded: template.returned().clone(),
                 })
                 .collect(),
             stockpile,
             storage: view.storage(),
             market: view.market(),
+            technologies: view.technologies().clone(),
+            research: view.research().cloned().unwrap_or_default(),
+            research_points: forecast.research,
             income,
             power: forecast.grid,
         }))
     }
-}
-
-/// The templates of a kind, `which` tells: of the buildings of settlements, of outposts, or of what stands
-/// beside those; under `effects`.
-fn templates_under(
-    view: &NationView<'_>,
-    effects: &Effects,
-    which: fn(&BuildingTemplate) -> bool,
-) -> Vec<TemplateData> {
-    view.building_templates()
-        .filter(|(_, template)| which(template))
-        .map(|(id, template)| TemplateData::new(id, template, effects))
-        .collect()
 }
 
 /// Row-major index of a tile, like `World::tile_index`: wrapped east-west, `None` past a pole.
@@ -1264,6 +1277,31 @@ pub fn register(engine: &mut Engine) {
         .register_get("storage", |view: &mut ScriptView| -> Dynamic {
             amounts(&view.0.storage)
         })
+        // what it learns, or `()` in a game without research: the `points` its next turn gives, the IDs of
+        // those in its `queue`, and the points of its last turn that were `lost` with nothing to research
+        .register_get("research", |view: &mut ScriptView| -> Dynamic {
+            view.0.research_figures()
+        })
+        // what there is to research, in the order the scenario defines it
+        .register_get("technologies", |view: &mut ScriptView| -> Array {
+            let technologies = view.0.technologies.iter();
+            technologies
+                .map(|technology| technology_figures(technology, &view.0.research))
+                .collect()
+        })
+        // the IDs of what is still to learn for one, itself last, each after what it needs: what
+        // `orders.research` takes. None once it is known
+        .register_fn(
+            "research_route",
+            |view: &mut ScriptView, technology: &str| -> ScriptResult<Array> {
+                let id = SimulationID::new_abstract_id(technology);
+                let technologies = &view.0.technologies;
+                if technologies.get(&id).is_none() {
+                    return Err(format!("there is no technology `{technology}`").into());
+                }
+                Ok(names(&technologies.route_to(&view.0.research, &id)))
+            },
+        )
         // each good its market trades, or `()` without one: what a `lot` holds, what the next one costs to
         // `buy` and brings in to `sell`, and how much more of it there is `room` for
         .register_get("market", |view: &mut ScriptView| -> Dynamic {
@@ -1408,6 +1446,8 @@ impl TemplateData {
             })
             .collect();
         template.insert("levels".into(), Dynamic::from_array(levels));
+        // the highest its nation can build it at or raise it to, 0 for one it cannot build
+        template.insert("unlocked".into(), INT::from(self.unlocked).into());
         Dynamic::from_map(template)
     }
 }
@@ -1433,6 +1473,7 @@ impl UnitTemplateData {
             Dynamic::from_map(raised)
         });
         template.insert("raised".into(), raised);
+        template.insert("unlocked".into(), self.unlocked.into());
         template.insert("disbanded".into(), amounts(&self.disbanded));
         Dynamic::from_map(template)
     }
@@ -1452,6 +1493,74 @@ fn outpost_figures(level: &OutpostLevel) -> Dynamic {
     figures.insert("stops_rivals".into(), level.stops_rivals.into());
     figures.insert("shelters".into(), INT::from(level.shelters).into());
     Dynamic::from_map(figures)
+}
+
+impl Knowledge {
+    fn research_figures(&self) -> Dynamic {
+        if self.technologies.is_empty() {
+            return Dynamic::UNIT;
+        }
+        let mut figures = Map::new();
+        figures.insert("points".into(), hundredths(self.research_points).into());
+        figures.insert("queue".into(), names(self.research.queue()).into());
+        figures.insert("lost".into(), hundredths(self.research.lost()).into());
+        Dynamic::from_map(figures)
+    }
+}
+
+/// A technology, as a nation with this `research` has it: `left` is the points it still takes, 0 once it is
+/// `known`.
+fn technology_figures(technology: &Technology, research: &Research) -> Dynamic {
+    let known = research.knows(&technology.id);
+    let left = match known {
+        true => Figure::default(),
+        false => Figure::whole(technology.cost) - research.progress_on(&technology.id),
+    };
+    let mut figures = Map::new();
+    figures.insert("id".into(), template_name(&technology.id).into());
+    figures.insert("name".into(), technology.name.as_str().into());
+    figures.insert("tier".into(), INT::from(technology.tier).into());
+    figures.insert("needs".into(), names(&technology.needs).into());
+    figures.insert("cost".into(), INT::from(technology.cost).into());
+    figures.insert("left".into(), hundredths(left).into());
+    figures.insert("known".into(), known.into());
+    let mut buildings = Array::new();
+    let mut units = Array::new();
+    for unlock in &technology.unlocks {
+        match unlock {
+            Unlock::Building { template, level } => {
+                let mut building = Map::new();
+                building.insert("template".into(), template_name(template).into());
+                building.insert("level".into(), INT::from(*level).into());
+                buildings.push(Dynamic::from_map(building));
+            }
+            Unlock::Unit { template } => units.push(template_name(template).into()),
+        }
+    }
+    figures.insert("buildings".into(), buildings.into());
+    figures.insert("units".into(), units.into());
+    // `#{ figure: "production", of: "metals", percent: 10, units: 0 }`, `of` being `()` for a figure there is
+    // one of
+    let effects = technology.effects.iter().map(|(stat, modifier)| {
+        let mut effect = Map::new();
+        effect.insert("figure".into(), stat.figure().into());
+        effect.insert("of".into(), stat.of().map_or(Dynamic::UNIT, Dynamic::from));
+        effect.insert("percent".into(), INT::from(modifier.percent).into());
+        effect.insert("units".into(), INT::from(modifier.units).into());
+        Dynamic::from_map(effect)
+    });
+    figures.insert("effects".into(), effects.collect::<Array>().into());
+    Dynamic::from_map(figures)
+}
+
+/// The IDs of definitions, as scripts know them.
+fn names(ids: &[SimulationID]) -> Array {
+    ids.iter().map(|id| template_name(id).into()).collect()
+}
+
+/// A figure with what it has over a whole.
+fn hundredths(figure: Figure) -> FLOAT {
+    figure.hundredths() as FLOAT / 100.0
 }
 
 /// What a market trades each of its goods at, by name.

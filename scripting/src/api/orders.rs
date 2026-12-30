@@ -265,5 +265,23 @@ pub fn register(engine: &mut Engine) {
                 orders.push(GameCommand::Trade { lots });
                 Ok(())
             },
+        )
+        .register_fn(
+            "research",
+            // `["irrigation", "census"]`: these, one after the other, and nothing else. Each one's needs are known
+            // or earlier in the list: `view.research_route` gives them in order
+            |orders: &mut Orders, queue: Array| -> ScriptResult<()> {
+                let queue = queue
+                    .iter()
+                    .map(|technology| {
+                        let id = technology.clone().into_string().map_err(|_| {
+                            format!("a technology is told by its ID, got {technology}")
+                        })?;
+                        Ok(SimulationID::new_abstract_id(&id))
+                    })
+                    .collect::<ScriptResult<_>>()?;
+                orders.push(GameCommand::Research { queue });
+                Ok(())
+            },
         );
 }

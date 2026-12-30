@@ -38,6 +38,7 @@ use asterra_core::{
         movement::{self, Reachable},
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
         recruiting,
+        research::Technologies,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
@@ -1113,6 +1114,8 @@ struct StartingContent {
     storage: Storage,
     /// What the market trades; none, and there is no market.
     market_rules: Option<MarketRules>,
+    /// What there is to research; none, and there is no research.
+    technologies: Technologies,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
     /// What the nations' settlements and leaders are named out of.
@@ -1142,6 +1145,7 @@ impl StartingContent {
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
+            technologies: scenario.technologies(),
             combat_rules: scenario.combat_rules(),
             cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
@@ -1186,6 +1190,7 @@ fn set_up_world(
     if let Some(rules) = content.market_rules {
         world.set_market_rules(rules);
     }
+    world.set_technologies(content.technologies);
     world.set_cultures(content.cultures, seed);
     for defined in content.traits {
         world.register_trait(defined);
