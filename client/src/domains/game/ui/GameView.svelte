@@ -484,15 +484,7 @@
       <NationsOverlayRenderer {pixi} {map} {nations} {layout} />
     {/if}
     {#if camera && pointedCard && pointed}
-      <BesideTile
-        app={pixi.app}
-        {camera}
-        {map}
-        {layout}
-        tile={pointed.to}
-        clearOf={pointed.from}
-        attackCard={pointed === pointedAttack}
-      >
+      <BesideTile app={pixi.app} {camera} {map} {layout} tile={pointed.to} clearOf={pointed.from}>
         {@render pointedCard()}
       </BesideTile>
     {/if}

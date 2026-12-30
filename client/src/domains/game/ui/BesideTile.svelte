@@ -16,10 +16,9 @@
     tile: number;
     /** Another it stays clear of, on the other side from it. */
     clearOf: number;
-    attackCard?: boolean;
     children: Snippet;
   };
-  const { app, camera, map, layout, tile, clearOf, attackCard = false, children }: BesideTileProps = $props();
+  const { app, camera, map, layout, tile, clearOf, children }: BesideTileProps = $props();
 
   let card: HTMLDivElement;
 
@@ -38,20 +37,18 @@
       const { x, y } = camera.toScreen(camera.center.x + nearest(target.x - camera.center.x), target.y);
       const width = card.offsetWidth,
         height = card.offsetHeight;
-      // The forecast points to the hex 26px above its bottom edge. Keep capture cards centred.
-      const offset = attackCard ? height / 2 - 26 : 0;
+      // The forecast points to the hex 26px above its bottom edge.
+      const offset = height / 2 - 26;
       const at = besideHex(
-        { x, y: y - offset, reach: (layout.width / 2) * camera.scale.x + (attackCard ? 4 : 0) },
+        { x, y: y - offset, reach: (layout.width / 2) * camera.scale.x + 4 },
         { width, height },
         { width: camera.screenWidth, height: camera.screenHeight },
         side,
       );
-      if (attackCard) {
-        const west = at.x + width / 2 < x;
-        card.style.setProperty("--tip-left", west ? "100%" : "-9px");
-        card.style.setProperty("--tip-direction", west ? "-1" : "1");
-        card.style.setProperty("--tip-y", Math.round(y - at.y) + "px");
-      }
+      const west = at.x + width / 2 < x;
+      card.style.setProperty("--tip-left", west ? "100%" : "-9px");
+      card.style.setProperty("--tip-direction", west ? "-1" : "1");
+      card.style.setProperty("--tip-y", Math.round(y - at.y) + "px");
       card.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
     };
     place();

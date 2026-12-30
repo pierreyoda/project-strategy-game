@@ -270,7 +270,7 @@
   {#if game.pointedAttack}
     <AttackCard attack={game.pointedAttack} />
   {:else if game.pointedPrize}
-    <CaptureCard prize={game.pointedPrize} />
+    <CaptureCard prize={game.pointedPrize} entities={game.entities} />
   {/if}
 {/snippet}
 
