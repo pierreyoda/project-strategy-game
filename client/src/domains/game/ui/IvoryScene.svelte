@@ -99,6 +99,8 @@
   {#if open && !unitView}
     <aside>
       <SettlementDock
+        chain={inspection?.chain}
+        unavailable={inspection?.unavailable}
         settlement={{ ...city, ring }}
         inHand={selected ?? ring[0]}
         bind:section={page}
