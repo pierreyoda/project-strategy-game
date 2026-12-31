@@ -221,13 +221,13 @@
             </div>
           </details>
         {/key}
+      {:else if section === "balance"}
+        {#key settlement.id}<SettlementBalance {settlement} {tint} />{/key}
       {:else if section === "people" || (section === "mayor" && !settlement.mayor) || (section === "divisions" && !settlement.divisions)}
         <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
       {:else}
         <div class="flex flex-col gap-3 px-4 py-3.5">
-          {#if section === "balance"}
-            <SettlementBalance balance={settlement.balance} />
-          {:else if section === "mayor" && settlement.mayor}
+          {#if section === "mayor" && settlement.mayor}
             <div class="full-portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
             <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
           {:else if section === "divisions" && settlement.divisions}
