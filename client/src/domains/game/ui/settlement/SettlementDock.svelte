@@ -20,7 +20,7 @@
   import SettlementMayor from "./SettlementMayor.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
-  import { districtsText } from "./settlementText";
+  import { districtsText, tileLabel } from "./settlementText";
   import TileInHand from "./TileInHand.svelte";
 
   /**
@@ -194,6 +194,7 @@
               {onPick}
             />
           </div>
+          <div class="selection" aria-live="polite">{tileLabel(inHand)}</div>
         </details>
         <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
         {#key inHandIndex}
@@ -285,11 +286,56 @@
     letter-spacing: 0.04em;
     color: #ffda90;
   }
+  .ring[open] {
+    background: #18374b;
+    border-bottom: 2px solid #eabb73;
+  }
+  .ring[open] .heading {
+    border-bottom: 1px solid #ffca76;
+  }
+  .ring p {
+    padding: 4px 10px;
+    text-align: center;
+    background: #ffedc7;
+    color: #714922;
+    font: 600 13px/17px var(--font-display);
+  }
   .ring-map {
-    zoom: 0.88;
+    position: relative;
+    padding: 7px 0;
+    zoom: 0.74;
     background:
-      repeating-radial-gradient(circle, #ffffff12 0 1px, transparent 2px 20px), radial-gradient(#477388, #16374b);
-    padding: 6px 0;
+      repeating-radial-gradient(circle, #ffffff14 0 1px, transparent 1px 24px),
+      radial-gradient(ellipse, #49788b, #16384c 78%);
+  }
+  .ring-map:before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    pointer-events: none;
+    background:
+      linear-gradient(#ffda90, #ffda90) left top/20px 2px,
+      linear-gradient(#ffda90, #ffda90) left top/2px 20px,
+      linear-gradient(#ffda90, #ffda90) right bottom/20px 2px,
+      linear-gradient(#ffda90, #ffda90) right bottom/2px 20px;
+    background-repeat: no-repeat;
+    opacity: 0.65;
+  }
+  .selection {
+    display: block;
+    text-align: center;
+    padding: 5px 16px;
+    background: linear-gradient(110deg, #ffdf9a, #ffca76);
+    border-top: 1px solid #ffffff26;
+    color: #152f41;
+    text-transform: uppercase;
+    letter-spacing: 0.055em;
+    font: 700 13px/16px var(--font-display);
+    margin: 0 auto 6px;
+    width: fit-content;
+    border-radius: 9px 0;
+    corner-shape: bevel;
+    overflow-wrap: anywhere;
   }
   .ring[open] .heading :global(svg) {
     transform: rotate(180deg);
@@ -531,10 +577,6 @@
   .ring .heading:hover {
     background: #29576a;
   }
-  .ring p {
-    font-size: 13px;
-    background: #fff2cf;
-  }
   .orders > summary {
     display: flex;
     align-items: center;
@@ -566,11 +608,5 @@
   }
   .orders[open] > summary:after {
     transform: rotate(225deg);
-  }
-
-  @media (max-width: 1080px) {
-    .ring-map {
-      zoom: 0.8;
-    }
   }
 </style>
