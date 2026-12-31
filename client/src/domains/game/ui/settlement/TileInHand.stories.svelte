@@ -48,7 +48,7 @@
 
 <!-- as wide as the dock leaves it -->
 {#snippet docked(args: ComponentProps<typeof TileInHand>)}
-  <div class="w-[336px] bg-surface"><TileInHand {...args} /></div>
+  <div class="w-[352px] bg-surface px-2 pb-2"><TileInHand {...args} /></div>
 {/snippet}
 
 <Story name="Built" args={{ tile: RING[1] }} template={docked} />
