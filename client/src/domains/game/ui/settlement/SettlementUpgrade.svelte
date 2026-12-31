@@ -82,6 +82,7 @@
       {/if}
       <div class="flex flex-col gap-1.5">
         <OrderButton
+          class="cost-order"
           label="Raise to a {nameOf(raise.next.stage)}"
           icon="upgrade"
           variant="primary"

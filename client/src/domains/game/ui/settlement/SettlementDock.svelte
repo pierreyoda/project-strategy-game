@@ -199,7 +199,7 @@
         {#key inHandIndex}
           <details class="orders" open={!inspecting || inHand.slot.state === "settlement"}>
             <summary>Tile details & orders</summary>
-            <div class="flex flex-col gap-3 px-4 pb-4">
+            <div class="px-2 pb-2">
               <TileInHand
                 tile={inHand}
                 {viewer}
@@ -559,6 +559,8 @@
     margin-right: 4px;
   }
   .orders[open] > summary {
+    margin-bottom: 0;
+    border-bottom: 3px solid #ffca76;
     background: #19394d;
     color: #ffda90;
   }

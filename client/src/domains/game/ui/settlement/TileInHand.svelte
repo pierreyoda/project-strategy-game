@@ -129,7 +129,7 @@
   badge?: { text: string; tone: "neutral" | "accent" | "success" | "warning" | "danger" } | null,
   building?: TileBuilding,
 )}
-  <header class="flex items-center gap-3">
+  <header class="flex">
     <BuildingThumb tint={art.tint ?? tint} size={60} {...art} />
     <div class="flex min-w-0 grow flex-col gap-0.5">
       <div class="flex flex-wrap items-center gap-x-2">
@@ -146,7 +146,7 @@
 
 <!-- one fact, its name on the left -->
 {#snippet row(name: string | Snippet, value: Snippet)}
-  <div class="flex items-center justify-between gap-3">
+  <div class="fact flex items-center justify-between gap-3">
     <span class="flex items-center gap-2 text-fg-muted">
       {#if typeof name === "string"}{name}{:else}{@render name()}{/if}
     </span>
@@ -187,7 +187,7 @@
 {#snippet offers(choices: readonly Choice[])}
   <ul class="m-0 flex list-none flex-col p-0">
     {#each choices as choice (choiceKey(choice))}
-      <li class="flex items-center gap-2.5 border-t border-line py-2 first:border-t-0 first:pt-0">
+      <li class="flex items-center">
         <BuildingThumb sprite={choice.sprite} {tint} size={48} />
         <div class="flex min-w-0 grow flex-col">
           <div class="flex flex-wrap items-center gap-x-2">
@@ -206,12 +206,13 @@
               <GridEffectText effect={choice.grid} />
             </span>
           {/if}
-          <span class="figures text-[13px]! leading-4! text-fg-muted">
+          <span class="figures cost text-[13px]! leading-4!">
             <Amounts amounts={choice.cost} />
             <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
           </span>
         </div>
         <OrderButton
+          class="build-order"
           label={choice.order === "district" ? "Lay out" : "Build"}
           cost={choice.cost}
           lacking={choice.lacking}
@@ -226,7 +227,7 @@
 {/snippet}
 
 <!-- The tile in hand, under those of the settlement: what it is, what it comes to, and the orders it takes. -->
-<section class="flex flex-col gap-3.5 text-sm" aria-label="Tile {details.coords.col}, {details.coords.row}">
+<section class="flex min-w-0 flex-col gap-1 text-sm" aria-label="Tile {details.coords.col}, {details.coords.row}">
   {#if slot.state === "built"}
     {@const { building } = slot}
     {@const status = buildingStatus(building, figures)}
@@ -263,7 +264,7 @@
               <span class="figures"><Amounts amounts={line.now} sign={line.sign} /></span>
             </td>
             {#if next}
-              <td class={["opacity-75", line.sign > 0 ? "made" : "taken"]}>
+              <td class={line.sign > 0 ? "made" : "taken"}>
                 <span class="figures"><Amounts amounts={line.next} sign={line.sign} /></span>
               </td>
             {/if}
@@ -276,7 +277,7 @@
               <span class="figures"><PeopleCount count={figures.housing} /></span>
             </td>
             {#if next}
-              <td class="made opacity-75"><span class="figures"><PeopleCount count={next.housing} /></span></td>
+              <td class="made"><span class="figures"><PeopleCount count={next.housing} /></span></td>
             {/if}
           </tr>
         {/if}
@@ -295,6 +296,7 @@
           label="Level {building.level + 1}"
           icon="upgrade"
           variant="primary"
+          class="cost-order"
           wide
           cost={next.cost}
           lacking={next.lacking}
@@ -306,7 +308,7 @@
         <GridEffectText effect={next.grid} when="once finished" />
       </div>
     {/if}
-    <div class="flex items-center gap-2">
+    <div class="actions flex items-center">
       <OrderButton
         label={status.off ? "Switch on" : "Switch off"}
         icon="switch"
@@ -363,6 +365,7 @@
         {@render row("Houses", housed)}
       {/if}
       <OrderButton
+        class="cost-order"
         label="Lay out district"
         icon="plus"
         variant="primary"
@@ -375,7 +378,7 @@
       />
     {/if}
   {:else if slot.state === "free"}
-    <header class="flex items-baseline justify-between gap-3">
+    <header class="flex justify-between">
       {@render title(details.district ? "Free district" : depositName(details))}
       <span class="text-xs text-fg-subtle tabular-nums">Tile {place}</span>
     </header>
@@ -460,29 +463,17 @@
 
   .rates {
     border-collapse: separate;
-    border-spacing: 0 6px;
-    margin: -6px 0;
     width: 100%;
   }
   .rates th {
-    padding: 0;
     font: 600 11px/16px var(--font-display);
     letter-spacing: 0.08em;
     text-align: right;
     text-transform: uppercase;
-    color: var(--color-fg-subtle);
   }
   .rates th[scope="row"] {
-    width: 1%;
-    padding-right: 16px;
-    font: 400 14px/20px var(--font-sans);
-    letter-spacing: 0;
     text-align: left;
-    text-transform: none;
     color: var(--color-fg-muted);
-  }
-  .rates td {
-    padding: 0 0 0 16px;
   }
   .rates td .figures {
     justify-content: flex-end;
@@ -496,5 +487,162 @@
   .idle {
     color: var(--color-fg-subtle);
     text-decoration: line-through;
+  }
+  header {
+    margin: 0 -8px 1px;
+    padding: 2px 8px 3px 6px;
+    align-items: center;
+    background: linear-gradient(112deg, #fff9e8, #f4d293);
+    border-bottom: 1px solid #d5bd8a;
+    gap: 8px;
+    --color-fg-subtle: #785733;
+  }
+  header b {
+    font: 700 18px/20px var(--font-display);
+    letter-spacing: 0.025em;
+  }
+  header > :global(div:first-child),
+  li > :global(div:first-child) {
+    background: radial-gradient(#537d89, #15364a);
+    border: 1px solid #163747;
+    color: #ffda90;
+  }
+  header > b {
+    padding: 5px 4px;
+  }
+  table.rates {
+    margin: 0;
+    background: #fff9eb;
+    border: 1px solid #d6c9ae;
+    border-spacing: 0;
+    overflow: hidden;
+    border-radius: 9px 0;
+    corner-shape: bevel;
+    table-layout: fixed;
+  }
+  .rates thead {
+    background: #19394d;
+  }
+  .rates thead th {
+    color: #fff4db;
+    font-size: 12px;
+  }
+  .rates thead th:nth-child(3) {
+    color: #ffce80;
+  }
+  .rates td,
+  .rates th {
+    padding: 2px 8px;
+    width: auto;
+  }
+  .rates th[scope="row"] {
+    font: 600 14px/19px var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .rates tbody tr + tr > * {
+    border-top: 1px solid #e7dcc3;
+  }
+  .rates tbody td:nth-child(3) {
+    background: #f9edcf;
+    opacity: 1;
+    border-left: 1px solid #e6d5aa;
+  }
+  .rates .figures {
+    font-size: 16px;
+    gap: 2px 6px;
+  }
+  .fact {
+    background: #efe5cc;
+    padding: 3px 8px;
+    font-size: 13px;
+    border-radius: 6px 0;
+    corner-shape: bevel;
+  }
+  .actions {
+    border-top: 1px solid #d8cbb1;
+    padding-top: 6px;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  section > p {
+    padding: 3px 5px;
+  }
+  section > ul {
+    gap: 4px;
+  }
+  section > ul > li {
+    padding: 3px 6px 3px 4px;
+    border: 1px solid #d6c9ae;
+    background: #fff9eb;
+    gap: 7px;
+    border-radius: 9px 0;
+    corner-shape: bevel;
+  }
+  li b {
+    font: 700 15px/17px var(--font-display);
+    letter-spacing: 0.02em;
+  }
+  li .figures {
+    gap: 1px 5px;
+  }
+  header > :global(div:first-child) {
+    zoom: 0.82;
+  }
+  .rates tbody tr:nth-child(even) {
+    background: #f6efdb;
+  }
+  .cost {
+    background: #19394d;
+    color: #fff4db;
+    padding: 2px 5px;
+    margin-top: 2px;
+    border-radius: 5px 0;
+    corner-shape: bevel;
+    --color-fg-subtle: #ffda90;
+    --color-resource-credits: #ffcf80;
+    --color-resource-metals: #c6e2ea;
+    --color-resource-electricity: #ffcb80;
+  }
+  .cost > span:last-child {
+    margin-left: auto;
+    font-weight: 700;
+  }
+  section :global(button.cost-order) {
+    padding-inline: 10px;
+    font-size: 15px;
+  }
+  section :global(button.cost-order .grow) {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  section :global(button.cost-order:enabled .grow > .inline-flex) {
+    background: #ffcf80;
+    color: #142d40;
+    padding: 3px 5px;
+    border-radius: 5px 0;
+    corner-shape: bevel;
+  }
+  section :global(button.cost-order .normal-case) {
+    white-space: nowrap;
+    font-size: 13px;
+  }
+  section :global(button.cost-order:enabled) {
+    background: #18374a;
+    color: #fff4db;
+  }
+  section :global(button.cost-order:enabled:hover) {
+    background: #29576a;
+  }
+  section :global(button.cost-order:enabled .normal-case) {
+    color: #ffda90;
+  }
+  section :global(button.build-order:enabled) {
+    background: #ffcb76;
+    border-color: #cf913e;
+    color: #17384b;
+  }
+  section :global(button.build-order:enabled:hover) {
+    background: #ffe09e;
   }
 </style>
