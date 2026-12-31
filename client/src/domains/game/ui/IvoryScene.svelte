@@ -6,15 +6,18 @@
   import SettlementDock from "./settlement/SettlementDock.svelte";
 
   import type { SettlementPage } from "../session/protocol";
-  import { LANDFALL as city, RING } from "./settlement/settlementSamples";
+  import { LANDFALL, RING } from "./settlement/settlementSamples";
   import { YOU } from "./tile/tileSamples";
   import { tileLabel } from "./settlement/settlementText";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
   import { midGame, midGamePeople, midGameGrid } from "./toolbar/toolbarSamples";
 
-  const {
+  let {
     terrain,
+    city = LANDFALL,
+    page = $bindable<SettlementPage>("districts"),
+    onRaise,
     inspection,
     unitView = false,
     study,
@@ -26,6 +29,9 @@
     market,
   }: {
     terrain: Snippet;
+    city?: typeof LANDFALL;
+    page?: SettlementPage;
+    onRaise?: () => void;
     inspection?: Pick<import("svelte").ComponentProps<typeof InspectorBar>, "chain" | "unavailable" | "onPreview">;
     unitView?: boolean;
     study?: Snippet<[typeof pick]>;
@@ -36,7 +42,7 @@
     stocks?: typeof midGame;
     market?: { open: boolean; onToggle: () => void };
   } = $props();
-  let page = $state<SettlementPage>("districts");
+
   let open = $state(true);
   let selection = $state<number | null>(1);
   const selected = $derived(ring.find((t) => t.details.index === selection) ?? null);
@@ -116,7 +122,7 @@
         onSwitch={() => (onPower && selected ? onPower(selected.details.index) : preview("Switch power"))}
         onDemolish={() => preview("Demolish")}
         onDistrict={() => preview("Expand district")}
-        onRaise={() => preview("Raise settlement")}
+        onRaise={onRaise ?? (() => preview("Raise settlement"))}
         onDivision={() => preview("Recruit division")}
       />
     </aside>

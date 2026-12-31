@@ -14,9 +14,24 @@
 </script>
 
 <script lang="ts">
+  import type { Snippet } from "svelte";
+  import type { SettlementPage } from "../session/protocol";
+  import type { LANDFALL } from "./settlement/settlementSamples";
+  let {
+    city,
+    controls,
+    onRaise,
+    page = $bindable<SettlementPage>("districts"),
+    locked = $bindable(false),
+  }: {
+    city?: typeof LANDFALL;
+    controls?: Snippet;
+    onRaise?: () => void;
+    page?: SettlementPage;
+    locked?: boolean;
+  } = $props();
   const chain = createConceptChain();
-  let locked = $state(false),
-    offline = $state<number[]>([]);
+  let offline = $state<number[]>([]);
   function power(index: number) {
     offline = offline.includes(index) ? offline.filter((i) => i !== index) : [...offline, index];
   }
@@ -35,6 +50,9 @@
 <div class="study">
   <IvoryScene
     {ring}
+    {city}
+    {onRaise}
+    bind:page
     onPower={power}
     inspection={{ chain, unavailable: locked ? "Wait for the turn to resolve" : null }}
   >
@@ -50,13 +68,13 @@
       </div>
     {/snippet}
     {#snippet study(pick)}
-      <div class="picker">
-        <nav aria-label="Inspect tile">
-          {#each tiles as t, i (t)}<button onclick={() => pick(i)}>{t}</button>{/each}
-          <button aria-pressed={locked} onclick={() => (locked = !locked)}>Resolving</button>
-        </nav>
-      </div>
-      <ConceptChain {chain} />
+      {#if controls}{@render controls()}{:else}<div class="picker">
+          <nav aria-label="Inspect tile">
+            {#each tiles as t, i (t)}<button onclick={() => pick(i)}>{t}</button>{/each}
+            <button aria-pressed={locked} onclick={() => (locked = !locked)}>Resolving</button>
+          </nav>
+        </div>
+      {/if}<ConceptChain {chain} />
     {/snippet}
   </IvoryScene>
 </div>
