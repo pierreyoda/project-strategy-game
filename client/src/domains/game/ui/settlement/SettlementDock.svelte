@@ -233,15 +233,10 @@
           {unavailable}
           onRaise={onDivision}
         />
-      {:else if section === "people" || (section === "mayor" && !settlement.mayor) || (section === "divisions" && !settlement.divisions)}
-        <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
+      {:else if section === "mayor" && settlement.mayor}
+        <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} {seed} {tint} />
       {:else}
-        <div class="flex flex-col gap-3 px-4 py-3.5">
-          {#if section === "mayor" && settlement.mayor}
-            <div class="full-portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
-            <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
-          {/if}
-        </div>
+        <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
       {/if}
     </div>
   </div>
@@ -305,15 +300,6 @@
   }
   .title:hover .name {
     color: var(--color-amber);
-  }
-  .full-portrait {
-    display: grid;
-    place-items: center;
-    min-height: 220px;
-    background: radial-gradient(#85c9c7, #15374a);
-  }
-  .full-portrait :global(canvas) {
-    transform: scale(3);
   }
   .sky {
     position: relative;
