@@ -18,6 +18,7 @@
     city = LANDFALL,
     page = $bindable<SettlementPage>("districts"),
     onRaise,
+    onDivision,
     inspection,
     unitView = false,
     study,
@@ -32,6 +33,7 @@
     city?: typeof LANDFALL;
     page?: SettlementPage;
     onRaise?: () => void;
+    onDivision?: (template: string) => void;
     inspection?: Pick<import("svelte").ComponentProps<typeof InspectorBar>, "chain" | "unavailable" | "onPreview">;
     unitView?: boolean;
     study?: Snippet<[typeof pick]>;
@@ -123,7 +125,7 @@
         onDemolish={() => preview("Demolish")}
         onDistrict={() => preview("Expand district")}
         onRaise={onRaise ?? (() => preview("Raise settlement"))}
-        onDivision={() => preview("Recruit division")}
+        onDivision={onDivision ?? (() => preview("Recruit division"))}
       />
     </aside>
   {/if}

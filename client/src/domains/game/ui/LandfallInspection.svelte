@@ -21,12 +21,14 @@
     city,
     controls,
     onRaise,
+    onDivision,
     page = $bindable<SettlementPage>("districts"),
     locked = $bindable(false),
   }: {
     city?: typeof LANDFALL;
     controls?: Snippet;
     onRaise?: () => void;
+    onDivision?: (template: string) => void;
     page?: SettlementPage;
     locked?: boolean;
   } = $props();
@@ -52,6 +54,7 @@
     {ring}
     {city}
     {onRaise}
+    {onDivision}
     bind:page
     onPower={power}
     inspection={{ chain, unavailable: locked ? "Wait for the turn to resolve" : null }}

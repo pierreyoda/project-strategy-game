@@ -16,9 +16,9 @@
   });
 </script>
 
-<!-- the width the dock leaves beside its rail -->
+<!-- Full width of the settlement dock -->
 {#snippet docked(args: ComponentProps<typeof SettlementDivisions>)}
-  <div class="w-[368px] bg-surface px-4 py-3.5">
+  <div class="w-[368px] bg-surface">
     <SettlementDivisions {...args} />
   </div>
 {/snippet}
