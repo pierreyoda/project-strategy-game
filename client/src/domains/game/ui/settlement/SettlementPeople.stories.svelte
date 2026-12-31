@@ -4,19 +4,20 @@
   import { fn } from "storybook/test";
 
   import { CITY, DARK, FULL, GROWING, HELD_BACK, READY, RISING, STARVING } from "./peopleSamples";
+  import { YOU } from "../tile/tileSamples";
   import SettlementPeople from "./SettlementPeople.svelte";
 
   const { Story } = defineMeta({
     title: "Game/Settlement people",
     component: SettlementPeople,
     tags: ["autodocs"],
-    args: { settlement: { ...GROWING, dark: false }, onRaise: fn() },
+    args: { tint: YOU.color, settlement: { ...GROWING, dark: false }, onRaise: fn() },
   });
 </script>
 
 <!-- the width the dock leaves beside its rail -->
 {#snippet docked(args: ComponentProps<typeof SettlementPeople>)}
-  <div class="w-[368px] bg-surface px-4 py-3.5">
+  <div class="ivory w-[344px] text-sm">
     <SettlementPeople {...args} />
   </div>
 {/snippet}

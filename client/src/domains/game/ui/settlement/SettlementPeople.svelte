@@ -1,7 +1,8 @@
 <script lang="ts" module>
   import Icon from "../../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../../shared/ui/icons";
-  import { SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
+  import EntityPortrait from "../../../map/components/EntityPortrait.svelte";
+  import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES } from "../../../map/entities";
   import { formatChange, formatQuantity } from "../../resources";
   import type { Need } from "../../session/protocol";
   import { type Inhabited, housedBy } from "../../state/people";
@@ -20,12 +21,13 @@
 <script lang="ts">
   type SettlementPeopleProps = {
     settlement: Inhabited & { dark: boolean };
+    tint: number;
     chain?: ConceptChain;
     /** Why no order can be given, as the button's tooltip; `null` lets it be. */
     unavailable?: string | null;
     onRaise: () => void;
   };
-  const { settlement, chain, unavailable = null, onRaise }: SettlementPeopleProps = $props();
+  const { settlement, tint, chain, unavailable = null, onRaise }: SettlementPeopleProps = $props();
 
   const { people, level, dark } = $derived(settlement);
   const housing = $derived(housedBy(people.housing));
@@ -43,12 +45,13 @@
 </script>
 
 {#snippet heading(text: string)}
-  <h3 class="m-0 font-display text-2xs font-semibold tracking-widest text-fg-subtle uppercase">{text}</h3>
+  <h3 class="m-0 font-display text-fg-muted uppercase">{text}</h3>
 {/snippet}
 
 <!-- The people of a settlement: how many, what they need and pay, what keeps more from coming, and its next level. -->
-<div class="flex flex-col gap-4 text-sm">
-  <div class="flex flex-col gap-1.5">
+<div class="people text-sm">
+  <div class="summary">
+    <div class="art"><EntityPortrait sprite={SETTLEMENT_SPRITES[level.stage]} {tint} width={190} height={219} /></div>
     {@render heading(SETTLEMENT_STAGE_NAMES[level.stage])}
     <div class="flex items-baseline gap-2.5 font-display font-semibold tabular-nums">
       <b class="text-[28px] leading-8">{formatQuantity(people.count)}</b>
@@ -62,16 +65,17 @@
     <p class={["m-0 text-[13px] leading-[18px]", TONES[growth.tone]]}>{growth.text}</p>
   </div>
 
-  <div class="flex flex-col gap-1.5">
+  <div class="housing">
     <div class="flex items-baseline justify-between gap-3">
       <ConceptTerm id="housing" text="Housing" {chain} />
       <span class={["figure", people.count > housing && "text-danger"]}>
         {formatQuantity(people.count)} of {formatQuantity(housing)}
       </span>
     </div>
-    <div class="h-1.5 bg-line">
+    <div class="meter h-1.5 bg-line">
       <i
-        class={["block h-full", people.wants.includes("housing") ? "bg-warning" : "bg-accent"]}
+        class="block h-full"
+        class:full={people.wants.includes("housing")}
         style:width="{housing > 0 ? Math.min((100 * people.count) / housing, 100) : 0}%"
       ></i>
     </div>
@@ -82,39 +86,143 @@
     </span>
   </div>
 
-  <div class="flex flex-col gap-1">
+  <div class="needs">
     {@render heading("They need, each turn")}
     {#each needs as { need, name, asked, had, short } (need)}
-      <div class="flex items-center gap-2">
+      <div class="need" class:short={short || had < asked}>
         <Icon name={need} size="sm" style="color: var(--color-resource-{need})" />
         <span class="text-fg-muted">{name}</span>
         {#if short && had === asked}<span class="text-xs text-warning">too little to spare</span>{/if}
-        <span class={["figure ml-auto", had < asked && "text-danger"]}>
+        <span class={["figure", had < asked && "text-danger"]}>
           {formatQuantity(had)} of {formatQuantity(asked)}
         </span>
       </div>
     {/each}
   </div>
 
-  <div class="flex flex-col gap-1">
+  <div class="taxes">
     {@render heading("They pay, each turn")}
-    <div class="flex items-center gap-2">
+    <div class="flex items-center gap-[5px]">
       <Icon name="credits" size="sm" style="color: var(--color-resource-credits)" />
       <span class="text-fg-muted">Taxes</span>
-      <span class={["figure ml-auto", (people.changes.credits ?? 0) > 0 && "text-success"]}>
+      <span class={["figure", (people.changes.credits ?? 0) > 0 && "text-success"]}>
         {formatChange(people.changes.credits ?? 0)}
       </span>
     </div>
   </div>
 
-  <div class="border-t border-line pt-3.5">
-    <SettlementUpgrade {settlement} {unavailable} {onRaise} />
+  <div class="upgrade border-t border-line">
+    <SettlementUpgrade compact {settlement} {unavailable} {onRaise} />
   </div>
 </div>
 
 <style>
+  .people > div {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 14px;
+    gap: 4px;
+  }
+  .people .summary {
+    position: relative;
+    padding-right: 98px;
+    background: linear-gradient(112deg, #fff6e1 40%, #f2d394);
+    border-bottom: 1px solid #d5c19d;
+    min-height: 98px;
+    justify-content: center;
+  }
+  .art {
+    position: absolute;
+    right: 9px;
+    top: 2px;
+    width: 86px;
+    height: 96px;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .art > :global(*) {
+    zoom: 0.44;
+  }
+  h3 {
+    font: 700 11px/14px var(--font-display);
+    letter-spacing: 0.1em;
+  }
   .figure {
-    font: 600 15px/20px var(--font-display);
+    font: 700 16px/20px var(--font-display);
     font-variant-numeric: tabular-nums;
+    margin: auto 0 0;
+  }
+  .people .housing {
+    background: linear-gradient(112deg, #18364b, #224c60);
+    gap: 5px;
+    padding-block: 9px;
+    color: #fff4d9;
+    --color-fg-subtle: #bedae2;
+    --color-fg-muted: #c6e0e5;
+    --color-danger: #ffa28c;
+    --color-accent: #96e6e2;
+    --color-line: #416478;
+    border-bottom: 3px solid #ffca76;
+    margin-bottom: 8px;
+  }
+  .meter {
+    border-radius: 4px 0;
+    overflow: hidden;
+  }
+  .meter i {
+    background: #73d5c4;
+  }
+  .meter .full {
+    background: #ffca76;
+  }
+  .people .needs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0 10px;
+    padding: 0;
+    gap: 5px;
+    text-align: center;
+  }
+  .needs h3 {
+    grid-column: 1/-1;
+  }
+  .need {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    font-size: 13px;
+    border: 1px solid #d3c7ac;
+    background: #fffaec;
+    padding: 4px 0;
+    border-radius: 9px 0;
+    corner-shape: bevel;
+  }
+  .need.short {
+    border-color: #c57b43;
+    background: #ffe5c7;
+  }
+  .need :global(svg) {
+    height: 19px;
+    width: 19px;
+  }
+  .need .figure {
+    font-size: 17px;
+  }
+  .people .taxes {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-block: 6px;
+  }
+  .taxes .figure {
+    background: #dceadb;
+    padding: 1px 6px;
+    border-radius: 5px 0;
+  }
+  .people .upgrade {
+    padding-top: 6px;
   }
 </style>

@@ -221,6 +221,8 @@
             </div>
           </details>
         {/key}
+      {:else if section === "people" || (section === "mayor" && !settlement.mayor) || (section === "divisions" && !settlement.divisions)}
+        <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
       {:else}
         <div class="flex flex-col gap-3 px-4 py-3.5">
           {#if section === "balance"}
@@ -238,11 +240,6 @@
               {unavailable}
               onRaise={onDivision}
             />
-          {:else}
-            <div class="-mx-4 -mt-3.5 grid place-items-center bg-surface-sunken">
-              <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={190} height={219} />
-            </div>
-            <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
           {/if}
         </div>
       {/if}
