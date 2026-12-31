@@ -66,33 +66,34 @@
 
 <style>
   button {
-    width: 100%;
     display: flex;
     align-items: center;
     text-align: left;
-    gap: 12px;
-    padding: 4px 15px;
-    min-height: clamp(52px, 7vh, 69px);
-    border-bottom: 1px solid var(--color-line);
+
     cursor: pointer;
+    min-height: 48px;
+    padding: 1px 9px;
+    gap: 8px;
+    width: calc(100% - 16px);
+    margin: 0 8px 4px;
+    border: 1px solid #d4c7aa;
+    background: #fff9e9;
+    border-radius: 10px 0;
+    corner-shape: bevel;
   }
-  button:hover,
-  button[aria-pressed="true"] {
-    background: #d6e8df;
-    box-shadow: inset 4px 0 #107f92;
-  }
+
   button:focus-visible {
     outline: 2px solid var(--color-accent);
     outline-offset: -2px;
   }
   b,
   strong {
-    font: 700 18px/1.1 var(--font-display);
+    font: 700 16px/1.1 var(--font-display);
     text-transform: uppercase;
     letter-spacing: 0.015em;
   }
   strong {
-    font-size: 16px;
+    font-size: 15px;
     display: flex;
     align-items: center;
     gap: 5px;
@@ -103,5 +104,29 @@
   button :global(> div) {
     border: 0;
     background: transparent;
+  }
+  strong:not(:empty) {
+    background: #e2eee2;
+    padding: 3px 6px;
+    border-radius: 6px 0;
+    corner-shape: bevel;
+  }
+  button[aria-pressed="true"] strong:not(:empty) {
+    background: #102f41;
+    color: #aff2e4;
+  }
+  button[aria-pressed="false"]:hover {
+    border-color: #168993;
+    background: #e8f1e7;
+  }
+  button[aria-pressed="true"] {
+    background: linear-gradient(105deg, #26536a, #15374c);
+    color: #fff3d4;
+    box-shadow: inset 4px 0 #ffbf62;
+    --color-fg-muted: #b4d9e3;
+    --color-accent: #91e4d7;
+    --color-resource-metals: #b4d9e3;
+    --color-resource-electricity: #ffcd72;
+    border-color: #153349;
   }
 </style>

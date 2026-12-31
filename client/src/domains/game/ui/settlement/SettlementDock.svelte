@@ -266,10 +266,14 @@
     max-height: 820px;
     overflow: hidden;
     border-radius: 16px 0;
-    background: var(--color-navy);
     color: var(--color-ivory);
-    box-shadow: var(--shadow-overlay);
+    box-shadow: 0 6px 20px #102d4059;
     font: 600 16px/1.5 var(--font-display);
+    border: 1px solid #142d40;
+    position: relative;
+    background: #112c40;
+    --color-resource-credits: #ffcf80;
+    --color-resource-metals: #c6e4ec;
   }
   button,
   summary {
@@ -289,6 +293,8 @@
   }
   .heading small {
     text-align: right;
+    font-size: 11px;
+    color: #9ce1df;
   }
   .ring-map {
     zoom: 0.88;
@@ -296,10 +302,8 @@
   .ring[open] .heading :global(svg) {
     transform: rotate(180deg);
   }
-  .mayor:hover,
   .totals:hover,
-  .close:hover,
-  .mayor[aria-pressed="true"] {
+  .close:hover {
     background: var(--color-surface-overlay);
   }
   .title:hover .name {
@@ -317,9 +321,9 @@
   .sky {
     position: relative;
     flex: none;
-    height: clamp(110px, 17vh, 154px);
-    background: linear-gradient(#6ab9cf, #ffdf9d 82%);
     overflow: hidden;
+    height: clamp(100px, 13vh, 118px);
+    background: linear-gradient(#5092a9, #fbd994 85%);
   }
   .sky svg,
   .shade {
@@ -335,15 +339,17 @@
   }
   .colony {
     position: absolute;
-    right: 19px;
-    bottom: -29px;
+    bottom: -23px;
+    right: 13px;
+    transform: scale(0.77);
+    transform-origin: center bottom;
   }
   .title {
     text-align: left;
     max-width: calc(100% - 68px);
     position: absolute;
-    left: 19px;
-    bottom: 18px;
+    left: 16px;
+    bottom: 16px;
   }
   small,
   nav button {
@@ -351,24 +357,22 @@
     letter-spacing: 0.065em;
     text-transform: uppercase;
   }
-  .title small,
-  .mayor small {
-    color: var(--color-signal);
-  }
+
   .name {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: clamp(36px, 3vw, 42px);
     line-height: 1;
-    margin-top: 8px;
     font-weight: 700;
     text-transform: uppercase;
+    font-size: 34px;
+    letter-spacing: 0.025em;
+    margin-top: 5px;
   }
   .name.long {
-    font-size: clamp(25px, 2.1vw, 30px);
     text-shadow: 0 1px 5px var(--color-navy);
+    font-size: 24px;
   }
   .close {
     position: absolute;
@@ -376,32 +380,39 @@
     right: 7px;
     background: #102d40c9;
     padding: 5px;
+    border-radius: 7px 0;
+    corner-shape: bevel;
   }
   .mayor {
-    padding: 0 16px;
-    height: 61px;
     flex: none;
-    border-top: 2px solid var(--color-amber);
+
     text-align: left;
-    gap: 14px;
+    height: 46px;
+    gap: 11px;
+    padding: 0 14px;
+    background: #fff5da;
+    color: #152f41;
+    border-top: 3px solid #ffca76;
+    border-bottom: 1px solid #d5c7a8;
   }
   .mayor b {
     overflow-wrap: anywhere;
     display: block;
-    font-size: 19px;
-    margin-top: 2px;
+
     line-height: 1;
+    font-size: 18px;
+    margin: 0;
   }
   .mayor > div:nth-child(2) {
     flex: 1;
   }
   .portrait {
-    height: 68px;
-    width: 60px;
     position: relative;
-    top: -7px;
     clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
     background: linear-gradient(#66b6c8, #193b50);
+    width: 48px;
+    height: 55px;
+    top: -6px;
   }
   .contents {
     display: flex;
@@ -415,17 +426,21 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    background: var(--color-surface-sunken);
-    border-bottom: 1px solid var(--color-line);
+    background: #112b3c;
+    color: #b5d8e0;
+    padding: 0 6px 5px;
+    gap: 3px;
+    border: 0;
   }
   nav button {
     display: grid;
     justify-items: center;
-    gap: 5px;
-    padding: 10px 0;
-    font-size: 12px;
+    gap: 3px;
+    padding: 6px 0;
+    font-size: 11px;
+    border-radius: 8px 0;
+    corner-shape: bevel;
   }
-  nav button[aria-pressed="true"],
   nav button:hover,
   .growth:hover {
     background: var(--color-surface-raised);
@@ -440,36 +455,41 @@
   .growth {
     display: grid;
     width: 100%;
-    padding: 12px 17px;
-    gap: 8px;
     font: 700 18px/1 var(--font-display);
+    gap: 7px;
+    padding: 8px 14px;
   }
   .growth strong {
     font-size: 22px;
   }
   .track {
-    height: 5px;
     background: var(--color-line);
+    height: 5px;
+    border-radius: 4px 0;
+    overflow: hidden;
   }
   .track i {
     display: block;
     height: 100%;
-    background: var(--color-accent);
+    background: linear-gradient(90deg, #0d7782, #50b8ad);
   }
   .heading {
     justify-content: space-between;
-    padding: 8px 17px;
-    background: var(--color-surface-sunken);
-    font: 700 19px/1 var(--font-display);
+    padding: 8px 14px;
+    background: #214356;
+    color: #fff4d8;
+    font: 700 16px/1 var(--font-display);
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .heading small {
-    color: var(--color-fg-muted);
-  }
+
   .totals {
     flex-wrap: wrap;
     justify-content: space-between;
-    padding: 12px 15px;
+    padding: 7px 14px;
+    border-top: 2px solid #ffca76;
+    font-size: 16px;
+    gap: 6px;
     font-weight: 700;
   }
 
@@ -478,24 +498,39 @@
       width: 308px;
     }
   }
-  @media (height<620px) {
-    .sky {
-      height: 88px;
-    }
+  @media (max-height: 700px) {
     .colony {
-      bottom: -39px;
+      transform: scale(0.7);
     }
-    .mayor {
-      height: 48px;
-    }
-    .portrait {
-      transform: scale(0.8);
-    }
-    nav button {
-      padding: 6px 0;
-    }
-    .totals {
-      padding-block: 7px;
-    }
+  }
+  .title small {
+    color: #ffda95;
+    font-size: 12px;
+  }
+  .mayor small {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: #136b7d;
+  }
+  .portrait :global(canvas) {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  nav button[aria-pressed="true"] {
+    background: #ffca76;
+    box-shadow: none;
+    color: #122f41;
+  }
+  .totals small {
+    color: #ffda95;
+    font-size: 11px;
+  }
+
+  .mayor:hover,
+  .mayor[aria-pressed="true"] {
+    background: #f8dfaf;
+  }
+  .ring {
+    margin-bottom: 6px;
   }
 </style>
