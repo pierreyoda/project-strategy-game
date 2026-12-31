@@ -40,6 +40,16 @@
   const ring = $derived(
     RING.map((t) => {
       const { building, index } = t.details;
+      if (city && t.details.settlement && t.figures.holding) {
+        const { people, level, raise, stage } = city;
+        return {
+          ...viewOf(
+            { ...t.details, settlement: { ...t.details.settlement, stage } },
+            { ...t.figures, holding: { ...t.figures.holding, people, level, raise } },
+          ),
+          at: t.at,
+        };
+      }
       if (!building || !offline.includes(index)) return t;
       return {
         ...viewOf({ ...t.details, building: { ...building, state: BuildingState.SwitchedOff } }, t.figures),
