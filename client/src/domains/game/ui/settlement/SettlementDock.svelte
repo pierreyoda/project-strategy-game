@@ -197,12 +197,8 @@
         </details>
         <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
         {#key inHandIndex}
-          <details open={!inspecting || inHand.slot.state === "settlement"}>
-            <summary
-              class="cursor-pointer px-4 py-2 font-display text-sm font-bold tracking-wider text-accent uppercase"
-            >
-              Tile details & orders
-            </summary>
+          <details class="orders" open={!inspecting || inHand.slot.state === "settlement"}>
+            <summary>Tile details & orders</summary>
             <div class="flex flex-col gap-3 px-4 pb-4">
               <TileInHand
                 tile={inHand}
@@ -285,11 +281,15 @@
   }
   .heading small {
     text-align: right;
-    font-size: 11px;
-    color: #9ce1df;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: #ffda90;
   }
   .ring-map {
     zoom: 0.88;
+    background:
+      repeating-radial-gradient(circle, #ffffff12 0 1px, transparent 2px 20px), radial-gradient(#477388, #16374b);
+    padding: 6px 0;
   }
   .ring[open] .heading :global(svg) {
     transform: rotate(180deg);
@@ -439,14 +439,15 @@
     display: grid;
     width: 100%;
     font: 700 18px/1 var(--font-display);
-    gap: 7px;
-    padding: 8px 14px;
+    background: linear-gradient(115deg, #fff8e6 34%, #f3d599);
+    gap: 5px;
+    padding: 6px 12px;
   }
   .growth strong {
     font-size: 22px;
   }
   .track {
-    background: var(--color-line);
+    background: #d4be91;
     height: 5px;
     border-radius: 4px 0;
     overflow: hidden;
@@ -458,8 +459,11 @@
   }
   .heading {
     justify-content: space-between;
-    padding: 8px 14px;
-    background: #214356;
+    padding: 6px 11px;
+    background: #17384b;
+    border-bottom: 3px solid #ffca76;
+    gap: 6px;
+    cursor: pointer;
     color: #fff4d8;
     font: 700 16px/1 var(--font-display);
     letter-spacing: 0.06em;
@@ -515,5 +519,56 @@
   }
   .ring {
     margin-bottom: 6px;
+  }
+  .growth small {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .growth:hover .track i {
+    background: #126c7a;
+  }
+  .ring .heading:hover {
+    background: #29576a;
+  }
+  .ring p {
+    font-size: 13px;
+    background: #fff2cf;
+  }
+  .orders > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #eaddc1;
+    color: #19394d;
+    padding: 6px 12px;
+    font: 700 14px var(--font-display);
+    letter-spacing: 0.07em;
+    margin: 2px 0 8px;
+    list-style: none;
+    cursor: pointer;
+    text-transform: uppercase;
+  }
+  .orders > summary:after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    margin-right: 4px;
+  }
+  .orders[open] > summary {
+    background: #19394d;
+    color: #ffda90;
+  }
+  .orders[open] > summary:after {
+    transform: rotate(225deg);
+  }
+
+  @media (max-width: 1080px) {
+    .ring-map {
+      zoom: 0.8;
+    }
   }
 </style>
