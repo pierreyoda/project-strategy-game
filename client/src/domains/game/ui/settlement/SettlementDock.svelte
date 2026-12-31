@@ -223,6 +223,16 @@
         {/key}
       {:else if section === "balance"}
         {#key settlement.id}<SettlementBalance {settlement} {tint} />{/key}
+      {:else if section === "divisions" && settlement.divisions}
+        <SettlementDivisions
+          divisions={settlement.divisions}
+          stage={settlement.level.stage}
+          dark={settlement.dark}
+          {tint}
+          {chain}
+          {unavailable}
+          onRaise={onDivision}
+        />
       {:else if section === "people" || (section === "mayor" && !settlement.mayor) || (section === "divisions" && !settlement.divisions)}
         <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
       {:else}
@@ -230,16 +240,6 @@
           {#if section === "mayor" && settlement.mayor}
             <div class="full-portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
             <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
-          {:else if section === "divisions" && settlement.divisions}
-            <SettlementDivisions
-              divisions={settlement.divisions}
-              stage={settlement.level.stage}
-              dark={settlement.dark}
-              {tint}
-              {chain}
-              {unavailable}
-              onRaise={onDivision}
-            />
           {/if}
         </div>
       {/if}
