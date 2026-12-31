@@ -10,11 +10,12 @@
   type SettlementUpgradeProps = {
     settlement: Inhabited;
     compact?: boolean;
+    compare?: boolean;
     /** Why no order can be given, as the button's tooltip; `null` lets it be. */
     unavailable?: string | null;
     onRaise: () => void;
   };
-  const { settlement, compact = false, unavailable = null, onRaise }: SettlementUpgradeProps = $props();
+  const { settlement, compact = false, compare = true, unavailable = null, onRaise }: SettlementUpgradeProps = $props();
 
   const { people, level, raise } = $derived(settlement);
   const nameOf = (stage: typeof level.stage) => SETTLEMENT_STAGE_NAMES[stage].toLowerCase();
@@ -48,24 +49,24 @@
 <!-- What a settlement can be raised to next, what that changes, and the order: or how far its works have come. -->
 {#if raise}
   <section class:compact class="flex flex-col gap-2.5" aria-label="Next level">
-    <table>
-      <thead>
-        <tr>
-          <td></td>
-          <th scope="col">{SETTLEMENT_STAGE_NAMES[level.stage]}</th>
-          <th scope="col">{SETTLEMENT_STAGE_NAMES[raise.next.stage]}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each lines as { name, now, next } (name)}
+    {#if compare}<table>
+        <thead>
           <tr>
-            <th scope="row">{name}</th>
-            <td>{now}</td>
-            <td class="text-fg">{next}</td>
+            <td></td>
+            <th scope="col">{SETTLEMENT_STAGE_NAMES[level.stage]}</th>
+            <th scope="col">{SETTLEMENT_STAGE_NAMES[raise.next.stage]}</th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {#each lines as { name, now, next } (name)}
+            <tr>
+              <th scope="row">{name}</th>
+              <td>{now}</td>
+              <td class="text-fg">{next}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>{/if}
     {#if raise.works}
       <WorksBar {...raise.works} />
     {:else}

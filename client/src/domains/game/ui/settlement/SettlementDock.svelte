@@ -18,6 +18,7 @@
   import SettlementBalance from "./SettlementBalance.svelte";
   import SettlementDivisions from "./SettlementDivisions.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
+  import DistrictUpgrade from "./DistrictUpgrade.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
   import { districtsText, tileLabel } from "./settlementText";
@@ -172,6 +173,10 @@
               <i style:width={Math.min(100, (100 * settlement.people.count) / next.people) + "%"}></i>
             </span>{/if}
         </button>
+
+        {#key settlement.id}
+          <DistrictUpgrade {settlement} {tint} {unavailable} {onRaise} />
+        {/key}
 
         <details class="ring">
           <summary class="heading" title="Show the settlement ring">
