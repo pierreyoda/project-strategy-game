@@ -93,16 +93,19 @@
     --color-fg: #fff4db;
     --color-fg-muted: #b7d1dc;
     --color-fg-subtle: #a8cad7;
-    --color-surface: #102d40;
+    --color-surface: #0b2132;
     --color-surface-raised: #214458;
     --color-surface-overlay: #1c4056;
     --color-accent: var(--color-signal);
     color: var(--color-ivory);
     background:
-      repeating-linear-gradient(90deg, transparent 0 29px, #76deed0c 29px 30px), linear-gradient(#17384d, #0d2537);
+      repeating-linear-gradient(90deg, transparent 0 26px, #8ff3ef0c 26px 27px), linear-gradient(#153346, #0b2132);
     padding: 3px 13px 5px;
   }
   .chart-surface :global(path[stroke]) {
-    filter: drop-shadow(0 0 3px #76deed66);
+    filter: drop-shadow(0 1px 3px #ffc87a3d);
+  }
+  .chart-surface :global(strong) {
+    color: #ffdc99;
   }
 </style>
