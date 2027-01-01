@@ -65,3 +65,13 @@
 </Story>
 
 <Story name="Ivory" args={{ variant: "ivory", title: "Landfall" }}>Colony · 3,796 people</Story>
+
+<Story name="Ivory action footer" asChild>
+  <Panel variant="ivory" eyebrow="Landfall · Turn 37" title="Production" class="w-80">
+    {@render yields()}
+    {#snippet footer()}
+      <Button size="sm" icon="settlement">Manage</Button>
+      <Button variant="primary" icon="check" class="ml-auto">Apply</Button>
+    {/snippet}
+  </Panel>
+</Story>

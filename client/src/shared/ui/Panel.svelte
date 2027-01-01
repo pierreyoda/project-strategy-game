@@ -35,7 +35,7 @@
   class={[
     "flex flex-col border chamfer",
     {
-      ivory: "overflow-hidden rounded-tl-cut-lg rounded-br-cut-lg border-line",
+      ivory: "overflow-hidden rounded-tl-[14px] rounded-br-[14px] border-[#142e40]",
       solid: "rounded-tl-cut-lg rounded-br-cut-lg border-line bg-surface",
       glass: "rounded-tl-cut-lg rounded-br-cut-lg border-line bg-surface/80 backdrop-blur-md",
       inset: "rounded-tl-cut-md rounded-br-cut-md border-line bg-surface-sunken",
@@ -69,7 +69,9 @@
     {@render children?.()}
   </div>
   {#if footer}
-    <footer class="flex items-center gap-2 border-t border-line px-3 py-2">{@render footer()}</footer>
+    <footer class:navy={variant === "ivory"} class="flex items-center gap-2 border-t border-line px-3 py-2">
+      {@render footer()}
+    </footer>
   {/if}
 </section>
 
@@ -80,16 +82,20 @@
     align-items: center;
     font: 600 16px/1.15 var(--font-display);
     overflow: hidden;
-    padding: 6px 15px;
+    min-height: 56px;
+    padding: 4px 12px;
     justify-content: space-between;
-    background: linear-gradient(112deg, #102d40 32%, #458295 80%, #8bc2bc);
+    background:
+      radial-gradient(circle at 72% 96%, #ffe4a8 0 15%, transparent 15.5%),
+      linear-gradient(112deg, #112f43 34%, #48808a 78%, #f0be7a);
     color: var(--color-ivory);
     border-bottom: 3px solid var(--color-amber);
   }
   .art {
     position: absolute;
     right: 43px;
-    bottom: -22px;
+    bottom: -23px;
+    transform: scale(0.84);
   }
 
   .mast :is(small, h2) {
@@ -99,9 +105,26 @@
   }
   .mast small {
     font-size: 12px;
-    color: var(--color-signal);
+    color: #ffd080;
   }
   .mast h2 {
-    font-size: 26px;
+    font-size: 23px;
+  }
+
+  .ivory {
+    background: linear-gradient(112deg, #fff9eb, #f5e8ca);
+    color: #16364b;
+  }
+  .navy {
+    background: #17384b;
+    color: #fff4d8;
+    padding: 7px 12px;
+    gap: 6px;
+    border-color: #436173;
+    --color-surface-raised: #fff2d6;
+    --color-surface-overlay: #ffca76;
+    --color-fg: #153449;
+    --color-line-strong: transparent;
+    --color-fg-muted: #fff2d6;
   }
 </style>
