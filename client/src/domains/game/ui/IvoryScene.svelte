@@ -271,8 +271,6 @@
     position: absolute;
     right: 16px;
     top: calc(var(--spacing-toolbar) + 16px);
-    border-radius: 10px 0;
-    overflow: hidden;
   }
   .bottom {
     position: absolute;
