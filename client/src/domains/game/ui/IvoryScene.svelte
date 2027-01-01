@@ -15,6 +15,7 @@
 
   let {
     terrain,
+    open = $bindable(true),
     city = LANDFALL,
     page = $bindable<SettlementPage>("districts"),
     onRaise,
@@ -30,6 +31,7 @@
     market,
   }: {
     terrain: Snippet;
+    open?: boolean;
     city?: typeof LANDFALL;
     page?: SettlementPage;
     onRaise?: () => void;
@@ -45,7 +47,10 @@
     market?: { open: boolean; onToggle: () => void };
   } = $props();
 
-  let open = $state(true);
+  function showCity() {
+    open = true;
+    page = "districts";
+  }
   let selection = $state<number | null>(1);
   const selected = $derived(ring.find((t) => t.details.index === selection) ?? null);
   let zoom = $state(1);
@@ -81,15 +86,8 @@
         </button>
       {/each}
     {/if}
-    <div class="citytag">
-      <SettlementTag
-        name={city.name}
-        count={city.people.count}
-        onclick={() => {
-          open = true;
-          page = "districts";
-        }}
-      />
+    <div class="citytag" style:transform={"scale(" + 1 / zoom + ")"}>
+      <SettlementTag name={city.name} count={city.people.count} onclick={showCity} />
     </div>
   </div>
 
@@ -253,6 +251,9 @@
   .citytag {
     position: absolute;
     top: 43px;
+    width: 0;
+    transform-origin: top left;
+    transition: transform 0.25s;
   }
   aside {
     position: absolute;
@@ -357,6 +358,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .world,
+    .citytag,
     button {
       transition: none;
     }
