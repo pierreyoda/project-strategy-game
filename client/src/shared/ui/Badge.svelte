@@ -34,9 +34,9 @@
     solid: {
       neutral: "bg-fg-muted text-on-accent",
       accent: "bg-accent text-on-accent",
-      success: "bg-success text-on-accent",
-      warning: "bg-warning text-on-accent",
-      danger: "bg-danger text-on-accent",
+      success: "bg-[#136155] text-[#edfff0]",
+      warning: "bg-[#ffcb76] text-[#253140]",
+      danger: "bg-[#a13b30] text-[#fff4e0]",
     },
     outline: {
       neutral: "border-line-strong text-fg-muted",
@@ -48,11 +48,10 @@
   };
 </script>
 
-<!-- Fully rounded bevels draw a stretched hexagon, echoing the map's tiles. -->
 <span
   class={[
-    "inline-flex items-center gap-1 rounded-full border border-transparent font-display font-bold tracking-wider whitespace-nowrap uppercase tabular-nums chamfer",
-    { sm: "h-4 px-2 text-2xs", md: "h-5 px-2.5 text-xs" }[size],
+    "inline-flex items-center justify-center gap-1 rounded-tl-[5px] rounded-br-[5px] border border-transparent font-display font-bold tracking-[0.045em] whitespace-nowrap uppercase tabular-nums chamfer",
+    { sm: "h-4 px-2 text-2xs", md: "h-5 min-w-9 px-[7px] text-[13px]" }[size],
     tones[variant][tone],
     className,
   ]}

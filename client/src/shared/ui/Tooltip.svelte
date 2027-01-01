@@ -139,6 +139,7 @@
   popover="manual"
   style:border-color="var(--tooltip-border, var(--color-line-strong))"
   style:border-top-color="var(--tooltip-border, var(--color-amber))"
+  class:hint={!interactive}
   role={interactive ? "group" : "tooltip"}
   onpointerenter={interactive ? () => show(0) : undefined}
   onpointerleave={interactive ? leave : undefined}
@@ -170,3 +171,14 @@
     {@render content()}
   {/if}
 </div>
+
+<style>
+  .hint {
+    --tooltip-border: #ffc675;
+    --color-accent: #ffcb76;
+    background: #102c40;
+    color: #fff3da;
+    border-width: 1px 1px 1px 4px;
+    font: 500 14px/1.35 var(--font-sans);
+  }
+</style>
