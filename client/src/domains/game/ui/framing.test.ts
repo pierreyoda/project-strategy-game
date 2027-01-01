@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CameraView, besideHex, cameraMove } from "./framing";
+import { type CameraView, besideHex, cameraMove, settlementZoom } from "./framing";
 
 describe("where the camera goes for a panel", () => {
   /** A map 4,000 around, seen at half its size from its north-western corner: 2,000 by 1,600 of it. */
@@ -63,5 +63,22 @@ describe("where a card goes beside a hex", () => {
   it("stays in sight, up and down too", () => {
     expect(beside(500, 20, "east").y).toBe(10);
     expect(beside(500, 790, "east").y).toBe(630);
+  });
+});
+
+describe("settlement framing", () => {
+  it("uses the Landfall scale for the first ring and fits a second above the inspector", () => {
+    expect(settlementZoom(920, 657, 55, 64, 1)).toBe(2.2);
+    expect(settlementZoom(920, 657, 55, 64, 2) * 64 * 4).toBeLessThanOrEqual(457);
+  });
+  it("reserves room for the bottom controls when centering the settlement", () => {
+    expect(
+      cameraMove(
+        { x: 680, y: 300 },
+        { left: 0, top: 0, width: 1000, height: 720, scale: 1 },
+        { insetLeft: 360, settlementRings: 1 },
+        { period: 4000, around: 100 },
+      ),
+    ).toEqual({ x: 0, y: 0 });
   });
 });

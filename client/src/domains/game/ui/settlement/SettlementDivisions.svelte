@@ -39,102 +39,240 @@
   const nameOf = (level: SettlementStage) => SETTLEMENT_STAGE_NAMES[level].toLowerCase();
 </script>
 
-{#snippet heading(text: string)}
-  <h3 class="m-0 font-display text-2xs font-semibold tracking-widest text-fg-subtle uppercase">{text}</h3>
-{/snippet}
-
-{#snippet title(type: string | null)}
-  <b class="font-display text-base leading-5 font-semibold tracking-wider text-fg uppercase">{unitTypeName(type)}</b>
-{/snippet}
-
-{#snippet choiceOf(choice: DivisionChoice)}
-  {@const refusal = raiseRefusal(divisions, choice)}
-  <li class="flex items-center gap-2 border-t border-line py-2.5 first:border-t-0 first:pt-0">
-    <UnitPortrait type={choice.type} {tint} />
-    <div class="flex min-w-0 grow flex-col gap-0.5">
-      {@render title(choice.type)}
-      <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted tabular-nums">
-        <span class="fact"><Icon name="health" size="xs" label="companies" />{choice.companies}</span>
-        <span class="fact"><Icon name="movement" size="xs" label="movement" />{choice.movement}</span>
-        <span class="fact"><Icon name="map" size="xs" label="sight" />{choice.sight}</span>
-        <span class="inline-flex gap-1"><Amounts amounts={choice.upkeep} sign={-1} /> / turn</span>
-        {#if choice.climbs}<span>Crosses mountains</span>{/if}
-      </span>
-      <span class="figures">
-        <Amounts amounts={choice.cost} />
-        <PeopleCount count={choice.people} />
-        <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
-      </span>
-      {#if needed(choice)}
-        <span class="text-xs leading-4 text-fg-subtle tabular-nums">{needed(choice)}</span>
-      {/if}
-    </div>
-    <OrderButton
-      label="Raise"
-      unavailable={unavailable ?? refusal}
-      cost={choice.cost}
-      lacking={choice.lacking}
-      onclick={() => onRaise(choice.template)}
-    />
-  </li>
-{/snippet}
-
-<!-- The divisions a settlement raises out of its people: the one under way, who is left for more, and what each asks. -->
-<div class="flex flex-col gap-4 text-sm">
-  {#if raising}
-    <section class="flex flex-col gap-2.5" aria-label="Being raised">
-      {@render heading("Being raised")}
-      <div class="flex items-center gap-3">
-        <UnitPortrait type={raising.type} {tint} ghost />
-        {@render title(raising.type)}
+{#snippet card(c: DivisionChoice)}
+  <article>
+    <div class="portrait"><UnitPortrait type={c.type} {tint} /></div>
+    <div class="identity">
+      <h3>{unitTypeName(c.type)}</h3>
+      <div class="facts">
+        <span title="Companies"><Icon name="health" label="Companies" size="xs" />{c.companies}</span>
+        <span title="Movement"><Icon name="movement" label="Movement" size="xs" />{c.movement}</span>
+        <span title="Sight"><Icon name="map" label="Sight" size="xs" />{c.sight}</span>
+        <span><Amounts amounts={c.upkeep} sign={-1} /> / turn</span>
       </div>
-      <WorksBar turnsLeft={raising.turnsLeft} turnsTotal={raising.turnsTotal} endsTurn={raising.endsTurn} />
-      <p class={["m-0 text-[13px] leading-[18px]", dark ? "text-danger" : "text-fg-muted"]}>
+      {#if c.climbs}<small>Crosses mountains</small>{/if}
+    </div>
+    <div class="order">
+      <OrderButton
+        label="Raise"
+        variant="primary"
+        unavailable={unavailable ?? raiseRefusal(divisions, c)}
+        cost={c.cost}
+        lacking={c.lacking}
+        onclick={() => onRaise(c.template)}
+      />
+    </div>
+    <div class="price">
+      <Amounts amounts={c.cost} /><PeopleCount count={c.people} /><b>
+        {c.turns}
+        {c.turns === 1 ? "turn" : "turns"}
+      </b>
+    </div>
+    {#if needed(c)}<p class="missing">{needed(c)}</p>{/if}
+  </article>
+{/snippet}
+<div class="sheet">
+  <header>
+    <Icon name="population" size="lg" /><strong>{recruits ? formatQuantity(recruits.count) : "0"}</strong> Available
+    recruits
+    {#if recruits}<b>{formatQuantity(recruits.kept)} kept</b>{/if}
+  </header>
+  <p class="intro">
+    {#if recruits}Recruits leave the {nameOf(stage)} for good to join a <ConceptTerm
+        id="division"
+        text="division"
+        {chain}
+      />.{:else}A {nameOf(stage)} raises no <ConceptTerm id="division" text="division" {chain} />. {#if from !== null}Requires
+        a {nameOf(from)}.{/if}{/if}
+  </p>
+  {#if raising}
+    <section aria-label="Being raised">
+      <div class="active">
+        <UnitPortrait type={raising.type} {tint} ghost />
+        <div>
+          Being raised
+          <h3>{unitTypeName(raising.type)}</h3>
+        </div>
+      </div>
+      <WorksBar {...raising} />
+      <p class:text-danger={dark}>
         {dark
-          ? "It waits: the settlement goes without electricity."
-          : "It comes out in the settlement, or next to it. One at a time: the next can be ordered then."}
+          ? "Waiting for electricity."
+          : "Deploys here or next to the settlement. Only one division can be raised at a time."}
       </p>
     </section>
   {/if}
-
-  <div class="flex flex-col gap-1.5">
-    {@render heading("People to raise them from")}
-    {#if recruits}
-      <b class="font-display text-[28px] leading-8 font-semibold tabular-nums">{formatQuantity(recruits.count)}</b>
-      <p class="m-0 text-[13px] leading-[18px] text-fg-muted tabular-nums">
-        The {nameOf(stage)} keeps {formatQuantity(recruits.kept)} whatever it raises. Those who join a
-        <ConceptTerm id="division" text="division" {chain} /> leave it for good.
-      </p>
-    {:else}
-      <p class="m-0 text-[13px] leading-[18px] text-fg-muted">
-        A {nameOf(stage)} raises no <ConceptTerm id="division" text="division" {chain} />{from === null
-          ? "."
-          : `: a ${nameOf(from)} does.`}
-      </p>
-    {/if}
+  <div class="strip">
+    Raise a division<span>
+      {choices.filter((c) => !unavailable && !raiseRefusal(divisions, c) && !c.lacking.length).length} of {choices.length}
+      available
+    </span>
   </div>
-
-  <ul class="m-0 flex list-none flex-col border-t border-line p-0 pt-3">
-    {#each choices as choice (choice.template)}
-      {@render choiceOf(choice)}
-    {/each}
-  </ul>
+  {#each choices as c (c.template)}{@render card(c)}{/each}
 </div>
 
 <style>
-  .fact {
-    display: inline-flex;
+  .sheet {
+    font: 600 15px/1.15 var(--font-display);
+    font-variant-numeric: tabular-nums;
+    padding-bottom: 6px;
+  }
+  header,
+  .strip,
+  .active,
+  .facts,
+  .facts span,
+  .price {
+    display: flex;
     align-items: center;
+    gap: 6px;
+  }
+  header,
+  .strip,
+  .active {
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  header {
+    padding: 4px 12px;
+    background: linear-gradient(110deg, #fff6e3, #f2d394);
+    color: #75461e;
+  }
+  strong {
+    font-size: 26px;
+    color: #142e40;
+    letter-spacing: 0;
+  }
+  header b,
+  .strip span,
+  .price b {
+    margin-left: auto;
+  }
+  header b {
+    border-left: 1px solid #b89764;
+    padding-left: 9px;
+  }
+  p,
+  small {
+    font: 400 12px/16px var(--font-sans);
+    margin: 0;
+    color: var(--color-fg-muted);
+  }
+  .intro {
+    padding: 4px 12px 5px;
+  }
+  .strip {
+    background: #18374a;
+    color: #fff4d8;
+    padding: 5px 11px;
+    border-bottom: 2px solid #ffca76;
+  }
+  .strip span,
+  .active {
+    color: #ffca76;
+  }
+  article,
+  section {
+    margin: 4px 6px 0;
+    border: 1px solid #d6c9ae;
+    background: #fff9ea;
+    border-radius: 10px 0;
+    corner-shape: bevel;
+    overflow: hidden;
+  }
+  article {
+    display: grid;
+    grid-template-columns: 76px 1fr auto;
+    align-items: center;
+    column-gap: 0;
+  }
+  .portrait {
+    display: grid;
+    place-items: center;
+    grid-row: 1/3;
+    min-height: 67px;
+    background: radial-gradient(ellipse at 48% 58%, #52778a, #17364b 80%);
+    align-self: stretch;
+  }
+  h3 {
+    margin: 0;
+    font: 700 15px/17px var(--font-display);
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+  }
+  .facts {
+    flex-wrap: wrap;
+    gap: 2px 9px;
+    margin-top: 2px;
+    font-size: 13px;
+    color: #456172;
+  }
+  .facts span {
     gap: 3px;
   }
-  .figures {
-    display: flex;
+  .order {
+    padding-right: 7px;
+  }
+  .price,
+  .missing {
+    grid-column: 1/-1;
+  }
+  .price {
+    padding: 3px 8px;
+    background: #f3ead4;
+    border-top: 1px solid #e1d5bc;
+    grid-column: 2/-1;
+    gap: 8px;
     flex-wrap: wrap;
-    align-items: center;
-    /* small arms by the thousand and four other figures fit on a line */
-    gap: 2px 6px;
-    font: 600 13px/16px var(--font-display);
-    font-variant-numeric: tabular-nums;
-    color: var(--color-fg-muted);
+    font-size: 14px;
+  }
+  .price b {
+    color: #80572d;
+    text-transform: uppercase;
+    font-size: 12px;
+    letter-spacing: 0.05em;
+  }
+  .missing {
+    color: var(--color-danger);
+    padding: 4px 9px;
+    background: #f9e1d0;
+  }
+  section {
+    margin: 0 7px 7px;
+    padding: 0 9px 7px;
+  }
+  .active {
+    margin: 0 -9px 5px;
+    background: #17384b;
+    padding: 4px;
+  }
+  .active h3 {
+    color: #fff4d8;
+  }
+  section p {
+    margin-top: 5px;
+  }
+  section p.text-danger {
+    color: var(--color-danger);
+  }
+
+  .identity {
+    padding: 4px 0 4px 8px;
+  }
+  .portrait {
+    position: relative;
+    border-right: 2px solid #e6b96f;
+  }
+  .portrait:before {
+    content: "";
+    position: absolute;
+    inset: 5px;
+    border: 1px solid #ffffff26;
+    clip-path: polygon(0 0, 25% 0, 25% 75%, 100% 75%, 100% 100%, 75% 100%, 75% 25%, 0 25%);
+  }
+  .portrait > :global(div) {
+    transform: scale(1.23);
   }
 </style>

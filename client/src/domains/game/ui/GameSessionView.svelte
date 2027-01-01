@@ -15,7 +15,7 @@
   import AlertRow from "./alerts/AlertRow.svelte";
   import AttackCard from "./attack/AttackCard.svelte";
   import AttackSheet from "./attack/AttackSheet.svelte";
-  import BuildPanel from "./BuildPanel.svelte";
+  import MapTools from "./MapTools.svelte";
   import CaptureCard from "./conquest/CaptureCard.svelte";
   import DebugPanel from "./DebugPanel.svelte";
   import EndingCard from "./conquest/EndingCard.svelte";
@@ -83,19 +83,44 @@
 
   /** Where a panel last sent the camera: a new object each time, for it to go there again. */
   let framing = $state.raw<ComponentProps<typeof GameView>["framing"]>(null);
+  let lastSettlement = $state<number | null>(null);
   let dockWidth = $state(0);
   let debugOpen = $state(false);
 
   const startNewGame = () => {
     // a place in the last game: the map of the new one would open there rather than on its capital
     framing = null;
+    lastSettlement = null;
+    dismissed = null;
     void game.startNewGame();
   };
 
   const settlement = $derived(game.settlement);
-  // primitives, so that neither the outlines nor the picture are made anew for a settlement that did not move
+  // The ring owns its selection. Mirror it in the bar without creating a second map selection.
+  let dismissed = $state<number | null>(null);
+  const dockedTile = $derived(
+    game.settlementPage === "districts" &&
+      !game.selected &&
+      !game.roadTool?.on &&
+      game.inHand?.details.index !== dismissed
+      ? game.inHand
+      : null,
+  );
+  const inspection = $derived(game.inspected ?? dockedTile);
+  const pickDistrict = (tile: number) => {
+    dismissed = null;
+    game.showTile(tile);
+  };
+  // Keep the picture stable when the settlement itself has not moved.
   const seat = $derived(settlement?.tile ?? null);
   const openTiles = $derived(settlement?.ring.map(({ details }) => details.index) ?? []);
+  const tagged = $derived(game.people.settlements.find((s) => s.id === (settlement?.id ?? lastSettlement)));
+  const taggedTile = $derived(tagged && game.world?.settlements.get(tagged.id)?.tile);
+  const locate = () => {
+    if (settlement) framing = { tile: settlement.tile, insetLeft: dockWidth, settlementRings: settlement.rings };
+    else if (tagged) void openSettlement(tagged.id);
+    else if (game.focusTile !== null) framing = { tile: game.focusTile, insetLeft: 0 };
+  };
   const rings = $derived(settlement?.rings ?? 1);
   const wanted = $derived(seat === null ? null : { tile: seat, ...ringSizeOf(rings) });
   let picture = $state.raw<HTMLCanvasElement | null>(null);
@@ -108,11 +133,13 @@
 
   /** Open a settlement in the dock, the map making way for it when the dock would hide it. */
   const openSettlement = async (id: number, tile?: number, page?: SettlementPage) => {
+    dismissed = null;
     game.openSettlement(id, tile, page);
     // the dock's width is known once it is there
     await tick();
     if (game.settlement) {
-      framing = { tile: game.settlement.tile, insetLeft: dockWidth, unlessShown: true };
+      lastSettlement = game.settlement.id;
+      locate();
     }
   };
 
@@ -243,7 +270,7 @@
   {#if game.pointedAttack}
     <AttackCard attack={game.pointedAttack} />
   {:else if game.pointedPrize}
-    <CaptureCard prize={game.pointedPrize} />
+    <CaptureCard prize={game.pointedPrize} entities={game.entities} />
   {/if}
 {/snippet}
 
@@ -263,46 +290,66 @@
   <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
   <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
     {#if game.map && game.world}
-      <GameView
-        map={game.map}
-        world={game.world}
-        dirtyTiles={game.dirtyTiles}
-        entities={game.entities}
-        constructions={game.constructions}
-        roadWorks={game.roadWorks}
-        roadSketch={game.roadSketch}
-        deposits={game.deposits}
-        focusTile={game.focusTile}
-        cameraPlace={game.camera}
-        onCamera={(place) => game.placeCamera(place)}
-        selectedTile={game.selected?.tile ?? null}
-        reach={game.reach}
-        previewPath={game.previewPath}
-        targets={game.targets}
-        pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
-        prizes={game.prizes}
-        pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
-        pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
-        notes={game.notes}
-        supplyPreview={game.supplyPreview}
-        supplyMarks={game.supplyMarks}
-        viewer={game.viewer}
-        lens={game.lens}
-        onTileHover={(tile) => {
-          // the map follows the pointer over whatever is on it, the trading desk included
-          hoveredTile = game.marketOpen ? null : tile;
-          game.hoverTile(hoveredTile);
-        }}
-        onTileClick={(tile, shift) => void game.selectOrInspect(tile, shift)}
-        onTileDoubleClick={openSettlementAt}
-        onTileOrder={(tile) => void game.orderTo(tile)}
-        {framing}
-        inspectedTile={game.inspected?.details.index ?? null}
-        handTile={game.inHand?.details.index ?? null}
-        {openTiles}
-        picture={wanted}
-        onPicture={(painted) => (picture = painted)}
-      />
+      <div class="absolute inset-x-0 -top-toolbar bottom-0">
+        <GameView
+          map={game.map}
+          world={game.world}
+          dirtyTiles={game.dirtyTiles}
+          entities={game.entities}
+          constructions={game.constructions}
+          roadWorks={game.roadWorks}
+          roadSketch={game.roadSketch}
+          deposits={game.deposits}
+          focusTile={game.focusTile}
+          cameraPlace={game.camera}
+          onCamera={(place) => game.placeCamera(place)}
+          selectedTile={game.selected?.tile ?? null}
+          reach={game.reach}
+          previewPath={game.previewPath}
+          targets={game.targets}
+          pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
+          prizes={game.prizes}
+          pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
+          pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
+          notes={game.notes}
+          supplyPreview={game.supplyPreview}
+          supplyMarks={game.supplyMarks}
+          viewer={game.viewer}
+          lens={game.lens}
+          onTileHover={(tile) => {
+            // the map follows the pointer over whatever is on it, the trading desk included
+            hoveredTile = game.marketOpen ? null : tile;
+            game.hoverTile(hoveredTile);
+          }}
+          onTileClick={(tile, shift) => {
+            dismissed = null;
+            void game.selectOrInspect(tile, shift);
+          }}
+          onTileDoubleClick={openSettlementAt}
+          onTileOrder={(tile) => void game.orderTo(tile)}
+          {framing}
+          center={!game.gridOpen && !debugOpen && (tagged || game.focusTile !== null)
+            ? {
+                insetLeft: settlement ? dockWidth : 0,
+                label: tagged ? "Center " + tagged.name : "Center map",
+                onclick: locate,
+              }
+            : null}
+          tag={tagged && taggedTile !== undefined && !game.roadTool?.on && !game.selected && game.lens.kind === "none"
+            ? {
+                tile: taggedTile,
+                name: tagged.name,
+                count: tagged.count,
+                onclick: () => void openSettlement(tagged.id),
+              }
+            : null}
+          inspectedTile={game.inspected?.details.index ?? null}
+          handTile={game.inHand?.details.index ?? null}
+          {openTiles}
+          picture={wanted}
+          onPicture={(painted) => (picture = painted)}
+        />
+      </div>
     {:else}
       <p class="grid size-full place-items-center text-fg-muted">
         {game.starting ? "Generating the planet…" : "No game."}
@@ -322,7 +369,8 @@
           tint={nationColor(game.viewer)}
           chain={concepts}
           unavailable={game.slowTurn ? WHILE_RESOLVING : null}
-          onPick={(tile) => game.showTile(tile)}
+          inspecting={inspection === game.inHand}
+          onPick={pickDistrict}
           onBuild={(template) => void game.orderBuild(index, template)}
           onDistrict={() => void game.orderDistrict(index)}
           onUpgrade={() => void game.orderUpgrade(index)}
@@ -331,7 +379,7 @@
           onRaise={() => void game.orderRaise(settlement.id)}
           onDivision={(template) => void game.orderDivision(settlement.id, template)}
           onPreview={(range) => void game.previewSupply(index, range)}
-          onLocate={() => (framing = { tile: settlement.tile, insetLeft: dockWidth })}
+          onLocate={locate}
           onClose={() => game.closeSettlement()}
         />
       </div>
@@ -354,6 +402,7 @@
           {#if game.gridOpen}
             <div class="grid-panel">
               <GridPanel
+                tint={nationColor(game.viewer)}
                 grid={game.grid}
                 buildings={game.gridBuildings}
                 outposts={game.outpostChanges}
@@ -412,10 +461,12 @@
               onDisband={() => void game.orderDisband()}
             />
           {/if}
-          <div class="tools" class:crowded={game.selected !== null}>
-            {#if game.roadTool}
-              <BuildPanel road={game.roadTool.on} onRoad={() => game.toggleRoadTool()} />
-            {/if}
+          <MapTools
+            crowded={game.selected !== null}
+            rail={!game.selected && !game.gridOpen && !debugOpen}
+            road={game.roadTool?.on}
+            onRoad={() => game.toggleRoadTool()}
+          >
             {#if game.world}
               <LensPanel
                 lens={game.lens}
@@ -425,11 +476,11 @@
                 onFilter={(filter) => game.filterResources(filter)}
               />
             {/if}
-          </div>
+          </MapTools>
         </div>
       </div>
 
-      <div class="edge" class:inspecting={game.inspected !== null || game.roadDraft !== null}>
+      <div class="edge" class:inspecting={inspection !== null || game.roadDraft !== null}>
         <div class="line">
           {@render menu?.()}
           {#if import.meta.env.DEV}
@@ -474,8 +525,8 @@
           </div>
         </div>
 
-        {#if game.inspected}
-          {@const { details, slot, figures } = game.inspected}
+        {#if inspection}
+          {@const { details, slot, figures } = inspection}
           <div class="inspector">
             <InspectorBar
               {details}
@@ -488,11 +539,14 @@
               onBuild={(template) => void game.orderBuild(details.index, template)}
               onDistrict={() => void game.orderDistrict(details.index)}
               onUpgrade={() => void game.orderUpgrade(details.index)}
-              onSwitch={(on) => switchBuilding(game.inspected, on)}
+              onSwitch={(on) => switchBuilding(inspection, on)}
               onDemolish={() => void game.orderDemolish(details.index)}
               onPreview={(range) => void game.previewSupply(details.index, range)}
-              onOpen={(id) => void openSettlement(id, details.index)}
-              onClose={() => game.closeInspection()}
+              onOpen={game.inspected ? (id) => void openSettlement(id, details.index) : undefined}
+              onClose={() => {
+                if (game.inspected) game.closeInspection();
+                else dismissed = details.index;
+              }}
             />
           </div>
         {/if}
@@ -517,7 +571,7 @@
             <div class="turn">
               <Button
                 variant="primary"
-                size="sm"
+                size="lg"
                 icon="turn"
                 class={{ invisible: game.slowTurn }}
                 disabled={!game.world}
@@ -539,6 +593,9 @@
   {#if game.market && game.marketOpen}
     <div class="over">
       <MarketDesk
+        nation={nationName(nations, game.viewer)}
+        turn={game.turn}
+        tint={nationColor(game.viewer)}
         market={game.market}
         stocks={game.stocks}
         deal={game.deal}
@@ -590,7 +647,6 @@
     container-type: inline-size;
   }
   .corner > :global(:not(.tools)),
-  .tools > :global(*),
   .log,
   .inspector,
   .line > :global(button),
@@ -619,26 +675,14 @@
   .corner {
     @apply ml-auto flex flex-wrap items-end justify-end gap-3;
   }
-  .tools {
-    @apply flex flex-wrap items-end justify-end gap-3;
-  }
-  /* one over the other beside a unit's panel, which they would otherwise push over the middle of the map */
-  @container (60rem <= width < 84rem) {
-    .tools.crowded {
-      @apply flex-col;
-    }
-  }
-
-  /* the line of hints and the turn's controls, and between them the inspected tile or the road being planned when there
-     is one: in the middle of the edge when there is room, else under them for the whole width */
   .edge {
     @apply grid items-end gap-x-3 gap-y-2;
     grid-template: "line controls" auto / minmax(0, 1fr) auto;
   }
   .edge.inspecting {
     grid-template:
-      "line line line" auto
-      ". inspector controls" auto / minmax(0, 1fr) auto minmax(max-content, 1fr);
+      "inspector inspector" auto
+      "line controls" auto / minmax(0, 1fr) auto;
   }
   .line {
     @apply flex items-center gap-3 self-center;
@@ -651,27 +695,18 @@
   .hint {
     @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;
   }
-  /* over the three columns, it must not widen any: that room is the inspected tile's */
-  .edge.inspecting .line {
-    @apply w-0 min-w-full;
-  }
   .inspector {
-    @apply min-w-0;
+    @apply flex min-w-0 items-start justify-center;
     grid-area: inspector;
+    max-height: 44vh;
+    overflow: auto;
   }
   .controls {
-    @apply flex items-center justify-end gap-3;
+    @apply flex flex-wrap items-center justify-end gap-3;
     grid-area: controls;
   }
   .turn {
     @apply grid *:[grid-area:1/1];
-  }
-  @container (width < 68rem) {
-    .edge.inspecting {
-      grid-template:
-        "line controls" auto
-        "inspector inspector" auto / minmax(0, 1fr) auto;
-    }
   }
   /* one over the other, off the middle of the map: that is where the unit just clicked often is */
   @container (width < 60rem) {
@@ -683,7 +718,7 @@
   @container (width < 36rem) {
     .edge,
     .edge.inspecting {
-      grid-template: "line" auto "controls" auto "inspector" auto / minmax(0, 1fr);
+      grid-template: "inspector" auto "line" auto "controls" auto / minmax(0, 1fr);
     }
     .bottom.docked .log li:nth-last-child(n + 2) {
       @apply hidden;
@@ -691,12 +726,12 @@
   }
 
   .dock {
-    @apply absolute inset-y-0 left-0 z-5 max-w-full;
+    @apply absolute inset-y-4 left-0 z-5 max-w-full pl-4;
   }
 
   /* over everything but the toolbar, which is as tall as this leaves */
   .over {
-    @apply absolute inset-x-0 top-12 bottom-0 z-20;
+    @apply absolute inset-x-0 top-toolbar bottom-0 z-20;
   }
 
   .top {
@@ -712,10 +747,10 @@
   }
   /* over the corner's panels when it is tall: what it asks comes first */
   .grid-panel {
-    @apply pointer-events-auto mt-3 flex max-h-[calc(100%-4.5rem)];
+    @apply pointer-events-auto mt-4 mr-1 flex max-h-[calc(100%-4.5rem)] w-[396px] max-w-full;
   }
   /* no room for both side by side: the panel goes under the alerts, and is as much shorter */
-  @container (width < 33.25rem) {
+  @container (width < 37.25rem) {
     .alerts + .grid-panel {
       @apply max-h-[calc(100%-8.25rem)];
     }

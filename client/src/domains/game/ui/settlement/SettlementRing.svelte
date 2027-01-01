@@ -11,6 +11,8 @@
   import { isDisabled } from "../../state/buildings";
   import type { RingTile } from "../../state/settlement";
   import { buildingStatus } from "../building/buildingStatus";
+  import { formatChange, RESOURCE_NAMES, RESOURCES } from "../../resources";
+  import Amounts from "../building/Amounts.svelte";
   import Pips from "../building/Pips.svelte";
   import { cssColor } from "../tile/tileText";
   import { ringSizeOf } from "./ringSize";
@@ -37,6 +39,15 @@
     }
     return details.district && !details.district.works ? DISTRICT_SPRITE : null;
   };
+
+  function production({ output, power }: RingTile["figures"]) {
+    const amounts = { ...output, electricity: power && power > 0 ? power : undefined };
+    const label = RESOURCES.flatMap((resource) => {
+      const value = amounts[resource];
+      return value && value > 0 ? [formatChange(value) + " " + RESOURCE_NAMES[resource]] : [];
+    }).join(" · ");
+    return { amounts, label };
+  }
 
   /** The works a tile waits for before it is of any use. */
   const worksOf = ({ slot }: RingTile) => (slot.state === "laying" || slot.state === "construction" ? slot : null);
@@ -95,7 +106,7 @@
   a turn, it is a still: nothing smokes here.
 -->
 <div class={["relative shrink-0", rings > 1 && "small"]} style:width="{size.width}px" style:height="{size.height}px">
-  <div class="absolute inset-0" style:clip-path="path('{cut}')" aria-hidden="true">
+  <div class="absolute inset-0 opacity-80" style:clip-path="path('{cut}')" aria-hidden="true">
     {#if picture}
       <div class="size-full" {@attach showing(picture)}></div>
     {/if}
@@ -112,7 +123,13 @@
       aria-hidden="true"
     >
       {#if !picture || details.terrain === null}
-        <svg class="absolute" width={hexWidth} height={hexHeight} viewBox="0 0 100 115.5" preserveAspectRatio="none">
+        <svg
+          class="absolute opacity-75"
+          width={hexWidth}
+          height={hexHeight}
+          viewBox="0 0 100 115.5"
+          preserveAspectRatio="none"
+        >
           <polygon
             points={HEX}
             fill={details.terrain === null ? "var(--color-surface-sunken)" : cssColor(TERRAIN_COLORS[details.terrain])}
@@ -178,9 +195,21 @@
       {:else if slot.state === "land"}
         <span class="middle"><Icon name="plus" size="lg" /></span>
       {:else if slot.state === "free"}
-        <span class="plate text-accent"><Icon name="plus" size="xs" /></span>
+        <span class="plate free">
+          <Icon name="plus" size="xs" />{#if rings === 1}Build{/if}
+        </span>
       {:else if slot.state === "built"}
         {@const status = buildingStatus(slot.building, tile.figures)}
+        {#if !status.idle && !status.full}
+          {@const { amounts, label } = production(tile.figures)}
+          {#if label}
+            <span class="yield" title={label}>
+              {#if rings > 1 || label.length > 14}
+                <Amounts {amounts} sign={1} plain />
+              {:else}{label}{/if}
+            </span>
+          {/if}
+        {/if}
         <span class="plate">
           <Pips
             count={slot.building.level}
@@ -224,45 +253,52 @@
     fill: transparent;
     pointer-events: all;
   }
-  .land .shade,
-  .works .shade {
-    fill: rgb(9 14 20 / 0.46);
+  .hex[aria-pressed="false"]:not(:hover) .shade {
+    fill: #09253833;
+  }
+  .hex[aria-pressed="true"] .shade {
+    fill: #ffce731a;
+  }
+  .land:hover .shade,
+  .works:hover .shade {
+    fill: rgb(9 34 48 / 0.25);
   }
   .edge {
     fill: none;
-    stroke: rgb(226 233 241 / 0.34);
-    stroke-width: 1.25;
+    stroke: #163848;
+    stroke-width: 2;
     vector-effect: non-scaling-stroke;
   }
   .land .edge,
   .unknown .edge {
-    stroke: rgb(226 233 241 / 0.6);
+    stroke: #615a44;
     stroke-dasharray: 7 5;
   }
   .hex:hover .edge {
-    stroke: var(--color-fg);
+    stroke: #fff4d8;
+    stroke-width: 3;
   }
   .progress {
     fill: none;
-    stroke: var(--color-accent);
-    stroke-width: 3;
+    stroke: #68f1dc;
+    stroke-width: 4;
     vector-effect: non-scaling-stroke;
   }
   .hex[aria-pressed="true"] {
     z-index: 1;
   }
   .hex[aria-pressed="true"] .edge {
-    stroke: var(--color-accent);
-    stroke-width: 3;
+    stroke: #ffcc71;
     stroke-dasharray: none;
-    filter: drop-shadow(0 0 5px var(--color-accent));
+    stroke-width: 5;
+    filter: drop-shadow(0 0 4px #ffae46);
   }
   .hex:focus-visible {
     outline: none;
   }
   .hex:focus-visible .edge {
     stroke: #fff;
-    stroke-width: 3;
+    stroke-width: 5;
   }
 
   .middle {
@@ -272,38 +308,100 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
+    color: var(--color-ivory);
     text-shadow: 0 1px 4px #000;
   }
   .count {
-    font: 700 30px/1 var(--font-display);
+    font: 700 23px/1 var(--font-display);
     font-variant-numeric: tabular-nums;
   }
   .plate {
     position: absolute;
-    bottom: 8%;
+    bottom: 9%;
     left: 50%;
     display: flex;
     align-items: center;
     gap: 5px;
-    height: 18px;
+    height: 20px;
     padding: 0 6px;
-    border: 1px solid var(--color-line-strong);
+    border: 1px solid #774f2e;
+    box-shadow: 0 2px 3px #0e2b4055;
+    --color-line-strong: #cebd98;
+    --color-accent: #19394d;
     border-radius: var(--radius-cut-md) 0;
     corner-shape: bevel;
-    background: color-mix(in oklab, var(--color-surface) 92%, transparent);
+    background: #fff5da;
     font: 600 12px/1 var(--font-display);
     white-space: nowrap;
     transform: translateX(-50%);
   }
 
-  .small .count {
-    font-size: 20px;
-  }
   .small .plate {
     bottom: 11%;
     gap: 3px;
     height: 15px;
     padding: 0 4px;
     font-size: 11px;
+  }
+  .works .middle {
+    inset: 26% 24%;
+    background: #102e41e8;
+    color: #ffdb92;
+    text-shadow: none;
+    border: 1px solid #ffca76;
+    border-radius: 10px 0;
+    corner-shape: bevel;
+  }
+
+  .land .middle {
+    inset: 33% 30%;
+    border-radius: 50%;
+    background: #15374bd9;
+    color: #ffda90;
+    border: 1px dashed #ffda90;
+  }
+  .yield {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px;
+    max-width: 100%;
+    position: absolute;
+    top: 11%;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: #102e41;
+    color: #a6efdb;
+    border-radius: 6px 0;
+    corner-shape: bevel;
+    padding: 3px 6px;
+    font: 700 13px/15px var(--font-display);
+    box-shadow: 0 1px 3px #102e4188;
+  }
+  .hex[aria-pressed="true"] .yield {
+    color: #102e41;
+    background: #ffcd76;
+  }
+
+  .hex[aria-pressed="true"] .plate {
+    background: #ffcb75;
+  }
+  .plate.free {
+    background: #ffca76;
+    color: #16374b;
+    text-transform: uppercase;
+    font: 700 11px var(--font-display);
+  }
+  .small .yield {
+    padding: 1px 3px;
+    font-size: 12px;
+  }
+  .small .works .middle {
+    inset: 23% 19%;
+  }
+  .small .count {
+    font-size: 17px;
   }
 </style>

@@ -35,12 +35,20 @@
     const place = () => {
       // of the copies of the map, the one in the middle of the view
       const { x, y } = camera.toScreen(camera.center.x + nearest(target.x - camera.center.x), target.y);
+      const width = card.offsetWidth,
+        height = card.offsetHeight;
+      // The forecast points to the hex 26px above its bottom edge.
+      const offset = height / 2 - 26;
       const at = besideHex(
-        { x, y, reach: (layout.width / 2) * camera.scale.x },
-        { width: card.offsetWidth, height: card.offsetHeight },
+        { x, y: y - offset, reach: (layout.width / 2) * camera.scale.x + 4 },
+        { width, height },
         { width: camera.screenWidth, height: camera.screenHeight },
         side,
       );
+      const west = at.x + width / 2 < x;
+      card.style.setProperty("--tip-left", west ? "100%" : "-9px");
+      card.style.setProperty("--tip-direction", west ? "-1" : "1");
+      card.style.setProperty("--tip-y", Math.round(y - at.y) + "px");
       card.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`;
     };
     place();

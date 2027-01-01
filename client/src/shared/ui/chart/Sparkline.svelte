@@ -12,11 +12,21 @@
     /** What the line is to be read against. */
     reference?: number;
     /** Any CSS color: the one of what the line is about. */
-    color: string;
+    color?: string;
+    compact?: boolean;
     width?: number;
     height?: number;
   };
-  const { points, x, y, reference, color, width = 120, height = 32 }: SparklineProps = $props();
+  const {
+    points,
+    x,
+    y,
+    reference,
+    color = "var(--color-accent)",
+    compact = false,
+    width = compact ? 65 : 120,
+    height = compact ? 23 : 32,
+  }: SparklineProps = $props();
 
   /** Room for the dot the line ends with. */
   const PAD = 4;

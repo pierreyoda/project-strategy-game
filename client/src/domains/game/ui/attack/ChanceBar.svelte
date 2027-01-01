@@ -11,13 +11,18 @@
 <div>
   <div class="flex items-baseline justify-between gap-3">
     <span class="text-fg-muted">{label}</span>
-    <ul class="m-0 flex list-none flex-wrap justify-end gap-x-2.5 p-0 font-display font-semibold tabular-nums">
+    <ul class="m-0 flex list-none flex-wrap justify-end gap-x-1.5 p-0 font-display font-semibold tabular-nums">
       {#each chances as { name, percent } (name)}
-        <li>{name} <span class="text-xs text-fg-subtle">{percent}%</span></li>
+        <li class="text-base leading-[18px] whitespace-nowrap">
+          {name} <span class="text-[13px] text-fg-subtle">{percent}%</span>
+        </li>
       {/each}
     </ul>
   </div>
-  <div class="mt-0.5 flex h-[7px] gap-px bg-surface-overlay" aria-hidden="true">
+  <div
+    class="mt-0.5 flex h-[9px] gap-px overflow-hidden rounded-tl-[5px] rounded-br-[5px] bg-surface-overlay chamfer"
+    aria-hidden="true"
+  >
     {#each chances as { name, percent, color } (name)}
       <i style:flex="{percent} 0 0" style:background={color}></i>
     {/each}

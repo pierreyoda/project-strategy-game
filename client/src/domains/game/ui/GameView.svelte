@@ -34,7 +34,9 @@
   import type { SupplyMark } from "../state/outposts";
   import type { WorldState } from "../state/worldState";
   import BesideTile from "./BesideTile.svelte";
-  import { type Framing, cameraMove } from "./framing";
+  import MapControls from "./MapControls.svelte";
+  import MapSettlementTag from "./settlement/MapSettlementTag.svelte";
+  import { type Framing, cameraMove, settlementZoom } from "./framing";
   import WorldOverlayRenderer from "./WorldOverlayRenderer.svelte";
 
   /** One list for every lens but the supply one's, for the overlay not to be drawn again for a new empty one. */
@@ -88,12 +90,9 @@
     onTileDoubleClick?: (tile: OffsetCoords) => void;
     /** Called when a tile is right-clicked: an order to whatever is selected. */
     onTileOrder?: (tile: OffsetCoords) => void;
-    /**
-     * Bring the camera to a tile and those around it, at the zoom the player left it at. A new object brings
-     * it again. `insetLeft` is how much of the view a panel covers on the left, in CSS pixels. With
-     * `unlessShown`, the camera stays when they are in sight, and goes no further than it takes when that panel
-     * hides them.
-     */
+    tag?: { tile: number; name: string; count: number; onclick: () => void } | null;
+    center?: { label: string; insetLeft: number; onclick: () => void } | null;
+    /** A fresh request moves the camera once. Only settlement requests change the zoom. */
     framing?: (Framing & { tile: number }) | null;
     /** Row-major index of the tile whose unit is selected, outlined over the map. */
     selectedTile?: number | null;
@@ -162,6 +161,8 @@
     onTileDoubleClick,
     onTileOrder,
     framing = null,
+    tag = null,
+    center = null,
     selectedTile = null,
     inspectedTile = null,
     handTile = null,
@@ -201,6 +202,20 @@
   let camera = $state.raw<Viewport | null>(null);
   let pixi = $state.raw<PixiContext | null>(null);
   let screenWidth = $state(0);
+  let currentZoom = $state(1);
+  let screenHeight = $state(0);
+  const minZoom = $derived(
+    Math.max(screenWidth / wrapBounds(layout, map).maxWidth, screenHeight / mapHeight(layout, map)),
+  );
+  function stepZoom(direction: 1 | -1) {
+    if (!camera) return;
+    const inset = center?.insetLeft ?? 0;
+    const before = camera.scale.x;
+    camera.setZoom(before * 1.2 ** direction, true);
+    // Keep the map point in the middle of the unobstructed area under the same pixel.
+    camera.left += (inset / 2) * (1 / before - 1 / camera.scale.x);
+    keepWrapped(camera);
+  }
   let ground = $state.raw<MapGround | null>(null);
 
   onMount(() => {
@@ -230,9 +245,11 @@
         viewport.drag({ mouseButtons: "left" }).pinch().wheel().decelerate();
         app.stage.addChild(viewport);
         screenWidth = app.screen.width;
+        screenHeight = app.screen.height;
         app.renderer.on("resize", (width, height) => {
           viewport.resize(width, height);
           screenWidth = width;
+          screenHeight = height;
         });
         // the layers draw in `zIndex` order rather than in the order they were added: a renderer
         // that rebuilds its layer - as the map does once its textures load - would otherwise land
@@ -267,6 +284,7 @@
       viewport.left -= period;
     }
     const { x, y } = viewport.center;
+    currentZoom = viewport.scale.x;
     onCamera?.({ x, y, zoom: viewport.scale.x });
   };
 
@@ -355,6 +373,19 @@
     // only when sent there: not again with each new map
     const currentMap = untrack(() => map);
     const { columns } = currentMap;
+    if (frame.settlementRings) {
+      viewport.setZoom(
+        settlementZoom(
+          viewport.screenWidth - frame.insetLeft,
+          viewport.screenHeight,
+          layout.width,
+          layout.size * 2,
+          frame.settlementRings,
+        ),
+        true,
+      );
+      keepWrapped(viewport);
+    }
     const by = cameraMove(
       hexCenter(layout, { col: frame.tile % columns, row: Math.floor(frame.tile / columns) }),
       {
@@ -391,6 +422,16 @@
   <!-- the right button gives orders on the map: its menu would cover them -->
   <canvas bind:this={canvas} class="block" oncontextmenu={(event) => event.preventDefault()}></canvas>
   {#if pixi}
+    {#if camera && tag}<MapSettlementTag {camera} app={pixi.app} {map} {layout} {...tag} />{/if}
+    {#if center}<div class="absolute top-[calc(var(--spacing-toolbar)+16px)] right-4">
+        <MapControls
+          centerLabel={center.label}
+          onCenter={center.onclick}
+          onZoom={stepZoom}
+          atMin={currentZoom <= minZoom + 0.001}
+          atMax={currentZoom >= MAX_ZOOM - 0.001}
+        />
+      </div>{/if}
     <HexMapRenderer
       {pixi}
       {map}

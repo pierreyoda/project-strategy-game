@@ -1100,6 +1100,9 @@ export const createActiveGame = (): ActiveGame => {
         return;
       }
       showTile(index);
+      // A deliberate map pick reopens Districts even when the tile was already in hand.
+      // Panel navigation via showTile keeps the current page in that case.
+      if (settlement && inspectedTile === null) settlementPage = "districts";
     },
 
     orderBuild: async (tile: number, template: string) => {

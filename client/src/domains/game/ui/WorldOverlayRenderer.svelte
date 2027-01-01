@@ -35,7 +35,7 @@
   const REACH_TINT_ALPHA = 0.28;
   const REACH_EDGE_ALPHA = 0.6;
   /** Opacity of the outlines of an open settlement's tiles. */
-  const OPEN_EDGE_ALPHA = 0.34;
+  const OPEN_EDGE_ALPHA = 0.53;
   /** The path preview: a line through the hex centres, a dot on the destination. */
   const PATH_COLOR = 0xffffff;
   const PATH_ALPHA = 0.85;
@@ -163,9 +163,9 @@
     const context = drawn.entities.clear();
     const centerOf = (tile: number) =>
       hexCenter(layout, { col: tile % world.columns, row: Math.floor(tile / world.columns) });
-    const hexAt = (tile: number) => {
+    const hexAt = (tile: number, inset = 0) => {
       const { x, y } = centerOf(tile);
-      return context.poly(hexCorners(layout).map((corner, i) => corner + (i % 2 === 0 ? x : y)));
+      return context.poly(hexCorners(layout).map((corner, i) => corner * (1 - inset) + (i % 2 === 0 ? x : y)));
     };
 
     // the reach, as the simulation answered it: a tint, nothing more, since the panel says the cost
@@ -197,8 +197,14 @@
           .stroke({ width: Math.max(layout.size * 0.05, 1), color: accent, alpha: SUPPLY_PREVIEW.edgeAlpha });
       }
     }
-    for (const tile of orders.openTiles) {
-      hexAt(tile).stroke({ width: Math.max(layout.size * 0.04, 1), color: 0xffffff, alpha: OPEN_EDGE_ALPHA });
+    if (orders.openTiles.length) {
+      const ivory = tokenColor("--color-ivory");
+      for (const tile of orders.openTiles) {
+        if (tile === orders.handTile) continue;
+        hexAt(tile, 0.03)
+          .fill({ color: ivory, alpha: 0.03 })
+          .stroke({ width: Math.max(layout.size * 0.022, 0.7), color: ivory, alpha: OPEN_EDGE_ALPHA });
+      }
     }
     // a unit and the ground it stands on are one outline
     for (const tile of new Set([orders.selectedTile, orders.inspectedTile])) {
@@ -207,10 +213,10 @@
       }
     }
     if (orders.handTile !== null) {
-      // a soft glow under a crisp line, like the construction overlay's border
-      const accent = tokenColor("--color-accent");
-      hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.3, 4), color: accent, alpha: 0.25 });
-      hexAt(orders.handTile).stroke({ width: Math.max(layout.size * 0.08, 2), color: accent });
+      const amber = tokenColor("--color-amber");
+      hexAt(orders.handTile, 0.03)
+        .fill({ color: amber, alpha: 0.13 })
+        .stroke({ width: Math.max(layout.size * 0.057, 1.5), color: amber });
     }
     // settlements, buildings and units are not drawn here: `MapEntityRenderer` has their sprites,
     // one layer down

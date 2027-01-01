@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
 
+  import EntityPortrait from "../../../map/components/EntityPortrait.svelte";
+  import { buildingDrawing } from "../../../map/entities";
   import Button from "../../../../shared/ui/Button.svelte";
   import type { ResourceStock, StoredResource } from "../../resources";
   import type { Deal, MarketMeta } from "../../session/protocol";
@@ -12,6 +14,9 @@
   import PriceChart from "./PriceChart.svelte";
 
   type MarketDeskProps = {
+    nation?: string;
+    turn?: number;
+    tint?: number;
     market: MarketMeta;
     stocks: Record<StoredResource, ResourceStock>;
     /** The deal being made up, within what can be bought and sold. */
@@ -24,7 +29,19 @@
     onDeal: () => void;
     onClose: () => void;
   };
-  const { market, stocks, deal, chain, unavailable = null, onLots, onDeal, onClose }: MarketDeskProps = $props();
+  const {
+    nation,
+    turn,
+    tint = 0x488ba9,
+    market,
+    stocks,
+    deal,
+    chain,
+    unavailable = null,
+    onLots,
+    onDeal,
+    onClose,
+  }: MarketDeskProps = $props();
 
   const id = $props.id();
   let desk: HTMLElement;
@@ -34,6 +51,14 @@
   const picked = $derived(market.goods.find(({ resource }) => resource === chosen) ?? market.goods[0]);
   const after = $derived(summary.lines.find(({ resource }) => resource === picked.resource)?.rate ?? null);
 
+  const sprite = $derived(
+    picked.resource === "oil"
+      ? "oil_plant_2"
+      : picked.resource === "vehicles" || picked.resource === "small_arms"
+        ? "workshop_2"
+        : "mine_2",
+  );
+
   // what opened it has the focus again once it closes
   onMount(() => {
     const opener = document.activeElement;
@@ -42,26 +67,25 @@
   });
 </script>
 
-<!--
-  The market, over the map: what it trades on the left, and the deal being made up on the right. No modal dialog:
-  the toolbar over it stays at hand, and so do the concept cards, which one would leave behind it.
--->
-<div class="veil">
+<div class="dock">
   <div class="desk" bind:this={desk} role="dialog" aria-labelledby="{id}-title" tabindex="-1">
     <header>
-      <h2
-        id="{id}-title"
-        class="m-0 font-display text-[22px]/7 font-bold tracking-wider uppercase [&>button]:uppercase"
-      >
-        <ConceptTerm id="market" {chain} />
-      </h2>
-      <p class="m-0 min-w-0 text-xs text-fg-subtle">
-        Buying raises a price and selling lowers it. Each eases back a little every turn.
-      </p>
-      <Button variant="ghost" size="sm" icon="close" class="ml-auto" aria-label="Close" onclick={onClose} />
+      <div>
+        <small>
+          {#if nation}{nation} ·
+          {/if}{turn === undefined ? "Trade desk" : "Turn " + turn}
+        </small>
+        <h2 id="{id}-title"><ConceptTerm id="market" {chain} /></h2>
+      </div>
+      <p>Buying raises prices. Selling lowers them.<br />Prices ease back each turn.</p>
+      <div class="sky"></div>
+      <div class="art">
+        <EntityPortrait sprite={buildingDrawing(sprite, 2)!.sprite} {tint} width={126} height={145} />
+      </div>
+      <Button variant="close" icon="close" aria-label="Close" onclick={onClose} />
     </header>
-    <div class="body">
-      <div class="goods">
+    <div class="layout">
+      <div class="goods ivory">
         <MarketGoods
           {market}
           {stocks}
@@ -70,50 +94,152 @@
           onPick={(resource) => (chosen = resource)}
           {onLots}
         />
-        <div class="px-5 pt-4 pb-4.5">
-          <PriceChart good={picked} {after} />
-        </div>
       </div>
-      <div class="deal">
-        <DealPanel {summary} {unavailable} {onDeal} />
-      </div>
+      <div class="plot"><PriceChart good={picked} {after} /></div>
+      <div class="ticket"><DealPanel {summary} {unavailable} {onDeal} /></div>
     </div>
   </div>
 </div>
 
-<style lang="postcss">
-  @reference "../../../../index.css";
-
-  .veil {
-    @apply flex size-full items-start justify-center bg-[#060a0f]/62 px-3 pt-[min(3rem,4vh)] pb-3;
+<style>
+  .dock {
+    height: 100%;
+    padding: 16px 12px;
+    container: market / inline-size;
   }
   .desk {
-    @apply max-h-full w-full max-w-285 overflow-auto border border-line-strong bg-surface shadow-overlay outline-none;
-    @apply rounded-tl-cut-lg rounded-br-cut-lg chamfer;
-    container: desk / inline-size;
+    width: min(700px, 100%);
+    margin-left: auto;
+    max-height: 100%;
+    overflow: auto;
+    outline: none;
+    border-radius: 14px 0;
+    corner-shape: bevel;
+    box-shadow: 0 12px 32px #071a2b77;
+    border: 1px solid #163548;
+    background: var(--color-navy);
   }
   header {
-    @apply flex min-h-12 items-center gap-3 border-b border-line py-1.5 pr-2 pl-5;
+    min-height: 74px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 8px 16px 8px 22px;
+    position: relative;
+    overflow: hidden;
+    background: linear-gradient(112deg, #102d40 32%, #458295 80%, #8bc2bc);
+    border-bottom: 3px solid var(--color-amber);
+    color: var(--color-ivory);
   }
-  .body {
-    @apply flex;
+  header :global(button) {
+    position: relative;
+  }
+  header :global(h2 button) {
+    color: inherit;
+    text-transform: uppercase;
+  }
+  header :global(button[aria-label]) {
+    margin-left: auto;
+  }
+  small,
+  h2 {
+    font: 700 13px/1.1 var(--font-display);
+    letter-spacing: 0.07em;
+    color: var(--color-signal);
+    text-transform: uppercase;
+  }
+  h2 {
+    font-size: 30px;
+    color: inherit;
+  }
+  header p {
+    font-size: 12px;
+    line-height: 1.35;
+    position: relative;
+    z-index: 1;
+  }
+  .sky,
+  .art {
+    position: absolute;
+    pointer-events: none;
+  }
+  .sky {
+    inset: 0 0 0 55%;
+    background: radial-gradient(circle at 65% 85%, #ffdfa3 0 41px, transparent 42px);
+  }
+  .sky:after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: #18374a99;
+    clip-path: polygon(0 100%, 24% 58%, 33% 76%, 54% 32%, 74% 77%, 90% 44%, 100% 80%, 100% 100%);
+  }
+  .art {
+    right: 50px;
+    bottom: -32px;
+  }
+
+  .layout {
+    display: grid;
+    grid-template-areas: "goods" "plot" "ticket";
+    grid-template-columns: minmax(0, 1fr);
   }
   .goods {
-    @apply min-w-0 flex-1 border-r border-line;
+    grid-area: goods;
+    container: desk / inline-size;
+    overflow: auto;
   }
-  .deal {
-    @apply flex w-85 shrink-0 flex-col px-5 pt-4 pb-3 *:grow;
+  .plot {
+    grid-area: plot;
+    background: #102d40;
+    display: grid;
+    align-content: center;
+    min-width: 0;
   }
-  /* no room for both side by side: the deal goes under the goods, and stays in sight on a window tall enough */
-  @container desk (width < 60rem) {
-    .body {
-      @apply flex-col;
+  .ticket {
+    grid-area: ticket;
+    padding: 12px 16px;
+    background: linear-gradient(115deg, #18364a, #102637);
+    color: var(--color-ivory);
+    border-top: 2px solid var(--color-signal);
+  }
+
+  @container market (min-width: 590px) {
+    .layout {
+      grid-template-columns: minmax(0, 1fr) 274px;
+      grid-template-areas: "goods goods" "plot ticket";
     }
-    .goods {
-      @apply border-r-0;
+    .ticket {
+      border-top: none;
+      border-left: 1px solid #477082;
     }
-    .deal {
-      @apply z-2 w-full border-t border-line-strong bg-surface [@media(height>=44rem)]:sticky [@media(height>=44rem)]:bottom-0;
+    .plot :global(text[text-anchor="middle"]:has(+ text[text-anchor="end"])) {
+      transform: translateX(-22px);
     }
+  }
+  @container market (width < 590px) {
+    @media (height >= 44rem) {
+      .ticket {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+      }
+    }
+  }
+  @container market (max-width: 590px) {
+    header p {
+      display: none;
+    }
+  }
+  header > div:first-child {
+    min-width: 0;
+    max-width: 32%;
+    z-index: 1;
+  }
+  small {
+    display: block;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 </style>

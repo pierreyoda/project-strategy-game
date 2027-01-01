@@ -23,9 +23,9 @@
     <span>Growth</span><span class="font-display text-[15px] font-semibold text-success tabular-nums">+1.2%</span>
   </div>
   <div class="flex justify-between gap-4 leading-[22px]">
-    <span>Housing used</span><span class="font-display text-[15px] font-semibold text-fg tabular-nums"
-      >2,900 / 3,600</span
-    >
+    <span>Housing used</span><span class="font-display text-[15px] font-semibold text-fg tabular-nums">
+      2,900 / 3,600
+    </span>
   </div>
 {/snippet}
 

@@ -1,8 +1,9 @@
 <script lang="ts">
+  import Badge from "../../../../shared/ui/Badge.svelte";
   import Icon from "../../../../shared/ui/Icon.svelte";
   import Sparkline from "../../../../shared/ui/chart/Sparkline.svelte";
   import { extentOf } from "../../../../shared/ui/chart/frame";
-  import { RESOURCE_NAMES, type ResourceStock, type StoredResource, formatQuantity } from "../../resources";
+  import { RESOURCE_NAMES, netIncome, type ResourceStock, type StoredResource, formatQuantity } from "../../resources";
   import type { Deal, MarketMeta } from "../../session/protocol";
   import { USUAL_RATE, priceAt } from "../../state/market";
   import DealAmount from "./DealAmount.svelte";
@@ -48,13 +49,19 @@
     {#each market.goods as good (good.resource)}
       {@const { resource, lot, rate } = good}
       {@const { quantity, limit } = stocks[resource]}
+      {@const net = netIncome(stocks[resource])}
       {@const rates = ratesOf(good)}
       <tr class:picked={resource === picked}>
         <th scope="row">
           <button type="button" aria-pressed={resource === picked} onclick={() => onPick(resource)}>
-            <Icon name={resource} size="lg" style="color: var(--color-resource-{resource})" />
+            <Icon glyph name={resource} size="xl" style="color: var(--color-resource-{resource})" />
             <span class="flex min-w-0 flex-col items-start">
-              <span class="font-semibold">{RESOURCE_NAMES[resource]}</span>
+              <span class="flex items-center gap-2 font-display font-bold uppercase">
+                {RESOURCE_NAMES[resource]}
+                <Badge tone={net < 0 ? "danger" : net > 0 ? "success" : "neutral"} title="Net production per turn">
+                  {net > 0 ? "+" : ""}{formatQuantity(net)}
+                </Badge>
+              </span>
               <span class="text-xs text-fg-subtle tabular-nums">
                 {formatQuantity(quantity)}{limit === null ? "" : ` of ${formatQuantity(limit)}`} held
               </span>
@@ -63,6 +70,7 @@
         </th>
         <td class="past">
           <Sparkline
+            compact
             points={rates}
             x={TURNS_SHOWN}
             y={extentOf(
@@ -70,7 +78,7 @@
               AROUND_USUAL,
             )}
             reference={USUAL_RATE}
-            color="var(--color-resource-{resource})"
+            color={picked === resource ? "var(--color-accent)" : "var(--color-fg-subtle)"}
           />
         </td>
         <td>{@render price(priceAt(good.buy, rate), lot, rate)}</td>
@@ -99,20 +107,21 @@
   }
   th,
   td {
-    @apply border-b border-line px-2 text-left font-normal first:pl-5 last:pr-5;
+    @apply border-b border-line px-[7px] text-left font-normal first:pl-[15px] last:pr-3.5;
   }
   thead th {
-    @apply h-9 font-display text-xs font-semibold tracking-widest whitespace-nowrap text-fg-subtle uppercase;
+    @apply h-[30px] font-display text-xs font-semibold tracking-widest whitespace-nowrap text-fg-subtle uppercase;
   }
   tbody tr {
-    @apply relative h-14.5 transition-colors duration-150 hover:bg-surface-raised/50;
+    @apply relative h-[50px] transition-colors duration-150 hover:bg-surface-raised/50;
     &.picked {
-      @apply bg-surface-raised;
+      background: #f9e3b8;
+      box-shadow: inset 4px 0 #c87b25;
     }
   }
   /* the whole line picks the good, but for the amount */
   button {
-    @apply flex w-full cursor-pointer items-center gap-3 text-left outline-none;
+    @apply flex w-full cursor-pointer items-center gap-2 text-left outline-none;
     &::after {
       @apply absolute inset-0 content-[""];
     }

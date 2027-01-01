@@ -180,6 +180,13 @@ describe("what a click and Escape do", () => {
       expect(shown()).toStrictEqual({ open: "Landfall", inHand: NEXT, inspected: null, selected: null });
     });
 
+    it("returns to Districts when the player picks the current hex again on the map", async () => {
+      game.openSettlement(CAPITAL, NEXT, "balance");
+      await click(NEXT);
+      expect(game.settlementPage).toBe("districts");
+      expect(shown()).toMatchObject({ inHand: NEXT, inspected: null });
+    });
+
     it("both selects a unit on its ring and takes the tile in hand", async () => {
       game.openSettlement(CAPITAL, NEXT);
       await click(CAPITAL);

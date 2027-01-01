@@ -3,7 +3,7 @@
   import { constructionProgress } from "../../../map/constructions";
   import { SETTLEMENT_SPRITES, SETTLEMENT_STAGE_NAMES, buildingDrawing } from "../../../map/entities";
   import { formatChange, formatQuantity } from "../../resources";
-  import { isDisabled } from "../../state/buildings";
+
   import type { SlotFigures, SlotView, TileDetails } from "../../state/tileDetails";
   import Amounts from "../building/Amounts.svelte";
   import { buildingStatus, cutOffText } from "../building/buildingStatus";
@@ -95,6 +95,7 @@
   {#if onDemolish}
     {#key building}
       <ConfirmButton
+        compact
         label="Demolish"
         icon="demolish"
         warning={figures.stores ? "Nothing is paid back, and what no longer fits is lost" : "Nothing is paid back"}
@@ -115,10 +116,8 @@
 {/snippet}
 
 {#if slot.state === "built" && status}
-  <BuildingThumb {sprite} {tint} disabled={isDisabled(slot.building)} />
-  <div class="flex min-w-0 flex-col gap-0.5">
+  <div class="flex min-w-0 flex-1 basis-20 flex-col gap-0.5">
     <div class="flex items-center gap-2">
-      {@render title(slot.building.name)}
       <Pips
         count={slot.building.level}
         of={slot.building.levels}
@@ -165,11 +164,12 @@
       {@render progress(slot.building.turnsLeft, slot.building.turnsTotal)}
     {/if}
   </div>
-  <div class="flex flex-wrap items-start gap-2 self-center">
+  <div class="flex max-w-full flex-wrap items-start gap-[7px] self-center [&>div]:gap-0.5">
     {#if figures.upgrade && !status.upgrading}
       <div class="flex flex-col items-start gap-1" {@attach previewsSupply(figures.upgrade.outpost?.supply, onPreview)}>
         <OrderButton
-          label="Level {slot.building.level + 1}"
+          layout="stacked"
+          label="Upgrade"
           icon="upgrade"
           variant="primary"
           cost={figures.upgrade.cost}
@@ -186,6 +186,8 @@
       <div class="flex flex-col items-start gap-1">
         <OrderButton
           label={status.off ? "Switch on" : "Switch off"}
+          variant="ghost"
+          layout="icon"
           icon="switch"
           {unavailable}
           onclick={() => onSwitch(status.off)}
@@ -274,7 +276,6 @@
   <BuildingThumb {sprite} tint={slot.owner.color} />
   <div class="flex min-w-0 flex-col gap-0.5">
     <div class="flex items-center gap-2">
-      {@render title(slot.building.name)}
       {#if slot.building.level > 0}
         <Pips
           count={slot.building.level}

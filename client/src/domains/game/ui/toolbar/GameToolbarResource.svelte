@@ -21,7 +21,13 @@
 </script>
 
 <!-- What is held, and what the next turn does to it. -->
-<GameToolbarFigure of={resource} name={RESOURCE_NAMES[resource]} color="var(--color-resource-{resource})" {concepts}>
+<GameToolbarFigure
+  loss={net < 0}
+  of={resource}
+  name={RESOURCE_NAMES[resource]}
+  color="var(--color-resource-{resource})"
+  {concepts}
+>
   {formatQuantity(stock.quantity)}
   <span class="net" class:surplus={net > 0} class:deficit={net < 0}>
     {formatChange(net)}<span class="sr-only"> per turn</span>
@@ -32,7 +38,7 @@
   @reference "../../../../index.css";
 
   .net {
-    @apply text-sm text-fg-subtle;
+    @apply text-[15px] leading-none text-fg-subtle;
   }
 
   .surplus {
