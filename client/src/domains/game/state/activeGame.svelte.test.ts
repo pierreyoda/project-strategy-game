@@ -912,7 +912,7 @@ describe("the events that wait for an answer", () => {
       chosen: "Risk it",
       came: [{ type: "people", settlement: null, change: -5 }],
     });
-    game.showEvent(true);
+    game.escape();
     expect([game.eventOutcome, game.events[0].title, game.eventShown]).toStrictEqual([null, "Event 2", true]);
   });
 

@@ -2,7 +2,7 @@ import { RESOURCE_NAMES, formatChange, formatQuantity } from "../../resources";
 import type { LastingMeta, ResourceAmounts } from "../../session/protocol";
 import type { ConsequenceView, EventOptionView } from "../../state/events";
 import { amountTexts, shortfallText, turnsToPay } from "../../state/stocks";
-import { effectLines } from "../settlement/effectText";
+import { type EffectLine, effectLines } from "../settlement/effectText";
 
 /** What events do, in words: written from the figures themselves, so that whatever a scenario defines reads. */
 
@@ -21,6 +21,10 @@ export type EventLine = ConsequenceLine | { sides: readonly ChanceLine[] };
 
 const turnsText = (turns: number) => `${turns} ${turns === 1 ? "turn" : "turns"}`;
 const inText = (place: string | null) => (place === null ? "" : ` in ${place}`);
+
+/** What moves in all a nation's settlements: what is said of "the settlement itself" is said of each. */
+const everywhereText = ({ figure, what }: Pick<EffectLine, "figure" | "what">) =>
+  figure === "electricity" ? "electricity used by each settlement" : `${what} in every settlement`;
 
 const line = (
   figure: string,
@@ -48,11 +52,7 @@ const linesOf = (consequence: ConsequenceView): EventLine[] => {
       return effectLines(effects).map((effect) =>
         line(
           effect.change,
-          everywhere
-            ? effect.figure === "electricity"
-              ? "electricity used by each settlement"
-              : `${effect.what} in every settlement`
-            : `${effect.what}${inText(settlement)}`,
+          everywhere ? everywhereText(effect) : `${effect.what}${inText(settlement)}`,
           effect.good ? "good" : "bad",
           `for ${turnsText(turns)}`,
         ),
@@ -101,10 +101,10 @@ export type LastingLine = Pick<ConsequenceLine, "figure" | "what" | "tone"> & { 
 
 export const lastingLines = (lasting: readonly LastingMeta[]): LastingLine[] =>
   lasting.flatMap(({ title, turns, settlement, effects }) =>
-    effectLines(effects).map(({ change, what, good }) => ({
-      figure: change,
-      what: settlement === null ? `${what}, everywhere` : what,
-      tone: good ? "good" : "bad",
+    effectLines(effects).map((effect) => ({
+      figure: effect.change,
+      what: settlement === null ? everywhereText(effect) : effect.what,
+      tone: effect.good ? "good" : "bad",
       title,
       turns,
     })),

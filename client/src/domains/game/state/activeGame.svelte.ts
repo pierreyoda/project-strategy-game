@@ -1388,7 +1388,9 @@ export const createActiveGame = (): ActiveGame => {
       } else if (over) {
         over = null;
       } else if (eventShown) {
-        eventsAside = true;
+        // an outcome was seen: the next event shows, if there is one
+        eventsAside = eventOutcome === null;
+        eventOutcome = null;
       } else if (gridOpen) {
         gridOpen = false;
       } else if (roadTool.on) {

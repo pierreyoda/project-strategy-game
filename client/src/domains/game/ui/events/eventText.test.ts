@@ -92,11 +92,12 @@ describe("what an event does, in words", () => {
   it("says what is left of what events changed for a while", () => {
     expect(
       lastingLines([
-        { title: "Flickering", settlement: null, turns: 5, effects: [TAXES] },
+        { title: "Flickering", settlement: null, turns: 5, effects: [TAXES, GRID] },
         { title: "No room left", settlement: 0, turns: 12, effects: [{ ...TAXES, figure: "housing", percent: 20 }] },
       ]),
     ).toStrictEqual([
-      { title: "Flickering", turns: 5, figure: "−20%", what: "taxes, everywhere", tone: "bad" },
+      { title: "Flickering", turns: 5, figure: "−20%", what: "taxes in every settlement", tone: "bad" },
+      { title: "Flickering", turns: 5, figure: "−1", what: "electricity used by each settlement", tone: "good" },
       { title: "No room left", turns: 12, figure: "+20%", what: "housing", tone: "good" },
     ]);
   });
