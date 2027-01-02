@@ -38,7 +38,7 @@
 </script>
 
 <!-- The figures of a resource's card: what the concept is stays in its summary, what is true of it now goes here. -->
-<div class="my-2 h-px bg-line"></div>
+<div class="my-[5px] h-px bg-line"></div>
 {#if stock}
   <FigureBreakdown
     rows={[

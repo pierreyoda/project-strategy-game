@@ -9,7 +9,7 @@
 </script>
 
 <!-- The figures of the population's card: where the nation's people live, and what keeps more from coming. -->
-<div class="my-2 h-px bg-line"></div>
+<div class="my-[5px] h-px bg-line"></div>
 <FigureBreakdown
   rows={people.settlements.map(({ name, count, change }) => ({ label: `${name}, ${formatQuantity(count)}`, change }))}
   total={{ label: "Next turn", change: people.change }}
