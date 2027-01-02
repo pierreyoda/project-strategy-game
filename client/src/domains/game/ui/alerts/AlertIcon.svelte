@@ -65,58 +65,72 @@
 
   .alert {
     @apply relative grid cursor-pointer place-items-center border-0 bg-transparent p-0 outline-none;
-    width: 44px;
-    height: 51px;
-    color: var(--tone);
-    filter: drop-shadow(0 3px 6px rgb(0 0 0 / 0.45));
+    width: var(--alert-width, 34px);
+    height: var(--alert-height, 40px);
+    color: var(--ink);
+    filter: drop-shadow(0 2px 2px #09283a66);
   }
-  /* an outline for what can wait, filled for what cannot */
-  .warning {
-    --tone: var(--color-warning);
-    --fill: color-mix(in oklab, var(--color-warning) 16%, var(--color-surface));
+  .alert > :global(svg.relative) {
+    width: var(--alert-icon, 18px);
+    height: var(--alert-icon, 18px);
+    stroke-width: 2.35;
   }
-  .notice {
-    --tone: var(--color-accent);
-    --fill: color-mix(in oklab, var(--color-accent) 14%, var(--color-surface));
-  }
-  .critical {
-    --tone: color-mix(in oklab, var(--color-danger), white 30%);
-    --fill: var(--color-danger-fill);
-    color: white;
-  }
-
   .hexagon {
     @apply absolute inset-0 size-full overflow-visible;
   }
+  .warning {
+    --ink: #543510;
+    --tone: #edaa43;
+    --fill: #ffe0a0;
+  }
+  .critical {
+    --ink: #fff5da;
+    --tone: #ffb497;
+    --fill: #a5372d;
+  }
+  .notice {
+    --ink: #10585f;
+    --tone: #68c4bb;
+    --fill: #daf4e5;
+  }
   .halo {
-    fill: none;
-    stroke: var(--color-ground);
-    stroke-opacity: 0.6;
+    stroke: #102c40;
     stroke-width: 5;
+    fill: none;
   }
   .edge {
     fill: var(--fill);
     stroke: var(--tone);
-    stroke-width: 1.75;
+    stroke-width: 2;
   }
-  .alert:hover .edge {
-    stroke: white;
-    stroke-width: 2.25;
+  .alert:is(:hover, :focus-visible) {
+    z-index: 2;
+    filter: drop-shadow(0 1px 3px #102e46);
   }
-  .alert:focus-visible .edge {
-    stroke: var(--color-accent);
+  .alert:is(:hover, :focus-visible) .edge {
+    stroke: #fff8dc;
     stroke-width: 3;
   }
-
-  .places {
-    @apply absolute rounded-tl-cut-sm rounded-br-cut-sm border bg-surface px-1 text-center font-display text-xs font-bold text-fg tabular-nums chamfer;
-    right: -3px;
-    bottom: 3px;
-    min-width: 17px;
-    border-color: var(--tone);
-    line-height: 15px;
+  .alert:is(:hover, :focus-visible) .halo {
+    stroke: #163448;
+    stroke-width: 8;
   }
-
+  .alert:active {
+    translate: 0 1px;
+  }
+  .places {
+    @apply absolute text-center tabular-nums;
+    background: var(--stripe);
+    color: #122e41;
+    border: 1px solid #102c40;
+    border-radius: 50%;
+    font: 700 12px/14px var(--font-display);
+    min-width: 16px;
+    padding: 0 3px;
+    bottom: -1px;
+    right: -4px;
+    box-shadow: 0 1px 2px #12283b55;
+  }
   /* seen as it appears, then left alone */
   @media (prefers-reduced-motion: no-preference) {
     .critical {
