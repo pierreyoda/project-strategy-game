@@ -3,6 +3,7 @@ import type { MapConstruction } from "../../map/constructions";
 import type { MapEntity } from "../../map/entities";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
 import { type MapNote, isOver } from "../../map/mapNotes";
+import type { RaidRoute } from "../../map/raidRoutes";
 import type { RoadSketch } from "../../map/roadSketch";
 import { SvelteSet } from "svelte/reactivity";
 
@@ -79,6 +80,7 @@ import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
 import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
+import { raidRoutesOf } from "./raiders";
 import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
@@ -295,6 +297,8 @@ export type ActiveGame = {
   orderAttack: () => Promise<void>;
   /** Replace one of the companies the selected unit lost. A refusal lands in the turn log. */
   orderReplacement: () => Promise<void>;
+  /** The raids the viewer was told of, and where each comes from, until they are over. */
+  readonly raidRoutes: readonly RaidRoute[];
   /** What the viewer's attacks have just come to, written on the map until it fades. */
   readonly notes: readonly MapNote[];
   /**
@@ -551,6 +555,7 @@ export const createActiveGame = (): ActiveGame => {
   const eventShown = $derived(
     (eventOutcome !== null || events.length > 0) && !eventsAside && over === null && (ending === null || endingSeen),
   );
+  const raidRoutes = $derived(raidRoutesOf(meta));
   const market = $derived(marketOf(meta));
   const research = $derived(researchOf(meta));
   const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
@@ -1048,6 +1053,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     get attack() {
       return attack;
+    },
+    get raidRoutes() {
+      return raidRoutes;
     },
     get notes() {
       return notes;

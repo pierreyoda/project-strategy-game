@@ -337,6 +337,7 @@
           prizes={game.prizes}
           pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
           pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
+          raidRoutes={game.raidRoutes}
           notes={game.notes}
           supplyPreview={game.supplyPreview}
           supplyMarks={game.supplyMarks}

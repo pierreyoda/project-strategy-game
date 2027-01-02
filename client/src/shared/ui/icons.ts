@@ -33,9 +33,11 @@ import Route from "@lucide/svelte/icons/route";
 import Scale from "@lucide/svelte/icons/scale";
 import Settings from "@lucide/svelte/icons/settings";
 import Shield from "@lucide/svelte/icons/shield";
+import Skull from "@lucide/svelte/icons/skull";
 import Swords from "@lucide/svelte/icons/swords";
 import Target from "@lucide/svelte/icons/target";
 import Trash2 from "@lucide/svelte/icons/trash-2";
+import Tent from "@lucide/svelte/icons/tent";
 import TowerControl from "@lucide/svelte/icons/tower-control";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 import Users from "@lucide/svelte/icons/users";
@@ -87,6 +89,8 @@ export const icons = {
   division: ChevronsUp,
   balance: Scale,
   unpowered: ZapOff,
+  raid: Skull,
+  lair: Tent,
   // the map's lenses
   deposits: Pickaxe,
   territory: Flag,

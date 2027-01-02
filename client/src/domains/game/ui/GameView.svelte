@@ -12,6 +12,7 @@
   import MapParticleRenderer from "../../map/components/MapParticleRenderer.svelte";
   import NationsOverlayRenderer from "../../map/components/NationsOverlayRenderer.svelte";
   import PrizesRenderer from "../../map/components/PrizesRenderer.svelte";
+  import RaidRoutesRenderer from "../../map/components/RaidRoutesRenderer.svelte";
   import RoadPlanRenderer from "../../map/components/RoadPlanRenderer.svelte";
   import TileConstructionTurnsOverlay from "../../map/components/TileConstructionTurnsOverlay.svelte";
   import TilePictureRenderer from "../../map/components/TilePictureRenderer.svelte";
@@ -24,6 +25,7 @@
   import type { MapLook } from "../../map/mapLook";
   import type { MapNote } from "../../map/mapNotes";
   import type { PlanetNations } from "../../map/procgen/planetGenerator";
+  import type { RaidRoute } from "../../map/raidRoutes";
   import type { RoadSketch } from "../../map/roadSketch";
   import type { PixiContext } from "../../../shared/pixi";
   import { nationColor } from "../nations";
@@ -47,6 +49,7 @@
   const NO_TARGETS: readonly MapTarget[] = [];
   const NO_NOTES: readonly MapNote[] = [];
   const NO_PRIZES: readonly number[] = [];
+  const NO_ROUTES: readonly RaidRoute[] = [];
 
   type GameViewProps = {
     map: HexMapData;
@@ -116,6 +119,8 @@
     pointedPrize?: { from: number; to: number } | null;
     /** What there is to say of what is pointed at, an enemy or something to take, beside it on the map. */
     pointedCard?: Snippet | null;
+    /** The raids on the viewer, and where each comes from. */
+    raidRoutes?: readonly RaidRoute[];
     /** What is written on the map for a moment. */
     notes?: readonly MapNote[];
     /** The nation being played, whose colour the reach takes. */
@@ -174,6 +179,7 @@
     prizes = NO_PRIZES,
     pointedPrize = null,
     pointedCard = null,
+    raidRoutes = NO_ROUTES,
     notes = NO_NOTES,
     viewer = null,
     supplyPreview = null,
@@ -469,6 +475,7 @@
         shown={overlayShown}
       />
     {/if}
+    <RaidRoutesRenderer {pixi} {map} {layout} routes={raidRoutes} />
     <AttackTargetsRenderer {pixi} {map} {layout} {targets} pointed={pointedAttack} />
     {#if viewer !== null}
       <PrizesRenderer {pixi} {map} {layout} {prizes} pointed={pointedPrize?.to ?? null} color={nationColor(viewer)} />
