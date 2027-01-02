@@ -65,7 +65,8 @@ fn timed(view, band, survey, waits) {
     band
 }
 
-// What there is for them to walk into: what they are after, above all, and the outposts and lairs on their way.
+// What there is for them to walk into: what they are after, above all, and the outposts and lairs on their way, but for
+// those of whoever paid them.
 fn prizes(view, bands, figures) {
     let prizes = [];
     for band in bands {
@@ -73,8 +74,9 @@ fn prizes(view, bands, figures) {
             prizes.push(#{ tile: band.target, worth: figures.fights.target, ends: true });
         }
     }
+    let paid_by = view.paid_by;
     for outpost in view.foreign_outposts {
-        if !prizes.some(|prize| prize.tile == outpost.tile) {
+        if !paid_by.contains(outpost.owner) && !prizes.some(|prize| prize.tile == outpost.tile) {
             prizes.push(#{ tile: outpost.tile, worth: figures.fights.outpost, ends: true });
         }
     }

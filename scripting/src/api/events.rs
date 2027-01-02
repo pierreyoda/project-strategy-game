@@ -503,6 +503,24 @@ pub fn register(engine: &mut Engine) {
                 Ok(())
             },
         )
+        .register_fn(
+            "truce",
+            // raiders leave the nation alone for so many turns, this one included, and their lair gets so much strength
+            |it: &mut Doing,
+             raiders: ImmutableString,
+             turns: INT,
+             strength: INT|
+             -> ScriptResult<()> {
+                let strength = u32::try_from(strength)
+                    .map_err(|_| format!("{strength} is no strength for a lair to get"))?;
+                it.write(Consequence::Truce {
+                    raiders: SimulationID::new_abstract_id(&raiders),
+                    turns: read_turns("truce", turns)?,
+                    strength,
+                });
+                Ok(())
+            },
+        )
         .register_fn("nothing", |it: &mut Doing| it.write(Consequence::Nothing))
         .register_fn(
             "chance",

@@ -39,6 +39,9 @@ export const guardsText = (lair: string, { guards }: Pick<NonNullable<LairView["
   );
 };
 
+/** "Ends the truce, 12 turns early": what clearing a lair of raiders who were paid comes to. */
+export const truceText = (turns: number): string => `Ends the truce, ${turns} ${turns === 1 ? "turn" : "turns"} early`;
+
 /** "Rises to III in 18 turns", `null` for a lair that stays at its level. */
 export const riseText = ({ level, seen }: Pick<LairView, "level" | "seen">): string | null => {
   const turns = seen?.risesIn ?? null;

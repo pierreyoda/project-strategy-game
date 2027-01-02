@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { guardsText, levelText, lostText, rewardText, riseText, stolenText } from "./lairText";
+import { guardsText, levelText, lostText, rewardText, riseText, stolenText, truceText } from "./lairText";
 
 const FINDS = [
   { resource: "credits", amount: 1564, stolen: 164, lost: 0 },
@@ -26,6 +26,13 @@ describe("a lair's card", () => {
         { name: "Alien brute", count: 1 },
       ]),
     ).toBe("2 bands, 2 gun trucks, 1 alien brute");
+  });
+
+  it("says what becomes of a truce", () => {
+    expect([truceText(12), truceText(1)]).toStrictEqual([
+      "Ends the truce, 12 turns early",
+      "Ends the truce, 1 turn early",
+    ]);
   });
 
   it("says when it rises, unless it does not", () => {

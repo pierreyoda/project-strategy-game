@@ -33,6 +33,8 @@ fn plan(view, orders, rng) {
         figures: figures.fights,
         prizes: marches::prizes(view, bands, figures),
         survey: survey,
+        // whoever paid them is none to attack already, by the rules
+        spared: [],
         roles: marches::roles(view, bands)
     };
     if battle::engage(view, orders, fight) {

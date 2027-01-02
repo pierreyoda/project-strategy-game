@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type AttackForecast, type Fight, type FightSide, type UnitOrders, UnitState } from "../session/protocol";
 import { attackViewOf, canStillAct, fightNoteOf, mapTargetsOf, replacementOf, targetOn } from "./combat";
-import { RIVAL, type TestTile, VIEWER, worldOf } from "./testWorld";
+import { BANDITS, RIVAL, type TestTile, VIEWER, worldOf } from "./testWorld";
 
 const FORECAST: AttackForecast = {
   odds: 2,
@@ -54,6 +54,16 @@ describe("the enemies a unit has within reach", () => {
     expect(attackViewOf(state, ORDERS, own, 3)).toMatchObject({ target: { tile: 5 }, forecast: null });
     expect(attackViewOf(state, ORDERS, own, 2), "out of reach").toBeNull();
     expect(attackViewOf(state, ORDERS, own, null)).toBeNull();
+  });
+
+  it("are told apart when we paid them to leave us alone", () => {
+    const row = [...ROW.slice(0, 1), { owner: BANDITS.id, unit: true }, ...ROW.slice(2)];
+    const truceIn = (truces: Record<number, number>) => {
+      const state = worldOf(COLUMNS, { others: [BANDITS], truces }, row);
+      return attackViewOf(state, ORDERS, state.units.get(0)!, 1)?.truce;
+    };
+    expect(truceIn({ [BANDITS.id]: 3 })).toBe("Bandits");
+    expect(truceIn({ 3: 3 }), "others").toBeNull();
   });
 });
 

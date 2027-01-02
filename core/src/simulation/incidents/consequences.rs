@@ -24,6 +24,7 @@ use crate::{
         ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         memory::Plain,
         military::{Unit, UnitTemplate, damage_unit},
+        raiders::truces,
         recruiting, research,
         resources::{Resource, ResourceDataStore, ResourceQuantity},
         storage::{self, Storage},
@@ -80,6 +81,14 @@ pub enum Consequence {
     Unknown(Vec<Consequence>),
     /// Said so that it is known: nothing happens.
     Nothing,
+    /// Raiders leave the nation alone for so many turns, this one included, and a lair of theirs gets `strength`
+    /// out of it: see `raiders::truces`.
+    Truce {
+        /// The definition of their nation.
+        raiders: SimulationID,
+        turns: u16,
+        strength: u32,
+    },
     /// Another event happens, so many turns later.
     Follow {
         incident: SimulationID,
@@ -143,6 +152,12 @@ pub fn check(world: &World, nation: NationId, list: &[Consequence]) -> Result<()
             Consequence::Research { .. } => {
                 if world.technologies().is_empty() {
                     return Err("there is nothing to research in this game".to_string());
+                }
+            }
+            Consequence::Truce { raiders, .. } => {
+                if truces::side_called(world, raiders).is_none() {
+                    let raiders = raiders.name();
+                    return Err(format!("there are no raiders `{raiders}` in this game"));
                 }
             }
             Consequence::Chance {
@@ -334,7 +349,9 @@ impl Ahead<'_> {
                 }
                 consequence.clone()
             }
-            Consequence::Nothing | Consequence::Remember { .. } => consequence.clone(),
+            Consequence::Truce { .. } | Consequence::Nothing | Consequence::Remember { .. } => {
+                consequence.clone()
+            }
         })
     }
 }
@@ -474,6 +491,15 @@ pub fn carry_out(
             &Consequence::ReplaceMayor { settlement } => world.replace_mayor(settlement),
             &Consequence::Research { points, .. } => {
                 research::give(world, nation, Figure::whole(points), events);
+            }
+            Consequence::Truce {
+                raiders,
+                turns,
+                strength,
+            } => {
+                if let Some(raiders) = truces::side_called(world.world(), raiders) {
+                    truces::call(world, raiders, nation, *turns, *strength, events);
+                }
             }
             Consequence::Follow {
                 incident,

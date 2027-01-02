@@ -60,6 +60,7 @@ describe("a lair", () => {
         // there is no room for all of it
         { resource: "metals", amount: 200, stolen: 0, lost: 50 },
       ],
+      truce: null,
       seen: { strength: 320, keeps: 400, risesIn: 18, guards: [{ name: "Infantry division", count: 2 }] },
     });
   });
@@ -71,6 +72,12 @@ describe("a lair", () => {
       finds: [{ resource: "research", amount: 40, stolen: 0, lost: 10 }],
       seen: null,
     });
+  });
+
+  it("says for how long its raiders were paid", () => {
+    const truces = { [BANDITS.id]: 12 };
+    const paid = worldOf(2, { others: [BANDITS], lairs: [CAMP_IN_SIGHT], truces }, TILES);
+    expect(lairOn(paid, 1)?.truce).toBe(12);
   });
 
   it("is nowhere else", () => {

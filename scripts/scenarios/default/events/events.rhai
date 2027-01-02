@@ -23,8 +23,8 @@
 //   how likely it is to be that one, `weight(10)`, or `never()`. What happens every day goes there, for a scenario with
 //   more of it to be more varied and not busier.
 // - With an `on: "settlement_taken"` it comes after something happened, every time or `chance(30)` times out of 100.
-//   There are settlement_founded, settlement_taken, settlement_lost, outpost_taken, outpost_lost, unit_lost and
-//   technology_discovered.
+//   There are settlement_founded, settlement_taken, settlement_lost, outpost_taken, outpost_lost, unit_lost,
+//   technology_discovered and raid_gathering.
 // - With none of those, it only comes after another has it `follow`.
 //
 // - An option costs its `cost`, a function if need be, and is there `when` that returns true. Text says why it cannot be
@@ -39,6 +39,7 @@
 //       it.companies(unit, -1)                        or 1, for one it lost to come back
 //       it.replace_mayor(city)
 //       it.research(20)                               points for what it researches
+//       it.truce("bandits", 30, 50)                   raiders leave it alone for 30 turns, and get 50 of strength out of it
 //       it.chance(40, |it| .., |it| ..)               the one 40 times out of 100, or else the other, or nothing
 //       it.unknown(|it| ..)                           not told before it is chosen
 //       it.follow("riot", 5)                          another event, 5 turns later, about the same or about a third `city`
@@ -49,6 +50,7 @@
 import "scenarios/default/events/conquest" as conquest;
 import "scenarios/default/events/daily_life" as daily_life;
 import "scenarios/default/events/divisions" as divisions;
+import "scenarios/default/events/raiders" as raiders;
 import "scenarios/default/events/settlements" as settlements;
 import "scenarios/default/events/signal" as signal;
 
@@ -59,6 +61,7 @@ fn define(scenario) {
     conquest::define(scenario);
     daily_life::define(scenario);
     divisions::define(scenario);
+    raiders::define(scenario);
     settlements::define(scenario);
     signal::define(scenario);
 }

@@ -54,6 +54,19 @@ describe("what an event does, in words", () => {
     ]);
   });
 
+  it("says for how long raiders are bought off, and what becomes of the money", () => {
+    expect(
+      said(
+        { type: "truce", raiders: "Bandits", turns: 30, strength: 55 },
+        { type: "truce", raiders: "Bandits", turns: 1, strength: 0 },
+      ),
+    ).toStrictEqual([
+      "good: Truce with the bandits for 30 turns",
+      "bad: +55 strength to their lair",
+      "good: Truce with the bandits for 1 turn",
+    ]);
+  });
+
   it("says for how long figures move, and how far", () => {
     const lasting = { type: "lasting", turns: 8, settlement: null, everywhere: false, effects: [TAXES] } as const;
     expect(
@@ -73,11 +86,11 @@ describe("what an event does, in words", () => {
   it("shows both sides of a chance, one within the other, and nothing of a side that cannot be", () => {
     const people = { type: "people", change: -600, settlement: null } as const;
     expect(said({ type: "chance", percent: 40, then: [people], otherwise: [{ type: "nothing" }] })).toStrictEqual([
-      "40%: bad: −600 people | 60%: neutral: – nothing happens",
+      "40%: bad: −600 people | 60%: neutral: – nothing changes",
     ]);
     const within = { type: "chance", percent: 50, then: [people], otherwise: [] } as const;
     expect(said({ type: "chance", percent: 100, then: [within], otherwise: [] })).toStrictEqual([
-      "100%: 50%: bad: −600 people | 50%: neutral: – nothing happens",
+      "100%: 50%: bad: −600 people | 50%: neutral: – nothing changes",
     ]);
   });
 
@@ -86,7 +99,7 @@ describe("what an event does, in words", () => {
       "neutral: ? nobody can tell",
       "neutral: … to be continued in 6 turns",
     ]);
-    expect(said()).toStrictEqual(["neutral: – nothing happens"]);
+    expect(said()).toStrictEqual(["neutral: – nothing changes"]);
   });
 
   it("says what is left of what events changed for a while", () => {

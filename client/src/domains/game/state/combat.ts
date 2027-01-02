@@ -1,4 +1,5 @@
 import type { MapNote, NoteLine } from "../../map/mapNotes";
+import { nationName } from "../nations";
 import type {
   AttackForecast,
   Fight,
@@ -8,13 +9,17 @@ import type {
   ResourceAmounts,
   UnitOrders,
 } from "../session/protocol";
+import { truceWith } from "./raiders";
 import { type Shortfall, lackingOf, stocksOf } from "./stocks";
 import { type UnitView, type WorldState, neighborsOf } from "./worldState";
 
 /** One of the viewer's units and an enemy within its reach: what attacking it would come to, or why it cannot. */
-export type AttackView = { attacker: UnitView; target: UnitView } & (
-  { forecast: AttackForecast; refusal: null } | { forecast: null; refusal: string }
-);
+export type AttackView = {
+  attacker: UnitView;
+  target: UnitView;
+  /** The raiders whose truce attacking them would end, by name; `null` when there is none to end. */
+  truce: string | null;
+} & ({ forecast: AttackForecast; refusal: null } | { forecast: null; refusal: string });
 
 /** The enemy a unit has within its reach on a tile, by its ID; `null` for a tile with none. */
 export const targetOn = (world: WorldState, orders: UnitOrders | null, tile: number): number | null =>
@@ -31,10 +36,12 @@ export const attackViewOf = (
   if (!enemy) {
     return null;
   }
+  const { meta } = world;
+  const truce = truceWith(meta, enemy.owner) === null ? null : nationName(meta.nations, enemy.owner);
   const { forecast, refusal } = within;
   return forecast
-    ? { attacker, target: enemy, forecast, refusal: null }
-    : { attacker, target: enemy, forecast, refusal };
+    ? { attacker, target: enemy, truce, forecast, refusal: null }
+    : { attacker, target: enemy, truce, forecast, refusal };
 };
 
 /** An enemy the selected unit can attack, as the map marks it. */

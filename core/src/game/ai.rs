@@ -23,6 +23,7 @@ use std::fmt::Debug;
 
 use crate::{
     game::{
+        GameTurnScalar,
         charge::{Charge, WHOLE_NATION},
         commands::GameCommand,
         events::GameEvent,
@@ -51,6 +52,7 @@ use crate::{
         raiders::{
             self, LairLevel, Side,
             raids::{self, Leave, Mark, RaidAhead},
+            truces,
         },
         recruiting::{self, Replacement},
         research::{Research, Technologies, Unlock},
@@ -312,8 +314,27 @@ impl<'a> NationView<'a> {
 
     /// The name this nation is defined by, "bandits" for instance.
     pub fn own_definition(&self) -> Option<&'a str> {
-        let nation = self.world.nations().get(self.nation)?;
+        self.definition_of(self.nation)
+    }
+
+    /// The name a nation is defined by.
+    pub fn definition_of(&self, nation: NationId) -> Option<&'a str> {
+        let nation = self.world.nations().get(nation)?;
         Some(nation.definition().name())
+    }
+
+    /// The raiders that leave this nation alone, each for how many turns still, this one included.
+    pub fn truces(&self) -> impl Iterator<Item = (NationId, GameTurnScalar)> {
+        truces::truces_of(self.world, self.nation)
+    }
+
+    /// The nations this one was paid to leave alone: none, for anyone but raiders.
+    pub fn paid_by(&self) -> Vec<NationId> {
+        let nations = self.world.nations().iter();
+        let nations = nations.map(|(id, _)| id);
+        nations
+            .filter(|&nation| truces::left(self.world, self.nation, nation).is_some())
+            .collect()
     }
 
     /// What the scenario makes of this nation as a side of raiders, if it is one.

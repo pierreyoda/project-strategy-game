@@ -21,6 +21,7 @@ use super::{
     ids::{NationId, SimulationID, UnitId},
     military::{Unit, UnitTemplate},
     outposts::{self, OutpostLevel},
+    raiders::truces,
     roads::Exits,
 };
 
@@ -58,6 +59,9 @@ pub trait Theatre {
 
     /// Whether a nation's supply reaches a tile.
     fn supplies(&self, nation: NationId, tile: TileIndex) -> bool;
+
+    /// Whether raiders were paid to leave a nation alone: see `truces`.
+    fn is_paid_off(&self, raiders: NationId, nation: NationId) -> bool;
 }
 
 /// What a tile is made of, for a unit that enters it, leaves it or defends it.
@@ -137,6 +141,10 @@ impl Theatre for Truth<'_> {
 
     fn supplies(&self, nation: NationId, tile: TileIndex) -> bool {
         supplies(self.0, nation, tile)
+    }
+
+    fn is_paid_off(&self, raiders: NationId, nation: NationId) -> bool {
+        truces::left(self.0, raiders, nation).is_some()
     }
 }
 
@@ -236,6 +244,12 @@ impl Theatre for KnownTo<'_> {
 
     fn supplies(&self, nation: NationId, tile: TileIndex) -> bool {
         supplies(self.world, nation, tile)
+    }
+
+    fn is_paid_off(&self, raiders: NationId, nation: NationId) -> bool {
+        // what others paid is not told
+        let is_known = [raiders, nation].contains(&self.nation);
+        is_known && truces::left(self.world, raiders, nation).is_some()
     }
 }
 

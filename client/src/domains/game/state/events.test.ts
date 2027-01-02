@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import type { Consequence, LastingMeta, WaitingEvent } from "../session/protocol";
+import type { Consequence, LastingMeta, NationMeta, WaitingEvent } from "../session/protocol";
 import { canChoose, consequencesOf, eventsOf, lastingOn, leavesToChance } from "./events";
 import { stocksOf } from "./stocks";
-import { VIEWER, holdingsOf, worldOf } from "./testWorld";
+import { BANDITS, VIEWER, holdingsOf, worldOf } from "./testWorld";
 
 const LANDFALL = 0;
 const NORTHGATE = 2;
@@ -87,6 +87,13 @@ describe("what an event does", () => {
       },
       { type: "gain", resource: "metals", amount: 5, lost: 0 },
     ]);
+  });
+
+  it("names the raiders who are paid as their nation is", () => {
+    const truce = { type: "truce", raiders: "bandits", turns: 30, strength: 55 } as const;
+    const among = (others: NationMeta[]) => consequencesOf(worldOf(1, { others }, [{}]), EVENT, [truce]);
+    expect(among([{ ...BANDITS, name: "The Rust Riders" }])).toStrictEqual([{ ...truce, raiders: "The Rust Riders" }]);
+    expect(among([])).toStrictEqual([truce]);
   });
 
   it("is known beforehand but for chances and secrets", () => {

@@ -56,5 +56,8 @@ export const remarksOf = ({ worn, cornered, overruns }: AttackForecast, movement
   ...(movementLeft > 0 ? ["It moves no more this turn once it has attacked."] : []),
 ];
 
+/** What attacking raiders who were paid to leave us alone comes to. */
+export const truceText = (raiders: string): string => `Ends the truce with the ${raiders.toLowerCase()}.`;
+
 /** Why an attack cannot be made, as a sentence of its own. */
 export const refusalText = (refusal: string): string => `${refusal.charAt(0).toUpperCase()}${refusal.slice(1)}.`;

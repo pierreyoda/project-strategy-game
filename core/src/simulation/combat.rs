@@ -31,7 +31,7 @@ use super::{
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
     outposts,
-    raiders::lairs::lairs_of,
+    raiders::{lairs::lairs_of, truces},
     strength::Damage,
     theatre::{KnownTo, Theatre, Truth, tiles_within},
 };
@@ -333,6 +333,8 @@ pub enum AttackRefusal {
     /// The scenario has no combat, or this unit takes no part in it.
     NeverAttacks,
     OwnUnit,
+    /// Raiders, paid to leave its nation alone.
+    PaidOff,
     NotAdjacent,
     /// Once a turn.
     AttackedAlready,
@@ -345,6 +347,7 @@ impl AttackRefusal {
         match self {
             Self::NeverAttacks => "the unit does not attack",
             Self::OwnUnit => "the target is the nation's own",
+            Self::PaidOff => "they were paid to leave it alone",
             Self::NotAdjacent => "the target is not next to the unit",
             Self::AttackedAlready => "the unit has attacked already this turn",
             Self::OutOfSupply => "the unit has been out of supply for too long",
@@ -384,6 +387,9 @@ impl<'a> Clash<'a> {
         }
         if attacker.owner() == defender.owner() {
             return Err(AttackRefusal::OwnUnit);
+        }
+        if theatre.is_paid_off(attacker.owner(), defender.owner()) {
+            return Err(AttackRefusal::PaidOff);
         }
         let shape = theatre.shape();
         if shape.distance(attacker.position(), defender.position()) != 1 {
@@ -826,6 +832,7 @@ pub fn attack(
     }
     // whoever is destroyed is told of after the attack that did it
     events.push(GameEvent::UnitAttacked(fight));
+    truces::break_off(world, fight.defender.nation, fight.attacker.nation, events);
     damage_unit(world, unit, blow.attacker, events);
     damage_unit(world, target, blow.defender, events);
     Ok(())

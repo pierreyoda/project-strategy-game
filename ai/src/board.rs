@@ -48,6 +48,8 @@ struct Field {
     is_conquest_on: bool,
     /// Where the supply of each nation with units on it reaches.
     supplied: BTreeMap<NationId, Vec<bool>>,
+    /// The raiders among them that were paid off, each with the nation they leave alone.
+    paid_off: BTreeSet<(NationId, NationId)>,
 }
 
 impl Board {
@@ -61,6 +63,9 @@ impl Board {
             .collect();
         let templates: BTreeSet<_> = units.values().map(|unit| unit.template()).collect();
         let nations: BTreeSet<_> = units.values().map(|unit| unit.owner()).collect();
+        let pairs = nations
+            .iter()
+            .flat_map(|&raiders| nations.iter().map(move |&nation| (raiders, nation)));
         let field = Field {
             nation: known.nation,
             shape,
@@ -73,6 +78,9 @@ impl Board {
             explored: tiles.clone().map(|tile| known.is_explored(tile)).collect(),
             barred: known.barred_to(known.nation),
             is_conquest_on: known.is_conquest_on(),
+            paid_off: pairs
+                .filter(|&(raiders, nation)| known.is_paid_off(raiders, nation))
+                .collect(),
             supplied: nations
                 .into_iter()
                 .map(|nation| {
@@ -233,5 +241,9 @@ impl Theatre for Board {
     fn supplies(&self, nation: NationId, tile: TileIndex) -> bool {
         let supplied = self.field.supplied.get(&nation);
         supplied.is_some_and(|supplied| supplied.get(tile as usize) == Some(&true))
+    }
+
+    fn is_paid_off(&self, raiders: NationId, nation: NationId) -> bool {
+        self.field.paid_off.contains(&(raiders, nation))
     }
 }

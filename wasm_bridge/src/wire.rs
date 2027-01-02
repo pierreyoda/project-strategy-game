@@ -1385,6 +1385,8 @@ pub struct NationWire {
     pub lasting: Vec<LastingWire>,
     /// The raids there are against it: the viewer's only, likewise.
     pub raids: Vec<RaidWire>,
+    /// The raiders that leave it alone, each for how many turns still, this one included: the viewer's only, likewise.
+    pub truces: BTreeMap<u16, u32>,
 }
 
 /// A raid on the viewer, like `projection::RaidMeta` in the `core` crate.
@@ -1529,6 +1531,13 @@ pub enum ConsequenceWire {
     Research {
         points: u32,
         lost: u32,
+    },
+    /// Raiders, by the name of their side, leave the nation alone for so many turns, and a lair of theirs gets
+    /// `strength` out of it.
+    Truce {
+        raiders: String,
+        turns: u16,
+        strength: u32,
     },
     /// One or the other, the first so many times out of 100.
     Chance {
@@ -2277,6 +2286,7 @@ impl From<&NationMeta> for NationWire {
                 })
                 .collect(),
             raids: value.raids.iter().map(RaidWire::from).collect(),
+            truces: value.truces.clone(),
         }
     }
 }
@@ -2353,6 +2363,15 @@ fn consequences_of(told: &[Consequence]) -> Vec<ConsequenceWire> {
                 settlement: settlement.raw(),
             },
             &Consequence::Research { points, lost } => ConsequenceWire::Research { points, lost },
+            Consequence::Truce {
+                raiders,
+                turns,
+                strength,
+            } => ConsequenceWire::Truce {
+                raiders: raiders.name().to_string(),
+                turns: *turns,
+                strength: *strength,
+            },
             Consequence::Chance {
                 percent,
                 then,

@@ -41,6 +41,10 @@ export const departureText = (setsOutIn: number): string => {
 const raidsOn = (meta: ProjectionMeta | null): readonly RaidMeta[] =>
   meta?.nations.find(({ id }) => id === meta.viewer)?.raids ?? [];
 
+/** For how many turns raiders still leave the viewer alone, this one included; `null` for anyone without a truce. */
+export const truceWith = (meta: ProjectionMeta, nation: number): number | null =>
+  meta.nations.find(({ id }) => id === meta.viewer)?.truces[nation] ?? null;
+
 /** One list while there are none, for the map not to be drawn again for a new empty one. */
 const NO_ROUTES: readonly RaidRoute[] = [];
 
@@ -74,6 +78,8 @@ export type LairView = {
   /** How many raiders it sends at once, at most. */
   sends: number;
   finds: readonly FoundView[];
+  /** For how many turns its raiders still leave the viewer alone, unless it is cleared; `null` without a truce. */
+  truce: number | null;
   /** What goes on there, `null` while it is out of sight. */
   seen: {
     strength: number;
@@ -115,6 +121,7 @@ export const lairOn = (world: WorldState, tile: number): LairView | null => {
     color: ownerColor(meta.nations, building.owner),
     sends: lair.sends,
     finds: foundOf(lair.finds, seen?.loot ?? {}),
+    truce: truceWith(meta, building.owner),
     seen: seen && {
       strength: seen.strength,
       keeps: seen.keeps,

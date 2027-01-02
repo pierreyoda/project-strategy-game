@@ -72,6 +72,7 @@ pub const FILES: &[(&str, &str)] = files!(
     "scenarios/default/events/daily_life",
     "scenarios/default/events/divisions",
     "scenarios/default/events/events",
+    "scenarios/default/events/raiders",
     "scenarios/default/events/settlements",
     "scenarios/default/events/signal",
     "scenarios/default/leaders",

@@ -26,6 +26,7 @@ use super::{
 
 pub mod lairs;
 pub mod raids;
+pub mod truces;
 
 /// What the scenario makes of raiders.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -235,6 +236,8 @@ impl RaiderRules {
 pub struct Raiders {
     /// How many turns each nation has gone without any of their lairs around.
     left_alone: BTreeMap<NationId, u16>,
+    /// The last turn of the truce each nation has with them: see `truces`.
+    truces: BTreeMap<NationId, GameTurnScalar>,
 }
 
 /// Whether a nation is a side of raiders.

@@ -1028,7 +1028,7 @@ fn test_an_ai_is_told_of_an_event_what_its_player_would_be() {
 }
 
 /// The default scenario's events, in a game where settlements have mayors and the player's are poor at paying its
-/// division. One of them is to happen on the first turn.
+/// division, and where raiders have no lair yet. One of them is to happen on the first turn.
 fn default_events(expected: Option<(&SimulationID, SubjectKind)>, memory: &str) -> Played {
     let engine = ScriptEngine::load(&with_modules([default_scenario()])).expect("it loads");
     let scenario = engine.scenario().unwrap();
@@ -1038,6 +1038,18 @@ fn default_events(expected: Option<(&SimulationID, SubjectKind)>, memory: &str) 
             world.register_trait(defined.clone());
         }
         world.set_mayor_rules(scenario.mayor_rules().expect("it has mayors"), SEED);
+        // what the stage has goes without raiders, and all they come with is only in theirs
+        for template in scenario.unit_templates() {
+            world.register_unit_template(template);
+        }
+        for template in scenario.building_templates() {
+            world.register_building_template(template);
+        }
+        let (rules, pace) = scenario.raiders().expect("it has raiders");
+        world.set_raider_rules(rules, Box::new(pace), SEED);
+        for raiders in scenario.raider_nations() {
+            world.register_nation(raiders);
+        }
         let mut towns = world.settlements().iter();
         let town = towns.find(|(_, town)| town.owner() == player);
         let town = town.expect("a town").0;
@@ -1089,7 +1101,7 @@ fn outcomes(list: &[Consequence]) -> Vec<Vec<Consequence>> {
 fn test_every_default_event_does_what_it_shows_whichever_option_is_chosen() {
     let engine = ScriptEngine::load(&with_modules([default_scenario()])).unwrap();
     let (table, _) = engine.scenario().unwrap().incidents().unwrap();
-    assert_eq!(table.iter().count(), 12);
+    assert_eq!(table.iter().count(), 13);
     for incident in table.iter() {
         let name = incident.id.name();
         for memory in ["listened", "dug"] {

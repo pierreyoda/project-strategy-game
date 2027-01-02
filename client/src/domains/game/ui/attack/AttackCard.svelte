@@ -2,7 +2,7 @@
   import Icon from "../../../../shared/ui/Icon.svelte";
   import { type OddsTone, oddsText, oddsTone } from "../../../map/attackLook";
   import type { AttackView } from "../../state/combat";
-  import { factorName, likeliest, refusalText } from "./attackText";
+  import { factorName, likeliest, refusalText, truceText } from "./attackText";
 
   // spelled out in full for Tailwind CSS to find them
   const ODDS_CLASSES: Record<OddsTone, string> = {
@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-  type AttackCardProps = { attack: Pick<AttackView, "forecast" | "refusal"> };
+  type AttackCardProps = { attack: Pick<AttackView, "forecast" | "refusal" | "truce"> };
   const { attack }: AttackCardProps = $props();
 
   const forecast = $derived(attack.forecast);
@@ -54,6 +54,9 @@
           <dd class="fig text-fg-muted">No</dd>
         {/if}
       </dl>
+      {#if attack.truce !== null}
+        <p class="truce">{truceText(attack.truce)}</p>
+      {/if}
     {:else if attack.refusal !== null}
       <p>{refusalText(attack.refusal)}</p>
     {/if}
@@ -125,6 +128,10 @@
     background: #eee3ca;
     color: #364f5c;
     font: 600 13px/16px var(--font-display);
+  }
+  .truce {
+    background: #f5e1b9;
+    color: var(--color-danger);
   }
   dl {
     padding: 4px 10px;

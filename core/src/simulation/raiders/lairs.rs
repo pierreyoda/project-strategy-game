@@ -37,7 +37,7 @@ use crate::{
 use super::{
     Founding, Gathering, LairLevel, are_raiders, complaint, prey,
     raids::{self, Bearing, Raid},
-    side_of, weighed,
+    side_of, truces, weighed,
 };
 
 /// How far from its lair a raider comes out, at most.
@@ -528,6 +528,7 @@ pub fn clear(world: &mut WorldMut<'_>, id: BuildingId, by: UnitId, events: &mut 
     };
     let scattered: Vec<UnitId> = raiders_of(state, id).map(|(unit, _)| unit).collect();
 
+    truces::break_off(world, from, nation, events);
     raids::end(world, id);
     for unit in scattered {
         world.remove_unit(unit);

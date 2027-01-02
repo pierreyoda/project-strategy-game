@@ -12,6 +12,7 @@ import "ai/common/threat" as threat;
 // - `prizes`, what there is to walk into: `[#{ tile, worth, ends }]`, `ends` being whether whoever does is done for the
 //   turn: what it came for, or who it would attack, is gone;
 // - `survey`, what `threat::survey` made of the field;
+// - `spared`, the nations whose units it does not attack, by their IDs;
 // - `roles`, what a unit may do, by its ID as a text: "scout" only walks into what nobody holds, "hold" stays where it
 //   is, "away" has no part in it, and the others go wherever they like.
 fn engage(view, orders, fight) {
@@ -27,7 +28,7 @@ fn engage(view, orders, fight) {
     let best = field.search(#{
         units: units,
         keep: figures.turns_kept,
-        options: |board, unit| options(view, board, unit, roles[`${unit.id}`], prizes, survey, figures.cover),
+        options: |board, unit| options(view, board, unit, roles[`${unit.id}`], prizes, fight, figures.cover),
         judge: |board, tally| judge(board, tally, prizes, figures)
     });
     if best.steps.is_empty() {
@@ -47,13 +48,17 @@ fn engage(view, orders, fight) {
     true
 }
 
-// What there is for a nation to take: its rivals' settlements and outposts, and the lairs of raiders.
-fn prizes(view, figures) {
+// What there is for a nation to take: its rivals' settlements and outposts, and the lairs of raiders but for those it
+// has a truce with.
+fn prizes(view, figures, spared) {
     let prizes = [];
     for seat in view.foreign_settlements {
         prizes.push(#{ tile: seat.tile, worth: figures.settlement, ends: false });
     }
     for outpost in view.foreign_outposts {
+        if spared.contains(outpost.owner) {
+            continue;
+        }
         let worth = if outpost.lair { figures.lair } else { figures.outpost };
         prizes.push(#{ tile: outpost.tile, worth: worth, ends: outpost.lair });
     }
@@ -97,7 +102,8 @@ fn in_reach(view, field, prizes, survey) {
 
 // What a unit could do: attack each enemy it gets to, from the best tile to stay on after that - it moves no more - or
 // walk into what nobody holds.
-fn options(view, board, unit, role, prizes, survey, sheltered) {
+fn options(view, board, unit, role, prizes, fight, sheltered) {
+    let survey = fight.survey;
     let options = [];
     if role == "away" {
         return options;
@@ -115,6 +121,9 @@ fn options(view, board, unit, role, prizes, survey, sheltered) {
     }
     let best = #{};
     for way in board.attacks(unit.id) {
+        if !fight.spared.is_empty() && fight.spared.contains(board.unit(way.attack).owner) {
+            continue;
+        }
         if way.to != () && (role == "hold" || prizes.some(|prize| prize.ends && prize.tile == way.to)) {
             continue;
         }

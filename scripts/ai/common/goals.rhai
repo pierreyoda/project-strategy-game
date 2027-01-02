@@ -50,7 +50,11 @@ fn to_take(view, survey, army) {
     for seat in view.foreign_settlements {
         goals.push(take(view, `settlement ${seat.id}`, seat.tile, survey, weights::settlement(), weights::unseen_guard(), weights::attack_by()));
     }
+    let spared = threat::spared(view);
     for outpost in view.foreign_outposts {
+        if spared.contains(outpost.owner) {
+            continue;
+        }
         goals.push(if outpost.lair {
             take(view, `lair ${outpost.id}`, outpost.tile, survey, weights::lair(), weights::lair_guard(), weights::clear_by())
         } else {

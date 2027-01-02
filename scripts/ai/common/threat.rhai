@@ -19,6 +19,11 @@ fn defence_of(unit, division) {
     division.defence * (unit.strength.companies - unit.strength.lost)
 }
 
+// The raiders it has a truce with, by the IDs of their nations: it does nothing to have them end it.
+fn spared(view) {
+    view.truces.map(|truce| truce.from)
+}
+
 // How much it still believes that a unit is about where it was seen, out of a hundred.
 fn trust(seen) {
     let turns = seen.turns_ago;

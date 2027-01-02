@@ -21,6 +21,7 @@ use asterra_core::{
     },
     simulation::{
         ids::{BuildingId, EntityIndex, NationId, SimulationID},
+        incidents::{Waiting, consequences::Consequence},
         military::Unit,
         nations::Nation,
         raiders::{
@@ -32,8 +33,8 @@ use asterra_core::{
     },
 };
 use asterra_scripting::{
-    Alert, AlertFigure, AlertLevel, AlertPlace, AlertRow, AlertSubject, ScriptEngine, ScriptError,
-    ScriptKind, ScriptSource,
+    Alert, AlertFigure, AlertLevel, AlertPlace, AlertRow, AlertSubject, Scenario, ScriptEngine,
+    ScriptError, ScriptKind, ScriptSource,
 };
 
 use common::{default_alerts, default_raiders, default_scenario, with_modules};
@@ -290,6 +291,17 @@ fn near_a_camp_with(
     guards: &[(i16, i16)],
     others: &[(i16, i16)],
 ) -> (GameSession, BuildingId) {
+    near_a_camp_where(level, raiders, guards, others, |_, _| {})
+}
+
+/// `near_a_camp_with`, `set_up` given the last word on the world.
+fn near_a_camp_where(
+    level: u8,
+    raiders: ScriptSource,
+    guards: &[(i16, i16)],
+    others: &[(i16, i16)],
+    set_up: impl FnOnce(&mut World, &Scenario),
+) -> (GameSession, BuildingId) {
     let scripts = with_modules([raiders, default_scenario()]);
     let engine = ScriptEngine::load(&scripts).expect("they load");
     let scenario = engine.scenario().unwrap();
@@ -334,6 +346,7 @@ fn near_a_camp_with(
         gate.insert_unit(Unit::recruit(&infantry, us, at(col, row)));
     }
     let camp = lairs::found(&mut gate, raiders[0], at(13, 4), level).unwrap();
+    set_up(&mut world, &scenario);
 
     let mut session = GameSession::new(world, 7, us);
     for &raiders in &raiders {
@@ -516,6 +529,90 @@ fn test_the_player_is_alerted_to_a_raid() {
     assert_eq!(out.level, AlertLevel::Critical);
     assert_eq!(out.figure.as_deref(), Some("on its way"));
     assert_eq!(out.id, alert.id, "the one it takes the place of");
+}
+
+/// Resolve turns, every event but a ransom answered by what costs nothing.
+fn play_up_to_a_ransom(session: &mut GameSession, turns: u32) -> Option<(u32, Waiting)> {
+    for _ in 0..turns {
+        play(session, 1);
+        let us = session.world().nations().get(session.local_player());
+        let waiting = us.unwrap().incidents().waiting().to_vec();
+        for event in waiting {
+            if event.incident == named("ransom") {
+                return Some((session.world().turn(), event));
+            }
+            let choice = event.scene.default_choice().unwrap();
+            let option = choice.id.clone();
+            let event = event.number;
+            session
+                .submit(GameCommand::AnswerEvent { event, option })
+                .expect("it can be chosen");
+        }
+    }
+    None
+}
+
+#[test]
+fn test_bandits_take_money_to_go_elsewhere_and_more_each_time() {
+    let plan = r#"
+        fn plan(view, orders, rng) {
+            if view.side == "bandits" && view.turn >= 30 && view.lairs[0].raid == () && view.marks[0].open {
+                orders.raid(view.lairs[0].id, view.marks[0].tile, ["bandit_band"]);
+            }
+        }
+    "#;
+    let (mut session, camp) = near_a_camp_where(1, raiding(plan), &[(5, 4)], &[], |world, it| {
+        let (table, rules) = it.incidents().unwrap();
+        world.set_incident_rules(table, Box::new(rules), 7);
+        let us = NationId::from_index(0);
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let ours = gate.nation_mut(us).unwrap();
+        ours.resources_mut().replenish(Resource::Credits, 1_000);
+    });
+    let asked = |session: &mut GameSession, after: u32| {
+        let (turn, ransom) = play_up_to_a_ransom(session, after).expect("they name a price");
+        let [pay, refuse] = &ransom.scene.choices[..] else {
+            panic!("{ransom:?}");
+        };
+        assert!(refuse.is_free() && refuse.does == [Consequence::Nothing]);
+        let price = pay.cost[&Resource::Credits];
+        let strength = |session: &GameSession| {
+            let camp = session.world().buildings().get(camp).unwrap();
+            camp.as_lair().unwrap().strength()
+        };
+        let before = strength(session);
+        session.drain_events();
+        session
+            .submit(GameCommand::AnswerEvent {
+                event: ransom.number,
+                option: "pay".to_string(),
+            })
+            .expect("we can pay");
+        let told = session.drain_events();
+        let is_off = |event: &GameEvent| matches!(event, GameEvent::RaidOver { beaten: false, .. });
+        assert!(told.iter().any(is_off), "{told:?}");
+        assert_eq!(strength(session), before + price / 2);
+        let view = NationView::new(session.world(), session.local_player());
+        let truces: Vec<_> = view.truces().map(|(_, turns)| turns).collect();
+        assert_eq!(truces, [30]);
+        (turn, price)
+    };
+    assert_eq!(asked(&mut session, 31), (31, 110));
+
+    // the player hears of it as it ends
+    assert!(play_up_to_a_ransom(&mut session, 26).is_none());
+    assert_eq!(raids_told(&session), []);
+    for figure in ["3 turns left", "2 turns left", "last turn"] {
+        assert!(play_up_to_a_ransom(&mut session, 1).is_none());
+        let [alert] = raids_told(&session).try_into().expect("one truce");
+        assert_eq!(alert.level, AlertLevel::Warning);
+        assert_eq!(alert.title, "The truce with the bandits ends");
+        assert_eq!(alert.figure.as_deref(), Some(figure));
+    }
+
+    // and they are back, for more: it has worked once
+    assert_eq!(asked(&mut session, 10), (62, 210));
 }
 
 /// The turn a raid is announced on, with how many are in it.

@@ -30,6 +30,22 @@ fn announced(view, alerts) {
     }
 }
 
+// The truces that are about to end, a few turns ahead.
+fn truces_ending(view, alerts) {
+    for truce in view.truces {
+        if truce.turns <= 3 {
+            alerts.raise(#{
+                id: `truce_${truce.from}`,
+                level: "warning",
+                icon: "raid",
+                title: `The truce with the ${truce.kind} ends`,
+                figure: if truce.turns == 1 { "last turn" } else { `${truce.turns} turns left` },
+                text: "From then on, they may raid us again."
+            });
+        }
+    }
+}
+
 // What stands on a tile of its own, by name.
 fn name_of(view, tile) {
     for settlement in view.settlements {

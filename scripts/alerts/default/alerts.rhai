@@ -35,6 +35,7 @@ import "alerts/default/settlements" as settlements;
 
 fn alerts(view, alerts) {
     raids::announced(view, alerts);
+    raids::truces_ending(view, alerts);
     settlements::lost(view, alerts);
     divisions::attacked(view, alerts);
     electricity::balance(view, alerts);

@@ -139,3 +139,33 @@ export const LEFT: EventOutcome = {
   chosen: "They will manage",
   came: [{ type: "people", change: -600, settlement: null }],
 };
+
+/** Of raiders who would rather be paid. */
+export const RANSOM: EventView = {
+  number: 5,
+  icon: "raid",
+  settlement: null,
+  unit: null,
+  about: null,
+  tile: null,
+  title: "A price to go elsewhere",
+  text: "Bandits gather for a raid on us. Their envoy says they could just as well go elsewhere, and names a sum.",
+  options: [
+    {
+      id: "pay",
+      text: "Pay them",
+      cost: { credits: 110 },
+      lacking: [],
+      closed: null,
+      does: [{ type: "truce", raiders: "Bandits", turns: 30, strength: 55 }],
+    },
+    {
+      id: "refuse",
+      text: "Send the envoy back",
+      cost: {},
+      lacking: [],
+      closed: null,
+      does: [{ type: "nothing" }],
+    },
+  ],
+};

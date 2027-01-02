@@ -211,6 +211,9 @@ pub struct NationMeta {
     pub lasting: Vec<(GameTurnScalar, Lasting)>,
     /// The raids there are against it. Only for the viewer, likewise.
     pub raids: Vec<RaidMeta>,
+    /// The raiders that leave it alone, each for how many turns still, this one included. Only for the viewer,
+    /// likewise.
+    pub truces: BTreeMap<u16, GameTurnScalar>,
 }
 
 /// What a nation's units take of its next turn, all together.
@@ -1356,6 +1359,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     waiting: Vec::new(),
                     lasting: Vec::new(),
                     raids: Vec::new(),
+                    truces: BTreeMap::new(),
                 };
                 if id == viewer.nation {
                     let limits = storage::limits_of(world, id);
@@ -1395,6 +1399,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                         .filter(|&(turns, _)| turns > 0)
                         .collect();
                     meta.raids = raiders::raids_on(world, viewer);
+                    meta.truces = raiders::truces_of(world, viewer);
                 }
                 meta
             })

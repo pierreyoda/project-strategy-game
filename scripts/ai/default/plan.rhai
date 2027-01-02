@@ -153,7 +153,9 @@ fn march(view, orders, survey, roles, goal) {
         }
     }
     let figures = weights::fights();
-    let fight = #{ figures: figures, prizes: battle::prizes(view, figures), survey: survey, roles: duties };
+    let spared = threat::spared(view);
+    let prizes = battle::prizes(view, figures, spared);
+    let fight = #{ figures: figures, prizes: prizes, survey: survey, spared: spared, roles: duties };
     if battle::engage(view, orders, fight) {
         orders.look_again();
         return;

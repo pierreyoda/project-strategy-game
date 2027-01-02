@@ -14,6 +14,7 @@ use crate::{
             self,
             lairs::{self, Loot, raiders_of},
             raids::{self, Bearing},
+            truces,
         },
         storage::Storage,
     },
@@ -79,6 +80,14 @@ pub(super) fn raids_on(world: &World, viewer: Viewer) -> Vec<RaidMeta> {
                 count: raid.count,
             })
         })
+        .collect()
+}
+
+/// The raiders that leave the viewer alone, each for how many turns still.
+pub(super) fn truces_of(world: &World, viewer: Viewer) -> BTreeMap<u16, GameTurnScalar> {
+    let truces = truces::truces_of(world, viewer.nation);
+    truces
+        .map(|(raiders, turns)| (raiders.raw(), turns))
         .collect()
 }
 

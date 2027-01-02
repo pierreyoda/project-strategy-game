@@ -24,6 +24,7 @@
       { resource: "credits", amount: 564, stolen: 164, lost: 0 },
       { resource: "metals", amount: 200, stolen: 0, lost: 0 },
     ],
+    truce: null,
     seen: { strength: 320, keeps: 400, risesIn: 18, guards: [{ name: "Bandit band", count: 2 }] },
   };
   const NEST: LairView = {
@@ -34,6 +35,7 @@
     color: 0x8b4fc4,
     sends: 5,
     finds: [{ resource: "research", amount: 160, stolen: 0, lost: 0 }],
+    truce: null,
     seen: {
       strength: 610,
       keeps: 750,
@@ -72,3 +74,4 @@
   args={{ lair: { ...CAMP, finds: [CAMP.finds[0], { ...CAMP.finds[1], lost: 120 }] } }}
   template={onMap}
 />
+<Story name="While its raiders were paid" args={{ lair: { ...CAMP, truce: 12 } }} template={onMap} />

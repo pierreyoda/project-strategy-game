@@ -35,7 +35,7 @@ use crate::{
 use super::{
     RaiderPace,
     lairs::{self, LAIR_GROUND, raiders_of},
-    side_of,
+    side_of, truces,
 };
 
 /// A raid of a lair's, from the order on.
@@ -191,14 +191,16 @@ pub fn told_to(world: &World, nation: NationId) -> impl Iterator<Item = RaidAhea
     })
 }
 
-/// Whether a raid can be ordered on a nation: it has few enough on its hands, and the last one is not just over.
-fn is_open_to_one_more(world: &World, on: NationId) -> bool {
+/// Whether raiders can order a raid on a nation: it has few enough on its hands, the last one is not just over, and
+/// it did not pay them to go elsewhere.
+fn is_open_to_one_more(world: &World, from: NationId, on: NationId) -> bool {
     let Some((rules, nation)) = world.raider_rules().zip(world.nations().get(on)) else {
         return false;
     };
     let respite = u32::from(rules.respite);
     let is_resting = |over: GameTurnScalar| world.turn() < over + respite;
-    !nation.raided_on().is_some_and(is_resting)
+    truces::left(world, from, on).is_none()
+        && !nation.raided_on().is_some_and(is_resting)
         && raids_on(world, on).count() < usize::from(rules.at_once)
 }
 
@@ -241,7 +243,7 @@ pub fn marks_for(world: &World, nation: NationId) -> Vec<Mark<'_>> {
             let of = prize_on(world, nation, position)?;
             let tile = world.tile_index(position)?;
             let open = target_on(world, nation, position)
-                .is_ok_and(|(owner, _)| is_open_to_one_more(world, owner));
+                .is_ok_and(|(owner, _)| is_open_to_one_more(world, nation, owner));
             let (owner, seat) = match of {
                 PrizeOf::Settlement(id) => {
                     let seat = world.settlements().get(id)?;
@@ -323,7 +325,10 @@ pub fn terms_of(
         return Err("the lair is not strong enough");
     }
     let (on, target) = target_on(world, nation, target)?;
-    if !is_open_to_one_more(world, on) {
+    if truces::left(world, nation, on).is_some() {
+        return Err(PAID);
+    }
+    if !is_open_to_one_more(world, nation, on) {
         return Err("they have enough to deal with");
     }
     let raid = Raid {
@@ -523,6 +528,9 @@ pub fn keeps_from(world: &World, unit: &Unit, to: CubeCoords) -> Option<&'static
     (leave_of(world, unit) == Leave::Home && strays).then_some("it only leaves its lair on a raid")
 }
 
+/// Why raiders do a nation no harm, while they have a truce with it.
+const PAID: &str = "they were paid to leave them alone";
+
 /// Why a raider that enters a settlement would not sack it, if it would not.
 pub(in crate::simulation) fn sack_refusal(
     world: &World,
@@ -531,6 +539,8 @@ pub(in crate::simulation) fn sack_refusal(
 ) -> Option<&'static str> {
     if is_spared(world, seat) {
         Some("it was sacked a short while ago")
+    } else if truces::left(world, unit.owner(), seat.owner()).is_some() {
+        Some(PAID)
     } else {
         (leave_of(world, unit) != Leave::Free).then_some("it is on no raid")
     }
@@ -668,6 +678,7 @@ pub(in crate::simulation) fn raze_outpost(
         .get(id)
         .zip(state.units().get(by))
         .filter(|(_, unit)| leave_of(state, unit) == Leave::Free)
+        .filter(|(outpost, unit)| truces::left(state, unit.owner(), outpost.owner()).is_none())
     else {
         return;
     };

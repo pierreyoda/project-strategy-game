@@ -11,7 +11,7 @@
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import UnitPortrait from "../UnitPortrait.svelte";
-  import { type Fate, factorName, fatesOf, refusalText, remarksOf } from "./attackText";
+  import { type Fate, factorName, fatesOf, refusalText, remarksOf, truceText } from "./attackText";
   import ChanceBar from "./ChanceBar.svelte";
 
   // spelled out in full for Tailwind CSS to find them
@@ -123,6 +123,9 @@
           }))}
         />
       </div>
+      {#if attack.truce !== null}
+        <p class="m-0 text-xs font-semibold text-danger">{truceText(attack.truce)}</p>
+      {/if}
       {#each remarks as remark (remark)}
         <p class="m-0 text-xs text-fg-subtle">{remark}</p>
       {/each}

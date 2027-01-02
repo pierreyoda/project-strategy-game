@@ -7,6 +7,7 @@ mod staged;
 
 use asterra_core::{
     game::{
+        ai::NationView,
         commands::GameCommand,
         journal::TurnChanges,
         state::{World, WorldMut},
@@ -18,7 +19,12 @@ use asterra_core::{
     },
 };
 
-use staged::{Game, PLAIN, Side, WELL_OFF, at, orders_over, raided, raised, staged, staged_with};
+use asterra_scripting::ScriptEngine;
+
+use common::{default_scenario, with_modules};
+use staged::{
+    Game, PLAIN, Side, WELL_OFF, at, orders_over, raided, raided_with, raised, staged, staged_with,
+};
 
 /// How many times it bought arms.
 fn arms_bought(orders: &[(u32, GameCommand)]) -> usize {
@@ -364,6 +370,63 @@ fn test_it_clears_a_lair_it_is_strong_enough_for() {
     };
     assert!(!standing(&units), "a band holds it on its own");
     assert!(standing(&units[..2]), "nobody would be left in town");
+}
+
+#[test]
+fn test_it_pays_raiders_to_go_elsewhere_and_keeps_its_word() {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).unwrap();
+    let (table, rules) = engine.scenario().unwrap().incidents().unwrap();
+    let ours = || Side {
+        stock: &[(Resource::Credits, 900)],
+        ..at_home(&[
+            ("recon_division", 10, 5),
+            ("infantry_division", 6, 5),
+            ("infantry_division", 8, 5),
+            ("infantry_division", 8, 6),
+        ])
+    };
+    let camp = (20, 5);
+    let stands = |game: &Game| {
+        let mut lairs = game.session.world().buildings().iter();
+        lairs.any(|(_, building)| building.as_lair().is_some())
+    };
+    let mut unasked = raided(&PLAIN, ours(), camp, RAID);
+    let warned = until_raided(&mut unasked);
+    orders_over(&mut unasked, 24);
+    assert!(!stands(&unasked), "it goes and clears it");
+
+    let mut game = raided_with(&PLAIN, ours(), camp, RAID, |world| {
+        world.set_incident_rules(table, Box::new(rules), 7);
+    });
+    // the other nation has events too, with a player to answer them
+    let mut resolve = || {
+        let player = game.session.local_player();
+        let nation = game.session.world().nations().get(player).unwrap();
+        let waiting = nation.incidents().waiting().iter();
+        let answers = waiting.map(|event| GameCommand::AnswerEvent {
+            event: event.number,
+            option: event.scene.default_choice().unwrap().id.clone(),
+        });
+        for answer in answers.collect::<Vec<_>>() {
+            game.session.submit(answer).expect("it can be chosen");
+        }
+        let orders = orders_over(&mut game, 1);
+        let view = NationView::new(game.session.world(), game.ai);
+        (orders, view.truces().count(), stands(&game))
+    };
+    let paid = (0..=warned + 1).any(|_| {
+        let (orders, ..) = resolve();
+        let mut answers = orders.iter().filter_map(|(_, order)| match order {
+            GameCommand::AnswerEvent { option, .. } => Some(option),
+            _ => None,
+        });
+        answers.any(|option| option == "pay")
+    });
+    assert!(paid, "that is less than what it stands to lose");
+    for _ in 0..25 {
+        let (_, truces, stands) = resolve();
+        assert_eq!((truces, stands), (1, true));
+    }
 }
 
 #[test]

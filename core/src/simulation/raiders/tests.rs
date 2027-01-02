@@ -42,6 +42,8 @@ mod lairs_alone;
 mod raids;
 /// What nations are shown of them.
 mod shown;
+/// What nations that pay have of them.
+mod truces;
 
 const DIVISION: &str = "division";
 const BAND: &str = "band";

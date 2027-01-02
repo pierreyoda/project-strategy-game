@@ -123,8 +123,10 @@ struct Knowledge {
     /// What becomes of its units out of supply; `None` in a game without combat.
     shortage: Option<Shortage>,
     /// The raids there are against it.
-    /// With what the raiders of each are called.
-    raids: Vec<(RaidAhead, String)>,
+    /// With what the raiders of each are called, and defined as.
+    raids: Vec<(RaidAhead, [String; 2])>,
+    /// The raiders that leave it alone, with what they are defined as, and for how many turns still.
+    truces: Vec<(NationId, String, INT)>,
     /// What it has and knows as a side of raiders; `None` for any other nation.
     raiders: Option<Raiders>,
     /// What it holds, by resource.
@@ -151,6 +153,8 @@ struct Raiders {
     side: ImmutableString,
     lairs: Vec<OwnLair>,
     marks: Vec<KnownMark>,
+    /// The nations it was paid to leave alone.
+    paid_by: Vec<NationId>,
 }
 
 #[derive(Debug)]
@@ -772,7 +776,18 @@ impl ScriptView {
             shortage: view.shortage(),
             raids: view
                 .raids_on_us()
-                .map(|raid| (raid, view.name_of(raid.from).to_string()))
+                .map(|raid| {
+                    let name = view.name_of(raid.from);
+                    let kind = view.definition_of(raid.from).unwrap_or_default();
+                    (raid, [name, kind].map(str::to_string))
+                })
+                .collect(),
+            truces: view
+                .truces()
+                .filter_map(|(raiders, turns)| {
+                    let kind = view.definition_of(raiders)?.to_string();
+                    Some((raiders, kind, turns.into()))
+                })
                 .collect(),
             raiders: Raiders::new(view),
             unit_templates: view
@@ -841,6 +856,7 @@ impl Raiders {
             side: view.own_definition()?.into(),
             lairs: lairs.collect(),
             marks: marks.collect(),
+            paid_by: view.paid_by(),
         })
     }
 }
@@ -1039,6 +1055,28 @@ pub fn register(engine: &mut Engine) {
             let raids = view.0.raids.iter();
             raids
                 .map(|(raid, raiders)| raid_ahead(raid, raiders))
+                .collect()
+        })
+        .register_get("truces", |view: &mut ScriptView| -> Array {
+            // the raiders that leave the nation alone, `#{ from: 2, kind: "bandits", turns: 12 }`, this turn included:
+            // unless it attacks them
+            let truces = view.0.truces.iter();
+            truces
+                .map(|(raiders, kind, turns)| {
+                    let mut truce = Map::new();
+                    truce.insert("from".into(), id(*raiders).into());
+                    truce.insert("kind".into(), kind.into());
+                    truce.insert("turns".into(), (*turns).into());
+                    Dynamic::from_map(truce)
+                })
+                .collect()
+        })
+        .register_get("paid_by", |view: &mut ScriptView| -> Array {
+            // the nations it was paid to leave alone: none, but for raiders
+            let raiders = view.0.raiders.iter();
+            raiders
+                .flat_map(|raiders| raiders.paid_by.iter())
+                .map(|&nation| id(nation).into())
                 .collect()
         })
         .register_get("side", |view: &mut ScriptView| -> ImmutableString {
@@ -2045,8 +2083,8 @@ impl ForeignOutpost {
     }
 }
 
-/// A raid on a nation: `#{ from: 2, target: #{ q, r }, side: "north", sets_out_in: 2 }`.
-fn raid_ahead(raid: &RaidAhead, raiders: &str) -> Dynamic {
+/// A raid on a nation: `#{ from: 2, kind: "bandits", target: #{ q, r }, side: "north", sets_out_in: 2 }`.
+fn raid_ahead(raid: &RaidAhead, [raiders, kind]: &[String; 2]) -> Dynamic {
     let mut told = Map::new();
     told.insert("from".into(), id(raid.from).into());
     told.insert("target".into(), tile(raid.target));
@@ -2054,6 +2092,7 @@ fn raid_ahead(raid: &RaidAhead, raiders: &str) -> Dynamic {
     told.insert("sets_out_in".into(), INT::from(raid.sets_out_in).into());
     told.insert("lair".into(), raid.lair.map_or(Dynamic::UNIT, tile));
     told.insert("raiders".into(), raiders.into());
+    told.insert("kind".into(), kind.into());
     let count = raid.count.map(INT::from);
     told.insert("count".into(), count.map_or(Dynamic::UNIT, Into::into));
     Dynamic::from_map(told)

@@ -13,7 +13,7 @@ import type { WorldState } from "./worldState";
  * Something an event does, what it happens to named: `null` for what the event is about, which goes without saying.
  */
 export type ConsequenceView =
-  | Extract<Consequence, { type: "gain" | "lose" | "research" | "unknown" | "nothing" | "follow" }>
+  | Extract<Consequence, { type: "gain" | "lose" | "research" | "truce" | "unknown" | "nothing" | "follow" }>
   | { type: "people"; change: number; settlement: string | null }
   | { type: "lasting"; turns: number; effects: readonly EffectMeta[]; settlement: string | null; everywhere: boolean }
   | { type: "unit"; name: string; settlement: string | null }
@@ -89,6 +89,10 @@ export const consequencesOf = (
       }
       case "replaceMayor":
         return { type: "replaceMayor", settlement: at(consequence.settlement) };
+      case "truce": {
+        const raiders = meta.nations.find((nation) => nation.raiders === consequence.raiders);
+        return { ...consequence, raiders: raiders?.name ?? consequence.raiders };
+      }
       case "chance":
         return {
           type: "chance",

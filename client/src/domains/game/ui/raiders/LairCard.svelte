@@ -9,7 +9,7 @@
   import Pips from "../building/Pips.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
-  import { guardsText, levelText, lostText, rewardText, riseText, stolenText } from "./lairText";
+  import { guardsText, levelText, lostText, rewardText, riseText, stolenText, truceText } from "./lairText";
 
   type LairCardProps = {
     lair: LairView;
@@ -68,6 +68,7 @@
       <b>{refusal === null ? "Enter it to clear it" : refusalText(refusal)}</b>
       {#if reward}<span>{reward}</span>{/if}
       {#if stolen}<span>and {stolen} its raiders stole</span>{/if}
+      {#if lair.truce !== null}<span class="lost">{truceText(lair.truce)}</span>{/if}
       {#if lost}<span class="lost">No room for {lost} of it</span>{/if}
     </div>
   </section>

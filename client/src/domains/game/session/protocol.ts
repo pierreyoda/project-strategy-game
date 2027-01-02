@@ -393,6 +393,8 @@ export type NationMeta = {
   lasting: LastingMeta[];
   /** The raids it was told of, until they are over. Only ever filled for the viewer, likewise. */
   raids: RaidMeta[];
+  /** The raiders that leave it alone, by their ID, each for so many turns still, this one included. Likewise. */
+  truces: Record<number, number>;
 };
 
 /** Where something is, seen from somewhere else, like `Bearing` in the `core` crate. */
@@ -474,6 +476,8 @@ export type Consequence =
   | { type: "replaceMayor"; settlement: number }
   /** `lost` is what the nation has nothing to put into. */
   | { type: "research"; points: number; lost: number }
+  /** Raiders, by the name they go by, leave the nation alone, and one of their lairs gets so much stronger. */
+  | { type: "truce"; raiders: string; turns: number; strength: number }
   /** One or the other, the first so many times out of 100. */
   | { type: "chance"; percent: number; then: Consequence[]; otherwise: Consequence[] }
   /** There is something nobody knows. */

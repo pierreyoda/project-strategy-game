@@ -81,6 +81,17 @@ pub fn staged_with(
 /// A game with a camp of bandits on a tile, of level 1 and with all the strength it keeps. They do what `plan` says, in
 /// a script of their own.
 pub fn raided(rows: &[&str], ours: Side<'_>, camp: (i16, i16), plan: &str) -> Game {
+    raided_with(rows, ours, camp, plan, |_| {})
+}
+
+/// `raided`, with `set_up` given the last word.
+pub fn raided_with(
+    rows: &[&str],
+    ours: Side<'_>,
+    camp: (i16, i16),
+    plan: &str,
+    set_up: impl FnOnce(&mut World),
+) -> Game {
     let plan = format!("fn plan(view, orders, rng) {{ {plan} }}");
     let bandits = ScriptSource::new("bandits", ScriptKind::Raiders, plan);
     let scripts = [default_scenario(), default_ai(), bandits];
@@ -89,6 +100,7 @@ pub fn raided(rows: &[&str], ours: Side<'_>, camp: (i16, i16), plan: &str) -> Ga
         let mut gate = WorldMut::new(world, &mut changes);
         let bandits = NationId::from_index(2);
         lairs::found(&mut gate, bandits, at(camp.0, camp.1), 1).expect("there is room for it");
+        set_up(world);
     })
 }
 

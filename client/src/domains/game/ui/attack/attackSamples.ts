@@ -54,6 +54,7 @@ const IN_FOREST_FORECAST: AttackForecast = {
 export const IN_FOREST: AttackView = {
   attacker: MOTORIZED,
   target: infantry(2, 1),
+  truce: null,
   forecast: IN_FOREST_FORECAST,
   refusal: null,
 };
@@ -61,6 +62,7 @@ export const IN_FOREST: AttackView = {
 export const ON_FORT: AttackView = {
   attacker: MOTORIZED,
   target: infantry(0, 0, true),
+  truce: null,
   forecast: {
     ...IN_FOREST_FORECAST,
     odds: -2,
@@ -81,6 +83,7 @@ export const ON_FORT: AttackView = {
 export const CORNERED: AttackView = {
   attacker: MOTORIZED,
   target: infantry(1, 5),
+  truce: null,
   forecast: {
     ...IN_FOREST_FORECAST,
     odds: 5,
@@ -102,6 +105,7 @@ export const CORNERED: AttackView = {
 export const DONE: AttackView = {
   attacker: { ...MOTORIZED, hasAttacked: true, movementLeft: 0 },
   target: infantry(2, 1),
+  truce: null,
   forecast: null,
   refusal: "the unit has attacked already this turn",
 };

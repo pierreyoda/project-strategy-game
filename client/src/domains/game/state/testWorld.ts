@@ -149,6 +149,7 @@ const otherNation = (overrides: Pick<NationMeta, "id" | "name"> & Partial<Nation
   waiting: [],
   lasting: [],
   raids: [],
+  truces: {},
   ...overrides,
 });
 export const BANDITS = otherNation({ id: 2, name: "Bandits", raiders: "bandits" });
@@ -418,6 +419,7 @@ export type TestViewer = {
   lasting?: LastingMeta[];
   /** The raids on it, and the lairs it knows of. */
   raids?: RaidMeta[];
+  truces?: NationMeta["truces"];
   lairs?: LairMeta[];
   /** The other nations, which most tests do without: `BANDITS` among them for a world with raiders. */
   others?: NationMeta[];
@@ -448,6 +450,7 @@ export const snapshotOf = (
     waiting = [],
     lasting = [],
     raids = [],
+    truces = {},
     lairs = [],
     others = [],
     alerts = [],
@@ -481,6 +484,7 @@ export const snapshotOf = (
           waiting,
           lasting,
           raids,
+          truces,
         },
         ...others,
       ],
