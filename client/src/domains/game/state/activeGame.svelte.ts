@@ -80,7 +80,7 @@ import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
 import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
-import { raidRoutesOf } from "./raiders";
+import { type LairView, lairOn, raidRoutesOf } from "./raiders";
 import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
@@ -290,6 +290,8 @@ export type ActiveGame = {
   readonly prizes: readonly number[];
   /** What there is to take on the hovered tile, or why the unit cannot. */
   readonly pointedPrize: PrizeView | null;
+  /** The same, when it is a raiders' lair: what is known of it. */
+  readonly pointedLair: LairView | null;
   /** The attack open in the sheet, `null` while it is closed. */
   readonly attack: AttackView | null;
   closeAttack: () => void;
@@ -357,6 +359,8 @@ export type ActiveGame = {
   orderTo: (tile: OffsetCoords) => Promise<void>;
   /** The tile the inspector bar describes, `null` when none is inspected. */
   readonly inspected: TileView | null;
+  /** The raiders' lair on that tile, which a card beside it tells of rather than the bar. */
+  readonly inspectedLair: LairView | null;
   /** The settlement of the viewer's open in the dock, `null` while it is closed. */
   readonly settlement: SettlementView | null;
   /** Which of that settlement's seven tiles is in hand: described under them, and what its orders are for. */
@@ -555,6 +559,7 @@ export const createActiveGame = (): ActiveGame => {
   const eventShown = $derived(
     (eventOutcome !== null || events.length > 0) && !eventsAside && over === null && (ending === null || endingSeen),
   );
+  const inspectedLair = $derived(inspectedTile !== null && world && meta ? lairOn(world, inspectedTile) : null);
   const raidRoutes = $derived(raidRoutesOf(meta));
   const market = $derived(marketOf(meta));
   const research = $derived(researchOf(meta));
@@ -621,6 +626,9 @@ export const createActiveGame = (): ActiveGame => {
   const prizes = $derived(world && meta && !roadTool.on ? flaggedTilesOf(currentOrders) : []);
   const pointedPrize = $derived(
     world && meta && !roadTool.on && hoveredIndex !== null ? prizeOn(world, currentOrders, hoveredIndex) : null,
+  );
+  const pointedLair = $derived(
+    world && meta && pointedPrize?.kind === "lair" ? lairOn(world, pointedPrize.tile) : null,
   );
 
   const select = (unit: number | null) => {
@@ -1051,6 +1059,9 @@ export const createActiveGame = (): ActiveGame => {
     get pointedPrize() {
       return pointedPrize;
     },
+    get pointedLair() {
+      return pointedLair;
+    },
     get attack() {
       return attack;
     },
@@ -1065,6 +1076,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     get inspected() {
       return inspected;
+    },
+    get inspectedLair() {
+      return inspectedLair;
     },
     get settlement() {
       return settlement;

@@ -35,6 +35,7 @@
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
+  import LairCard from "./raiders/LairCard.svelte";
   import RoadBar from "./road/RoadBar.svelte";
   import { ringSizeOf } from "./settlement/ringSize";
   import SettlementDock from "./settlement/SettlementDock.svelte";
@@ -120,7 +121,8 @@
       ? game.inHand
       : null,
   );
-  const inspection = $derived(game.inspected ?? dockedTile);
+  /** What the bar describes: never a lair, which has a card of its own on the map. */
+  const inspection = $derived(game.inspectedLair ? null : (game.inspected ?? dockedTile));
   const pickDistrict = (tile: number) => {
     dismissed = null;
     game.showTile(tile);
@@ -245,6 +247,18 @@
   /** The attack the map draws an arrow for: the one pointed at first, else the one open in the sheet. */
   const attackShown = $derived(game.pointedAttack ?? game.attack);
 
+  /** Where the card of what is pointed at goes, or else the one of the lair looked at: see `besideTile`. */
+  const cardPlace = $derived.by(() => {
+    const { pointedAttack, pointedPrize, selected, inspectedLair } = game;
+    if (pointedAttack) {
+      return { tile: pointedAttack.target.tile, clearOf: pointedAttack.attacker.tile };
+    }
+    if (pointedPrize && selected) {
+      return { tile: pointedPrize.tile, clearOf: selected.tile };
+    }
+    return inspectedLair && { tile: inspectedLair.tile, clearOf: inspectedLair.tile };
+  });
+
   const hovered = $derived.by(() => {
     const world = game.world;
     if (!world || !hoveredTile) {
@@ -289,11 +303,15 @@
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-{#snippet pointedCard()}
+{#snippet besideTile()}
   {#if game.pointedAttack}
     <AttackCard attack={game.pointedAttack} />
+  {:else if game.pointedLair}
+    <LairCard lair={game.pointedLair} entities={game.entities} refusal={game.pointedPrize?.refusal} />
   {:else if game.pointedPrize}
     <CaptureCard prize={game.pointedPrize} entities={game.entities} />
+  {:else if game.inspectedLair}
+    <LairCard lair={game.inspectedLair} entities={game.entities} onClose={() => game.closeInspection()} />
   {/if}
 {/snippet}
 
@@ -336,7 +354,7 @@
           pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
           prizes={game.prizes}
           pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
-          pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
+          card={cardPlace && { ...cardPlace, content: besideTile }}
           raidRoutes={game.raidRoutes}
           notes={game.notes}
           supplyPreview={game.supplyPreview}

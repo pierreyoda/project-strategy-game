@@ -117,8 +117,8 @@
     prizes?: readonly number[];
     /** The one the pointer is on, and the tile the unit would come from. */
     pointedPrize?: { from: number; to: number } | null;
-    /** What there is to say of what is pointed at, an enemy or something to take, beside it on the map. */
-    pointedCard?: Snippet | null;
+    /** What there is to say of a tile, beside it on the map and clear of another: of what is pointed at, above all. */
+    card?: { tile: number; clearOf: number; content: Snippet } | null;
     /** The raids on the viewer, and where each comes from. */
     raidRoutes?: readonly RaidRoute[];
     /** What is written on the map for a moment. */
@@ -178,7 +178,7 @@
     pointedAttack = null,
     prizes = NO_PRIZES,
     pointedPrize = null,
-    pointedCard = null,
+    card = null,
     raidRoutes = NO_ROUTES,
     notes = NO_NOTES,
     viewer = null,
@@ -192,8 +192,6 @@
     onPicture,
   }: GameViewProps = $props();
 
-  /** The attack may be the one open in the sheet, away from the pointer. */
-  const pointed = $derived(pointedPrize ?? pointedAttack);
   const muted = $derived(lens.kind !== "none");
   const resourceLens = $derived(lens.kind === "resources");
   const overlayShown = $derived(lens.kind === "political" ? "territory" : lens.kind === "supply" ? "supply" : null);
@@ -490,9 +488,9 @@
     {#if nations}
       <NationsOverlayRenderer {pixi} {map} {nations} {layout} />
     {/if}
-    {#if camera && pointedCard && pointed}
-      <BesideTile app={pixi.app} {camera} {map} {layout} tile={pointed.to} clearOf={pointed.from}>
-        {@render pointedCard()}
+    {#if camera && card}
+      <BesideTile app={pixi.app} {camera} {map} {layout} tile={card.tile} clearOf={card.clearOf}>
+        {@render card.content()}
       </BesideTile>
     {/if}
   {/if}

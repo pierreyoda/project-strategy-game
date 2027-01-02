@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { ownerColor } from "../nations";
 import type { RaidMeta } from "../session/protocol";
-import { raidRoutesOf } from "./raiders";
-import { BANDITS, type TestViewer, worldOf } from "./testWorld";
+import { lairOn, raidRoutesOf } from "./raiders";
+import { BANDITS, CAMP, CAMP_IN_SIGHT, type TestTile, type TestViewer, worldOf } from "./testWorld";
 
 const raid = (overrides: Partial<RaidMeta> = {}): RaidMeta => ({
   from: BANDITS.id,
@@ -40,5 +40,41 @@ describe("the raids on the map", () => {
   it("are the same empty list as long as there are none", () => {
     expect(routes()).toBe(routes());
     expect(raidRoutesOf(null)).toBe(routes());
+  });
+});
+
+describe("a lair", () => {
+  const TILES: TestTile[] = [{}, { owner: BANDITS.id, building: [CAMP, 2, 0, 0, 0] }];
+  const worldWith = (camp = CAMP_IN_SIGHT) => worldOf(2, { others: [BANDITS], lairs: [camp] }, TILES);
+
+  it("tells what goes on there while it is in sight, and what its raiders stole apart", () => {
+    expect(lairOn(worldWith(), 1)).toStrictEqual({
+      tile: 1,
+      name: "Bandit camp",
+      level: 2,
+      levels: 3,
+      color: ownerColor([BANDITS], BANDITS.id),
+      sends: 4,
+      finds: [
+        { resource: "credits", amount: 564, stolen: 164, lost: 0 },
+        // there is no room for all of it
+        { resource: "metals", amount: 200, stolen: 0, lost: 50 },
+      ],
+      seen: { strength: 320, keeps: 400, risesIn: 18, guards: [{ name: "Infantry division", count: 2 }] },
+    });
+  });
+
+  it("keeps it to itself out of sight", () => {
+    const finds = [{ type: "research", points: 30, lost: 10 } as const];
+    expect(lairOn(worldWith({ ...CAMP_IN_SIGHT, finds, seen: null }), 1)).toMatchObject({
+      level: 2,
+      finds: [{ resource: "research", amount: 40, stolen: 0, lost: 10 }],
+      seen: null,
+    });
+  });
+
+  it("is nowhere else", () => {
+    expect(lairOn(worldWith(), 0)).toBeNull();
+    expect(lairOn(worldOf(2, { others: [BANDITS] }, TILES), 1), "nothing is known of it").toBeNull();
   });
 });
