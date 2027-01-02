@@ -82,6 +82,7 @@ fn fighting() -> CombatRules {
         overruns: ByOdds([0; 13]),
         cover: Cover::default(),
         armor: Armor::default(),
+        pack: 0,
         zone_companies: 3,
         shortage: Shortage {
             no_attack: 2,

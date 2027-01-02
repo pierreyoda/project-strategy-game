@@ -2,7 +2,7 @@ import { BUILDING_TYPE_NAMES, type SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { TerrainKind, isExplored } from "../../map/terrain";
 import { groundName, isForest } from "../../map/vegetation";
-import { nationColor, nationName } from "../nations";
+import { nationName, ownerColor } from "../nations";
 import { RESOURCES, type Resource, type StoredResource, isStored } from "../resources";
 import {
   type BuildingLevelMeta,
@@ -251,7 +251,7 @@ const nationOf = (world: WorldState, nation: number): TileNation | null =>
     : {
         nation,
         name: nationName(world.meta.nations, nation),
-        color: nationColor(nation),
+        color: ownerColor(world.meta.nations, nation),
       };
 
 /** Whether a nation rules from a settlement, as far as the viewer knows. */
@@ -543,7 +543,7 @@ const outpostOptionsOf = (world: WorldState, { outpostSite }: TileDetails): Slot
   }
   const { surcharge } = own;
   return world.meta.buildingTemplates.flatMap((template) => {
-    const levels = levelsIn(own, template);
+    const levels = template.lair ? [] : levelsIn(own, template);
     const outpost = levels[0]?.outpost;
     return outpost ? [{ ...optionOf({ ...template, levels }, world.meta, surcharge), outpost }] : [];
   });

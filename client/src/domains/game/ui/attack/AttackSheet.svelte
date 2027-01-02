@@ -3,7 +3,7 @@
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
   import { type OddsTone, oddsText, oddsTone } from "../../../map/attackLook";
   import { unitTypeName } from "../../../map/entities";
-  import { nationColor, nationCssColor } from "../../nations";
+  import { type NationSides, cssColor, ownerColor } from "../../nations";
   import type { LossChance } from "../../session/protocol";
   import type { AttackView } from "../../state/combat";
   import type { UnitView } from "../../state/worldState";
@@ -11,7 +11,7 @@
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import UnitPortrait from "../UnitPortrait.svelte";
-  import { type Fate, factorName, fatesOf, refusalText, remarksOf } from "./attackText";
+  import { type Fate, factorName, fatesOf, refusalText, remarksOf, truceText } from "./attackText";
   import ChanceBar from "./ChanceBar.svelte";
 
   // spelled out in full for Tailwind CSS to find them
@@ -28,24 +28,26 @@
   };
 
   /** So many companies lost, in the colour of who loses them: the more, the brighter. */
-  const lossesOf = (chances: readonly LossChance[], nation: number) =>
+  const lossesOf = (chances: readonly LossChance[], color: number) =>
     chances.map(({ companies, percent }, step) => ({
       name: `${companies}`,
       percent,
-      color: `color-mix(in oklab, ${nationCssColor(nation)} ${40 + (60 * (step + 1)) / chances.length}%, var(--color-ground))`,
+      color: `color-mix(in oklab, ${cssColor(color)} ${40 + (60 * (step + 1)) / chances.length}%, var(--color-ground))`,
     }));
 </script>
 
 <script lang="ts">
   type AttackSheetProps = {
     attack: AttackView;
+    /** Those of the world, for the colors of the two. */
+    nations?: NationSides;
     chain?: ConceptChain;
     /** Why no order can be given, as the button's tooltip; `null` lets it be. */
     unavailable?: string | null;
     onAttack: () => void;
     onClose: () => void;
   };
-  const { attack, chain, unavailable = null, onAttack, onClose }: AttackSheetProps = $props();
+  const { attack, nations = [], chain, unavailable = null, onAttack, onClose }: AttackSheetProps = $props();
 
   const { attacker, target } = $derived(attack);
   const forecast = $derived(attack.forecast);
@@ -55,7 +57,7 @@
 
 {#snippet side(unit: UnitView, counts: string, figure: number | null)}
   <div class="side flex flex-col items-center text-center">
-    <div class="portrait"><UnitPortrait type={unit.type} tint={nationColor(unit.owner)} /></div>
+    <div class="portrait"><UnitPortrait type={unit.type} tint={ownerColor(nations, unit.owner)} /></div>
     <div class="companies"><CompanyDots strength={unit.strength} size="sm" /></div>
     <span class="text-xs leading-4 text-fg-muted">{unitTypeName(unit.type)}</span>
     {#if figure !== null}
@@ -109,8 +111,8 @@
       {/each}
     </dl>
     <div class="results flex flex-col border-t border-line">
-      <ChanceBar label="You lose" chances={lossesOf(forecast.attackerLoses, attacker.owner)} />
-      <ChanceBar label="They lose" chances={lossesOf(forecast.defenderLoses, target.owner)} />
+      <ChanceBar label="You lose" chances={lossesOf(forecast.attackerLoses, ownerColor(nations, attacker.owner))} />
+      <ChanceBar label="They lose" chances={lossesOf(forecast.defenderLoses, ownerColor(nations, target.owner))} />
       <div class="outcome">
         <ChanceBar
           label="Outcome"
@@ -121,6 +123,9 @@
           }))}
         />
       </div>
+      {#if attack.truce !== null}
+        <p class="m-0 text-xs font-semibold text-danger">{truceText(attack.truce)}</p>
+      {/if}
       {#each remarks as remark (remark)}
         <p class="m-0 text-xs text-fg-subtle">{remark}</p>
       {/each}

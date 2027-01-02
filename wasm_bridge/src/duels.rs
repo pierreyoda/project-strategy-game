@@ -22,12 +22,15 @@ use std::{
 use asterra_core::{
     game::{
         ai::{ControllerSlot, NationView},
+        commands::GameCommand,
         events::GameEvent,
         session::GameSession as CoreSession,
     },
     simulation::{
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID},
+        nations::Nation,
+        raiders::lairs,
         research::Research,
         resources::{Resource, ResourceDataStore},
     },
@@ -36,7 +39,7 @@ use asterra_scripting::{ScriptEngine, ScriptSource};
 
 use crate::{
     core::GameSession,
-    default_scripts::{DEFAULT_AI, DEFAULT_SCENARIO},
+    default_scripts::{DEFAULT_AI, DEFAULT_RAIDERS, DEFAULT_SCENARIO},
 };
 
 /// The map of a duel, like `DUEL_MAP` in the client.
@@ -47,14 +50,18 @@ struct Played {
     seed: u32,
     /// Who won, and on which turn; `None` for a game nobody won in time.
     won: Option<(NationId, u32)>,
-    /// The orders each nation gave, by kind.
-    orders: [BTreeMap<String, usize>; 2],
+    /// The orders each nation gave, by kind, and then each side of raiders.
+    orders: Vec<BTreeMap<String, usize>>,
     /// The orders that were refused, and what the scripts had to say or left undone: neither is expected.
     refused: Vec<String>,
     said: Vec<String>,
     /// The events that happened to each nation, by what they are called, and the longest it went without any.
     happened: [BTreeMap<String, usize>; 2],
     quiet: [u32; 2],
+    /// How many lairs there were as it started, and how many of them had someone on them.
+    lairs: [usize; 2],
+    /// The turns all lairs stood for, one after the other, and those each had someone on it.
+    watched: [usize; 2],
     /// How the nations stood, when asked for.
     stood: Vec<String>,
     /// The same for two games only if every order was.
@@ -64,6 +71,10 @@ struct Played {
 /// Every script of a folder like the repository's `scripts/`, as the client sends them.
 fn scripts(folder: &Path) -> serde_json::Value {
     let read = |of: &str| {
+        // a folder made before the raiders were has none of theirs
+        if of == "ai/raiders" && !folder.join(of).exists() {
+            return Vec::new();
+        }
         let entries = fs::read_dir(folder.join(of)).expect("a folder of scripts");
         let paths = entries.map(|entry| entry.expect("a file").path());
         let paths = paths.filter(|path| {
@@ -76,6 +87,7 @@ fn scripts(folder: &Path) -> serde_json::Value {
             let kind = match name.as_str() {
                 DEFAULT_SCENARIO => "scenario",
                 DEFAULT_AI => "ai",
+                DEFAULT_RAIDERS => "raiders",
                 _ => "module",
             };
             let source = fs::read_to_string(&path).expect("a script");
@@ -87,6 +99,7 @@ fn scripts(folder: &Path) -> serde_json::Value {
         "common",
         "ai/common",
         "ai/default",
+        "ai/raiders",
         "scenarios/default",
         "scenarios/default/events",
     ];
@@ -146,6 +159,18 @@ fn standing(session: &CoreSession, nation: NationId) -> String {
     )
 }
 
+/// How many lairs there are, and how many of them have one of their raiders on them.
+fn lairs_held(session: &CoreSession) -> [usize; 2] {
+    let world = session.world();
+    let buildings = world.buildings().iter();
+    let lairs = buildings.filter(|(_, building)| building.as_lair().is_some());
+    lairs.fold([0, 0], |[all, held], (id, lair)| {
+        let mut raiders = lairs::raiders_of(world, id);
+        let is_held = raiders.any(|(_, unit)| unit.position() == lair.position());
+        [all + 1, held + usize::from(is_held)]
+    })
+}
+
 fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
     // first, for what is wrong with a script to be told: the bridge only tells a browser
     let engines = folders.each_ref().map(|folder| engine(folder));
@@ -168,11 +193,13 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
     let mut played = Played {
         seed,
         won: None,
-        orders: Default::default(),
+        orders: vec![BTreeMap::new(); session.world().nations().iter().count()],
         refused: Vec::new(),
         said: Vec::new(),
         happened: Default::default(),
         quiet: [0; 2],
+        lairs: lairs_held(&session),
+        watched: [0; 2],
         stood: Vec::new(),
         print: 0,
     };
@@ -217,8 +244,16 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
                     let nation = nation.index() + 1;
                     played.said.push(format!("{turn}, {nation}: {message}"));
                 }
-                _ => {}
+                event => {
+                    if let Some((nation, line)) = raided(&session, &event) {
+                        let (turn, nation) = (session.turn(), nation.index() + 1);
+                        played.stood.push(format!("{turn:>3} {nation}: {line}"));
+                    }
+                }
             }
+        }
+        for (counted, now) in played.watched.iter_mut().zip(lairs_held(&session)) {
+            *counted += now;
         }
         for (nation, seat) in nations.into_iter().zip([seats[1], seats[0]]) {
             let view = NationView::new(session.world(), nation);
@@ -270,6 +305,59 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
     played
 }
 
+/// What raiders did, and to whom.
+fn raided(session: &CoreSession, event: &GameEvent) -> Option<(NationId, String)> {
+    let world = session.world();
+    let side = |id: NationId| world.nations().get(id).map_or("?", Nation::name);
+    Some(match event {
+        GameEvent::LairFounded { nation, from, .. } => {
+            (*nation, format!("a new lair of {}", side(*from)))
+        }
+        GameEvent::LairCleared {
+            nation,
+            from,
+            level,
+            came,
+            ..
+        } => (
+            *nation,
+            format!("cleared {} {level}: {came:?}", side(*from)),
+        ),
+        GameEvent::RaidGathering {
+            nation,
+            from,
+            target,
+            ..
+        } => {
+            let ordered = session.command_log().iter().rev();
+            let size = ordered
+                .filter(|logged| logged.nation == *from)
+                .find_map(|logged| match &logged.command {
+                    GameCommand::Raid { with, .. } => Some(with.len()),
+                    _ => None,
+                });
+            let size = size.unwrap_or_default();
+            let on = world.tile_coords(*target).and_then(|tile| world.tile(tile));
+            let on = on.and_then(|tile| tile.artificial().settlement());
+            let on = on.map_or("something else", |_| "a city");
+            (*nation, format!("raid of {size} {} on {on}", side(*from)))
+        }
+        GameEvent::RaidOver {
+            nation,
+            from,
+            beaten,
+        } => (*nation, format!("raid over {}, {beaten}", side(*from))),
+        GameEvent::SettlementSacked {
+            nation,
+            stolen,
+            left,
+            ..
+        } => (*nation, format!("sacked {left} {stolen:?}")),
+        GameEvent::OutpostRazed { nation, .. } => (*nation, "razed".to_string()),
+        _ => return None,
+    })
+}
+
 fn asked(name: &str, default: u32) -> u32 {
     let asked = std::env::var(name).ok();
     asked.map_or(default, |asked| asked.parse().expect("a number"))
@@ -309,7 +397,11 @@ fn duels_of_the_default_ai() {
                 .map(|(kind, n)| format!("{kind} {n}"))
                 .collect();
             println!("          {}: {}", nation + 1, orders.join(", "));
-            let happened = game.happened[nation].iter();
+            // nothing happens to raiders
+            let Some(happened) = game.happened.get(nation) else {
+                continue;
+            };
+            let happened = happened.iter();
             let happened: Vec<String> = happened.map(|(id, n)| format!("{id} {n}")).collect();
             if !happened.is_empty() {
                 let quiet = game.quiet[nation];
@@ -336,6 +428,15 @@ fn duels_of_the_default_ai() {
     for (id, n) in happened {
         println!("{n:>6} {id}");
     }
+    let told = |of: fn(&Played) -> [usize; 2]| {
+        let counts = all.iter().map(of);
+        counts.fold([0, 0], |sum, now| [sum[0] + now[0], sum[1] + now[1]])
+    };
+    let [lairs, held] = told(|game| game.lairs);
+    let [stood, watched] = told(|game| game.watched);
+    println!(
+        "{held} of {lairs} lairs had someone on them at first, and {watched} turns of {stood}"
+    );
     let ended = all.iter().filter(|game| game.won.is_some()).count();
     let refused: usize = all.iter().map(|game| game.refused.len()).sum();
     println!("{ended} of {duels} games ended, {refused} orders refused");

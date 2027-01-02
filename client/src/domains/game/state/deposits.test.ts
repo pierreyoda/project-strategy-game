@@ -24,6 +24,7 @@ const meta: ProjectionMeta = {
   settlements: [],
   buildingTemplates: [],
   unitTemplates: [],
+  lairs: [],
   technologies: [],
   alerts: [],
   alertsLog: [],

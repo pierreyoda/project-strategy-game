@@ -31,6 +31,7 @@ use super::{
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
     outposts,
+    raiders::{lairs::lairs_of, truces},
     strength::Damage,
     theatre::{KnownTo, Theatre, Truth, tiles_within},
 };
@@ -112,6 +113,8 @@ pub struct CombatRules {
     pub overruns: ByOdds,
     pub cover: Cover,
     pub armor: Armor,
+    /// The most the others of a pack next to the defender raise the odds, 1 for each: see `pack_bonus`.
+    pub pack: u8,
     /// The active companies a unit needs to hold the ground next to it.
     pub zone_companies: u8,
     pub shortage: Shortage,
@@ -185,6 +188,8 @@ pub enum Factor {
     DugIn,
     /// The attacker's armour.
     Armor,
+    /// Those that hunt with the attacker.
+    Pack,
 }
 
 impl Factor {
@@ -200,6 +205,7 @@ impl Factor {
             Self::Fort => "fort",
             Self::DugIn => "dug_in",
             Self::Armor => "armor",
+            Self::Pack => "pack",
         }
     }
 }
@@ -327,6 +333,8 @@ pub enum AttackRefusal {
     /// The scenario has no combat, or this unit takes no part in it.
     NeverAttacks,
     OwnUnit,
+    /// Raiders, paid to leave its nation alone.
+    PaidOff,
     NotAdjacent,
     /// Once a turn.
     AttackedAlready,
@@ -339,6 +347,7 @@ impl AttackRefusal {
         match self {
             Self::NeverAttacks => "the unit does not attack",
             Self::OwnUnit => "the target is the nation's own",
+            Self::PaidOff => "they were paid to leave it alone",
             Self::NotAdjacent => "the target is not next to the unit",
             Self::AttackedAlready => "the unit has attacked already this turn",
             Self::OutOfSupply => "the unit has been out of supply for too long",
@@ -379,6 +388,9 @@ impl<'a> Clash<'a> {
         if attacker.owner() == defender.owner() {
             return Err(AttackRefusal::OwnUnit);
         }
+        if theatre.is_paid_off(attacker.owner(), defender.owner()) {
+            return Err(AttackRefusal::PaidOff);
+        }
         let shape = theatre.shape();
         if shape.distance(attacker.position(), defender.position()) != 1 {
             return Err(AttackRefusal::NotAdjacent);
@@ -402,6 +414,10 @@ impl<'a> Clash<'a> {
             [attacking, defending].map(|template| template.is_some_and(UnitTemplate::is_armored));
         let mut factors = vec![(Factor::Strength, odds_between(attack, defence))];
         factors.extend(shifts(theatre, rules, defender, armored));
+        let pack = pack_bonus(theatre, rules, attacker, defender);
+        if pack > 0 {
+            factors.push((Factor::Pack, pack as i8));
+        }
         Ok(Self {
             rules,
             odds: factors.iter().map(|(_, shift)| shift).sum(),
@@ -584,6 +600,27 @@ fn shifts(
     }
     shifts.retain(|&(_, shift)| shift != 0);
     shifts
+}
+
+/// How much better the odds are for a unit that hunts in packs, for every other one of its nation's that does and
+/// is next to the one it attacks, fit to fight: as much as the scenario allows.
+fn pack_bonus(theatre: &impl Theatre, rules: &CombatRules, attacker: &Unit, defender: &Unit) -> u8 {
+    let hunts = |unit: &Unit| {
+        let template = theatre.unit_template(unit.template());
+        template.is_some_and(UnitTemplate::hunts_in_packs)
+    };
+    if rules.pack == 0 || !hunts(attacker) {
+        return 0;
+    }
+    let shape = theatre.shape();
+    let others = theatre.units().filter(|(_, unit)| {
+        unit.owner() == attacker.owner()
+            && unit.position() != attacker.position()
+            && shape.distance(unit.position(), defender.position()) == 1
+            && unit.strength().active() > 0
+            && hunts(unit)
+    });
+    others.take(usize::from(rules.pack)).count() as u8
 }
 
 /// Where a unit attacked from `from` falls back to: a free tile away from its enemies, as far as it goes in a
@@ -795,6 +832,7 @@ pub fn attack(
     }
     // whoever is destroyed is told of after the attack that did it
     events.push(GameEvent::UnitAttacked(fight));
+    truces::break_off(world, fight.defender.nation, fight.attacker.nation, events);
     damage_unit(world, unit, blow.attacker, events);
     damage_unit(world, target, blow.defender, events);
     Ok(())
@@ -879,7 +917,7 @@ fn holds_ground(rules: &CombatRules, unit: &Unit) -> bool {
 }
 
 /// Those of `zones` where a nation's supply is stopped: not where a unit of its own stands, which keeps the
-/// way open, nor on its settlements, which supply starts from.
+/// way open, nor on its settlements or its lairs, which supply starts from.
 pub fn stopping_supply(
     world: &World,
     nation: NationId,
@@ -896,7 +934,8 @@ pub fn stopping_supply(
         .settlements()
         .iter()
         .map(|(_, seat)| (seat.owner(), seat.position()));
-    for (owner, position) in units.chain(seats) {
+    let lairs = lairs_of(world, nation).map(|(_, lair)| (nation, lair.position()));
+    for (owner, position) in units.chain(seats).chain(lairs) {
         if owner == nation
             && let Some(index) = world.tile_index(position)
         {

@@ -1,6 +1,6 @@
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
 import { nationName, type NationNames } from "../nations";
-import type { Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
+import type { Bearing, Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
 
 /** What technologies are called, by their IDs. */
@@ -39,6 +39,9 @@ const fightText = ({ attacker, defender, fellBack, cornered }: Fight, viewer: nu
     cost ? ` ${ours ? "We" : "They"} ${cost}.` : "",
   ].join("");
 };
+
+/** "to the north-east". */
+export const sideText = (side: Bearing): string => `to the ${side}`;
 
 /**
  * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
@@ -95,6 +98,28 @@ const describeEvent = (
         return `An outpost of ${nationName(nations, event.from)} was taken.`;
       }
       return event.from === viewer ? `An outpost was lost to ${nationName(nations, event.nation)}.` : null;
+    // what raiders do is told to whom they do it to
+    case "lairFounded":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `${nationName(nations, event.from)} settled close by${event.side ? `, ${sideText(event.side)}` : ""}.`;
+    case "raidGathering":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `${nationName(nations, event.from)} gather ${sideText(event.side)}: a raid sets out in ${event.turns} turns.`;
+    case "raidOver":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `The raid is over: ${nationName(nations, event.from)} ${event.beaten ? "were beaten" : "went home"}.`;
+    case "settlementSacked":
+      return event.nation === viewer ? `${nationName(nations, event.from)} sacked one of our settlements.` : null;
+    case "outpostRazed":
+      return event.nation === viewer ? `${nationName(nations, event.from)} razed one of our outposts.` : null;
+    case "lairCleared":
+      return event.nation === viewer ? `We destroyed a lair of ${nationName(nations, event.from)}.` : null;
     case "nationFell":
       return `${nationName(nations, event.nation)} has fallen: it lost its last settlement.`;
     case "gameWon":

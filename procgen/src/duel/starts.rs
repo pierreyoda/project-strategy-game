@@ -5,12 +5,10 @@ use std::{cmp::Reverse, collections::BTreeMap};
 
 use asterra_core::game::state::TileIndex;
 
-use super::{
+use super::survey::{Theatre, evenness, home_land};
+use crate::{
+    deposits::{DepositKind, DepositsGeneratorSettings, GeneratedDeposit, HALF_WORTH_DISTANCE},
     march::{Marches, UNREACHED, points},
-    survey::{Theatre, evenness, home_land},
-};
-use crate::deposits::{
-    DepositKind, DepositsGeneratorSettings, GeneratedDeposit, HALF_WORTH_DISTANCE,
 };
 
 /// Where a start may be, and how many are weighed.

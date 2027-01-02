@@ -43,6 +43,10 @@ use crate::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod raiders;
+
+pub use raiders::{LairMeta, RaidMeta, SeenLair};
+
 /// The "no nation" value of the owner buffers: the sentinel `NationId` reserves (see `EntityIndex`).
 pub const NO_NATION: u16 = u16::MAX;
 
@@ -123,6 +127,8 @@ pub struct BuildingTemplateMeta {
     pub deposit: Option<Resource>,
     /// The ID of the outposts it stands beside, for one that does.
     pub beside: Option<String>,
+    /// Whether it is a lair of raiders', which nobody orders.
+    pub lair: bool,
     pub levels: Vec<BuildingLevel>,
 }
 
@@ -174,6 +180,8 @@ pub struct ResourceMeta {
 pub struct NationMeta {
     pub id: u16,
     pub name: String,
+    /// Which side of raiders it is, "bandits" for instance; `None` for a nation that plays to win.
+    pub raiders: Option<String>,
     /// Its capital, once the viewer knows where it stands.
     pub capital: Option<u32>,
     /// How it fell, which everyone is told; `None` while it stands.
@@ -201,6 +209,11 @@ pub struct NationMeta {
     /// What events left to move its figures for a while, by the turns each still counts for. Only for the viewer,
     /// likewise.
     pub lasting: Vec<(GameTurnScalar, Lasting)>,
+    /// The raids there are against it. Only for the viewer, likewise.
+    pub raids: Vec<RaidMeta>,
+    /// The raiders that leave it alone, each for how many turns still, this one included. Only for the viewer,
+    /// likewise.
+    pub truces: BTreeMap<u16, GameTurnScalar>,
 }
 
 /// What a nation's units take of its next turn, all together.
@@ -410,6 +423,8 @@ pub struct SnapshotMeta {
     pub nations: Vec<NationMeta>,
     /// The settlements on explored tiles, in ID order: those of the `settlement_ids` buffers.
     pub settlements: Vec<SettlementMeta>,
+    /// The lairs of raiders' on explored tiles, in ID order.
+    pub lairs: Vec<LairMeta>,
     /// The registered building templates, in the fixed order the `building_kinds` buffers index
     /// into. Templates are script-defined, so the list is the game's rather than a hardcoded enum;
     /// it is small and never changes during a playthrough.
@@ -1327,6 +1342,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 let mut meta = NationMeta {
                     id: id.raw(),
                     name: nation.name().to_string(),
+                    raiders: raiders::side_of(world, id),
                     capital: nation
                         .capital()
                         .map(|capital| capital.raw())
@@ -1342,6 +1358,8 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     research: None,
                     waiting: Vec::new(),
                     lasting: Vec::new(),
+                    raids: Vec::new(),
+                    truces: BTreeMap::new(),
                 };
                 if id == viewer.nation {
                     let limits = storage::limits_of(world, id);
@@ -1380,11 +1398,14 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                         .map(|it| ((it.until + 1).saturating_sub(world.turn()), it.clone()))
                         .filter(|&(turns, _)| turns > 0)
                         .collect();
+                    meta.raids = raiders::raids_on(world, viewer);
+                    meta.truces = raiders::truces_of(world, viewer);
                 }
                 meta
             })
             .collect(),
         settlements,
+        lairs: raiders::lairs_known_to(world, viewer),
         building_templates: world
             .building_templates()
             .map(|(id, template)| BuildingTemplateMeta {
@@ -1392,6 +1413,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 r#type: template.r#type().to_string(),
                 deposit: template.deposit(),
                 beside: template.stands_beside().map(|id| id.name().to_string()),
+                lair: world.raider_rules().is_some_and(|rules| rules.is_lair(id)),
                 levels: template.levels().to_vec(),
             })
             .collect(),

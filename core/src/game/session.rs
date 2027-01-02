@@ -28,6 +28,7 @@ use crate::{
         nations::Nation,
         outposts,
         people::rules::Outlook,
+        raiders::lairs,
         recruiting,
         research::run_research,
         resources::ResourceDataStore,
@@ -154,7 +155,13 @@ impl GameSession {
     /// Have the local player look at what a test wrote.
     #[cfg(test)]
     pub(crate) fn look_around(&mut self) {
-        self.recompute_fog_of(self.local_player);
+        self.look_around_for(self.local_player);
+    }
+
+    /// Likewise, another nation.
+    #[cfg(test)]
+    pub(crate) fn look_around_for(&mut self, nation: NationId) {
+        self.recompute_fog_of(nation);
     }
 
     pub fn seed(&self) -> GameSeed {
@@ -499,7 +506,8 @@ impl GameSession {
         if state.cursor() == 0 {
             self.happened = self.events.take_happened();
         }
-        let nations: Vec<NationId> = self.world.nations().ids().collect();
+        let nations = self.world.contenders();
+        let nations: Vec<NationId> = nations.map(|(id, _)| id).collect();
         let Some(&nation) = nations.get(state.cursor()) else {
             return true;
         };
@@ -519,9 +527,10 @@ impl GameSession {
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.
     fn step_economy(&mut self, state: &mut TurnState, budget: StepBudget) -> bool {
-        // one that fell has nothing left to run
-        let nations = self.world.nations().iter();
-        let nations: Vec<NationId> = nations
+        // one that fell has nothing left to run, and raiders never had anything
+        let nations: Vec<NationId> = self
+            .world
+            .contenders()
             .filter(|(_, nation)| !nation.has_fallen())
             .map(|(id, _)| id)
             .collect();
@@ -556,10 +565,11 @@ impl GameSession {
     }
 
     /// Open the turn of a nation an AI plays: its supply is worked out again, for the others have moved since
-    /// the last time, and its units are readied.
+    /// the last time, the lairs of raiders grow, and its units are readied.
     fn begin_turn_of(&mut self, nation: NationId) {
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         logistics::resupply_nations(&mut world, &[nation], &mut self.events);
+        lairs::begin_turn(&mut world, nation, &mut self.events);
         military::begin_turn(&mut world, nation, &mut self.events);
     }
 
@@ -575,11 +585,13 @@ impl GameSession {
             })
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+        market::end_turn(&mut world);
+        // the turn they begin is the next one
+        let turn = world.advance_turn();
         for nation in next {
+            lairs::begin_turn(&mut world, nation, &mut self.events);
             military::begin_turn(&mut world, nation, &mut self.events);
         }
-        market::end_turn(&mut world);
-        let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
     }

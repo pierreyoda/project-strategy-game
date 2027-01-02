@@ -1,4 +1,5 @@
 // Its war chest: what it puts aside for its army out of what it makes, for its economy to do with the rest.
+import "ai/common/arming" as arming;
 import "ai/common/weights" as weights;
 import "ai/default/means" as means;
 import "ai/default/worth" as worth;
@@ -6,7 +7,7 @@ import "ai/default/worth" as worth;
 // Have what its army wants, `wish` as `arming` tells it, once the chest holds what it takes, or put some more aside
 // for it: all that is missing as soon as its settlements can do without, or else a share of what comes in. What would
 // take too long to come in is bought. The chest goes back to the economy when it wants nothing. More goes to it while its
-// settlements are `pressed`. Returns the tile it has to see before it can have it, once that is all there is to wait for:
+// settlements are `pressed`, or raiders are after them. Returns the tile it has to see before it can have it, once that is all there is to wait for:
 // `()` for none.
 fn arm(view, orders, upkeep, wish, pressed) {
     if wish == () {
@@ -14,11 +15,20 @@ fn arm(view, orders, upkeep, wish, pressed) {
         return ();
     }
     let chest = means::chest_of(view);
-    let war_share = if pressed { weights::pressed_share() } else { weights::war_share() };
+    let raided = arming::is_raided(view);
+    let war_share = if pressed {
+        weights::pressed_share()
+    } else if raided {
+        weights::raided_share()
+    } else {
+        weights::war_share()
+    };
     let war_delay = if pressed {
         weights::pressed_delay()
     } else if wish.kind == "outpost" || wish.kind == "beside" {
         weights::works_delay()
+    } else if raided {
+        weights::raided_delay()
     } else {
         weights::war_delay()
     };
@@ -75,7 +85,9 @@ fn arm(view, orders, upkeep, wish, pressed) {
         }
         price += means::amount(bill ?? #{}, "credits");
     }
-    if ready && means::amount(chest, "credits") >= price {
+    // its economy may have just put one up there
+    let taken = wish.kind == "outpost" && orders.builds_on(wish.tile);
+    if ready && !taken && means::amount(chest, "credits") >= price {
         if wish.kind == "outpost" && view.visibility(wish.tile) != "visible" {
             orders.remember("chest", chest);
             return wish.tile;

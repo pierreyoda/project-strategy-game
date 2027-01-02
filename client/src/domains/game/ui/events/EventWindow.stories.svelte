@@ -3,7 +3,7 @@
   import type { ComponentProps } from "svelte";
   import { expect, fn, userEvent, within } from "storybook/test";
 
-  import { CROWDED, CROWDED_AND_POOR, LEFT, SHAFT } from "./eventSamples";
+  import { CROWDED, CROWDED_AND_POOR, LEFT, RANSOM, SHAFT } from "./eventSamples";
   import EventWindow from "./EventWindow.svelte";
 
   const { Story } = defineMeta({
@@ -46,6 +46,8 @@
 
 <!-- An option nobody knows the end of, one that is closed, and another event behind it. -->
 <Story name="About the nation" args={{ events: [SHAFT, CROWDED] }} template={onScreen} />
+
+<Story name="From raiders" args={{ events: [RANSOM] }} template={onScreen} />
 
 <Story
   name="What came of a chance"

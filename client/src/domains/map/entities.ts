@@ -154,6 +154,8 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   small_arms_factory: "Small arms factory",
   vehicle_factory: "Vehicle factory",
   oil_silo: "Oil silo",
+  bandit_camp: "Bandit camp",
+  alien_nest: "Alien nest",
 };
 
 /** The frames of a sprite key: `{key}.png`, and `{key}_mark.png` for the owner's colours if the art has one. */
@@ -205,6 +207,10 @@ export const UNIT_TYPES = [
   "mountaineer_division",
   "heavy_tank_division",
   "recon_division",
+  "bandit_band",
+  "bandit_gun_trucks",
+  "alien_swarm",
+  "alien_brute",
 ] as const;
 export type UnitType = (typeof UNIT_TYPES)[number];
 
@@ -215,6 +221,10 @@ export const UNIT_TYPE_NAMES: Record<UnitType, string> = {
   mountaineer_division: "Mountaineer division",
   heavy_tank_division: "Heavy tank division",
   recon_division: "Recon division",
+  bandit_band: "Bandit band",
+  bandit_gun_trucks: "Bandit gun trucks",
+  alien_swarm: "Alien swarm",
+  alien_brute: "Alien brute",
 };
 export const unitTypeName = (type: string | null): string =>
   type !== null && isUnitType(type) ? UNIT_TYPE_NAMES[type] : "Unknown unit";
@@ -236,6 +246,11 @@ export const UNIT_SPRITES: Record<UnitType, EntitySprite> = {
   mountaineer_division: unitSprite("mountaineer_division"),
   heavy_tank_division: unitSprite("heavy_tank_division"),
   recon_division: unitSprite("recon_division"),
+  // placeholders, to replace by their files alone: see `art/raiders/README.md`
+  bandit_band: unitSprite("bandit_band"),
+  bandit_gun_trucks: unitSprite("bandit_gun_trucks"),
+  alien_swarm: unitSprite("alien_swarm"),
+  alien_brute: unitSprite("alien_brute"),
 };
 
 /** A settlement with a unit in it: at its own size, moved up and to the right to make room. */
@@ -249,6 +264,11 @@ const GARRISON_SCALES: Record<UnitType, number> = {
   mountaineer_division: 0.64,
   heavy_tank_division: 0.48,
   recon_division: 0.6,
+  // in the city they sack
+  bandit_band: 0.56,
+  bandit_gun_trucks: 0.56,
+  alien_swarm: 0.56,
+  alien_brute: 0.56,
 };
 /** Where the units' feet are in their frame, and where a settlement's garrison stands: behind the strength row. */
 const [UNIT_FEET_Y, GARRISON_FEET_Y] = [310, 290];

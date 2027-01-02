@@ -152,7 +152,11 @@ fn march(view, orders, survey, roles, goal) {
             duties[`${unit.id}`] = "hold";
         }
     }
-    if battle::engage(view, orders, duties, survey) {
+    let figures = weights::fights();
+    let spared = threat::spared(view);
+    let prizes = battle::prizes(view, figures, spared);
+    let fight = #{ figures: figures, prizes: prizes, survey: survey, spared: spared, roles: duties };
+    if battle::engage(view, orders, fight) {
         orders.look_again();
         return;
     }

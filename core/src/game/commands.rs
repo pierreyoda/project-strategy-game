@@ -28,6 +28,10 @@ use crate::{
         movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
         outposts,
+        raiders::{
+            self,
+            raids::{self, Leave},
+        },
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
         research::{ResearchRefusal, Unlock},
         resources::{Resource, ResourceQuantity},
@@ -126,6 +130,13 @@ pub enum GameCommand {
     /// Answer an event that waits for it, by its number and by the name of one of its options: what the option costs
     /// is paid, and what it does comes about, at once.
     AnswerEvent { event: u32, option: String },
+    /// Have a lair of the issuer's raid the settlement or the outpost on a tile, `with` these raiders, by their
+    /// templates: their strength is paid at once, they gather around it, and then set out. Raiders alone do.
+    Raid {
+        lair: BuildingId,
+        target: CubeCoords,
+        with: Vec<SimulationID>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,6 +145,8 @@ pub enum CommandRejection {
     GameOver,
     /// Sent by a nation that lost its last settlement.
     Fallen,
+    /// Sent by raiders, who have no nation to run.
+    NotForRaiders,
     /// Sent by a nation that is not the one being played.
     NotYourTurn {
         active: NationId,
@@ -188,6 +201,8 @@ pub enum CommandRejection {
     ReplacementRefused(ReplaceRefusal),
     /// The unit cannot attack, or not this one.
     AttackRefused(AttackRefusal),
+    /// The raid cannot be, or the raider is on none.
+    RaidRefused(&'static str),
     /// The market does not make the trade, whatever the issuer holds.
     TradeRefused(TradeRefusal),
     /// There is no following the queue.
@@ -205,6 +220,7 @@ impl std::fmt::Display for CommandRejection {
         match self {
             Self::GameOver => write!(f, "the game is over"),
             Self::Fallen => write!(f, "its nation has fallen"),
+            Self::NotForRaiders => write!(f, "raiders have no nation to run"),
             Self::NotYourTurn { active } => write!(f, "it is {active}'s turn"),
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
@@ -236,6 +252,7 @@ impl std::fmt::Display for CommandRejection {
                 write!(f, "no replacement: {}", refusal.reason())
             }
             Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
+            Self::RaidRefused(reason) => write!(f, "no raid: {reason}"),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::ResearchRefused(refusal) => write!(f, "no research: {refusal}"),
             Self::AnswerRefused(refusal) => write!(f, "no answer: {refusal}"),
@@ -264,6 +281,13 @@ pub fn apply(
     }
     if state.nations().get(issuer).is_some_and(Nation::has_fallen) {
         return Err(CommandRejection::Fallen);
+    }
+    if raiders::are_raiders(state, issuer) {
+        if !raiders::can_order(command) {
+            return Err(CommandRejection::NotForRaiders);
+        }
+    } else if matches!(command, GameCommand::Raid { .. }) {
+        return Err(CommandRejection::RaidRefused("only raiders do"));
     }
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
@@ -306,6 +330,10 @@ pub fn apply(
         GameCommand::AnswerEvent { event, option } => {
             answer_event(*event, option, issuer, world, events)
         }
+        GameCommand::Raid { lair, target, with } => {
+            raids::order(world, issuer, *lair, *target, with, events)
+                .map_err(CommandRejection::RaidRefused)
+        }
     }
 }
 
@@ -340,6 +368,11 @@ fn move_unit(
                 reason: refusal.reason(),
             },
         })?;
+    // by where it was to go, for the same reason: stopped further than it may be, it comes back
+    let end = path.last().copied().unwrap_or(walk.to);
+    if let Some(reason) = raids::keeps_from(state, moved, end) {
+        return Err(CommandRejection::RaidRefused(reason));
+    }
     let [from, to] = [origin, walk.to].map(|at| state.tile_index(at).unwrap_or_default());
 
     // the tile left behind and the one arrived on both have to be redrawn
@@ -384,6 +417,9 @@ fn attack_unit(
     }
     if units.get(target).is_none() {
         return Err(CommandRejection::UnknownEntity(EntityRef::Unit(target)));
+    }
+    if raids::leave_of(world.world(), attacker) == Leave::Back {
+        return Err(CommandRejection::RaidRefused("it is on its way back"));
     }
     combat::attack(world, unit, target, events).map_err(CommandRejection::AttackRefused)
 }
@@ -649,6 +685,14 @@ fn build_outpost(
         let definition = state
             .building_template(template)
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        if state
+            .raider_rules()
+            .is_some_and(|rules| rules.is_lair(template))
+        {
+            return Err(CommandRejection::IllegalPlacement {
+                reason: "raiders alone live there",
+            });
+        }
         if !definition.is_outpost() {
             return Err(CommandRejection::IllegalPlacement {
                 reason: "only an outpost stands away from a settlement",

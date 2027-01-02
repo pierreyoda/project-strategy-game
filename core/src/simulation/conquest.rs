@@ -4,7 +4,8 @@
 //! move ends or as its nation's turn begins. An outpost is taken as it stands. A settlement is hurt by it: all
 //! that was under way in it is lost, whoever ran it is gone, and the scenario says the rest.
 //!
-//! A nation that loses its last settlement falls, and the last one standing wins.
+//! A nation that loses its last settlement falls, and the last one standing wins. Raiders take nothing, and are
+//! not among them: see `raiders`.
 //!
 //! What goes with a settlement or an outpost is `handover`'s to say.
 
@@ -26,6 +27,7 @@ use super::{
     combat, handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
     logistics, movement,
+    raiders::{self, lairs, raids},
     settlements::SettlementStage,
     theatre::{Theatre, Truth},
 };
@@ -53,6 +55,12 @@ pub struct Aftermath {
     pub leaving: u8,
     pub buildings: BuildingsFate,
 }
+
+/// What is taken as it stands.
+const UNHURT: Aftermath = Aftermath {
+    leaving: 0,
+    buildings: BuildingsFate::Kept,
+};
 
 /// What becomes of the buildings that stand in a settlement that is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,6 +132,8 @@ pub struct Prize {
 pub enum PrizeOf {
     Settlement(SettlementId),
     Outpost(BuildingId),
+    /// One of raiders', which is destroyed rather than taken: see `raiders::lairs`.
+    Lair(BuildingId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -175,15 +185,18 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
             let of = prize_on(world, viewer, world.tile_coords(tile)?)?;
             let terms = match (&holds, of) {
                 (Err(refusal), _) => Err(refusal.clone()),
+                // they take nothing: what a sack comes to is theirs to find out
+                (Ok(()), PrizeOf::Settlement(id)) if raiders::are_raiders(world, viewer) => {
+                    let refused = raids::sack_refusal(world, unit, world.settlements().get(id)?);
+                    let refused = refused.map(|reason| PrizeRefusal::Rules(reason.to_string()));
+                    refused.map_or(Ok(UNHURT), Err)
+                }
                 (Ok(()), PrizeOf::Settlement(id)) => {
                     let (_, aftermath) = aftermath_of(world, id)?;
                     aftermath.map_err(PrizeRefusal::Rules)
                 }
-                // it changes hands as it stands
-                (Ok(()), PrizeOf::Outpost(_)) => Ok(Aftermath {
-                    leaving: 0,
-                    buildings: BuildingsFate::Kept,
-                }),
+                // it changes hands as it stands, or there is nothing left of it
+                (Ok(()), PrizeOf::Outpost(_) | PrizeOf::Lair(_)) => Ok(UNHURT),
             };
             Some(Prize { tile, of, terms })
         })
@@ -191,7 +204,7 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
 }
 
 /// What a rival of `nation`'s has on a tile that can be taken: its settlement, or its outpost.
-fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<PrizeOf> {
+pub(super) fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<PrizeOf> {
     let ground = world.tile(coords)?.artificial();
     let seat = ground.settlement().filter(|&id| {
         let seat = world.settlements().get(id);
@@ -200,11 +213,14 @@ fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<Prize
     if let Some(seat) = seat {
         return Some(PrizeOf::Settlement(seat));
     }
-    let outpost = ground.buildings().iter().copied().find(|&id| {
-        let building = world.buildings().get(id);
-        building.is_some_and(|building| building.is_outpost() && building.owner() != nation)
-    });
-    outpost.map(PrizeOf::Outpost)
+    let standing = ground.buildings().iter();
+    let mut standing = standing.filter_map(|&id| Some((id, world.buildings().get(id)?)));
+    let (id, outpost) =
+        standing.find(|(_, building)| building.is_outpost() && building.owner() != nation)?;
+    Some(match outpost.as_lair() {
+        Some(_) => PrizeOf::Lair(id),
+        None => PrizeOf::Outpost(id),
+    })
 }
 
 /// A settlement as the scenario's rules weigh it, and what they make of it being taken.
@@ -232,25 +248,38 @@ pub fn seats(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
         .collect()
 }
 
-/// Have a unit take the settlement or the outpost it stands on, if a rival has one there and it holds the
-/// ground.
+/// Have a unit take the settlement or the outpost it stands on, or destroy the lair, if a rival has one there and
+/// it holds the ground. Raiders sack the one and raze the other.
 ///
 /// Both nations' supply is worked out again there and then: what is taken supplies its new owner, and the unit
 /// that took it first of all.
 pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuffer) {
     let state = world.world();
-    if state.conquest_rules().is_none() {
-        return;
-    }
     let units = state.units();
-    let Some(unit) = units
+    let Some(taker) = units
         .get(unit)
         .filter(|unit| combat::is_holding(&Truth(state), unit))
     else {
         return;
     };
-    let (nation, position) = (unit.owner(), unit.position());
+    let (nation, position) = (taker.owner(), taker.position());
     let prize = prize_on(state, nation, position);
+    if let Some(PrizeOf::Lair(lair)) = prize {
+        lairs::clear(world, lair, unit, events);
+        return;
+    }
+    // raiders have no use for what they would have to run
+    if raiders::are_raiders(state, nation) {
+        match prize {
+            Some(PrizeOf::Settlement(seat)) => raids::sack(world, seat, unit, events),
+            Some(PrizeOf::Outpost(outpost)) => raids::raze_outpost(world, outpost, unit, events),
+            Some(PrizeOf::Lair(_)) | None => {}
+        }
+        return;
+    }
+    if state.conquest_rules().is_none() {
+        return;
+    }
     match state.tile_index(position).zip(prize) {
         Some((tile, PrizeOf::Settlement(settlement))) => {
             take_settlement(world, settlement, nation, tile, events);
@@ -258,7 +287,7 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
         Some((tile, PrizeOf::Outpost(outpost))) => {
             take_outpost(world, outpost, nation, tile, events);
         }
-        None => {}
+        Some((_, PrizeOf::Lair(_))) | None => {}
     }
 }
 

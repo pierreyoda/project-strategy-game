@@ -105,6 +105,7 @@ impl Charge {
                 buildings.iter().find_map(|&id| building(id))
             }
             GameCommand::BuildOutpost { .. }
+            | GameCommand::Raid { .. }
             | GameCommand::LayRoad { .. }
             | GameCommand::Trade { .. }
             | GameCommand::Research { .. }

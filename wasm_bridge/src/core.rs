@@ -37,7 +37,9 @@ use asterra_core::{
         market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        nations::Nation,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        raiders::{self, RaiderRules},
         recruiting,
         research::Technologies,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
@@ -50,12 +52,14 @@ use asterra_procgen::{
     deposits::{self, DepositKind, DepositsGeneratorSettings, GeneratedDeposits},
     duel::{self, DuelSettings},
     forests::Forests,
+    lairs::{self, GeneratedLair},
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, StartingUnit,
+    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, ScriptedRaiderPace,
+    StartingUnit,
 };
 
 use crate::wire::{
@@ -211,7 +215,8 @@ impl GameSession {
             deposit_settings,
         } = GeneratedWorld::generate(&settings);
         let terrain: Vec<u8> = surface.terrain().iter().map(|&kind| kind as u8).collect();
-        let vegetation = Forests::grow(&surface).vegetation();
+        let forests = Forests::grow(&surface);
+        let vegetation = forests.vegetation();
 
         let mut world = World::new(shape, map);
         // the simulation reads the ground for its rules; the client gets the same kinds from `terrain`
@@ -219,9 +224,14 @@ impl GameSession {
         world.paint_vegetation(&vegetation);
         lay_deposits(&mut world, &deposits, &deposit_settings);
         let seed: GameSeed = settings.seed.into();
+        let rules = content.raiders.as_ref().map(|(rules, _)| rules);
+        let lairs =
+            rules.map(|rules| lairs::place(&surface, &forests, &nations, &deposits, rules, seed));
         let capitals = set_up_world(&mut world, &nations, content, seed);
         place_starting_units(&mut world, &scripts, &capitals, seed)
             .map_err(|error| JsError::new(&error))?;
+        // after them: a nation's units are numbered alike with raiders and without
+        found_lairs(&mut world, &lairs.unwrap_or_default());
 
         let local_player = NationId::from_index(0);
         let mut inner = CoreSession::new(world, settings.seed as u64, local_player);
@@ -232,6 +242,15 @@ impl GameSession {
                 None => stub_ai_for(inner.seed(), nation),
             };
             inner.set_controller(nation, controller);
+        }
+        let nations = inner.world().nations().iter();
+        let raiders = nations.filter(|(_, nation)| nation.is_raiders());
+        for raiders in raiders.map(|(id, _)| id).collect::<Vec<_>>() {
+            let controller = match scripts.raiders_for(raiders, inner.seed()) {
+                Some(scripted) => ControllerSlot::Ai(Box::new(scripted)),
+                None => stub_ai_for(inner.seed(), raiders),
+            };
+            inner.set_controller(raiders, controller);
         }
 
         Ok(Self {
@@ -304,7 +323,13 @@ impl GameSession {
         let is_told = |event: &&GameEvent| match event {
             GameEvent::TechnologyDiscovered { nation, .. }
             | GameEvent::IncidentRaised { nation, .. }
-            | GameEvent::IncidentAnswered { nation, .. } => *nation == viewer,
+            | GameEvent::IncidentAnswered { nation, .. }
+            | GameEvent::LairFounded { nation, .. }
+            | GameEvent::LairCleared { nation, .. }
+            | GameEvent::RaidGathering { nation, .. }
+            | GameEvent::RaidOver { nation, .. }
+            | GameEvent::SettlementSacked { nation, .. }
+            | GameEvent::OutpostRazed { nation, .. } => *nation == viewer,
             _ => true,
         };
         let events = self.inner.drain_events();
@@ -1130,6 +1155,10 @@ struct StartingContent {
     mayor_rules: Option<MayorRules>,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
+    /// What it makes of raiders; none, and there are none.
+    raiders: Option<(RaiderRules, ScriptedRaiderPace)>,
+    /// The nations their sides are, which come after the others.
+    raider_nations: Vec<Nation>,
 }
 
 impl StartingContent {
@@ -1159,6 +1188,8 @@ impl StartingContent {
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
+            raiders: scenario.raiders(),
+            raider_nations: scenario.raider_nations(),
         })
     }
 }
@@ -1210,6 +1241,9 @@ fn set_up_world(
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
     }
+    if let Some((rules, pace)) = content.raiders {
+        world.set_raider_rules(rules, Box::new(pace), seed);
+    }
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
@@ -1254,7 +1288,32 @@ fn set_up_world(
         }
         capitals.push((nation, start.capital()));
     }
+    for raiders in content.raider_nations {
+        world.register_nation(raiders);
+    }
     capitals
+}
+
+/// Found the lairs there are as a game starts, each side's for the nation it is.
+fn found_lairs(world: &mut World, lairs: &[GeneratedLair]) {
+    // like the capitals: nothing has a version to catch up from yet
+    let mut changes = TurnChanges::new();
+    for lair in lairs {
+        let nations = world.nations().iter();
+        let mut sides = nations.filter(|(_, nation)| *nation.definition() == lair.side);
+        let side = sides.next().map(|(nation, _)| nation);
+        drop(sides);
+        if let Some(nation) = side
+            && let Some(tile) = world.tile_coords(lair.tile)
+        {
+            raiders::lairs::found(
+                &mut WorldMut::new(world, &mut changes),
+                nation,
+                tile,
+                lair.level,
+            );
+        }
+    }
 }
 
 /// Place the units each nation starts with, where the scenario has them, once every capital stands: no unit
@@ -1426,6 +1485,7 @@ mod tests {
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
+            raiders::lairs,
             resources::{Resource, ResourceDataStore},
             settlements::Settlement,
             strength::Recovery,
@@ -1447,6 +1507,12 @@ mod tests {
     /// A script, as the client sends it.
     fn script(name: &str, kind: &str, source: &str) -> serde_json::Value {
         serde_json::json!({ "name": name, "kind": kind, "source": source })
+    }
+
+    /// The nations that play to win, which raiders do not.
+    fn contenders(world: &World) -> impl Iterator<Item = (NationId, &Nation)> {
+        let nations = world.nations().iter();
+        nations.filter(|(_, nation)| !nation.is_raiders())
     }
 
     /// Some scripts of a game's, along with the modules there are to import, as the client sends them.
@@ -1716,6 +1782,103 @@ mod tests {
     }
 
     #[test]
+    fn test_raiders_and_their_lairs_come_after_the_nations() {
+        use asterra_core::{
+            game::{
+                events::GameEvent,
+                turn::{StepBudget, TurnProgress},
+            },
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let plan = r#"fn plan(view, orders, rng) {
+            if view.turn == 1 { print(`${view.side}: ${view.lairs.len()} lairs`); }
+        }"#;
+        let with = |scenario: serde_json::Value| {
+            let raiders = script("ai/raiders/plan", "raiders", plan);
+            let settings = settings(serde_json::json!({
+                "layout": "duel",
+                "columns": 46,
+                "rows": 32,
+                "scripts": with_modules([scenario, raiders]),
+            }));
+            GameSession::new_game(&settings).expect("the settings are valid")
+        };
+        let raided = with(default_scenario());
+        let world = raided.inner.world();
+        let nations = world.nations().iter();
+        let raiders: Vec<bool> = nations.map(|(_, nation)| nation.is_raiders()).collect();
+        assert_eq!(raiders, [false, false, true, true]);
+        let buildings = world.buildings().iter();
+        let camps = buildings.filter(|(_, building)| building.as_lair().is_some());
+        let camps: Vec<_> = camps.collect();
+        assert_eq!(camps.len(), 5, "two by each nation, and one between them");
+        // on each, someone no scout gets past
+        for &(id, camp) in &camps {
+            let mut raiders = lairs::raiders_of(world, id);
+            let on_it = raiders.find(|(_, unit)| unit.position() == camp.position());
+            let guard = on_it.map(|(_, unit)| unit.template().name().to_string());
+            let guard = guard.expect("someone guards it from the start");
+            assert!(["bandit_gun_trucks", "alien_brute"].contains(&&guard[..]));
+        }
+
+        // the rest of the map is as it is without them
+        let without = default_scripts::scenario_without_raiders();
+        let without = with(script(&without.name, "scenario", &without.source));
+        let spared = without.inner.world();
+        assert_eq!(spared.nations().iter().count(), 2);
+        assert_eq!(
+            spared.deposits().iter().count(),
+            world.deposits().iter().count()
+        );
+        for index in 0..2 {
+            let capital = |world: &World| {
+                let nation = world.nations().get(NationId::from_index(index))?;
+                let capital = world.settlements().get(nation.capital()?)?;
+                Some((capital.position(), capital.name().to_string()))
+            };
+            assert_eq!(capital(spared), capital(world));
+        }
+
+        let mut raided = raided;
+        let mut said = Vec::new();
+        raided.inner.begin_turn().unwrap();
+        while !matches!(
+            raided.inner.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+        for event in raided.inner.drain_events() {
+            if let GameEvent::ControllerLog { message, .. } = event {
+                said.push(message);
+            }
+        }
+        said.sort();
+        assert_eq!(said, ["aliens: 3 lairs", "bandits: 2 lairs"]);
+
+        // on its map, the player has those it knows of: none yet, unless it asks for all of it
+        let lairs = |whole_map| {
+            let meta = raided.snapshot(0, whole_map).meta();
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            assert_eq!(meta["nations"][2]["raiders"], "bandits");
+            assert_eq!(meta["nations"][0]["raids"], serde_json::json!([]));
+            meta["lairs"].as_array().unwrap().clone()
+        };
+        assert!(lairs(false).is_empty());
+        let lairs = lairs(true);
+        assert_eq!(lairs.len(), 5);
+        let camps = lairs.iter().filter(|lair| lair["sends"] == 2);
+        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 200);
+        let camp = camps.next().expect("a camp of the first level");
+        assert_eq!(camp["seen"]["risesIn"], 34);
+        let found = |index: usize| &camp["finds"][index];
+        assert_eq!(
+            [&found(0)["resource"], &found(0)["amount"]],
+            [&serde_json::json!("credits"), &serde_json::json!(200)]
+        );
+        assert_eq!(found(1)["resource"], "metals");
+    }
+
+    #[test]
     fn test_a_game_sent_an_ai_script_has_its_nations_played_by_it() {
         use asterra_core::{
             game::commands::GameCommand,
@@ -1753,7 +1916,7 @@ mod tests {
         let genesis = world.genesis();
         assert_eq!(genesis.tiles_count(), world.tiles_count());
         assert_eq!(genesis.homelands().len(), 2);
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let homeland = genesis.homeland(id).expect("a homeland");
             let capital = world
                 .settlements()
@@ -1799,9 +1962,9 @@ mod tests {
     fn test_a_new_game_starts_each_nation_with_a_capital_on_its_own_land() {
         let session = start_game();
         let world = session.inner.world();
-        assert_eq!(world.nations().len(), 2);
+        assert_eq!(contenders(world).count(), 2);
         assert_eq!(world.settlements().len(), 2, "one capital each");
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let capital = nation.capital().expect("a capital");
             let settlement = world
                 .settlements()
@@ -2088,8 +2251,9 @@ mod tests {
                 let kind = kind(unit.position());
                 assert!(movement::is_open_to(false, kind), "seed {seed}: {kind:?}");
             }
+            let nations = world.units().iter().filter(|(_, it)| it.home().is_none());
             let both = 2 * default_roster().len();
-            assert_eq!(world.units().len(), both, "seed {seed}: room for all");
+            assert_eq!(nations.count(), both, "seed {seed}: room for all");
         }
         assert!(beside_mountains > 0, "or it checked nothing");
     }
@@ -2212,6 +2376,7 @@ mod tests {
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
+                .filter(|nation| nation["raiders"].is_null())
                 .map(|nation| {
                     let mut shown = nation["outposts"].clone();
                     if let Some(shown) = shown.as_object_mut() {
@@ -3231,6 +3396,10 @@ mod tests {
         assert_eq!(
             types,
             [
+                "alien_brute",
+                "alien_swarm",
+                "bandit_band",
+                "bandit_gun_trucks",
                 "heavy_tank_division",
                 "infantry_division",
                 "light_tank_division",
@@ -3434,7 +3603,7 @@ mod tests {
         assert_eq!(meta["outcome"]["winner"], 0);
         assert_eq!(meta["outcome"]["turn"], meta["turn"]);
         let prize = serde_json::json!({
-            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null,
+            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null, "lair": null,
             "aftermath": { "leaving": 30, "razed": false }, "refusal": null,
         });
         assert_eq!(offered.concat(), [prize]);
@@ -3831,7 +4000,7 @@ mod tests {
         );
         assert!(
             meta.contains(
-                r#""id":1,"name":"Nation 2","capital":null,"fallen":null,"resources":[]"#
+                r#""id":1,"name":"Nation 2","raiders":null,"capital":null,"fallen":null,"resources":[]"#
             ),
             "{meta}"
         );

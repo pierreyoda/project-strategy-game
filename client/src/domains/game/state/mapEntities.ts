@@ -9,7 +9,7 @@ import {
   garrisonPlacement,
   unitDrawing,
 } from "../../map/entities";
-import { nationColor } from "../nations";
+import { ownerColor } from "../nations";
 import { BuildingState, TileFlags, TileVisibility } from "../session/protocol";
 import { isDisabled } from "./buildings";
 import { canStillAct } from "./combat";
@@ -34,6 +34,7 @@ import { type WorldState, shownAs } from "./worldState";
  */
 export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
   const entities: MapEntity[] = [];
+  const { nations } = world.meta;
   world.tileFlags.forEach((flags, tile) => {
     // an empty district only: a building on it draws its own ground works
     if ((flags & TileFlags.District) === 0 || (flags & (TileFlags.Building | TileFlags.Settlement)) !== 0) {
@@ -44,7 +45,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
       tile,
       sprite: DISTRICT_SPRITE,
       token: null,
-      tint: nationColor(world.tileOwner[tile]),
+      tint: ownerColor(nations, world.tileOwner[tile]),
       // still being laid out: faded, like a building going up
       ghost: (flags & TileFlags.DistrictWorks) !== 0,
     });
@@ -66,7 +67,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         tile,
         ...drawing,
         ...placement(tile),
-        tint: nationColor(owner),
+        tint: ownerColor(nations, owner),
         // still going up: faded, a rival's as much as the viewer's - scaffolding shows from afar
         ghost,
         disabled,
@@ -82,7 +83,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
       sprite: SETTLEMENT_SPRITES[stage],
       token: SETTLEMENT_TOKENS[stage],
       ...placement(tile),
-      tint: nationColor(owner),
+      tint: ownerColor(nations, owner),
     });
   }
   for (const unit of world.units.values()) {
@@ -94,7 +95,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         tile,
         ...drawing,
         ...(garrisoned.has(tile) && { placement: garrisonPlacement(type) }),
-        tint: nationColor(owner),
+        tint: ownerColor(nations, owner),
         strength,
         // a rival's turn is over whatever it has left
         spent: owner === world.meta.viewer && !canStillAct(world, unit),

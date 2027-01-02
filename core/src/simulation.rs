@@ -23,6 +23,7 @@ pub mod outposts;
 pub mod people;
 pub mod power;
 pub mod properties;
+pub mod raiders;
 pub mod recruiting;
 pub mod research;
 pub mod resources;

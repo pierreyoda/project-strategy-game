@@ -28,9 +28,12 @@ fn turns_of_service() { 200 }
 fn war_share() { 40 }
 // The same while more could come for its settlements than it has to hold them.
 fn pressed_share() { 80 }
+// And while raiders are after it: they keep coming, and wear its divisions out.
+fn raided_share() { 65 }
 // The turns longer it may have a settlement wait for its next level, to have all of it at once.
 fn war_delay() { 5 }
 fn pressed_delay() { 40 }
+fn raided_delay() { 15 }
 // The same for what makes all its arms from then on: a fort and its factory.
 fn works_delay() { 40 }
 // The turns it waits for something to be made or dug before it buys it.
@@ -53,6 +56,10 @@ fn covered() { 20 }
 fn memory() { 12 }
 // How many turns away one already counts whole for what it could come and attack.
 fn soon() { 2 }
+// What raiders count for when they attack, for a hundred of what they would each on their own.
+fn pack() { 140 }
+// What those of a raid it has yet to see attack with: three bands of bandits by turn 50, and five by turn 150.
+fn raiders(turn) { 16 + turn / 6 }
 
 // -- What it holds: see `goals.rhai`
 
@@ -62,6 +69,8 @@ fn held_by() { 60 }
 // What a settlement and an outpost are worth to it, next to each other, to hold or to take.
 fn settlement() { 100 }
 fn outpost() { 20 }
+// A lair of raiders', to take only: they come back for as long as it stands.
+fn lair() { 40 }
 
 // -- Its scouts: see `scouting.rhai`
 
@@ -92,6 +101,10 @@ fn detour() { 1 }
 fn attack_by() { 550 }
 // What it takes to be in a settlement it has not seen for long: an infantry division.
 fn unseen_guard() { 16 }
+// The same for a lair, whose raiders have no town around them: an infantry division beats gun trucks, and two a brute.
+// One it has not seen for long has gun trucks at least.
+fn clear_by() { 180 }
+fn lair_guard() { 8 }
 // The chance it gives itself at the least, out of a hundred, for a place it is far too weak for: it can get stronger.
 fn hope() { 20 }
 // How much further than its supply, in half points, a place is worth half of what it is next to it.
@@ -112,17 +125,22 @@ fn relay_distance() { 4 }
 
 // -- Its fights: see `battle.rhai`
 
-// What a company is worth to it: one of its own, and one of theirs.
-fn own_company() { 120 }
-fn their_company() { 100 }
-// What destroying a division is worth on top of its companies, and driving one off.
-fn destroyed() { 150 }
-fn driven_off() { 60 }
-// How many times what a place is worth to hold it is worth to walk into it, and of a hundred of that, how much it is for
-// nobody to be left there.
-fn prize() { 20 }
-fn way_open() { 25 }
-// How much of the danger of a tile the ground makes up for, by how much it lowers the odds.
-fn cover() { 6 }
-// How many of the turns it plays out it goes on with after each division.
-fn turns_kept() { 8 }
+fn fights() {
+    #{
+        // what a company is worth to it: one of its own, and one of theirs
+        own_company: 120,
+        their_company: 100,
+        // what destroying a division is worth on top of its companies, and driving one off
+        destroyed: 150,
+        driven_off: 60,
+        // what it is worth to walk into a place, and of a hundred of that, how much it is for nobody to be left there
+        settlement: 2000,
+        outpost: 400,
+        lair: 800,
+        way_open: 25,
+        // how much of the danger of a tile the ground makes up for, by how much it lowers the odds
+        cover: 6,
+        // how many of the turns it plays out it goes on with after each division
+        turns_kept: 8
+    }
+}

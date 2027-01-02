@@ -146,6 +146,17 @@ fn figures_of(consequence: &Consequence) -> Option<Dynamic> {
             put("lost", INT::from(lost).into());
             "research"
         }
+        Consequence::Truce {
+            raiders,
+            turns,
+            strength,
+        } => {
+            put("raiders", template_name(raiders).into());
+            put("turns", INT::from(*turns).into());
+            // what it gives a lair of theirs
+            put("strength", INT::from(*strength).into());
+            "truce"
+        }
         Consequence::Chance {
             percent,
             then,

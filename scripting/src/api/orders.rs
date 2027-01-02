@@ -74,6 +74,19 @@ pub fn register(engine: &mut Engine) {
             orders.0.borrow().commands.len() as INT
         })
         .register_fn(
+            "builds_on",
+            // whether one given so far already puts something up on a tile
+            |orders: &mut Orders, tile: Map| -> ScriptResult<bool> {
+                let wanted = coords::from_map(&tile)?;
+                let given = orders.0.borrow();
+                Ok(given.commands.iter().any(|command| match command {
+                    GameCommand::BuildOutpost { tile, .. }
+                    | GameCommand::ConstructBuilding { tile, .. } => *tile == wanted,
+                    _ => false,
+                }))
+            },
+        )
+        .register_fn(
             "look_again",
             // have `plan` called again this turn once these orders are carried out, with a view of what came
             // of them: to see what a scout found, or how an attack went, before ordering the next. Without
@@ -111,6 +124,28 @@ pub fn register(engine: &mut Engine) {
                 orders.push(GameCommand::AttackUnit {
                     unit: entity_id::<UnitId>(unit, "unit")?,
                     target: entity_id::<UnitId>(target, "unit")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "raid",
+            // have a lair of raiders' send these, by their templates, against one of `view.marks`: they gather first
+            |orders: &mut Orders, lair: INT, target: Map, with: Array| -> ScriptResult<()> {
+                let with = with
+                    .iter()
+                    .map(|raider| {
+                        let id = raider.clone().into_string();
+                        let id = id.map_err(|_| {
+                            format!("a raider is told by its template's ID, got {raider}")
+                        })?;
+                        Ok(SimulationID::new_abstract_id(&id))
+                    })
+                    .collect::<ScriptResult<_>>()?;
+                orders.push(GameCommand::Raid {
+                    lair: entity_id::<BuildingId>(lair, "building")?,
+                    target: coords::from_map(&target)?,
+                    with,
                 });
                 Ok(())
             },

@@ -24,3 +24,4 @@
 <Story name="Dug in on a fort" args={{ attack: ON_FORT }} template={onMap} />
 <Story name="Cornered" args={{ attack: CORNERED }} template={onMap} />
 <Story name="Attacked already" args={{ attack: DONE }} template={onMap} />
+<Story name="On raiders we paid" args={{ attack: { ...IN_FOREST, truce: "Bandits" } }} template={onMap} />

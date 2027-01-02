@@ -33,6 +33,11 @@ pub struct Fields<'a> {
 }
 
 impl<'a> Fields<'a> {
+    /// For a definition that is read in several parts, one of which checks what else there is.
+    pub fn unchecked(what: &'a str, map: &'a Map) -> Self {
+        Self { what, map }
+    }
+
     pub fn new(what: &'a str, map: &'a Map, known: &[&str]) -> ScriptResult<Self> {
         if let Some(unknown) = map.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!("{what} has no `{unknown}`; it takes {}", known.join(", ")).into());

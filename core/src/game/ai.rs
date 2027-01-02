@@ -23,6 +23,7 @@ use std::fmt::Debug;
 
 use crate::{
     game::{
+        GameTurnScalar,
         charge::{Charge, WHOLE_NATION},
         commands::GameCommand,
         events::GameEvent,
@@ -48,6 +49,11 @@ use crate::{
         nations::Nation,
         outposts,
         people::leaders::Leader,
+        raiders::{
+            self, LairLevel, Side,
+            raids::{self, Leave, Mark, RaidAhead},
+            truces,
+        },
         recruiting::{self, Replacement},
         research::{Research, Technologies, Unlock},
         resources::{ResourceDataStorage, ResourceDeposit},
@@ -290,6 +296,74 @@ impl<'a> NationView<'a> {
         })
     }
 
+    /// The raids there are against this nation, which it is always told of.
+    pub fn raids_on_us(&self) -> impl Iterator<Item = RaidAhead> {
+        raids::told_to(self.world, self.nation)
+    }
+
+    /// What a nation is called; "" for one there is not.
+    pub fn name_of(&self, nation: NationId) -> &'a str {
+        let nation = self.world.nations().get(nation);
+        nation.map_or("", |nation| nation.name())
+    }
+
+    /// Whether a nation is a side of raiders, which everyone can tell.
+    pub fn are_raiders(&self, nation: NationId) -> bool {
+        raiders::are_raiders(self.world, nation)
+    }
+
+    /// The name this nation is defined by, "bandits" for instance.
+    pub fn own_definition(&self) -> Option<&'a str> {
+        self.definition_of(self.nation)
+    }
+
+    /// The name a nation is defined by.
+    pub fn definition_of(&self, nation: NationId) -> Option<&'a str> {
+        let nation = self.world.nations().get(nation)?;
+        Some(nation.definition().name())
+    }
+
+    /// The raiders that leave this nation alone, each for how many turns still, this one included.
+    pub fn truces(&self) -> impl Iterator<Item = (NationId, GameTurnScalar)> {
+        truces::truces_of(self.world, self.nation)
+    }
+
+    /// The nations this one was paid to leave alone: none, for anyone but raiders.
+    pub fn paid_by(&self) -> Vec<NationId> {
+        let nations = self.world.nations().iter();
+        let nations = nations.map(|(id, _)| id);
+        nations
+            .filter(|&nation| truces::left(self.world, self.nation, nation).is_some())
+            .collect()
+    }
+
+    /// What the scenario makes of this nation as a side of raiders, if it is one.
+    pub fn raider_side(&self) -> Option<&'a Side> {
+        raiders::side_of(self.world, self.nation)
+    }
+
+    /// Its lairs, with what the level of each is for its raiders: none, for anyone else.
+    pub fn own_lairs(&self) -> impl Iterator<Item = (BuildingId, &'a Building, &'a LairLevel)> {
+        let world = self.world;
+        let lairs = raiders::lairs::lairs_of(world, self.nation);
+        lairs.filter_map(|(id, lair)| Some((id, lair, raiders::lairs::level_of(world, lair)?)))
+    }
+
+    /// All there is for it to raid, as its spies tell it: nothing, for anyone else.
+    pub fn marks(&self) -> Vec<Mark<'a>> {
+        match self.are_raiders(self.nation) {
+            true => raids::marks_for(self.world, self.nation),
+            false => Vec::new(),
+        }
+    }
+
+    /// What one of its raiders is free to do; `None` for one of no lair, and for anyone else's.
+    pub fn leave_of(&self, unit: UnitId) -> Option<Leave> {
+        let unit = self.world.units().get(unit)?;
+        unit.home().filter(|_| unit.owner() == self.nation)?;
+        Some(raids::leave_of(self.world, unit))
+    }
+
     /// The field its units move and fight on, as it knows it: what a plan starts from.
     pub fn theatre(&self) -> KnownTo<'a> {
         KnownTo {
@@ -499,9 +573,12 @@ impl<'a> NationView<'a> {
         economy::forecast(self.world, self.nation)
     }
 
-    /// The game's building templates: its rules, which every nation knows.
+    /// The game's building templates: its rules, which every nation knows. Not the lairs of raiders, which nobody
+    /// orders.
     pub fn building_templates(&self) -> impl Iterator<Item = (&SimulationID, &BuildingTemplate)> {
-        self.world.building_templates()
+        let rules = self.world.raider_rules();
+        let templates = self.world.building_templates();
+        templates.filter(move |(id, _)| !rules.is_some_and(|rules| rules.is_lair(id)))
     }
 
     /// The game's unit templates, likewise.

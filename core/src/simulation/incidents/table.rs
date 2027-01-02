@@ -58,10 +58,12 @@ pub enum HappeningKind {
     OutpostLost,
     UnitLost,
     TechnologyDiscovered,
+    /// Raiders gather for a raid on it.
+    RaidGathering,
 }
 
 impl HappeningKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::SettlementFounded,
         Self::SettlementTaken,
         Self::SettlementLost,
@@ -69,6 +71,7 @@ impl HappeningKind {
         Self::OutpostLost,
         Self::UnitLost,
         Self::TechnologyDiscovered,
+        Self::RaidGathering,
     ];
 
     pub fn name(self) -> &'static str {
@@ -80,6 +83,7 @@ impl HappeningKind {
             Self::OutpostLost => "outpost_lost",
             Self::UnitLost => "unit_lost",
             Self::TechnologyDiscovered => "technology_discovered",
+            Self::RaidGathering => "raid_gathering",
         }
     }
 
@@ -132,6 +136,9 @@ impl Happening {
             }
             GameEvent::TechnologyDiscovered { nation, .. } => {
                 vec![whole(nation, HappeningKind::TechnologyDiscovered)]
+            }
+            GameEvent::RaidGathering { nation, .. } => {
+                vec![whole(nation, HappeningKind::RaidGathering)]
             }
             _ => Vec::new(),
         }

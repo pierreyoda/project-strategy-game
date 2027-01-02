@@ -224,18 +224,20 @@ pub fn hosted_by(world: &World, host: BuildingId) -> impl Iterator<Item = (Build
 /// Whether a building works with this outpost, or stands on land it alone opens: it cannot go before that
 /// building does.
 pub fn is_depended_on(world: &World, id: BuildingId, outpost: &Building) -> bool {
-    if hosted_by(world, id).next().is_some() {
-        return true;
-    }
-    held_by(world, id, outpost.position())
+    !falling_with(world, id, outpost).is_empty()
+}
+
+/// The buildings that cannot be without an outpost, in ID order: those that work with it, and those on land it
+/// alone opens.
+pub fn falling_with(world: &World, id: BuildingId, outpost: &Building) -> BTreeSet<BuildingId> {
+    let opened = held_by(world, id, outpost.position())
         .into_iter()
         .filter(|&tile| tile != outpost.position())
-        .any(|tile| {
-            let built_on = world
-                .tile(tile)
-                .is_some_and(|ground| !ground.artificial().buildings().is_empty());
-            built_on && heir(world, outpost.owner(), tile, id).is_none()
-        })
+        .filter(|&tile| heir(world, outpost.owner(), tile, id).is_none())
+        .filter_map(|tile| world.tile(tile))
+        .flat_map(|ground| ground.artificial().buildings().iter().copied());
+    let beside = hosted_by(world, id).map(|(annex, _)| annex);
+    beside.chain(opened).collect()
 }
 
 /// Have an outpost hold a tile for its nation, if the tile is nobody's.

@@ -26,6 +26,7 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
+    raiders::RaiderRules,
     research::{Technologies, Technology, Unlock},
     resources::Resource,
     roads::planning::RoadRules,
@@ -39,6 +40,7 @@ use crate::api::{common::Fields, effects::read_effects};
 use super::{
     ScriptResult,
     events::{EventDefinition, read_clock, read_pace},
+    raiders::{LairDefinition, known_in_level, read_raiders, rules_of},
 };
 
 /// A unit template, as a scenario defines it: checked, so that `core`'s asserts never fire.
@@ -57,6 +59,10 @@ pub struct UnitDefinition {
     upkeep: MaintenanceCosts,
     raised: Option<Recruitment>,
     disbanded: ConstructionCosts,
+    /// It attacks the better for the others of its side next to its target.
+    in_packs: bool,
+    /// It never goes short, and recovers only where its side supplies it.
+    off_the_land: bool,
 }
 
 impl UnitDefinition {
@@ -79,6 +85,16 @@ impl UnitDefinition {
         };
         let template = if self.climbs {
             template.climbing()
+        } else {
+            template
+        };
+        let template = if self.in_packs {
+            template.hunting_in_packs()
+        } else {
+            template
+        };
+        let template = if self.off_the_land {
+            template.living_off_the_land()
         } else {
             template
         };
@@ -106,6 +122,8 @@ impl UnitDefinition {
                 "upkeep",
                 "raised",
                 "disbanded",
+                "in_packs",
+                "off_the_land",
             ],
         )?;
         let id = fields.text("id")?;
@@ -151,6 +169,8 @@ impl UnitDefinition {
                 .map(|raised| read_recruitment(&id, &raised))
                 .transpose()?,
             disbanded: fields.stocks("disbanded")?,
+            in_packs: fields.optional_flag("in_packs")?.unwrap_or(false),
+            off_the_land: fields.optional_flag("off_the_land")?.unwrap_or(false),
             id,
         })
     }
@@ -251,6 +271,50 @@ impl BuildingDefinition {
     }
 }
 
+impl BuildingDefinition {
+    /// The lair of raiders, out of what defines it: an outpost at each of its levels, which is there at once and for
+    /// nothing. The rest of it is for `raiders` to read.
+    pub fn read_lair(definition: &Map) -> ScriptResult<Self> {
+        let fields = Fields::unchecked("a lair", definition);
+        let id = fields.text("id")?;
+        let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
+        let levels = read_levels("lair", &id, &fields, |number, level| {
+            let what = format!("level {number} of `{id}`");
+            let fields = Fields::new(&what, level, &known_in_level())?;
+            Ok(BuildingLevel {
+                cost: ConstructionCosts::new(),
+                turns: 1,
+                maintenance: MaintenanceCosts::new(),
+                production: BuildingProduction::new(),
+                housing: 0,
+                stores: Storage::new(),
+                outpost: Some(read_outpost_figures(&fields)?),
+                sprite: read_sprite(&kind, number, &fields)?,
+            })
+        })?;
+        Ok(Self {
+            id,
+            kind,
+            deposit: None,
+            beside: None,
+            levels,
+        })
+    }
+}
+
+/// What an outpost is to the land around it, at a level.
+fn read_outpost_figures(fields: &Fields<'_>) -> ScriptResult<OutpostLevel> {
+    Ok(OutpostLevel {
+        supply: fields.optional_number("supply")?,
+        sight: fields
+            .optional_number("sight")?
+            .unwrap_or(OutpostLevel::default().sight),
+        opens: false,
+        stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
+        shelters: fields.optional_number("shelters")?.unwrap_or(0),
+    })
+}
+
 /// The levels of the `what` template `id`, each read by `read` with its number, from 1.
 fn read_levels(
     what: &str,
@@ -312,7 +376,6 @@ fn read_outpost_level(
             "sprite",
         ],
     )?;
-    let watching = OutpostLevel::default();
     Ok(BuildingLevel {
         cost: fields.stocks("cost")?,
         turns: read_turns(&what, &fields)?,
@@ -321,11 +384,8 @@ fn read_outpost_level(
         housing: 0,
         stores: Storage::new(),
         outpost: Some(OutpostLevel {
-            supply: fields.optional_number("supply")?,
-            sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
             opens: fields.optional_flag("opens_land")?.unwrap_or(false),
-            stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
-            shelters: fields.optional_number("shelters")?.unwrap_or(0),
+            ..read_outpost_figures(&fields)?
         }),
         sprite: read_sprite(kind, number, &fields)?,
     })
@@ -555,6 +615,7 @@ fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
             "overruns",
             "cover",
             "armor",
+            "pack",
             "zone_companies",
             "shortage",
         ],
@@ -604,6 +665,8 @@ fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
             open: armor.number("open")?,
             rough: armor.number("rough")?,
         },
+        // none to those who hunt in packs, in a scenario that has none of them
+        pack: fields.optional_number("pack")?.unwrap_or(0),
         zone_companies: fields.number("zone_companies")?,
         shortage: Shortage {
             no_attack: shortage.number("no_attack")?,
@@ -896,6 +959,9 @@ pub struct Definitions {
     pub event_clocks: Vec<SharedClock>,
     /// How many events come, and how often.
     pub event_pace: Option<IncidentPace>,
+    /// What every side of raiders goes by, and the lairs of each; none, and there are no raiders.
+    pub raiders: Option<RaiderRules>,
+    pub lairs: Vec<LairDefinition>,
 }
 
 impl Definitions {
@@ -962,7 +1028,19 @@ impl Definitions {
             }
         }
         self.incident_table()?;
+        self.raider_rules()?;
         self.technologies().map(|_| ())
+    }
+
+    /// What it makes of raiders, if it holds together: they live and fight with what it defines.
+    pub fn raider_rules(&self) -> ScriptResult<Option<RaiderRules>> {
+        let levels_of = |id: &SimulationID| {
+            let mut outposts = self.buildings.iter().filter(|known| known.is_outpost());
+            let outpost = outposts.find(|known| known.id == id.name());
+            outpost.map(|known| known.levels.len())
+        };
+        let is_unit = |id: &SimulationID| self.units.iter().any(|known| known.id == id.name());
+        rules_of(self.raiders.as_ref(), &self.lairs, levels_of, is_unit)
     }
 
     /// Its events and how they come, if they hold together.
@@ -1194,6 +1272,30 @@ pub fn register(engine: &mut Engine) {
                     return Err("the mayors are defined twice".into());
                 }
                 definitions.mayor_rules = Some(rules);
+                Ok(())
+            },
+        )
+        // what every side of raiders goes by: see `raiders`
+        .register_fn(
+            "define_raiders",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_raiders(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.raiders.is_some() {
+                    return Err("the raiders are defined twice".into());
+                }
+                definitions.raiders = Some(rules);
+                Ok(())
+            },
+        )
+        // a side of them, by where it lives
+        .register_fn(
+            "define_lair",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let lair = LairDefinition::read(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                definitions.add_building(lair.building.clone())?;
+                definitions.lairs.push(lair);
                 Ok(())
             },
         )

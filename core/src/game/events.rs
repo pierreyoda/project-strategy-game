@@ -14,8 +14,10 @@ use crate::{
         combat::Fight,
         ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
         incidents::{consequences::Consequence, table::Happening},
+        raiders::raids::Bearing,
         resources::Resource,
         settlements::SettlementStage,
+        storage::Storage,
     },
 };
 
@@ -129,6 +131,57 @@ pub enum GameEvent {
         from: NationId,
         building: BuildingId,
         tile: TileIndex,
+    },
+    /// Raiders, `from`, founded a lair by a nation, which hears of it, and on which side of its capital if it has one,
+    /// but not where.
+    LairFounded {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        side: Option<Bearing>,
+    },
+    /// Raiders, `from`, are gathering to raid something of a nation's: it is to come from a `side` of it, and sets out
+    /// in so many turns.
+    RaidGathering {
+        nation: NationId,
+        from: NationId,
+        target: TileIndex,
+        side: Bearing,
+        turns: u16,
+    },
+    /// A raid on a nation is over, with nothing sacked: its raiders were `beaten` to the last, or went back.
+    RaidOver {
+        nation: NationId,
+        from: NationId,
+        beaten: bool,
+    },
+    /// Raiders sacked a settlement of a nation's, which still has it: what they carried off, how many of its people
+    /// left, and the templates of the buildings that are gone.
+    SettlementSacked {
+        nation: NationId,
+        from: NationId,
+        settlement: SettlementId,
+        tile: TileIndex,
+        stolen: Storage,
+        left: u32,
+        razed: Vec<SimulationID>,
+    },
+    /// Raiders razed an outpost of a nation's, with all that went with it. `tile` is where it stood.
+    OutpostRazed {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+    },
+    /// A nation destroyed a lair of raiders', `from`: their own to know, and nobody else's. `tile` is where it
+    /// stood, and `came` what was there.
+    LairCleared {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+        level: u8,
+        came: Vec<Consequence>,
     },
     /// A nation lost its last settlement, to `by`: it is out of the game, with all it had left.
     NationFell { nation: NationId, by: NationId },

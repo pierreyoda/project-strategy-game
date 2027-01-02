@@ -19,6 +19,11 @@ fn new_mayor() { -20 }
 // What it is not told, and that there is more to come: neither good nor bad.
 fn unknown() { 0 }
 fn more_to_come() { 0 }
+// A sack of one of its cities, in turns of those who would do it being left alone, and when they already gather for it.
+// In duels, either side of raiders sacks a city every 200 turns or so.
+fn sacks() { #{ a_turn: 0.005, gathering: 0.2 } }
+// What goes with a sack besides what is stolen: a building, and a city set back for some time.
+fn setback() { 150 }
 // A percent of a figure for a turn, and a unit of it, in a settlement of a thousand people: below zero for a figure
 // that is better low. One that is there for each of several resources counts for each of those moved.
 fn moved(figure) {
@@ -99,13 +104,14 @@ fn worth_of_one(view, it) {
         "lose" => -it.amount * value_of(view, it.resource),
         "people" => it.change * inhabitant(),
         "effects" => worth_of_effects(view, it),
-        "unit" => strength_of(view, it.template) * weights::own_company(),
-        "companies" => it.change * weights::own_company(),
+        "unit" => strength_of(view, it.template) * weights::fights().own_company,
+        "companies" => it.change * weights::fights().own_company,
         "replace_mayor" => new_mayor(),
         "research" => it.points * research_point(),
         "chance" => (it.percent * worth_of(view, it.then) + (100 - it.percent) * worth_of(view, it.otherwise)) / 100.0,
         "unknown" => unknown(),
         "follow" => more_to_come(),
+        "truce" => worth_of_truce(view, it),
         // "nothing", and what this script was never told of
         _ => 0
     }
@@ -125,6 +131,25 @@ fn worth_of_effects(view, it) {
         worth += effect.percent * figure.percent + effect.units * figure.unit;
     }
     worth * it.turns * people / 1000.0
+}
+
+// What raiders would take of it in the turns they leave it alone, by the chance there is of that: as much as they usually
+// do, of its richest city.
+fn worth_of_truce(view, it) {
+    let people = 0;
+    for settlement in view.settlements {
+        if settlement.people > people {
+            people = settlement.people;
+        }
+    }
+    let held = view.stockpile;
+    let stolen = ((held.credits ?? 0) + (held.metals ?? 0) * value_of(view, "metals")) / 4;
+    let sack = stolen + people * 0.15 * inhabitant() + setback();
+    let likely = it.turns * sacks().a_turn;
+    if view.raids.some(|raid| raid.kind == it.raiders) {
+        likely += sacks().gathering;
+    }
+    sack * likely
 }
 
 // How many companies a division has.

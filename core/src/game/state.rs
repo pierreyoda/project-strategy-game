@@ -47,6 +47,7 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
+        raiders::{RaiderPace, RaiderRules},
         research::{Technologies, Technology, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
@@ -141,6 +142,11 @@ pub struct World {
     combat_rules: Option<(CombatRules, GameSeed)>,
     /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
     attacks_made: u32,
+    /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs and what
+    /// they raze are drawn from; none, and there are no raiders.
+    raider_rules: Option<(RaiderRules, Box<dyn RaiderPace>, GameSeed)>,
+    /// How many lairs were founded and settlements sacked so far, whoever by, likewise.
+    raiders_draws: u32,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -186,6 +192,8 @@ impl World {
             technologies: Technologies::default(),
             combat_rules: None,
             attacks_made: 0,
+            raider_rules: None,
+            raiders_draws: 0,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -269,14 +277,20 @@ impl World {
         &self.settlements
     }
 
-    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
-    pub fn outcome(&self) -> Option<Outcome> {
+    /// The nations that play to win, in ID order, those that fell included: all but the sides of raiders.
+    pub fn contenders(&self) -> impl Iterator<Item = (NationId, &Nation)> {
         let nations = self.nations.iter();
-        let turn = nations
+        nations.filter(|(_, nation)| !nation.is_raiders())
+    }
+
+    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing,
+    /// and raiders keep no game from ending.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let turn = self
+            .contenders()
             .filter_map(|(_, nation)| Some(nation.fallen()?.turn))
             .max()?;
-        let nations = self.nations.iter();
-        let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
+        let mut standing = self.contenders().filter(|(_, nation)| !nation.has_fallen());
         let (winner, _) = standing.next()?;
         standing
             .next()
@@ -579,6 +593,22 @@ impl World {
         GameRng::new(seed, RngPurpose::Attack(self.attacks_made))
     }
 
+    pub fn raider_rules(&self) -> Option<&RaiderRules> {
+        self.raider_rules.as_ref().map(|(rules, ..)| rules)
+    }
+
+    /// How fast it has them grow, likewise.
+    pub fn raider_pace(&self) -> Option<&dyn RaiderPace> {
+        let rules = self.raider_rules.as_ref();
+        rules.map(|(_, pace, _)| pace.as_ref())
+    }
+
+    /// What the next draw about raiders is made from: the site of a lair, or what is razed in a sack.
+    pub fn next_raiders_rng(&self) -> GameRng {
+        let seed = self.raider_rules.as_ref().map_or(0, |&(.., seed)| seed);
+        GameRng::new(seed, RngPurpose::Raiders(self.raiders_draws))
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, settlement: SettlementId) -> u32 {
@@ -803,10 +833,28 @@ impl World {
         self.combat_rules = Some((rules, seed));
     }
 
-    /// Add a nation before the game starts, with its fog record.
+    /// Have raiders around, by the scenario's figures, and the seed of the playthrough, which the sites of their
+    /// lairs are drawn from. Once every template is known. See `register_unit_template`.
+    pub fn set_raider_rules(
+        &mut self,
+        rules: RaiderRules,
+        pace: Box<dyn RaiderPace>,
+        seed: GameSeed,
+    ) {
+        if let Err(reason) = rules.check(self) {
+            panic!("{reason}");
+        }
+        self.raider_rules = Some((rules, pace, seed));
+    }
+
+    /// Add a nation before the game starts, with its fog record. Raiders know the whole land from the start.
     pub fn register_nation(&mut self, nation: Nation) -> NationId {
+        let knows_the_land = nation.is_raiders();
         let id = self.nations.insert(nation);
         self.fog.register(id);
+        if let Some(fog) = self.fog.of_mut(id).filter(|_| knows_the_land) {
+            fog.explore_all();
+        }
         self.supply.register(id);
         id
     }
@@ -908,6 +956,11 @@ impl<'a> WorldMut<'a> {
     /// Note that an attack was made: the next is drawn from another stream.
     pub fn count_attack(&mut self) {
         self.world.attacks_made += 1;
+    }
+
+    /// Note that a lair was founded or a settlement sacked: the next is drawn from another stream.
+    pub fn count_raiders_draw(&mut self) {
+        self.world.raiders_draws += 1;
     }
 
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {

@@ -23,16 +23,17 @@ use asterra_core::{
         vegetation::Vegetation,
     },
     simulation::{
-        ids::{NationId, SimulationID},
+        ids::{EntityIndex, NationId, SimulationID},
         military::Unit,
         nations::Nation,
+        raiders::lairs,
         resources::{Resource, ResourceDataStore, ResourceQuantity},
         settlements::{Settlement, SettlementStage},
     },
 };
-use asterra_scripting::ScriptEngine;
+use asterra_scripting::{ScriptEngine, ScriptKind, ScriptSource};
 
-use crate::common::{default_ai, default_scenario, with_modules};
+use crate::common::{default_ai, default_scenario, scenario_without_raiders, with_modules};
 
 pub const SEED: GameSeed = 20_261_229;
 
@@ -68,7 +69,49 @@ pub fn staged_with(
     theirs: Side<'_>,
     set_up: impl FnOnce(&mut World, [NationId; 2]),
 ) -> Game {
-    let scripts = with_modules([default_scenario(), default_ai()]);
+    stage(
+        [scenario_without_raiders(), default_ai()],
+        rows,
+        ours,
+        theirs,
+        set_up,
+    )
+}
+
+/// A game with a camp of bandits on a tile, of level 1 and with all the strength it keeps. They do what `plan` says, in
+/// a script of their own.
+pub fn raided(rows: &[&str], ours: Side<'_>, camp: (i16, i16), plan: &str) -> Game {
+    raided_with(rows, ours, camp, plan, |_| {})
+}
+
+/// `raided`, with `set_up` given the last word.
+pub fn raided_with(
+    rows: &[&str],
+    ours: Side<'_>,
+    camp: (i16, i16),
+    plan: &str,
+    set_up: impl FnOnce(&mut World),
+) -> Game {
+    let plan = format!("fn plan(view, orders, rng) {{ {plan} }}");
+    let bandits = ScriptSource::new("bandits", ScriptKind::Raiders, plan);
+    let scripts = [default_scenario(), default_ai(), bandits];
+    stage(scripts, rows, ours, Side::default(), |world, _| {
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let bandits = NationId::from_index(2);
+        lairs::found(&mut gate, bandits, at(camp.0, camp.1), 1).expect("there is room for it");
+        set_up(world);
+    })
+}
+
+fn stage(
+    scripts: impl IntoIterator<Item = ScriptSource>,
+    rows: &[&str],
+    ours: Side<'_>,
+    theirs: Side<'_>,
+    set_up: impl FnOnce(&mut World, [NationId; 2]),
+) -> Game {
+    let scripts = with_modules(scripts);
     let engine = ScriptEngine::load(&scripts).expect("the default scripts load");
     let scenario = engine.scenario().expect("there is one");
 
@@ -111,6 +154,9 @@ pub fn staged_with(
     ));
     world.set_outpost_rules(Box::new(scenario.outpost_rules().expect("it has outposts")));
     world.set_conquest_rules(Box::new(scenario.conquest_rules().expect("it has capture")));
+    if let Some((rules, pace)) = scenario.raiders() {
+        world.set_raider_rules(rules, Box::new(pace), SEED);
+    }
 
     let sides = [ours, theirs];
     let nations = ["ours", "theirs"].map(|name| {
@@ -118,6 +164,8 @@ pub fn staged_with(
         nation.set_power_supply(8);
         world.register_nation(nation)
     });
+    let raiders = scenario.raider_nations().into_iter();
+    let raiders: Vec<_> = raiders.map(|side| world.register_nation(side)).collect();
     let mut changes = TurnChanges::new();
     let mut gate = WorldMut::new(&mut world, &mut changes);
     for (nation, side) in nations.into_iter().zip(&sides) {
@@ -156,6 +204,10 @@ pub fn staged_with(
     let mut session = GameSession::new(world, SEED, player);
     let controller = engine.controller_for(ai, SEED).expect("there is an AI");
     session.set_controller(ai, ControllerSlot::Ai(Box::new(controller)));
+    for side in raiders {
+        let controller = engine.raiders_for(side, SEED).expect("they have a script");
+        session.set_controller(side, ControllerSlot::Ai(Box::new(controller)));
+    }
     session.drain_events();
     Game { session, ai }
 }

@@ -73,6 +73,13 @@ const linesOf = (consequence: ConsequenceView): EventLine[] => {
       const wasted = lost > 0 ? `, nothing to put ${formatQuantity(lost)} more into` : "";
       return [line(formatChange(points), `research${wasted}`, points > 0 ? "good" : "neutral")];
     }
+    case "truce": {
+      const { raiders, turns, strength } = consequence;
+      return [
+        line("Truce", `with the ${raiders.toLowerCase()}`, "good", `for ${turnsText(turns)}`),
+        ...(strength > 0 ? [line(formatChange(strength), "strength to their lair", "bad")] : []),
+      ];
+    }
     case "chance": {
       const { percent, then, otherwise } = consequence;
       const sides = [
@@ -84,7 +91,7 @@ const linesOf = (consequence: ConsequenceView): EventLine[] => {
     case "unknown":
       return [line("?", "nobody can tell")];
     case "nothing":
-      return [line("–", "nothing happens")];
+      return [line("–", "nothing changes")];
     case "follow":
       return [line("…", "to be continued", "neutral", `in ${turnsText(consequence.turns)}`)];
   }
@@ -93,7 +100,7 @@ const linesOf = (consequence: ConsequenceView): EventLine[] => {
 /** What is to happen, one line after the other: that nothing does, when there is nothing to say. */
 export const eventLines = (does: readonly ConsequenceView[]): EventLine[] => {
   const lines = does.flatMap(linesOf);
-  return lines.length > 0 ? lines : [line("–", "nothing happens")];
+  return lines.length > 0 ? lines : [line("–", "nothing changes")];
 };
 
 /** What an event left for a while, in a few words: "+20%" of "housing", for so many turns still. */

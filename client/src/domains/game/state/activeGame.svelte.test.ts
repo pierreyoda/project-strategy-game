@@ -6,6 +6,7 @@ import {
   type CommandRejection,
   type Consequence,
   type GameCommand,
+  type GameEvent,
   type ProjectionMeta,
   RoadGround,
   type RoadRoute,
@@ -557,7 +558,7 @@ describe("taking settlements, and the end of the game", () => {
     const aftermath = { leaving: 30, razed: false };
     unitOrders = () => ({
       targets: [],
-      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, aftermath, refusal: null }],
+      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, lair: null, aftermath, refusal: null }],
       replacement: { type: "noneLost" },
       returned: {},
     });
@@ -844,6 +845,59 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the settlements raiders sacked", () => {
+  let game: ActiveGame;
+  const sack = (left: number): GameEvent => ({
+    type: "settlementSacked",
+    nation: VIEWER,
+    from: 2,
+    settlement: CAPITAL,
+    tile: CAPITAL,
+    stolen: { credits: 164 },
+    left,
+    razed: [],
+  });
+  const event: WaitingEvent = {
+    number: 1,
+    icon: "population",
+    settlement: null,
+    unit: null,
+    title: "Event",
+    text: "",
+    options: [],
+  };
+  const waiting = (...events: WaitingEvent[]) => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], waiting: events, market: marketWith() }, ROW);
+  };
+
+  beforeEach(async () => {
+    waiting();
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("are told of one after the other once the turn is over, before any event", async () => {
+    waiting(event);
+    listener({ type: "events", events: [sack(600), sack(20), { ...sack(5), nation: 1 } as GameEvent] });
+    expect(game.sackReport, "the turn is not over").toBeNull();
+    await game.endTurn();
+    expect(game.sackReport).toMatchObject({ name: LANDFALL.name, left: 600, stolen: { credits: 164 } });
+    expect(game.eventShown).toBe(false);
+    game.closeSackReport();
+    expect([game.sackReport?.left, game.eventShown]).toStrictEqual([20, false]);
+    game.escape();
+    expect([game.sackReport, game.eventShown]).toStrictEqual([null, true]);
+  });
+
+  it("are forgotten with the game", async () => {
+    listener({ type: "events", events: [sack(600)] });
+    await game.endTurn();
+    expect(game.sackReport).not.toBeNull();
+    await game.startNewGame();
+    expect(game.sackReport).toBeNull();
   });
 });
 

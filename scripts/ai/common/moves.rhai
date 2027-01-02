@@ -25,6 +25,11 @@ fn nearness(view, place) {
     nearness
 }
 
+// Whether a unit that goes from a tile to another may be stopped on the way by someone nobody saw.
+fn is_unsure(view, from, to) {
+    to != from && (view.neighbors(to) + [to]).some(|tile| view.visibility(tile) != "visible")
+}
+
 // Have a unit get closer to one of some tiles, going around what is dangerous: as far as it goes this turn, and no
 // further than `stride` tiles. The field it leaves: the same one when there is no better tile than its own.
 fn towards(view, orders, field, unit, division, goals, danger, stride) {

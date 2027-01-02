@@ -1,6 +1,7 @@
 use std::fmt;
 
 use crate::{
+    game::GameTurnScalar,
     hex_map::coordinates::CubeCoords,
     simulation::ids::{LeaderId, NationId, PopulationGroupId, SimulationID},
 };
@@ -222,6 +223,8 @@ pub struct Settlement {
     dark: bool,
     /// Whether its people went unfed, likewise.
     starving: bool,
+    /// The turn raiders sacked it on, the last time.
+    sacked_on: Option<GameTurnScalar>,
 }
 
 /// The longest a settlement's name gets, in characters.
@@ -280,7 +283,16 @@ impl Settlement {
             raising: None,
             dark: false,
             starving: false,
+            sacked_on: None,
         }
+    }
+
+    pub fn sacked_on(&self) -> Option<GameTurnScalar> {
+        self.sacked_on
+    }
+
+    pub fn set_sacked_on(&mut self, turn: GameTurnScalar) {
+        self.sacked_on = Some(turn);
     }
 
     pub fn name(&self) -> &str {

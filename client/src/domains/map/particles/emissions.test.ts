@@ -25,6 +25,8 @@ const WITHOUT_CHIMNEY = [
     // at every level
     .flatMap((type) => [1, 2, 3].map((level) => `${type}_${level}`)),
   ...["fort_1", "mine_1", "observation_post_1", "recycling_plant_1", "small_arms_factory_1", "workshop_1"],
+  // plates with a name on, until there is art of them: see `art/raiders/README.md`
+  ...["bandit_camp", "alien_nest"].flatMap((type) => [1, 2, 3].map((level) => `${type}_${level}`)),
 ];
 
 describe("what buildings give off", () => {

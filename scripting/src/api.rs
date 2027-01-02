@@ -19,6 +19,7 @@ mod effects;
 mod events;
 mod memory;
 mod orders;
+mod raiders;
 mod rng;
 mod scenario;
 mod surroundings;
@@ -36,6 +37,7 @@ pub use events::{
     read_cost as read_event_cost,
 };
 pub use orders::Orders;
+pub use raiders::LairDefinition;
 pub use rng::ScriptRng;
 pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};
 pub use surroundings::Surroundings;
