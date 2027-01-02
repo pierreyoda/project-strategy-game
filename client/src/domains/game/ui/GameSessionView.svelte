@@ -32,6 +32,7 @@
   import LensPanel from "./LensPanel.svelte";
   import { giveMarketAccess } from "./market/access";
   import { giveResearchAccess } from "./research/access";
+  import DiscoveryReport from "./research/DiscoveryReport.svelte";
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
@@ -93,7 +94,13 @@
   });
 
   /** Whether the map and its panels are out of reach, something being open over them. */
-  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown || game.sackReport !== null);
+  const covered = $derived(
+    game.marketOpen ||
+      game.researchOpen ||
+      game.eventShown ||
+      game.sackReport !== null ||
+      game.discoveryReport !== null,
+  );
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -703,6 +710,25 @@
             void openSettlement(id);
           }}
           onClose={() => game.closeSackReport()}
+        />
+      {/key}
+    </div>
+  {/if}
+
+  {#if game.research && game.discoveryReport && game.world}
+    {@const report = game.discoveryReport}
+    <div class="over">
+      <!-- one window for each here too -->
+      {#key report}
+        <DiscoveryReport
+          {report}
+          research={game.research}
+          templates={game.world.meta}
+          turn={game.turn}
+          tint={nationColor(game.viewer)}
+          onTree={(technology) => game.seekTechnology(technology)}
+          onPick={() => game.toggleResearch()}
+          onClose={() => game.closeDiscoveryReport()}
         />
       {/key}
     </div>

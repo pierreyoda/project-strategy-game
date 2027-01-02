@@ -1,4 +1,4 @@
-import type { ProjectionMeta, ResearchMeta, TechnologyMeta, Unlock } from "../session/protocol";
+import type { GameEvent, ProjectionMeta, ResearchMeta, TechnologyMeta, Unlock } from "../session/protocol";
 
 /*
  * What the viewer can research and what it takes, for the interface to show and to order: the queue is the
@@ -122,6 +122,39 @@ export const researchedWithout = (research: ResearchView, id: string): string[] 
 export const isIdle = (research: ResearchView): boolean =>
   research.own.queue.length === 0 &&
   research.technologies.some((technology) => statusOf(research, technology) === "open");
+
+/** The technology an event says the viewer discovered, if it does. */
+export const discoveryOf = (meta: ProjectionMeta, event: GameEvent): TechnologyMeta | null =>
+  event.type === "technologyDiscovered" && event.nation === meta.viewer
+    ? (meta.technologies.find(({ id }) => id === event.technology) ?? null)
+    : null;
+
+/** The technologies discovered together, and how many of them the player has read of. */
+export type Discoveries = { technologies: readonly TechnologyMeta[]; read: number };
+
+export const NO_DISCOVERIES: Discoveries = { technologies: [], read: 0 };
+
+/** One of them, for the player to be told of it. */
+export type DiscoveryReport = {
+  technology: TechnologyMeta;
+  /** Which one it is, from 1, and how many they are. */
+  place: number;
+  count: number;
+  /** What the next one is called, `null` for the last. */
+  next: string | null;
+};
+
+/** The first the player has not read of, `null` once they have of them all. */
+export const discoveryReportOf = ({ technologies, read }: Discoveries): DiscoveryReport | null => {
+  const technology = technologies.at(read);
+  return technology
+    ? { technology, place: read + 1, count: technologies.length, next: technologies.at(read + 1)?.name ?? null }
+    : null;
+};
+
+/** With the one reported read of: after the last, those to come are counted anew. */
+export const afterReport = ({ technologies, read }: Discoveries): Discoveries =>
+  read + 1 < technologies.length ? { technologies, read: read + 1 } : NO_DISCOVERIES;
 
 /** What keeps something from being ordered: a technology to learn first. */
 export type Lock = {

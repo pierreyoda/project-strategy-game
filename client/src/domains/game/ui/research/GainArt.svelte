@@ -4,7 +4,7 @@
   import type { Gain } from "./technologyText";
 
   type GainArtProps = {
-    gain: Pick<Gain, "sprite" | "division" | "icon">;
+    gain: Pick<Gain, "sprite" | "kind" | "icon">;
     tint: number;
     /** Side on the page, in CSS pixels. */
     size: number;
@@ -12,7 +12,7 @@
   const { gain, tint, size }: GainArtProps = $props();
 
   // past the frame, as a building overhangs its tile on the map
-  const width = $derived(size * (gain.division ? 1.25 : 1.2));
+  const width = $derived(size * (gain.kind === "division" ? 1.25 : 1.2));
 </script>
 
 <!-- What a technology brings, in a picture: under the sky for what the map shows, or else its icon. -->
@@ -23,7 +23,7 @@
       {tint}
       {width}
       height={width * 1.155}
-      class={gain.division ? "absolute" : "absolute -translate-y-[6%]"}
+      class={gain.kind === "division" ? "absolute" : "absolute -translate-y-[6%]"}
     />
   {:else}
     <Icon glyph name={gain.icon} size={size > 44 ? "xl" : "lg"} />
