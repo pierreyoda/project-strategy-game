@@ -2,7 +2,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { nationCssColor } from "../../src/domains/game/nations.ts";
+import { cssColor, ownerColor, nationCssColor } from "../../src/domains/game/nations.ts";
 const out = process.argv[2] || fileURLToPath(new URL("./svg", import.meta.url));
 const active = "A";
 const kinds = ["infantry", "mountaineer", "motorized", "recon", "light_tank", "heavy_tank"];
@@ -20,6 +20,15 @@ const plate = (inset, cut = 54) => {
 };
 function symbol(kind, stroke, width) {
   const style = `fill="none" stroke="${stroke}" stroke-width="${width}"`;
+  if (kind === "bandit_band") return `<path d="M206 365L904 799M904 365L206 799M430 473H680" ${style}/>`;
+  if (kind === "bandit_gun_trucks")
+    return `<path d="M301 601H809M483 601V527H611L756 436" ${style}/><circle cx="414" cy="676" r="52" ${style}/><circle cx="696" cy="676" r="52" ${style}/>`;
+  if (kind === "alien_swarm")
+    return [386, 555, 724]
+      .map((x) => `<path d="M${x} ${x === 555 ? 429 : 540}l68 87-68 87-68-87Z" ${style} stroke-linejoin="round"/>`)
+      .join("");
+  if (kind === "alien_brute")
+    return `<path d="M318 448L385 613Q555 848 725 613L792 448M555 453L659 553L555 662L451 553Z" ${style} stroke-linejoin="round"/>`;
   if (kind === "recon") return `<path d="M206 799 L904 365" ${style}/>`;
   if (kind === "light_tank") return `<rect x="319" y="472" width="472" height="212" rx="106" ${style}/>`;
   // The reinforced armor oval has a central weight bar.
@@ -55,18 +64,22 @@ function counter(kind, variant, layer, nation) {
   return frame(base + (layer === "full" ? paint(nation) : ""));
 }
 mkdirSync(out, { recursive: true });
-for (const kind of kinds)
+const raiders = { bandit_band: "bandits", bandit_gun_trucks: "bandits", alien_swarm: "aliens", alien_brute: "aliens" };
+for (const kind of [...kinds, ...Object.keys(raiders)]) {
+  const side = raiders[kind];
+  const stem = side ? kind : kind + "_division";
+  const color = side ? cssColor(ownerColor([{ id: 0, raiders: side }], 0)) : nationCssColor(0);
   for (const layer of ["base", "mark", "full"]) {
-    const svg = counter(kind, active, layer, process.argv[3] || nationCssColor(0));
-    writeFileSync(`${out}/${kind}_division_${layer}.svg`, svg + "\n");
+    const svg = counter(kind, active, layer, process.argv[3] || color);
+    writeFileSync(`${out}/${stem}_${layer}.svg`, svg + "\n");
     if (layer !== "full") {
-      const filename = kind + "_division" + (layer === "mark" ? "_mark" : "") + ".png";
+      const filename = stem + (layer === "mark" ? "_mark" : "") + ".png";
       await sharp(Buffer.from(svg))
         .png()
         .toFile(fileURLToPath(new URL("../../raw-assets/entities/units{m}{tps}/" + filename, import.meta.url)));
     }
   }
-
+}
 // Compare both treatments on terrain with illustrative company counts.
 const preview = [];
 let labels = "";
