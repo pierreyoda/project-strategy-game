@@ -93,6 +93,7 @@
 
   <div class="relative">
     <GameToolbar
+      concepts={inspection?.chain}
       turn={37}
       resources={stocks}
       people={midGamePeople}

@@ -4,6 +4,8 @@
 
   import type { ResourceStock, StoredResource } from "../../resources";
   import { NO_GRID } from "../../state/grid";
+  import { lookupGameConcept } from "../../concepts";
+  import ConceptCard from "./ConceptCard.svelte";
   import ResourceBreakdown from "./ResourceBreakdown.svelte";
 
   const { Story } = defineMeta({
@@ -28,9 +30,10 @@
 
 <!-- the width of a concept card, whose figures these are -->
 {#snippet carded(args: ComponentProps<typeof ResourceBreakdown>)}
-  <div class="w-80 bg-surface px-4 py-2 text-sm text-fg-muted">
-    <ResourceBreakdown {...args} />
-  </div>
+  {@const concept = lookupGameConcept(args.resource)}
+  {#if concept}<ConceptCard {concept}>
+      <ResourceBreakdown {...args} />
+    </ConceptCard>{/if}
 {/snippet}
 
 <!-- Outposts and divisions on their own lines, out of what is consumed. -->
