@@ -26,6 +26,7 @@ use asterra_core::{
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         market::{Market, Quote},
+        memory::Memory,
         military::{Recruitment, Unit},
         movement::{self, Reachable},
         outposts::OutpostLevel,
@@ -49,7 +50,7 @@ use super::{
     board::ScriptBoard,
     common::lots_from,
     coords, entity_id,
-    memory::Memory,
+    memory::remembered,
     tile_map::{ScriptTileMap, figure, tiles_from},
 };
 
@@ -847,7 +848,7 @@ pub fn register(engine: &mut Engine) {
         })
         .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
             // what the last `plan` left with `orders.remember`: `()` under any other name
-            Ok(view.0.kept()?.memory.to_map())
+            Ok(remembered(&view.0.kept()?.memory))
         })
         .register_get(
             "sightings",

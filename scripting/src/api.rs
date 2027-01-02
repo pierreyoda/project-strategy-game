@@ -30,7 +30,6 @@ use asterra_core::simulation::ids::EntityIndex;
 
 pub use alerts::Alerts;
 pub use common::Fields;
-pub use memory::Memory;
 pub use orders::Orders;
 pub use rng::ScriptRng;
 pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};

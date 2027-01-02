@@ -33,6 +33,7 @@ use crate::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
             NationId, PopulationGroupId, SettlementId, SimulationID, UnitId, WithSimulationID,
         },
+        incidents::Subject,
         infrastructure::Infrastructure,
         logistics::SupplyMap,
         market::MarketRules,
@@ -859,7 +860,16 @@ impl<'a> WorldMut<'a> {
         let unit = self.world.units.remove(id)?;
         self.changes.mark_removed(EntityRef::Unit(id));
         self.mark_tile(unit.position());
+        self.forget_incidents(unit.owner(), Subject::Unit(id));
         Some(unit)
+    }
+
+    /// Let go of what was to happen to something a nation has no more.
+    pub fn forget_incidents(&mut self, nation: NationId, subject: Subject) {
+        let bereft = self.world.nations.get_mut(nation);
+        if bereft.is_some_and(|nation| nation.incidents_mut().forget(subject)) {
+            self.changes.mark_nation(nation);
+        }
     }
 
     /// Add someone to a nation's leaders, with these traits and a name out of its culture. Nobody, if it

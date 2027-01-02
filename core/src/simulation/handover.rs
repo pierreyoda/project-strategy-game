@@ -11,6 +11,7 @@ use crate::{
 use super::{
     districts::District,
     ids::{BuildingId, NationId, SettlementId},
+    incidents::Subject,
     outposts, roads,
 };
 
@@ -53,6 +54,7 @@ pub fn settlement(world: &mut WorldMut<'_>, id: SettlementId, to: NationId) {
     if let Some(nation) = world.nation_mut(to) {
         nation.add_settlement(id);
     }
+    world.forget_incidents(from, Subject::Settlement(id));
     for &tile in &land {
         give(world, tile, to);
     }

@@ -11,15 +11,13 @@ use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map, NativeCallContext}
 use asterra_core::{
     game::commands::GameCommand,
     hex_map::coordinates::CubeCoords,
-    simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
+    simulation::{
+        ids::{BuildingId, SettlementId, SimulationID, UnitId},
+        memory::Memory,
+    },
 };
 
-use super::{
-    ScriptResult,
-    common::lots_from,
-    coords, entity_id,
-    memory::{Memory, Plain},
-};
+use super::{ScriptResult, common::lots_from, coords, entity_id, memory::plain_from};
 
 /// The orders given during one `plan`.
 ///
@@ -90,8 +88,9 @@ pub fn register(engine: &mut Engine) {
              name: ImmutableString,
              value: Dynamic|
              -> ScriptResult<()> {
-                let value = Plain::from_dynamic(&value, context.engine())?;
-                orders.0.borrow_mut().memory.keep(name.to_string(), value)
+                let value = plain_from(&value, context.engine())?;
+                let memory = &mut orders.0.borrow_mut().memory;
+                Ok(memory.keep(name.to_string(), value)?)
             },
         )
         .register_fn(
