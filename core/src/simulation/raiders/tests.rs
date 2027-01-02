@@ -12,23 +12,38 @@ use crate::{
         HexMap, HexMapStorage,
         coordinates::{CubeCoords, OffsetCoords},
         shape::RectangularHexMapShape,
+        terrain::TerrainKind,
         tile::HexMapTile,
     },
     simulation::{
+        buildings::{Building, BuildingLevel, BuildingTemplate},
         combat::{Armor, ByOdds, CombatRules, Cover, Factor, Fight, Shortage, forecast},
         conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
-        ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        ids::{BuildingId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate, damage_unit},
         movement::POINT,
         nations::Nation,
-        resources::{Resource, ResourceDataStore},
+        outposts::OutpostLevel,
+        resources::{Resource, ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         settlements::{Settlement, SettlementLevel, SettlementLevels},
         strength::{Damage, Recovery},
     },
 };
 
+use super::{
+    Gathering, LairLevel, Price, RaiderPace, RaiderRules, Side,
+    lairs::{self, Lair},
+};
+
+/// Lairs by themselves.
+mod lairs_alone;
+
 const DIVISION: &str = "division";
 const BAND: &str = "band";
+const TRUCKS: &str = "trucks";
+const CAMP: &str = "camp";
+const NEST: &str = "nest";
+const FORT: &str = "fort";
 
 fn at((col, row): (i16, i16)) -> CubeCoords {
     OffsetCoords::new(col, row).into()
@@ -44,7 +59,7 @@ fn template(id: &str) -> UnitTemplate {
         UnitTemplate::new(named(id), id.to_string(), 4, 4, companies, recovery).fighting(2, defence)
     };
     match id {
-        BAND => of(4, 1, 2).hunting_in_packs().living_off_the_land(),
+        BAND | TRUCKS => of(4, 1, 2).hunting_in_packs().living_off_the_land(),
         _ => of(8, 2, 3),
     }
 }
@@ -84,27 +99,128 @@ impl ConquestRules for Taken {
     }
 }
 
-/// Each of the three has a settlement that supplies two points around it, even the bandits, for what lairs will
-/// do for them: ours on (2, 4), theirs on (17, 4) and the bandits' on (9, 1).
+/// What a lair gathers in a turn, or why none does.
+#[derive(Debug)]
+struct Steady(Result<u32, &'static str>);
+
+impl RaiderPace for Steady {
+    fn gathered(&self, lair: &Gathering) -> Result<u32, String> {
+        // as much at every level: what moves it is the scenario's
+        assert!(lair.level >= 1 && lair.prey.settlements > 0);
+        self.0.map_err(str::to_string)
+    }
+}
+
+/// Camps and nests of two levels, that do nothing by themselves but gather.
+fn rules() -> RaiderRules {
+    let side = |lair: &str| Side {
+        lair: named(lair),
+        levels: vec![
+            LairLevel {
+                keeps: 300,
+                ..LairLevel::default()
+            };
+            2
+        ],
+        units: [
+            (
+                named(BAND),
+                Price {
+                    strength: 100,
+                    level: 1,
+                },
+            ),
+            (
+                named(TRUCKS),
+                Price {
+                    strength: 150,
+                    level: 2,
+                },
+            ),
+        ]
+        .into(),
+        returns: None,
+    };
+    RaiderRules {
+        sides: [
+            (named("bandits"), side(CAMP)),
+            (named("aliens"), side(NEST)),
+        ]
+        .into(),
+        clear_of: 4,
+        apart: 3,
+        most: 4,
+        pace: Box::new(Steady(Ok(10))),
+    }
+}
+
+/// Ours is on (4, 4), theirs on (25, 4) and a camp on (14, 1), on a plain of 40 by 9 that wraps around: a
+/// settlement or a lair supplies two points around it.
 struct Land {
     session: GameSession,
     us: NationId,
     them: NationId,
     bandits: NationId,
+    aliens: NationId,
     seats: [SettlementId; 2],
+    camp: BuildingId,
+    /// What came of the orders given.
+    told: Vec<GameEvent>,
 }
 
 impl Land {
     fn new() -> Self {
-        let shape = RectangularHexMapShape::new(20, 9);
+        Self::under(rules())
+    }
+
+    fn under(rules: RaiderRules) -> Self {
+        Self::on(rules, |_, _| TerrainKind::Flat, &[])
+    }
+
+    fn on(
+        rules: RaiderRules,
+        terrain: impl Fn(i16, i16) -> TerrainKind,
+        deposits: &[(i16, i16)],
+    ) -> Self {
+        let shape = RectangularHexMapShape::new(40, 9);
         let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
         for coords in shape.coords() {
             tiles.insert(coords, HexMapTile::from_properties(120));
         }
         let mut world = World::new(shape, HexMap::from_tiles(tiles));
-        for id in [DIVISION, BAND] {
+        let offsets = shape.coords().map(OffsetCoords::from);
+        let kinds: Vec<_> = offsets
+            .map(|offset| terrain(offset.col(), offset.row()))
+            .collect();
+        world.paint_terrain(&kinds);
+        for &tile in deposits {
+            let mut stock = ResourceDataStorage::new();
+            stock.replenish(Resource::Metals, 1_000);
+            let deposit = ResourceDeposit::new(named("deposit"), at(tile), stock, 1_000);
+            world.place_deposit(deposit);
+        }
+        for id in [DIVISION, BAND, TRUCKS] {
             world.register_unit_template(template(id));
         }
+        for id in [CAMP, NEST, FORT] {
+            let level = BuildingLevel {
+                cost: [].into(),
+                turns: 1,
+                maintenance: [].into(),
+                production: [].into(),
+                housing: 0,
+                stores: [].into(),
+                outpost: Some(OutpostLevel {
+                    supply: Some(2),
+                    ..OutpostLevel::default()
+                }),
+                sprite: id.to_string(),
+            };
+            let levels = vec![level.clone(), level];
+            let template = BuildingTemplate::new(named(id), id.to_string(), None, levels);
+            world.register_building_template(template);
+        }
+        world.set_raider_rules(rules, 5);
         world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
             supply: Some(2),
             ..SettlementLevel::default()
@@ -118,17 +234,22 @@ impl Land {
             nation
         };
         let [us, them] = ["ours", "theirs"].map(|name| world.register_nation(nation(name)));
-        let bandits = world.register_nation(nation("bandits").as_raiders());
+        let [bandits, aliens] =
+            ["bandits", "aliens"].map(|name| world.register_nation(nation(name).as_raiders()));
         // what they see is what is looked at, for what their odds are
         let mut land = Self {
             session: GameSession::new(world, 11, bandits),
             us,
             them,
             bandits,
+            aliens,
             seats: [SettlementId::from_index(0); 2],
+            camp: BuildingId::from_index(0),
+            told: Vec::new(),
         };
-        land.seats = [(us, (2, 4)), (them, (17, 4))].map(|(owner, tile)| land.settle(owner, tile));
-        land.settle(bandits, (9, 1));
+        land.seats = [(us, (4, 4)), (them, (25, 4))].map(|(owner, tile)| land.settle(owner, tile));
+        land.camp = land.found(bandits, (14, 1), 1);
+        land.session.drain_events();
         land
     }
 
@@ -145,8 +266,30 @@ impl Land {
         self.write(|world| world.insert_settlement(seat))
     }
 
+    fn found(&mut self, side: NationId, tile: (i16, i16), level: u8) -> BuildingId {
+        self.write(|world| lairs::found(world, side, at(tile), level))
+            .expect("a side of raiders")
+    }
+
+    fn building(&self, id: BuildingId) -> &Building {
+        self.world().buildings().get(id).expect("it stands")
+    }
+
+    fn lair(&self, id: BuildingId) -> &Lair {
+        self.building(id).as_lair().expect("a lair")
+    }
+
     fn place(&mut self, id: &str, owner: NationId, tile: (i16, i16)) -> UnitId {
-        let mut unit = Unit::recruit(&template(id), owner, at(tile));
+        self.put(Unit::recruit(&template(id), owner, at(tile)))
+    }
+
+    /// A raider out of a lair.
+    fn place_from(&mut self, lair: BuildingId, id: &str, tile: (i16, i16)) -> UnitId {
+        let owner = self.building(lair).owner();
+        self.put(Unit::recruit(&template(id), owner, at(tile)).of_lair(lair))
+    }
+
+    fn put(&mut self, mut unit: Unit) -> UnitId {
         unit.start_turn(4 * POINT);
         let unit = self.write(|world| world.insert_unit(unit));
         self.session.look_around();
@@ -167,7 +310,10 @@ impl Land {
 
     /// Have a nation give an order, as its AI does.
     fn order(&mut self, nation: NationId, order: &GameCommand) -> Result<(), CommandRejection> {
-        self.write(|world| apply(order, nation, world, &mut EventBuffer::new()))
+        let mut events = EventBuffer::new();
+        let given = self.write(|world| apply(order, nation, world, &mut events));
+        self.told.extend(events.drain());
+        given
     }
 
     fn go(&mut self, unit: UnitId, path: &[(i16, i16)]) -> Result<(), CommandRejection> {
@@ -211,11 +357,11 @@ impl Land {
 #[test]
 fn test_raiders_keep_no_game_from_ending_and_win_none() {
     let mut land = Land::new();
-    let band = land.place(BAND, land.bandits, (9, 2));
-    let unit = land.place(DIVISION, land.us, (15, 4));
+    let band = land.place(BAND, land.bandits, (14, 2));
+    let unit = land.place(DIVISION, land.us, (23, 4));
     assert_eq!(land.world().contenders().count(), 2);
 
-    land.go(unit, &[(16, 4), (17, 4)]).unwrap();
+    land.go(unit, &[(24, 4), (25, 4)]).unwrap();
     let outcome = land.world().outcome().expect("the other nation is out");
     assert_eq!(outcome.winner, land.us);
     assert!(
@@ -227,8 +373,8 @@ fn test_raiders_keep_no_game_from_ending_and_win_none() {
 #[test]
 fn test_raiders_order_their_units_and_run_nothing() {
     let mut land = Land::new();
-    let band = land.place(BAND, land.bandits, (9, 2));
-    land.go(band, &[(9, 3)]).unwrap();
+    let band = land.place(BAND, land.bandits, (14, 2));
+    land.go(band, &[(14, 3)]).unwrap();
 
     let seat = land.seats[0];
     for order in [
@@ -248,9 +394,9 @@ fn test_raiders_order_their_units_and_run_nothing() {
 #[test]
 fn test_raiders_take_nothing_they_enter() {
     let mut land = Land::new();
-    let band = land.place(BAND, land.bandits, (4, 4));
-    land.go(band, &[(3, 4), (2, 4)]).unwrap();
-    assert_eq!(land.unit(band).position(), at((2, 4)));
+    let band = land.place(BAND, land.bandits, (6, 4));
+    land.go(band, &[(5, 4), (4, 4)]).unwrap();
+    assert_eq!(land.unit(band).position(), at((4, 4)));
     let seat = land.world().settlements().get(land.seats[0]).unwrap();
     assert_eq!(seat.owner(), land.us);
     assert!(land.world().outcome().is_none());
@@ -314,10 +460,10 @@ fn test_who_is_of_a_pack() {
 #[test]
 fn test_raiders_live_off_the_land_and_rest_where_they_are_supplied() {
     let mut land = Land::new();
-    // one far from any supply, one by it, and a division as far as the first
-    let away = land.place(BAND, land.bandits, (9, 7));
-    let home = land.place(BAND, land.bandits, (9, 2));
-    let division = land.place(DIVISION, land.us, (12, 7));
+    // one far from any supply, one by its camp, and a division as far as the first
+    let away = land.place(BAND, land.bandits, (14, 7));
+    let home = land.place(BAND, land.bandits, (14, 2));
+    let division = land.place(DIVISION, land.us, (17, 7));
     for unit in [away, home, division] {
         land.suppress(unit, 2);
     }

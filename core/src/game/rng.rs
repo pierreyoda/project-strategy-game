@@ -57,6 +57,9 @@ pub enum RngPurpose {
     /// One stream per draw about an event, by a number made of whose it is, which event, and how many draws there
     /// were for it: see `Incidents::rng_for`.
     Incident(u32),
+    /// One stream per lair of raiders', in the order they are founded, so that where one is never depends on how
+    /// many tiles the one before could have gone on.
+    Lair(u32),
 }
 
 impl RngPurpose {
@@ -83,6 +86,7 @@ impl RngPurpose {
             Self::StartingUnits(nation) => (12, nation.index() as u32),
             Self::Successor(number) => (13, number),
             Self::Incident(number) => (14, number),
+            Self::Lair(number) => (15, number),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }

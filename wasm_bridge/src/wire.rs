@@ -610,6 +610,22 @@ pub enum EventWire {
         building: u32,
         tile: u32,
     },
+    #[serde(rename_all = "camelCase")]
+    LairFounded {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    LairCleared {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+        level: u8,
+        came: Vec<ConsequenceWire>,
+    },
     NationFell {
         nation: u16,
         /// The nation that took its last settlement.
@@ -834,6 +850,32 @@ impl From<&GameEvent> for EventWire {
                 from: from.raw(),
                 building: building.raw(),
                 tile: *tile,
+            },
+            GameEvent::LairFounded {
+                nation,
+                from,
+                building,
+                tile,
+            } => Self::LairFounded {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
+            },
+            GameEvent::LairCleared {
+                nation,
+                from,
+                building,
+                tile,
+                level,
+                came,
+            } => Self::LairCleared {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
+                level: *level,
+                came: consequences_of(came),
             },
             GameEvent::NationFell { nation, by } => Self::NationFell {
                 nation: nation.raw(),
@@ -1491,9 +1533,10 @@ pub struct TargetWire {
 #[derive(Clone, Debug, Serialize)]
 pub struct PrizeWire {
     pub tile: u32,
-    /// The settlement, or else the outpost.
+    /// The settlement, or else the outpost, or the lair of raiders'.
     pub settlement: Option<u32>,
     pub outpost: Option<u32>,
+    pub lair: Option<u32>,
     pub aftermath: Option<AftermathWire>,
     pub refusal: Option<String>,
 }
@@ -1508,9 +1551,10 @@ pub struct AftermathWire {
 
 impl From<Prize> for PrizeWire {
     fn from(value: Prize) -> Self {
-        let (settlement, outpost) = match value.of {
-            PrizeOf::Settlement(id) => (Some(id.raw()), None),
-            PrizeOf::Outpost(id) => (None, Some(id.raw())),
+        let (settlement, outpost, lair) = match value.of {
+            PrizeOf::Settlement(id) => (Some(id.raw()), None, None),
+            PrizeOf::Outpost(id) => (None, Some(id.raw()), None),
+            PrizeOf::Lair(id) => (None, None, Some(id.raw())),
         };
         let (aftermath, refusal) = match value.terms {
             Ok(aftermath) => (Some(aftermath), None),
@@ -1520,6 +1564,7 @@ impl From<Prize> for PrizeWire {
             tile: value.tile,
             settlement,
             outpost,
+            lair,
             aftermath: aftermath.map(|aftermath| AftermathWire {
                 leaving: aftermath.leaving,
                 razed: aftermath.buildings == BuildingsFate::Razed,

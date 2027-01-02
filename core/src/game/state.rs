@@ -47,6 +47,7 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
+        raiders::RaiderRules,
         research::{Technologies, Technology, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
@@ -141,6 +142,11 @@ pub struct World {
     combat_rules: Option<(CombatRules, GameSeed)>,
     /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
     attacks_made: u32,
+    /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs are
+    /// drawn from; none, and there are no raiders.
+    raider_rules: Option<(RaiderRules, GameSeed)>,
+    /// How many lairs were founded so far, whosever they are, likewise.
+    lairs_founded: u32,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -186,6 +192,8 @@ impl World {
             technologies: Technologies::default(),
             combat_rules: None,
             attacks_made: 0,
+            raider_rules: None,
+            lairs_founded: 0,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -585,6 +593,16 @@ impl World {
         GameRng::new(seed, RngPurpose::Attack(self.attacks_made))
     }
 
+    pub fn raider_rules(&self) -> Option<&RaiderRules> {
+        self.raider_rules.as_ref().map(|(rules, _)| rules)
+    }
+
+    /// What the site of the next lair is drawn from.
+    pub fn next_lair_rng(&self) -> GameRng {
+        let seed = self.raider_rules.as_ref().map_or(0, |&(_, seed)| seed);
+        GameRng::new(seed, RngPurpose::Lair(self.lairs_founded))
+    }
+
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
     /// are not counted, which house some only while they work.
     pub fn housing_of(&self, settlement: SettlementId) -> u32 {
@@ -809,10 +827,23 @@ impl World {
         self.combat_rules = Some((rules, seed));
     }
 
-    /// Add a nation before the game starts, with its fog record.
+    /// Have raiders around, by the scenario's figures, and the seed of the playthrough, which the sites of their
+    /// lairs are drawn from. Once every template is known. See `register_unit_template`.
+    pub fn set_raider_rules(&mut self, rules: RaiderRules, seed: GameSeed) {
+        if let Err(reason) = rules.check(self) {
+            panic!("{reason}");
+        }
+        self.raider_rules = Some((rules, seed));
+    }
+
+    /// Add a nation before the game starts, with its fog record. Raiders know the whole land from the start.
     pub fn register_nation(&mut self, nation: Nation) -> NationId {
+        let knows_the_land = nation.is_raiders();
         let id = self.nations.insert(nation);
         self.fog.register(id);
+        if let Some(fog) = self.fog.of_mut(id).filter(|_| knows_the_land) {
+            fog.explore_all();
+        }
         self.supply.register(id);
         id
     }
@@ -914,6 +945,11 @@ impl<'a> WorldMut<'a> {
     /// Note that an attack was made: the next is drawn from another stream.
     pub fn count_attack(&mut self) {
         self.world.attacks_made += 1;
+    }
+
+    /// Note that a lair was founded: the site of the next is drawn from another stream.
+    pub fn count_lair(&mut self) {
+        self.world.lairs_founded += 1;
     }
 
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {

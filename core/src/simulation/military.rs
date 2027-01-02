@@ -9,7 +9,7 @@ use crate::{
 use super::{
     combat, conquest,
     economy::{ConstructionCosts, MaintenanceCosts},
-    ids::{HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
+    ids::{BuildingId, HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
     logistics, movement,
     properties::SimulationPropertyStorage,
     strength::{Damage, MAX_UNIT_COMPANIES, Recovery, Strength, StrengthOutcome},
@@ -249,6 +249,8 @@ pub struct Unit {
     fallen_back: bool,
     /// The companies attacks cost it since then, those suppressed included.
     hurt: u8,
+    /// The lair it came out of, for a raider: it is gone with it.
+    home: Option<BuildingId>,
 }
 
 impl Unit {
@@ -269,7 +271,19 @@ impl Unit {
             dug_in: false,
             fallen_back: false,
             hurt: 0,
+            home: None,
         }
+    }
+
+    /// The same, for a raider out of a lair.
+    pub fn of_lair(mut self, lair: BuildingId) -> Self {
+        self.home = Some(lair);
+        self
+    }
+
+    /// The lair it came out of; `None` for what is no raider.
+    pub fn home(&self) -> Option<BuildingId> {
+        self.home
     }
 
     pub fn template(&self) -> &SimulationID {

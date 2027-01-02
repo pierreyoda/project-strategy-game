@@ -28,6 +28,7 @@ use crate::{
         nations::Nation,
         outposts,
         people::rules::Outlook,
+        raiders::lairs,
         recruiting,
         research::run_research,
         resources::ResourceDataStore,
@@ -558,10 +559,11 @@ impl GameSession {
     }
 
     /// Open the turn of a nation an AI plays: its supply is worked out again, for the others have moved since
-    /// the last time, and its units are readied.
+    /// the last time, the lairs of raiders grow, and its units are readied.
     fn begin_turn_of(&mut self, nation: NationId) {
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         logistics::resupply_nations(&mut world, &[nation], &mut self.events);
+        lairs::begin_turn(&mut world, nation, &mut self.events);
         military::begin_turn(&mut world, nation, &mut self.events);
     }
 
@@ -578,6 +580,7 @@ impl GameSession {
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         for nation in next {
+            lairs::begin_turn(&mut world, nation, &mut self.events);
             military::begin_turn(&mut world, nation, &mut self.events);
         }
         market::end_turn(&mut world);

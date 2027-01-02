@@ -499,9 +499,12 @@ impl<'a> NationView<'a> {
         economy::forecast(self.world, self.nation)
     }
 
-    /// The game's building templates: its rules, which every nation knows.
+    /// The game's building templates: its rules, which every nation knows. Not the lairs of raiders, which nobody
+    /// orders.
     pub fn building_templates(&self) -> impl Iterator<Item = (&SimulationID, &BuildingTemplate)> {
-        self.world.building_templates()
+        let rules = self.world.raider_rules();
+        let templates = self.world.building_templates();
+        templates.filter(move |(id, _)| !rules.is_some_and(|rules| rules.is_lair(id)))
     }
 
     /// The game's unit templates, likewise.

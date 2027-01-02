@@ -7,6 +7,7 @@ use super::{
     effects::{Effects, Flow, Project, Stat},
     ids::{BuildingId, NationId, SettlementId, SimulationID},
     outposts::OutpostLevel,
+    raiders::lairs::Lair,
     resources::{Resource, ResourceQuantity, quantity},
     storage::Storage,
 };
@@ -308,6 +309,8 @@ pub struct Building {
     halt: Option<HaltCause>,
     /// Whether its owner switched it off: it neither costs, makes nor draws anything.
     switched_off: bool,
+    /// What it has gathered, for a lair of raiders': see `raiders::lairs`.
+    lair: Option<Lair>,
 }
 
 impl Building {
@@ -329,6 +332,17 @@ impl Building {
             works: Some(Works::new(turns)),
             halt: None,
             switched_off: false,
+            lair: None,
+        }
+    }
+
+    /// A lair of raiders', standing at a level from the start: nobody orders one.
+    pub fn lair(template: SimulationID, owner: NationId, position: CubeCoords, level: u8) -> Self {
+        Self {
+            level: level.max(1),
+            works: None,
+            lair: Some(Lair::default()),
+            ..Self::order(template, owner, Seat::Alone, position, 1)
         }
     }
 
@@ -358,8 +372,18 @@ impl Building {
         }
     }
 
+    /// A lair of raiders' included.
     pub fn is_outpost(&self) -> bool {
         self.seat == Seat::Alone
+    }
+
+    /// What it has gathered; `None` for what is no lair.
+    pub fn as_lair(&self) -> Option<&Lair> {
+        self.lair.as_ref()
+    }
+
+    pub fn lair_mut(&mut self) -> Option<&mut Lair> {
+        self.lair.as_mut()
     }
 
     /// The outpost it stands next to and works with, if it needs one.
@@ -427,6 +451,11 @@ impl Building {
     /// Give up the works under way: it stays at the level it has.
     pub fn drop_works(&mut self) {
         self.works = None;
+    }
+
+    /// Go up a level by itself, as a lair does.
+    pub fn rise(&mut self) {
+        self.level = self.level.saturating_add(1);
     }
 
     /// One turn of works. Returns whether they completed, which is when the level goes up.

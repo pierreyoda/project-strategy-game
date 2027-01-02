@@ -31,6 +31,7 @@ use super::{
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
     outposts,
+    raiders::lairs::lairs_of,
     strength::Damage,
     theatre::{KnownTo, Theatre, Truth, tiles_within},
 };
@@ -909,7 +910,7 @@ fn holds_ground(rules: &CombatRules, unit: &Unit) -> bool {
 }
 
 /// Those of `zones` where a nation's supply is stopped: not where a unit of its own stands, which keeps the
-/// way open, nor on its settlements, which supply starts from.
+/// way open, nor on its settlements or its lairs, which supply starts from.
 pub fn stopping_supply(
     world: &World,
     nation: NationId,
@@ -926,7 +927,8 @@ pub fn stopping_supply(
         .settlements()
         .iter()
         .map(|(_, seat)| (seat.owner(), seat.position()));
-    for (owner, position) in units.chain(seats) {
+    let lairs = lairs_of(world, nation).map(|(_, lair)| (nation, lair.position()));
+    for (owner, position) in units.chain(seats).chain(lairs) {
         if owner == nation
             && let Some(index) = world.tile_index(position)
         {

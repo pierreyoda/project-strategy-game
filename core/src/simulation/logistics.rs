@@ -20,6 +20,7 @@ use crate::{
         military::UnitTemplate,
         movement::{IMPASSABLE, POINT, crossing_cost},
         outposts,
+        raiders::lairs::lairs_of,
         roads::{self, EDGES},
     },
 };
@@ -94,6 +95,13 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     );
     let relays = relays_of(world, nation);
     let mut spread = Spread::new(world, &blocked, &relays);
+    // raiders have no settlement: it starts from their lairs
+    for (_, lair) in lairs_of(world, nation) {
+        let range = outposts::level_of(world, lair).and_then(|level| level.supply);
+        if let Some((index, range)) = world.tile_index(lair.position()).zip(range) {
+            spread.start(index, range);
+        }
+    }
     for (id, settlement) in world.settlements().iter() {
         if settlement.owner() == nation
             && let Some(range) = world.settlement_level(id).and_then(|level| level.supply)

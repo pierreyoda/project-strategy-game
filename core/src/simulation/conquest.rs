@@ -26,7 +26,8 @@ use crate::{
 use super::{
     combat, handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
-    logistics, movement, raiders,
+    logistics, movement,
+    raiders::{self, lairs},
     settlements::SettlementStage,
     theatre::{Theatre, Truth},
 };
@@ -125,6 +126,8 @@ pub struct Prize {
 pub enum PrizeOf {
     Settlement(SettlementId),
     Outpost(BuildingId),
+    /// One of raiders', which is destroyed rather than taken: see `raiders::lairs`.
+    Lair(BuildingId),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,8 +183,8 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
                     let (_, aftermath) = aftermath_of(world, id)?;
                     aftermath.map_err(PrizeRefusal::Rules)
                 }
-                // it changes hands as it stands
-                (Ok(()), PrizeOf::Outpost(_)) => Ok(Aftermath {
+                // it changes hands as it stands, or there is nothing left of it
+                (Ok(()), PrizeOf::Outpost(_) | PrizeOf::Lair(_)) => Ok(Aftermath {
                     leaving: 0,
                     buildings: BuildingsFate::Kept,
                 }),
@@ -201,11 +204,14 @@ fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<Prize
     if let Some(seat) = seat {
         return Some(PrizeOf::Settlement(seat));
     }
-    let outpost = ground.buildings().iter().copied().find(|&id| {
-        let building = world.buildings().get(id);
-        building.is_some_and(|building| building.is_outpost() && building.owner() != nation)
-    });
-    outpost.map(PrizeOf::Outpost)
+    let standing = ground.buildings().iter();
+    let mut standing = standing.filter_map(|&id| Some((id, world.buildings().get(id)?)));
+    let (id, outpost) =
+        standing.find(|(_, building)| building.is_outpost() && building.owner() != nation)?;
+    Some(match outpost.as_lair() {
+        Some(_) => PrizeOf::Lair(id),
+        None => PrizeOf::Outpost(id),
+    })
 }
 
 /// A settlement as the scenario's rules weigh it, and what they make of it being taken.
@@ -233,29 +239,30 @@ pub fn seats(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
         .collect()
 }
 
-/// Have a unit take the settlement or the outpost it stands on, if a rival has one there and it holds the
-/// ground.
+/// Have a unit take the settlement or the outpost it stands on, or destroy the lair, if a rival has one there and
+/// it holds the ground.
 ///
 /// Both nations' supply is worked out again there and then: what is taken supplies its new owner, and the unit
 /// that took it first of all.
 pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuffer) {
     let state = world.world();
-    if state.conquest_rules().is_none() {
-        return;
-    }
     let units = state.units();
-    let Some(unit) = units
+    let Some(taker) = units
         .get(unit)
         .filter(|unit| combat::is_holding(&Truth(state), unit))
     else {
         return;
     };
-    let (nation, position) = (unit.owner(), unit.position());
-    // they have no use for what they would have to run
-    if raiders::are_raiders(state, nation) {
+    let (nation, position) = (taker.owner(), taker.position());
+    let prize = prize_on(state, nation, position);
+    if let Some(PrizeOf::Lair(lair)) = prize {
+        lairs::clear(world, lair, unit, events);
         return;
     }
-    let prize = prize_on(state, nation, position);
+    // raiders have no use for what they would have to run
+    if state.conquest_rules().is_none() || raiders::are_raiders(state, nation) {
+        return;
+    }
     match state.tile_index(position).zip(prize) {
         Some((tile, PrizeOf::Settlement(settlement))) => {
             take_settlement(world, settlement, nation, tile, events);
@@ -263,7 +270,7 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
         Some((tile, PrizeOf::Outpost(outpost))) => {
             take_outpost(world, outpost, nation, tile, events);
         }
-        None => {}
+        Some((_, PrizeOf::Lair(_))) | None => {}
     }
 }
 

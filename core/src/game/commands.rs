@@ -655,6 +655,14 @@ fn build_outpost(
         let definition = state
             .building_template(template)
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        if state
+            .raider_rules()
+            .is_some_and(|rules| rules.is_lair(template))
+        {
+            return Err(CommandRejection::IllegalPlacement {
+                reason: "raiders alone live there",
+            });
+        }
         if !definition.is_outpost() {
             return Err(CommandRejection::IllegalPlacement {
                 reason: "only an outpost stands away from a settlement",

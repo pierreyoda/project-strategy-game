@@ -3434,7 +3434,7 @@ mod tests {
         assert_eq!(meta["outcome"]["winner"], 0);
         assert_eq!(meta["outcome"]["turn"], meta["turn"]);
         let prize = serde_json::json!({
-            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null,
+            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null, "lair": null,
             "aftermath": { "leaving": 30, "razed": false }, "refusal": null,
         });
         assert_eq!(offered.concat(), [prize]);

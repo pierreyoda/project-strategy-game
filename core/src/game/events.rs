@@ -130,6 +130,23 @@ pub enum GameEvent {
         building: BuildingId,
         tile: TileIndex,
     },
+    /// Raiders, `from`, founded a lair by a nation, which hears of it.
+    LairFounded {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+    },
+    /// A nation destroyed a lair of raiders', `from`: their own to know, and nobody else's. `tile` is where it
+    /// stood, and `came` what was there.
+    LairCleared {
+        nation: NationId,
+        from: NationId,
+        building: BuildingId,
+        tile: TileIndex,
+        level: u8,
+        came: Vec<Consequence>,
+    },
     /// A nation lost its last settlement, to `by`: it is out of the game, with all it had left.
     NationFell { nation: NationId, by: NationId },
     /// Every other nation fell: the game is over.
