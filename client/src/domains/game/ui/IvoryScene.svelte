@@ -15,6 +15,8 @@
 
   let {
     terrain,
+    hud,
+    turn = 37,
     open = $bindable(true),
     city = LANDFALL,
     page = $bindable<SettlementPage>("districts"),
@@ -31,6 +33,8 @@
     market,
   }: {
     terrain: Snippet;
+    hud?: Snippet;
+    turn?: number;
     open?: boolean;
     city?: typeof LANDFALL;
     page?: SettlementPage;
@@ -94,7 +98,7 @@
   <div class="relative">
     <GameToolbar
       concepts={inspection?.chain}
-      turn={37}
+      {turn}
       resources={stocks}
       people={midGamePeople}
       {grid}
@@ -162,6 +166,7 @@
         />
       </div>
     {/if}
+    {@render hud?.()}
   </div>
 </div>
 
