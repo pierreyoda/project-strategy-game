@@ -295,6 +295,8 @@
     color: var(--color-signal);
   }
   dd.strength {
+    /* the cells are fractions of a pixel wide, which would let a line of the card through between them */
+    box-shadow: -1px 0 #142d40;
     justify-content: flex-start;
     padding-left: 14px;
     gap: 10px;
@@ -303,6 +305,7 @@
   .experience {
     min-height: 36px;
     border-bottom: 0;
+    box-shadow: 0 -1px #142d40;
     --color-accent: var(--color-signal);
     --color-surface-sunken: #0d2537;
     --color-line-strong: #57818e;
@@ -311,6 +314,9 @@
   .experience :global(button) {
     text-transform: inherit;
     letter-spacing: inherit;
+  }
+  dd.experience {
+    box-shadow: -1px -1px #142d40;
   }
   dd.experience > :global([role="progressbar"]) {
     flex: 1;
