@@ -18,7 +18,7 @@ use asterra_core::{
     },
 };
 
-use staged::{Game, PLAIN, Side, WELL_OFF, at, orders_over, raised, staged, staged_with};
+use staged::{Game, PLAIN, Side, WELL_OFF, at, orders_over, raided, raised, staged, staged_with};
 
 /// How many times it bought arms.
 fn arms_bought(orders: &[(u32, GameCommand)]) -> usize {
@@ -300,6 +300,94 @@ fn test_divisions_come_back_when_a_rival_comes_for_their_town() {
     };
     assert_eq!(around(Box::leak(Box::new(coming))), 2, "enough to hold");
     assert_eq!(around(&[]), 1, "or else only one stays in");
+}
+
+/// Have the camp raid the town once, as soon as it can.
+const RAID: &str = r#"
+    for lair in view.lairs {
+        if view.memory.raided == () && lair.strength >= 100 {
+            orders.raid(lair.id, view.marks[0].tile, ["bandit_band"]);
+            orders.remember("raided", true);
+        }
+    }
+"#;
+
+/// The turn the camp orders its raid on.
+fn until_raided(game: &mut Game) -> u32 {
+    for turn in 1..30 {
+        orders_over(game, 1);
+        let mut orders = game.session.command_log().iter();
+        if orders.any(|logged| matches!(logged.command, GameCommand::Raid { .. })) {
+            return turn;
+        }
+    }
+    panic!("it never is strong enough");
+}
+
+#[test]
+fn test_divisions_come_back_for_a_raid_they_were_warned_of() {
+    let units = [
+        ("infantry_division", 6, 5),
+        ("infantry_division", 11, 2),
+        ("infantry_division", 11, 8),
+    ];
+    let warned = until_raided(&mut raided(&PLAIN, at_home(&units), (24, 5), RAID));
+    let around = |plan| {
+        let mut game = raided(&PLAIN, at_home(&units), (24, 5), plan);
+        let shape = game.session.world().shape();
+        // it gathers for three turns, far from anyone who could see it
+        let turns = whereabouts(&mut game, warned + 3);
+        let last = turns.last().unwrap();
+        let close = last
+            .iter()
+            .filter(|&&stop| shape.distance(stop, at(6, 5)) <= 1);
+        close.count()
+    };
+    assert_eq!(around(RAID), 2, "enough for those who come");
+    assert_eq!(around(""), 1, "or else only one stays in");
+}
+
+#[test]
+fn test_it_clears_a_lair_it_is_strong_enough_for() {
+    let units = [
+        ("recon_division", 10, 5),
+        ("infantry_division", 6, 5),
+        ("infantry_division", 8, 5),
+        ("infantry_division", 8, 6),
+    ];
+    let standing = |units| {
+        let mut game = raided(&PLAIN, at_home(units), (13, 5), "");
+        orders_over(&mut game, 15);
+        let world = game.session.world();
+        let mut lairs = world.buildings().iter();
+        lairs.any(|(_, building)| building.as_lair().is_some())
+    };
+    assert!(!standing(&units), "a band holds it on its own");
+    assert!(standing(&units[..2]), "nobody would be left in town");
+}
+
+#[test]
+fn test_it_arms_sooner_while_raiders_are_after_it() {
+    let second_raised = |plan| {
+        let ours = Side {
+            towns: &[(6, 5, SettlementStage::Colony, 3_600)],
+            units: &[("infantry_division", 6, 5), ("recon_division", 7, 5)],
+            stock: &[(Resource::Credits, 100)],
+            income: &[
+                (Resource::Credits, 60),
+                (Resource::Food, 40),
+                (Resource::Water, 40),
+            ],
+        };
+        let mut game = raided(&PLAIN, ours, (24, 5), plan);
+        let raised = raised(&orders_over(&mut game, 60));
+        raised.get(1).map(|(turn, _)| *turn)
+    };
+    let (raided, left_alone) = (second_raised(RAID), second_raised(""));
+    assert!(
+        raided.is_some() && raided < left_alone,
+        "{raided:?} and {left_alone:?}"
+    );
 }
 
 #[test]

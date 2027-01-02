@@ -1,5 +1,6 @@
 // Battles: what each unit could do this turn, and what makes it worth doing. Nations and raiders fight by it alike, each
 // with figures of their own.
+import "ai/common/moves" as moves;
 import "ai/common/threat" as threat;
 
 // Order the next thing to do in the best turn its units could fight, played out as far as it goes: one opens the way for
@@ -33,23 +34,28 @@ fn engage(view, orders, fight) {
         return false;
     }
     let step = best.steps[0];
+    let sure = true;
     if !step.path.is_empty() {
         orders.move_unit(step.unit, step.path);
+        let unit = view.units.find(|unit| unit.id == step.unit);
+        sure = !step.path.some(|tile| moves::is_unsure(view, unit.tile, tile));
     }
-    if step.attack != () {
+    // stopped on the way, it might not be next to them: the next look at the field tells
+    if step.attack != () && sure {
         orders.attack(step.unit, step.attack);
     }
     true
 }
 
-// What there is for a nation to take: its rivals' settlements and outposts.
+// What there is for a nation to take: its rivals' settlements and outposts, and the lairs of raiders.
 fn prizes(view, figures) {
     let prizes = [];
     for seat in view.foreign_settlements {
         prizes.push(#{ tile: seat.tile, worth: figures.settlement, ends: false });
     }
     for outpost in view.foreign_outposts {
-        prizes.push(#{ tile: outpost.tile, worth: figures.outpost, ends: outpost.lair });
+        let worth = if outpost.lair { figures.lair } else { figures.outpost };
+        prizes.push(#{ tile: outpost.tile, worth: worth, ends: outpost.lair });
     }
     prizes
 }

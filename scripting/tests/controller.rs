@@ -457,6 +457,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             }
             if view.outposts.is_empty() {
                 orders.build_outpost("depot", near);
+                print(`${orders.builds_on(near)} ${orders.builds_on(far)}`);
                 orders.build_outpost("depot", far);
             }
         }
@@ -504,6 +505,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             "23 4",
             "true false 1",
             "true true",
+            "true false",
         ]
     );
     assert_eq!(

@@ -263,6 +263,11 @@ fn factory_for(view, division, missing) {
     ()
 }
 
+// Whether raiders are after it: they are on their way, or it saw some lately.
+fn is_raided(view) {
+    !view.raids.is_empty() || view.sightings.some(|unit| unit.raider)
+}
+
 // What its economy has to bring in for a factory of its own to run, one resource at a time: `()` when it has one, when
 // nothing is missing, and when it wants no more divisions.
 fn to_feed(view) {

@@ -34,7 +34,8 @@ fn trust(seen) {
 // - `danger`, how much its rivals could attack each tile with in their next turn: a unit whole as far as it goes, and less
 //   and less beyond, for how long it has been out of sight;
 // - `pressure`, how much they could bring there before long: whole for those a turn or two away, and less and less from
-//   there on.
+//   there on. Raiders count for more, since they help each other, and so does a raid it was warned of, before it knows who
+//   comes.
 fn survey(view) {
     let divisions = divisions(view);
     let danger = view.tile_map(0);
@@ -47,7 +48,14 @@ fn survey(view) {
             let reach = division.movement + 1;
             danger.stamp(seen.tile, attack, reach, reach + 2 + seen.turns_ago);
             let soon = weights::soon() * division.movement + 1;
-            pressure.stamp(seen.tile, attack, soon, 2 * soon + seen.turns_ago);
+            let together = if seen.raider { attack * weights::pack() / 100 } else { attack };
+            pressure.stamp(seen.tile, together, soon, 2 * soon + seen.turns_ago);
+        }
+    }
+    for raid in view.raids {
+        let unseen = weights::raiders(view.turn) * weights::pack() / 100 - pressure.at(raid.target);
+        if unseen > 0 {
+            pressure.stamp(raid.target, unseen, 0, 1);
         }
     }
     #{ divisions: divisions, danger: danger, pressure: pressure }
