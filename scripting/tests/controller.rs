@@ -1184,6 +1184,7 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
                 overruns: ByOdds::default(),
                 cover: Cover::default(),
                 armor: Armor::default(),
+                pack: 0,
                 zone_companies: 3,
                 shortage: Shortage {
                     no_attack: 9,
@@ -1558,6 +1559,7 @@ fn test_a_script_plays_a_turn_out_before_it_orders_it() {
                 overruns: ByOdds::default(),
                 cover: Cover::default(),
                 armor: Armor::default(),
+                pack: 0,
                 zone_companies: 3,
                 shortage: Shortage {
                     no_attack: 9,

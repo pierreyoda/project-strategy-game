@@ -604,6 +604,7 @@ fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
             open: armor.number("open")?,
             rough: armor.number("rough")?,
         },
+        pack: 0,
         zone_companies: fields.number("zone_companies")?,
         shortage: Shortage {
             no_attack: shortage.number("no_attack")?,

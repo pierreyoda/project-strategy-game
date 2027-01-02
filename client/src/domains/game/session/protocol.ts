@@ -105,6 +105,7 @@ export type CommandRejection = {
     /** One nation is left: there is nothing more to order. */
     | "gameOver"
     | "fallen"
+    | "notForRaiders"
     | "notYourTurn"
     | "unknownEntity"
     | "unknownDefinition"
@@ -847,7 +848,7 @@ export type LossChance = { companies: number; percent: number };
 
 /** What moves the odds, like `Factor::name` in the `core` crate. */
 export type CombatFactor =
-  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor";
+  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor" | "pack";
 
 /** Replacing a company a unit lost, like `ReplacementWire` in the `wasm_bridge` crate. */
 export type Replacement =

@@ -19,6 +19,8 @@ pub struct Nation {
     /// The culture its settlements and its leaders are named out of; none, and it has no leaders. Must be
     /// a `SimulationID::Abstract`.
     culture: Option<SimulationID>,
+    /// Whether it is a side of raiders rather than a nation that plays to win: see `raiders`.
+    raiders: bool,
     leader: Option<LeaderId>,
     capital: Option<SettlementId>,
     settlements: Vec<SettlementId>,
@@ -48,6 +50,7 @@ impl Nation {
             definition,
             name,
             culture: None,
+            raiders: false,
             leader: None,
             capital: None,
             settlements: Vec::new(),
@@ -61,6 +64,16 @@ impl Nation {
             losses: Losses::default(),
             fall: None,
         }
+    }
+
+    /// The same, for a side of raiders.
+    pub fn as_raiders(mut self) -> Self {
+        self.raiders = true;
+        self
+    }
+
+    pub fn is_raiders(&self) -> bool {
+        self.raiders
     }
 
     pub fn definition(&self) -> &SimulationID {

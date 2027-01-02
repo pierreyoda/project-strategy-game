@@ -4,7 +4,8 @@
 //! move ends or as its nation's turn begins. An outpost is taken as it stands. A settlement is hurt by it: all
 //! that was under way in it is lost, whoever ran it is gone, and the scenario says the rest.
 //!
-//! A nation that loses its last settlement falls, and the last one standing wins.
+//! A nation that loses its last settlement falls, and the last one standing wins. Raiders take nothing, and are
+//! not among them: see `raiders`.
 //!
 //! What goes with a settlement or an outpost is `handover`'s to say.
 
@@ -25,7 +26,7 @@ use crate::{
 use super::{
     combat, handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
-    logistics, movement,
+    logistics, movement, raiders,
     settlements::SettlementStage,
     theatre::{Theatre, Truth},
 };
@@ -250,6 +251,10 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
         return;
     };
     let (nation, position) = (unit.owner(), unit.position());
+    // they have no use for what they would have to run
+    if raiders::are_raiders(state, nation) {
+        return;
+    }
     let prize = prize_on(state, nation, position);
     match state.tile_index(position).zip(prize) {
         Some((tile, PrizeOf::Settlement(settlement))) => {

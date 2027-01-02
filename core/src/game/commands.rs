@@ -27,7 +27,7 @@ use crate::{
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
-        outposts,
+        outposts, raiders,
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
         research::{ResearchRefusal, Unlock},
         resources::{Resource, ResourceQuantity},
@@ -134,6 +134,8 @@ pub enum CommandRejection {
     GameOver,
     /// Sent by a nation that lost its last settlement.
     Fallen,
+    /// Sent by raiders, who have no nation to run.
+    NotForRaiders,
     /// Sent by a nation that is not the one being played.
     NotYourTurn {
         active: NationId,
@@ -205,6 +207,7 @@ impl std::fmt::Display for CommandRejection {
         match self {
             Self::GameOver => write!(f, "the game is over"),
             Self::Fallen => write!(f, "its nation has fallen"),
+            Self::NotForRaiders => write!(f, "raiders have no nation to run"),
             Self::NotYourTurn { active } => write!(f, "it is {active}'s turn"),
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
@@ -264,6 +267,9 @@ pub fn apply(
     }
     if state.nations().get(issuer).is_some_and(Nation::has_fallen) {
         return Err(CommandRejection::Fallen);
+    }
+    if raiders::are_raiders(state, issuer) && !raiders::can_order(command) {
+        return Err(CommandRejection::NotForRaiders);
     }
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),

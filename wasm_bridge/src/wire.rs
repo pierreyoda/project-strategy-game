@@ -382,6 +382,7 @@ impl From<&CommandRejection> for RejectionWire {
         let kind = match value {
             CommandRejection::GameOver => "gameOver",
             CommandRejection::Fallen => "fallen",
+            CommandRejection::NotForRaiders => "notForRaiders",
             CommandRejection::NotYourTurn { .. } => "notYourTurn",
             CommandRejection::UnknownEntity(_) => "unknownEntity",
             CommandRejection::UnknownDefinition(_) => "unknownDefinition",

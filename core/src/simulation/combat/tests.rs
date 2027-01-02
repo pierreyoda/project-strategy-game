@@ -86,6 +86,7 @@ fn rules() -> CombatRules {
             dug_in: 1,
         },
         armor: Armor { open: 2, rough: 1 },
+        pack: 2,
         zone_companies: 3,
         shortage: Shortage {
             no_attack: 2,

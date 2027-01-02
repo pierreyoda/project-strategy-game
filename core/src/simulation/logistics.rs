@@ -17,6 +17,7 @@ use crate::{
         combat,
         fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
+        military::UnitTemplate,
         movement::{IMPASSABLE, POINT, crossing_cost},
         outposts,
         roads::{self, EDGES},
@@ -311,7 +312,7 @@ pub fn resupply_nations(world: &mut WorldMut<'_>, nations: &[NationId], events: 
 }
 
 /// Count the turns each of a nation's units has gone without supply, by where it begins this one. One that
-/// went unpaid gets none, wherever it is.
+/// went unpaid gets none, wherever it is, and one that lives off the land wants for nothing.
 pub fn count_turns_unsupplied(world: &mut WorldMut<'_>, nation: NationId) {
     let counts: Vec<(UnitId, u8)> = world
         .world()
@@ -319,7 +320,10 @@ pub fn count_turns_unsupplied(world: &mut WorldMut<'_>, nation: NationId) {
         .iter()
         .filter(|(_, unit)| unit.owner() == nation)
         .filter_map(|(id, unit)| {
-            let supplied = world.world().supplies(unit.owner(), unit.position());
+            let state = world.world();
+            let template = state.unit_template(unit.template());
+            let supplied = template.is_some_and(UnitTemplate::lives_off_the_land)
+                || state.supplies(unit.owner(), unit.position());
             let count = if supplied && !unit.unpaid() {
                 0
             } else {

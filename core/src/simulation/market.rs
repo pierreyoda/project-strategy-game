@@ -411,8 +411,9 @@ pub fn end_turn(world: &mut WorldMut<'_>) {
     let Some(rules) = world.world().market_rules().cloned() else {
         return;
     };
-    let nations: Vec<NationId> = world.world().nations().ids().collect();
-    for id in nations {
+    let traders = world.world().contenders();
+    let traders: Vec<NationId> = traders.map(|(id, _)| id).collect();
+    for id in traders {
         if let Some(nation) = world.nation_mut(id) {
             nation.prices_mut().end_turn(&rules);
         }

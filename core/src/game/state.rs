@@ -269,14 +269,20 @@ impl World {
         &self.settlements
     }
 
-    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
-    pub fn outcome(&self) -> Option<Outcome> {
+    /// The nations that play to win, in ID order, those that fell included: all but the sides of raiders.
+    pub fn contenders(&self) -> impl Iterator<Item = (NationId, &Nation)> {
         let nations = self.nations.iter();
-        let turn = nations
+        nations.filter(|(_, nation)| !nation.is_raiders())
+    }
+
+    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing,
+    /// and raiders keep no game from ending.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let turn = self
+            .contenders()
             .filter_map(|(_, nation)| Some(nation.fallen()?.turn))
             .max()?;
-        let nations = self.nations.iter();
-        let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
+        let mut standing = self.contenders().filter(|(_, nation)| !nation.has_fallen());
         let (winner, _) = standing.next()?;
         standing
             .next()

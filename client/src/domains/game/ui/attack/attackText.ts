@@ -10,6 +10,7 @@ const FACTOR_NAMES: Record<Exclude<CombatFactor, "strength" | "armor">, string> 
   settlement: "Settlement",
   fort: "Fort",
   dug_in: "Dug in",
+  pack: "Pack",
 };
 
 /** What moves the odds, in a word or two. */

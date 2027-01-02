@@ -499,7 +499,8 @@ impl GameSession {
         if state.cursor() == 0 {
             self.happened = self.events.take_happened();
         }
-        let nations: Vec<NationId> = self.world.nations().ids().collect();
+        let nations = self.world.contenders();
+        let nations: Vec<NationId> = nations.map(|(id, _)| id).collect();
         let Some(&nation) = nations.get(state.cursor()) else {
             return true;
         };
@@ -519,9 +520,10 @@ impl GameSession {
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.
     fn step_economy(&mut self, state: &mut TurnState, budget: StepBudget) -> bool {
-        // one that fell has nothing left to run
-        let nations = self.world.nations().iter();
-        let nations: Vec<NationId> = nations
+        // one that fell has nothing left to run, and raiders never had anything
+        let nations: Vec<NationId> = self
+            .world
+            .contenders()
             .filter(|(_, nation)| !nation.has_fallen())
             .map(|(id, _)| id)
             .collect();
