@@ -38,14 +38,19 @@ export const prizeOn = (world: WorldState, orders: UnitOrders | null, tile: numb
 export const flaggedTilesOf = (orders: UnitOrders | null): number[] =>
   (orders?.prizes ?? []).filter(({ aftermath }) => aftermath !== null).map(({ tile }) => tile);
 
-/** What the viewer has just taken or cleared, and whose the land was before the world is brought up to date. */
+/** What the viewer has just taken, cleared or lost to raiders, and whose the land was before the world is brought up to date. */
 export type Capture = { tile: number; from: number; lines: NoteLine[]; land: Uint16Array };
 
 /** How what was found in a lair is written. */
 const FOUND = { tone: "neutral", size: "small" } as const;
 
-/** What an event has the viewer take, if anything. To be read before the projection that goes with it is applied. */
+/** What an event has the viewer take, or lose to raiders, if anything. To be read before the projection that goes with it is applied. */
 export const captureOf = (world: WorldState, event: GameEvent): Capture | null => {
+  if (event.type === "outpostRazed" && event.nation === world.meta.viewer) {
+    const text = `${placeName(world, null, event.building)} razed`;
+    const lines: NoteLine[] = [{ text, tone: "danger", size: "large" }];
+    return { tile: event.tile, from: event.from, lines, land: world.tileOwner.slice() };
+  }
   if (event.type === "lairCleared" && event.nation === world.meta.viewer) {
     return {
       tile: event.tile,

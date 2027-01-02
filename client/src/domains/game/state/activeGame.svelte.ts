@@ -80,7 +80,7 @@ import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
 import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
-import { type LairView, lairOn, raidRoutesOf } from "./raiders";
+import { type LairView, type SackReport, lairOn, raidRoutesOf, sackOf } from "./raiders";
 import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
@@ -246,6 +246,10 @@ export type ActiveGame = {
   readonly eventShown: boolean;
   /** Bring the events back, or put them aside to look at the map. An outcome put aside was seen. */
   showEvent: (shown: boolean) => void;
+  /** What raiders did to a settlement of the viewer's as the turn resolved, until the player has read it. */
+  readonly sackReport: SackReport | null;
+  /** Put that report away: the next one shows, if another settlement was sacked too. */
+  closeSackReport: () => void;
   /** Answer the first of the events with one of its options, by its ID. A refusal lands in the turn log. */
   answerEvent: (option: string) => Promise<void>;
   /** The market as the viewer has it, `null` in a scenario without one. */
@@ -400,7 +404,7 @@ export type ActiveGame = {
   selectUnit: (unit: number) => Promise<void>;
   deselectUnit: () => void;
   /**
-   * What Escape does, the last thing opened first: close the trading desk, else put the events aside, else close the
+   * What Escape does, the last thing opened first: close the trading desk, else put the report of a sack away, else the events aside, else close the
    * grid panel, else drop the road being planned, else put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
    * deselect the unit, else the lens.
    */
@@ -458,6 +462,7 @@ type KeptView = {
   over: OverMap | null;
   eventsAside: boolean;
   eventOutcome: EventOutcome | null;
+  sacks: readonly SackReport[];
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
@@ -486,6 +491,7 @@ export const createActiveGame = (): ActiveGame => {
     over,
     eventsAside,
     eventOutcome,
+    sacks,
     deal: madeUp,
     lens,
     endingSeen,
@@ -531,6 +537,8 @@ export const createActiveGame = (): ActiveGame => {
   let over = $state<OverMap | null>(kept?.over ?? null);
   let eventsAside = $state(kept?.eventsAside ?? false);
   let eventOutcome = $state.raw<EventOutcome | null>(kept?.eventOutcome ?? null);
+  /** The settlements sacked, until the player has read of each. */
+  let sacks = $state.raw<readonly SackReport[]>(kept?.sacks ?? []);
   /** What came of the last answer, told ahead of the answer being accepted. */
   let came: readonly Consequence[] = [];
   let soughtTechnology = $state<string | null>(null);
@@ -556,8 +564,11 @@ export const createActiveGame = (): ActiveGame => {
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
   const ending = $derived(endingOf(meta));
   const events = $derived(world && meta ? eventsOf(world, stocksOf(meta, viewer)) : []);
+  /** Whether there is room over the map for what the turn brought. */
+  const uncovered = $derived(over === null && (ending === null || endingSeen));
+  const sackReport = $derived(uncovered ? (sacks.at(0) ?? null) : null);
   const eventShown = $derived(
-    (eventOutcome !== null || events.length > 0) && !eventsAside && over === null && (ending === null || endingSeen),
+    (eventOutcome !== null || events.length > 0) && !eventsAside && uncovered && sackReport === null,
   );
   const inspectedLair = $derived(inspectedTile !== null && world && meta ? lairOn(world, inspectedTile) : null);
   const raidRoutes = $derived(raidRoutesOf(meta));
@@ -590,6 +601,8 @@ export const createActiveGame = (): ActiveGame => {
   let nextNote = 0;
   /** What the viewer took, told on the map once the projection that goes with it is applied. */
   let captures: Capture[] = [];
+  /** What was sacked, likewise. */
+  let sacked: SackReport[] = [];
 
   const note = (written: Pick<MapNote, "words" | "trail" | "glow">) => {
     const now = performance.now();
@@ -699,6 +712,10 @@ export const createActiveGame = (): ActiveGame => {
     }
     captures.forEach((capture) => note(captureNoteOf(applied.state, capture)));
     captures = [];
+    if (sacked.length > 0) {
+      sacks = [...sacks, ...sacked];
+      sacked = [];
+    }
     if (meta.outcome) {
       // what has ended is all there is to see
       over = null;
@@ -777,6 +794,10 @@ export const createActiveGame = (): ActiveGame => {
           if (capture) {
             captures.push(capture);
           }
+          const sack = world && sackOf(world, event);
+          if (sack) {
+            sacked.push(sack);
+          }
         }
         break;
       case "error":
@@ -828,6 +849,8 @@ export const createActiveGame = (): ActiveGame => {
     select(null);
     notes = [];
     captures = [];
+    sacked = [];
+    sacks = [];
     endingSeen = false;
     forgetPreview();
     roadTool.close();
@@ -974,6 +997,10 @@ export const createActiveGame = (): ActiveGame => {
     get eventShown() {
       return eventShown;
     },
+    get sackReport() {
+      return sackReport;
+    },
+    closeSackReport: () => (sacks = sacks.slice(1)),
     showEvent: (shown: boolean) => {
       eventsAside = !shown;
       eventOutcome = null;
@@ -1409,6 +1436,8 @@ export const createActiveGame = (): ActiveGame => {
         endingSeen = true;
       } else if (over) {
         over = null;
+      } else if (sackReport) {
+        sacks = sacks.slice(1);
       } else if (eventShown) {
         // an outcome was seen: the next event shows, if there is one
         eventsAside = eventOutcome === null;

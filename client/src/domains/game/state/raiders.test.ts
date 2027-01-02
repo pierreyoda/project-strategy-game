@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { ownerColor } from "../nations";
-import type { RaidMeta } from "../session/protocol";
-import { lairOn, raidRoutesOf } from "./raiders";
-import { BANDITS, CAMP, CAMP_IN_SIGHT, type TestTile, type TestViewer, worldOf } from "./testWorld";
+import type { GameEvent, RaidMeta } from "../session/protocol";
+import { lairOn, raidRoutesOf, sackOf } from "./raiders";
+import { BANDITS, CAMP, CAMP_IN_SIGHT, RIVAL, type TestTile, type TestViewer, VIEWER, worldOf } from "./testWorld";
 
 const raid = (overrides: Partial<RaidMeta> = {}): RaidMeta => ({
   from: BANDITS.id,
@@ -76,5 +76,47 @@ describe("a lair", () => {
   it("is nowhere else", () => {
     expect(lairOn(worldWith(), 0)).toBeNull();
     expect(lairOn(worldOf(2, { others: [BANDITS] }, TILES), 1), "nothing is known of it").toBeNull();
+  });
+});
+
+describe("a sack", () => {
+  const TOWN = 0;
+  const TILES: TestTile[] = [
+    { owner: VIEWER, settlement: true },
+    { owner: BANDITS.id, building: [CAMP, 1, 0, 0, 0] },
+  ];
+  const settlements = [{ id: TOWN, name: "Northgate", holdings: null }];
+  const sacked = {
+    type: "settlementSacked",
+    nation: VIEWER,
+    from: BANDITS.id,
+    settlement: TOWN,
+    tile: TOWN,
+    stolen: { credits: 164 },
+    left: 600,
+    razed: ["mine"],
+  } satisfies GameEvent;
+  const told = (raids: RaidMeta[], event: GameEvent = sacked) =>
+    sackOf(worldOf(2, { settlements, raids, others: [BANDITS] }, TILES), event);
+
+  it("is told of by name, with the lair of the raid if anybody knows of it", () => {
+    expect(told([raid({ target: TOWN, lair: 1 })])).toStrictEqual({
+      settlement: TOWN,
+      tile: TOWN,
+      name: "Northgate",
+      by: "Bandits",
+      color: ownerColor([BANDITS], BANDITS.id),
+      left: 600,
+      stolen: { credits: 164 },
+      razed: ["Mine"],
+      lair: { tile: 1, name: "Bandit camp" },
+    });
+    expect(told([raid({ target: TOWN })])?.lair).toBeNull();
+    expect(told([])?.lair).toBeNull();
+  });
+
+  it("is a rival's own to know", () => {
+    expect(told([], { ...sacked, nation: RIVAL })).toBeNull();
+    expect(told([], { type: "turnStarted", turn: 2 })).toBeNull();
   });
 });

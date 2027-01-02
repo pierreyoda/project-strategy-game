@@ -488,8 +488,8 @@ export const snapshotOf = (
       lairs,
       buildingTemplates: [
         ...meta.buildingTemplates,
-        ...(outposts || lairs.length > 0 ? OUTPOST_TEMPLATES : []),
-        ...(lairs.length > 0 ? [CAMP_TEMPLATE] : []),
+        ...(outposts || others.some(({ raiders }) => raiders !== null) ? OUTPOST_TEMPLATES : []),
+        ...(others.some(({ raiders }) => raiders !== null) ? [CAMP_TEMPLATE] : []),
       ],
       technologies: research ? TECHNOLOGIES : [],
       alerts,

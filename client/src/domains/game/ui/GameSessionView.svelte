@@ -36,6 +36,7 @@
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
   import LairCard from "./raiders/LairCard.svelte";
+  import SackReport from "./raiders/SackReport.svelte";
   import RoadBar from "./road/RoadBar.svelte";
   import { ringSizeOf } from "./settlement/ringSize";
   import SettlementDock from "./settlement/SettlementDock.svelte";
@@ -92,7 +93,7 @@
   });
 
   /** Whether the map and its panels are out of reach, something being open over them. */
-  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown);
+  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown || game.sackReport !== null);
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -668,6 +669,30 @@
           onClose={() => game.closeResearch()}
         />
       {/await}
+    </div>
+  {/if}
+
+  {#if game.sackReport}
+    {@const report = game.sackReport}
+    <div class="over">
+      <!-- one window for each: the next takes the keyboard in turn -->
+      {#key report}
+        <SackReport
+          {report}
+          turn={game.turn}
+          entities={game.entities}
+          onLair={(tile) => {
+            game.closeSackReport();
+            game.showTile(tile);
+            framing = { tile, insetLeft: settlement ? dockWidth : 0 };
+          }}
+          onSettlement={() => {
+            game.closeSackReport();
+            void openSettlement(report.settlement);
+          }}
+          onClose={() => game.closeSackReport()}
+        />
+      {/key}
     </div>
   {/if}
 

@@ -118,6 +118,12 @@ describe("what the map says of a capture", () => {
     expect(captureOf(world(), { ...cleared, nation: RIVAL })).toBeNull();
   });
 
+  it("is what raiders razed", () => {
+    const razed: GameEvent = { type: "outpostRazed", nation: VIEWER, from: RIVAL, building: 0, tile: NODE };
+    expect(captureOf(world(), razed)?.lines).toStrictEqual([{ text: "Mine razed", tone: "danger", size: "large" }]);
+    expect(captureOf(world(), { ...razed, nation: RIVAL })).toBeNull();
+  });
+
   it("is nothing for what a rival takes: an alert tells of it", () => {
     expect(captureOf(world(), { ...taken, nation: RIVAL, from: VIEWER })).toBeNull();
     expect(captureOf(world(), { type: "gameWon", nation: VIEWER })).toBeNull();

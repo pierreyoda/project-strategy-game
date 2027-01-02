@@ -1,9 +1,9 @@
 import { unitTypeName } from "../../map/entities";
 import type { Point } from "../../map/hexLayout";
 import type { RaidRoute } from "../../map/raidRoutes";
-import { ownerColor } from "../nations";
+import { nationName, ownerColor } from "../nations";
 import type { Resource } from "../resources";
-import type { Bearing, Consequence, ProjectionMeta, RaidMeta, ResourceAmounts } from "../session/protocol";
+import type { Bearing, Consequence, GameEvent, ProjectionMeta, RaidMeta, ResourceAmounts } from "../session/protocol";
 import { buildingName } from "./tileDetails";
 import type { WorldState } from "./worldState";
 
@@ -124,5 +124,48 @@ export const lairOn = (world: WorldState, tile: number): LairView | null => {
         count: count ?? 0,
       })),
     },
+  };
+};
+
+/** What raiders made of a settlement of the viewer's, for the player to be told as the turn starts. */
+export type SackReport = {
+  settlement: number;
+  tile: number;
+  name: string;
+  /** What the raiders are called, and their color. */
+  by: string;
+  color: number;
+  /** How many of its people left. */
+  left: number;
+  stolen: ResourceAmounts;
+  /** What the buildings that are gone were. */
+  razed: readonly string[];
+  /** Where they came from, `null` while nobody knows. */
+  lair: { tile: number; name: string } | null;
+};
+
+/** What an event tells of it, if it does. To be read before the projection that goes with it is applied. */
+export const sackOf = (world: WorldState, event: GameEvent): SackReport | null => {
+  const { meta } = world;
+  if (event.type !== "settlementSacked" || event.nation !== meta.viewer) {
+    return null;
+  }
+  const { from, settlement, tile, stolen, left, razed } = event;
+  // the raid is over with the sack: only the world before it says where it came from
+  const raids = raidsOn(meta).filter((raid) => raid.from === from);
+  const lair = (raids.find(({ target }) => target === tile) ?? raids.at(0))?.lair ?? null;
+  const building = [...world.buildings.values()].find((standing) => standing.tile === lair);
+  return {
+    settlement,
+    tile,
+    name: meta.settlements.find(({ id }) => id === settlement)?.name ?? "Settlement",
+    by: nationName(meta.nations, from),
+    color: ownerColor(meta.nations, from),
+    left,
+    stolen,
+    razed: razed.map((template) =>
+      buildingName(meta.buildingTemplates.find(({ id }) => id === template)?.type ?? null),
+    ),
+    lair: lair === null || !building ? null : { tile: lair, name: buildingName(building.type) },
   };
 };
