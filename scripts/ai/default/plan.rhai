@@ -1,6 +1,7 @@
 // The default AI: it grows its people, keeps an economy going, arms itself, and scouts with every unit it has.
 //
 // Each turn, in this order:
+// - what happened to it: `events` answers it, before anything else counts on what it holds.
 // - its settlements: it raises one as soon as enough people live there, it can pay for it and there is
 //   electricity for it. When its income will soon bring what that costs, it saves up; when it will not,
 //   it goes for what is missing.
@@ -62,6 +63,7 @@ import "ai/common/works" as works;
 import "ai/default/beyond" as beyond;
 import "ai/default/chest" as chest;
 import "ai/default/economy" as economy;
+import "ai/default/events" as events;
 import "ai/default/market" as market;
 import "ai/default/means" as means;
 import "ai/default/power" as power;
@@ -69,12 +71,17 @@ import "ai/default/research" as research;
 import "ai/default/seats" as seats;
 
 fn plan(view, orders, rng) {
+    if events::respond(view, orders) {
+        orders.look_again();
+        return;
+    }
     let survey = threat::survey(view);
     let roles = roles(view, survey);
     let goal = goals::to_take(view, survey, roles.army);
     orders.remember("goal", if goal == () { () } else { goal.key });
     // called again each time its units looked around, or fought: the economy has its say once
-    if view.step == 1 {
+    if view.memory.prospered != view.turn {
+        orders.remember("prospered", view.turn);
         prosper(view, orders, rng, goals::is_pressed(view, survey), goal);
     }
     march(view, orders, survey, roles, goal);

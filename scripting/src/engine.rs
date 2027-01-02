@@ -210,7 +210,8 @@ impl Runtime {
         engine
             .set_max_operations(limits.runaway_operations)
             .set_max_call_levels(32)
-            .set_max_expr_depths(64, 32)
+            // an event is a single expression, down to what comes of an option that fails
+            .set_max_expr_depths(64, 64)
             .set_max_string_size(64 * 1024)
             .set_max_array_size(4096)
             // all that is nested in a map counts: the buildings an AI can have come to 260 for each settlement

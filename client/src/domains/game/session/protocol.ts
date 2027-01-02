@@ -92,7 +92,9 @@ export type GameCommand =
   /** At once: so many lots of each good, bought above zero and sold below. All of it or, if it cannot be, none. */
   | { type: "trade"; lots: Deal }
   /** These technologies, one after the other, and nothing else: each after those it needs. */
-  | { type: "research"; queue: readonly string[] };
+  | { type: "research"; queue: readonly string[] }
+  /** Answer an event that waits, by its number, with one of its options. */
+  | { type: "answerEvent"; event: number; option: string };
 
 /** So many lots of each good, bought above zero and sold below, like `Lots` in the `core` crate. */
 export type Deal = Partial<Record<StoredResource, number>>;
@@ -126,6 +128,7 @@ export type CommandRejection = {
     | "replacementRefused"
     | "tradeRefused"
     | "researchRefused"
+    | "answerRefused"
     /** A technology has to be known first. */
     | "locked"
     | "dependedOn"
@@ -141,6 +144,8 @@ export type TurnRefusal =
       buildings: number[];
       message: string;
     }
+  /** The numbers of the events to answer: then the turn can end. */
+  | { kind: "eventsWaiting"; events: number[]; message: string }
   /** There is no next turn. */
   | { kind: "gameOver"; message: string };
 
@@ -227,6 +232,17 @@ export type GameEvent =
   | { type: "famineStarted"; nation: number; settlement: number }
   /** Never a rival's: what it learns is its own to know. */
   | { type: "technologyDiscovered"; nation: number; technology: string }
+  /** A scripted event happened to the viewer, and waits for an answer: a rival's are not told. */
+  | { type: "incidentRaised"; nation: number; number: number; title: string }
+  /** The viewer answered one: the words of the option, and what came of it, of each chance what was drawn. */
+  | {
+      type: "incidentAnswered";
+      nation: number;
+      number: number;
+      title: string;
+      option: string;
+      came: Consequence[];
+    }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }
@@ -242,6 +258,7 @@ export type TurnPhase =
   | "logistics"
   | "military"
   | "population"
+  | "events"
   | "fog"
   | "finalize"
   | "idle"
@@ -254,6 +271,7 @@ export const TURN_PHASE_NAMES: Record<TurnPhase, string> = {
   logistics: "Logistics",
   military: "Military",
   population: "Population",
+  events: "Events",
   fog: "Reconnaissance",
   finalize: "Wrapping up the turn",
   idle: "Idle",
@@ -336,6 +354,68 @@ export type NationMeta = {
   market: MarketMeta | null;
   /** What it knows and learns: `null` in a scenario without research. Only ever there for the viewer, likewise. */
   research: ResearchMeta | null;
+  /** The events that wait for its answer, the oldest first. Only ever filled for the viewer, likewise. */
+  waiting: WaitingEvent[];
+  /** What events left to move its figures for a while. Only ever filled for the viewer, likewise. */
+  lasting: LastingMeta[];
+};
+
+/** An event that waits for an answer, like `WaitingWire` in the `wasm_bridge` crate. */
+export type WaitingEvent = {
+  /** What its answer goes by. */
+  number: number;
+  /** An icon, by the name its script gives it. */
+  icon: string;
+  /** What it is about: one of them at most, and neither for the nation as a whole. */
+  settlement: number | null;
+  unit: number | null;
+  title: string;
+  text: string;
+  options: EventOption[];
+};
+
+/** What can be made of an event, like `OptionWire` in the `wasm_bridge` crate. */
+export type EventOption = {
+  id: string;
+  text: string;
+  cost: ResourceAmounts;
+  /** Why it cannot be chosen, whatever its cost; `null` when it can. */
+  closed: string | null;
+  /** What it comes to as things stand: what choosing it does. */
+  does: Consequence[];
+};
+
+/** Something an event does, like `ConsequenceWire` in the `wasm_bridge` crate. */
+export type Consequence =
+  /** `lost` is what there is no room for. */
+  | { type: "gain"; resource: StoredResource; amount: number; lost: number }
+  | { type: "lose"; resource: StoredResource; amount: number }
+  | { type: "people"; settlement: number; change: number }
+  /** What moves figures for a while, this turn's included: a settlement's, or all its nation has for `null`. */
+  | { type: "lasting"; settlement: number | null; turns: number; effects: EffectMeta[] }
+  /** A division comes out next to a settlement, by its template's ID. */
+  | { type: "unit"; template: string; settlement: number }
+  | { type: "companies"; unit: number; change: number }
+  | { type: "replaceMayor"; settlement: number }
+  /** `lost` is what the nation has nothing to put into. */
+  | { type: "research"; points: number; lost: number }
+  /** One or the other, the first so many times out of 100. */
+  | { type: "chance"; percent: number; then: Consequence[]; otherwise: Consequence[] }
+  /** There is something nobody knows. */
+  | { type: "unknown" }
+  | { type: "nothing" }
+  /** Another event, so many turns later. */
+  | { type: "follow"; turns: number };
+
+/** What an event left to move figures for a while, like `LastingWire` in the `wasm_bridge` crate. */
+export type LastingMeta = {
+  /** The event it comes of. */
+  title: string;
+  /** `null` for all its nation has. */
+  settlement: number | null;
+  /** How many turns it still counts for, this one included. */
+  turns: number;
+  effects: EffectMeta[];
 };
 
 /** What a nation knows and learns, like `ResearchWire` in the `wasm_bridge` crate. Technologies go by their IDs. */

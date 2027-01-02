@@ -115,6 +115,18 @@ fn test_a_script_that_uses_another_without_importing_it_is_refused_at_load() {
 }
 
 #[test]
+fn test_a_script_has_no_function_called_like_one_of_the_games() {
+    let error = naming("fn numbered(slot) { `${slot}` }\nfn never() { 1000 }").err();
+    assert_eq!(
+        error.expect("refused").to_string(),
+        "script `common/names` does not compile: `never()` is one of the game's own functions: call this one \
+         something else"
+    );
+    // but for one that takes something else
+    naming("fn numbered(slot) { `${never(slot)}` }\nfn never(slot) { slot }").expect("loads");
+}
+
+#[test]
 fn test_what_only_looks_like_a_function_of_another_script_is_let_through() {
     for (imports, named, expected) in [
         // its own of the same name, whatever the other one does
@@ -188,11 +200,11 @@ fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
             "common/names",
             r#"
                 import "maths/simple" as simple;
-                fn weight(number) { simple::times(number % 5, 10) }
-                fn worth(number) { #{ weight: weight(number), size: 50 } }
+                fn heft(number) { simple::times(number % 5, 10) }
+                fn worth(number) { #{ heft: heft(number), size: 50 } }
                 fn numbered(slot) {
                     let bonus = 7;
-                    let spot = pick([3, 4, 5], (), 0, |number| #{ worth: weight(number) + bonus });
+                    let spot = pick([3, 4, 5], (), 0, |number| #{ worth: heft(number) + bonus });
                     let named = pick([3, 4, 5], (), 0, worth);
                     `${spot.option}: ${spot.why}, ${named.option}: ${named.why}`
                 }
@@ -201,13 +213,13 @@ fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
         module("maths/simple", "fn times(a, b) { a * b }"),
         // one of the same name, to be left alone
         scenario(&format!(
-            "import \"common/names\" as names;\nfn weight(number) {{ 0 }}\n{HOOKS}"
+            "import \"common/names\" as names;\nfn heft(number) {{ 0 }}\n{HOOKS}"
         )),
     ])
     .expect("loads");
     assert_eq!(
         name_of(&engine, 0).unwrap(),
-        "4: worth 47 = 47.0%, 4: size 50 x weight 40 = 20.0%"
+        "4: worth 47 = 47.0%, 4: heft 40 x size 50 = 20.0%"
     );
     // and what goes wrong in one is told with its file
     let engine = naming(

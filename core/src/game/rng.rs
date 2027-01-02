@@ -54,6 +54,9 @@ pub enum RngPurpose {
     /// One stream per leader who takes over from another, by their number like for their name: a settlement's
     /// second mayor is not its first one again.
     Successor(u32),
+    /// One stream per draw about an event, by a number made of whose it is, which event, and how many draws there
+    /// were for it: see `Incidents::rng_for`.
+    Incident(u32),
 }
 
 impl RngPurpose {
@@ -79,6 +82,7 @@ impl RngPurpose {
             Self::PlaceName(tile) => (11, tile),
             Self::StartingUnits(nation) => (12, nation.index() as u32),
             Self::Successor(number) => (13, number),
+            Self::Incident(number) => (14, number),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }
@@ -193,6 +197,10 @@ mod tests {
         assert_ne!(
             draws(7, RngPurpose::PlaceName(0)),
             draws(7, RngPurpose::LeaderName(0))
+        );
+        assert_ne!(
+            draws(7, RngPurpose::Incident(0)),
+            draws(7, RngPurpose::Successor(0))
         );
     }
 

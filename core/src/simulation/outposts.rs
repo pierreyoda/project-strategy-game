@@ -129,9 +129,7 @@ pub fn able_to_work<'a>(world: &'a World, building: &Building) -> Option<&'a Out
 pub fn sight_of(world: &World, building: &Building) -> u8 {
     let effects = world.effects_across(building.owner());
     let level = at_work(world, building);
-    let sight = level
-        .zip(effects)
-        .map(|(level, effects)| level.under(effects).sight);
+    let sight = level.map(|level| level.under(&effects).sight);
     sight.unwrap_or(IDLE_SIGHT).max(IDLE_SIGHT)
 }
 

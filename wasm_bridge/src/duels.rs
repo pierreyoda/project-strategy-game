@@ -52,6 +52,9 @@ struct Played {
     /// The orders that were refused, and what the scripts had to say or left undone: neither is expected.
     refused: Vec<String>,
     said: Vec<String>,
+    /// The events that happened to each nation, by what they are called, and the longest it went without any.
+    happened: [BTreeMap<String, usize>; 2],
+    quiet: [u32; 2],
     /// How the nations stood, when asked for.
     stood: Vec<String>,
     /// The same for two games only if every order was.
@@ -80,10 +83,14 @@ fn scripts(folder: &Path) -> serde_json::Value {
         });
         files.collect::<Vec<_>>()
     };
-    ["common", "ai/common", "ai/default", "scenarios/default"]
-        .into_iter()
-        .flat_map(read)
-        .collect()
+    let folders = [
+        "common",
+        "ai/common",
+        "ai/default",
+        "scenarios/default",
+        "scenarios/default/events",
+    ];
+    folders.into_iter().flat_map(read).collect()
 }
 
 fn engine(folder: &Path) -> ScriptEngine {
@@ -164,6 +171,8 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         orders: Default::default(),
         refused: Vec::new(),
         said: Vec::new(),
+        happened: Default::default(),
+        quiet: [0; 2],
         stood: Vec::new(),
         print: 0,
     };
@@ -177,6 +186,8 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         let apart = session.world().shape().distance(one, other);
         played.stood.push(format!("{apart} tiles apart"));
     }
+    // the last turn something happened to each
+    let mut last = [session.turn(); 2];
     // when each first knew of where the other lives
     let mut found = [None; 2];
     while session.turn() <= turns && session.begin_turn().is_ok() {
@@ -188,6 +199,16 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
                 GameEvent::CommandRejected { nation, reason } => {
                     let turn = session.turn();
                     played.refused.push(format!("{turn}, {nation:?}: {reason}"));
+                }
+                GameEvent::IncidentRaised { nation, number, .. } => {
+                    let place = nation.index();
+                    let holder = session.world().nations().get(nation);
+                    let waiting = holder.and_then(|it| it.incidents().waiting_for(number));
+                    let id = waiting.map_or("gone", |it| it.incident.name());
+                    *played.happened[place].entry(id.to_string()).or_default() += 1;
+                    let quiet = session.turn() - last[place];
+                    played.quiet[place] = played.quiet[place].max(quiet);
+                    last[place] = session.turn();
                 }
                 GameEvent::ControllerLog {
                     nation, message, ..
@@ -288,6 +309,13 @@ fn duels_of_the_default_ai() {
                 .map(|(kind, n)| format!("{kind} {n}"))
                 .collect();
             println!("          {}: {}", nation + 1, orders.join(", "));
+            let happened = game.happened[nation].iter();
+            let happened: Vec<String> = happened.map(|(id, n)| format!("{id} {n}")).collect();
+            if !happened.is_empty() {
+                let quiet = game.quiet[nation];
+                let happened = happened.join(", ");
+                println!("             {happened}; {quiet} turns without any at most");
+            }
         }
         for (what, lines) in [("refused", &game.refused), ("said", &game.said)] {
             for line in lines.iter().take(lines_told) {
@@ -300,6 +328,13 @@ fn duels_of_the_default_ai() {
         for line in &game.stood {
             println!("          {line}");
         }
+    }
+    let mut happened = BTreeMap::<&str, usize>::new();
+    for (id, n) in all.iter().flat_map(|game| game.happened.iter().flatten()) {
+        *happened.entry(id).or_default() += n;
+    }
+    for (id, n) in happened {
+        println!("{n:>6} {id}");
     }
     let ended = all.iter().filter(|game| game.won.is_some()).count();
     let refused: usize = all.iter().map(|game| game.refused.len()).sum();

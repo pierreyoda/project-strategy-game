@@ -23,6 +23,7 @@ use crate::{
         ids::{
             BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId, WithSimulationID,
         },
+        incidents::running::{self, AnswerRefusal},
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
@@ -122,6 +123,9 @@ pub enum GameCommand {
     /// Research these technologies from now on, one after the other, and nothing else: each one's needs are
     /// known already or earlier in the queue. Those left out keep the points they were given.
     Research { queue: Vec<SimulationID> },
+    /// Answer an event that waits for it, by its number and by the name of one of its options: what the option costs
+    /// is paid, and what it does comes about, at once.
+    AnswerEvent { event: u32, option: String },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +192,8 @@ pub enum CommandRejection {
     TradeRefused(TradeRefusal),
     /// There is no following the queue.
     ResearchRefused(ResearchRefusal),
+    /// The event cannot be answered so, whatever the issuer holds.
+    AnswerRefused(AnswerRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
     DependedOn,
     /// Rejected by a rule that has not been written yet.
@@ -232,6 +238,7 @@ impl std::fmt::Display for CommandRejection {
             Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
             Self::ResearchRefused(refusal) => write!(f, "no research: {refusal}"),
+            Self::AnswerRefused(refusal) => write!(f, "no answer: {refusal}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
@@ -296,6 +303,9 @@ pub fn apply(
         }
         GameCommand::Trade { lots } => trade(lots, issuer, world, events),
         GameCommand::Research { queue } => research(queue, issuer, world),
+        GameCommand::AnswerEvent { event, option } => {
+            answer_event(*event, option, issuer, world, events)
+        }
     }
 }
 
@@ -1084,6 +1094,22 @@ fn research(
     }
     let learner = world.nation_mut(issuer).ok_or(unknown)?;
     learner.research_mut().follow(queue.to_vec());
+    Ok(())
+}
+
+fn answer_event(
+    number: u32,
+    option: &str,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let state = world.world();
+    let choice = running::open_choice(state, issuer, number, option);
+    let choice = choice.map_err(CommandRejection::AnswerRefused)?.clone();
+    affordable(state, issuer, &choice.cost)?;
+    pay(world, issuer, &choice.cost);
+    running::answer(world, issuer, number, &choice, events);
     Ok(())
 }
 

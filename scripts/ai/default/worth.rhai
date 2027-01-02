@@ -2,7 +2,7 @@
 import "ai/default/means" as means;
 
 // Never, in turns: further than it looks.
-fn never() {
+fn endless() {
     1000
 }
 
@@ -13,10 +13,10 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
     let goal = settlement.next_level;
     let turns = 0;
     let people = settlement.people;
-    while people < goal.people && turns < never() {
+    while people < goal.people && turns < endless() {
         people += people * settlement.change / settlement.people;
         // a hundred turns ahead is as good as never, and so is a settlement that does not grow
-        turns = if settlement.change <= 0 || turns == 100 { never() } else { turns + 1 };
+        turns = if settlement.change <= 0 || turns == 100 { endless() } else { turns + 1 };
     }
     for resource in goal.cost.keys() {
         let missing = goal.cost[resource] + means::amount(cost, resource)
@@ -25,7 +25,7 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
             + means::amount(next.production, resource) - means::amount(current.production, resource)
             - means::amount(next.maintenance, resource) + means::amount(current.maintenance, resource);
         if missing > 0 {
-            let wait = if income <= 0 { never() } else { (missing + income - 1) / income };
+            let wait = if income <= 0 { endless() } else { (missing + income - 1) / income };
             if wait > turns {
                 turns = wait;
             }

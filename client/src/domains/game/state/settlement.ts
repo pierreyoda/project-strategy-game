@@ -1,9 +1,16 @@
 import type { SettlementStage } from "../../map/entities";
 import type { OffsetCoords } from "../../map/hexMap";
 import { RESOURCES, type Resource } from "../resources";
-import { BuildingState, type LeaderMeta, type ResourceChanges, type SettlementHoldings } from "../session/protocol";
+import {
+  BuildingState,
+  type LastingMeta,
+  type LeaderMeta,
+  type ResourceChanges,
+  type SettlementHoldings,
+} from "../session/protocol";
 import { type SettlementDivisions, divisionsOf } from "./divisions";
 import { gridOf } from "./grid";
+import { lastingOn } from "./events";
 import { type Inhabited, inhabitedOf } from "./people";
 import { cutOffOf } from "./outposts";
 import { DISTRICT_REACH, type PlacedTile, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
@@ -62,6 +69,8 @@ export type SettlementView = Inhabited & {
   balance: SettlementBalance;
   /** Who runs it, `null` in a scenario without any mayors. */
   mayor: LeaderMeta | null;
+  /** What events left to move its figures for a while: its own first, then what they did all over its nation. */
+  lasting: readonly LastingMeta[];
   /** What it raises, and can; `null` in a scenario where nobody raises any division. */
   divisions: SettlementDivisions | null;
 };
@@ -162,6 +171,7 @@ export const settlementViewOf = (world: WorldState, id: number): SettlementView 
     dark: gridOf(world.meta, world.meta.viewer).dark.includes(id),
     balance: addUp(balanceRowsOf(world, meta.name, meta.holdings)),
     mayor: meta.holdings.mayor,
+    lasting: lastingOn(world.meta, id),
     divisions: divisionsOf(world.meta, id),
   };
 };

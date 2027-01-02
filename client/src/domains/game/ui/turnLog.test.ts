@@ -43,6 +43,15 @@ describe("the turn log", () => {
     expect(lineOf({ ...event, nation: RIVAL })).toBeNull();
   });
 
+  it("tells of the viewer's events, and of what was made of them", () => {
+    const raised = { type: "incidentRaised", nation: VIEWER, number: 3, title: "No room left" } as const;
+    expect(lineOf(raised)).toBe("No room left: an event waits for an answer.");
+    expect(lineOf({ ...raised, nation: RIVAL })).toBeNull();
+    const answered = { ...raised, type: "incidentAnswered", option: "They will manage", came: [] } as const;
+    expect(lineOf({ ...answered, came: [] })).toBe("No room left: “They will manage”");
+    expect(lineOf({ ...answered, came: [], nation: RIVAL })).toBeNull();
+  });
+
   it("tells of what is taken to those it is about, and of nations falling to everyone", () => {
     const taken = { type: "settlementTaken", settlement: 1, tile: 4, left: 300 } as const;
     // the simulation's own line names the settlement

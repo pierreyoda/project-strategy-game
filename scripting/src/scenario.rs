@@ -19,6 +19,7 @@ use asterra_core::{
         districts::{DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         ids::SimulationID,
+        incidents::table::IncidentTable,
         market::MarketRules,
         military::UnitTemplate,
         nations::Nation,
@@ -35,6 +36,7 @@ use asterra_core::{
 use crate::{
     api::{Definitions, Fields, ScenarioHandle, ScriptRng, Surroundings, UnitDefinition},
     engine::{CAPTURED, DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
+    incidents::ScriptedIncidentRules,
     script::Script,
 };
 
@@ -169,6 +171,18 @@ impl Scenario {
     /// it declares none.
     pub fn conquest_rules(&self) -> Option<ScriptedConquestRules> {
         self.rule(&CAPTURED).map(ScriptedConquestRules)
+    }
+
+    /// What happens to its nations, and what it says of it: nothing ever does, if it defines no event.
+    pub fn incidents(&self) -> Option<(IncidentTable, ScriptedIncidentRules)> {
+        let events = &self.definitions.events;
+        let table = self.definitions.incident_table();
+        let table = table.expect("checked as it was loaded");
+        (!table.is_empty()).then(|| {
+            let (runtime, script) = (Rc::clone(&self.runtime), Rc::clone(&self.script));
+            let rules = ScriptedIncidentRules::new(runtime, script, events.iter().cloned());
+            (table, rules)
+        })
     }
 
     /// A hook of the scenario's for the game to ask, if it declares it.

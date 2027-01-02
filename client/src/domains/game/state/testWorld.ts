@@ -9,6 +9,7 @@ import {
   type GoodMeta,
   type GridMeta,
   HALF_POINTS,
+  type LastingMeta,
   type MarketMeta,
   type OutpostLevelMeta,
   type OutpostsMeta,
@@ -25,6 +26,7 @@ import {
   type TechnologyMeta,
   TileFlags,
   TileVisibility,
+  type WaitingEvent,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { NO_GRID } from "./grid";
@@ -360,6 +362,9 @@ export type TestViewer = {
   market?: MarketMeta;
   /** Given, the scenario has the technologies of `TECHNOLOGIES`. */
   research?: ResearchMeta;
+  /** The events that wait for an answer, and what others left. */
+  waiting?: WaitingEvent[];
+  lasting?: LastingMeta[];
   alerts?: AlertMeta[];
   alertsLog?: string[];
   /** Whether the whole map is shown, as the debug menu asks for. */
@@ -384,6 +389,8 @@ export const snapshotOf = (
     roads,
     market,
     research,
+    waiting = [],
+    lasting = [],
     alerts = [],
     alertsLog = [],
     wholeMap = false,
@@ -411,6 +418,8 @@ export const snapshotOf = (
           roads: roads ?? null,
           market: market ?? null,
           research: research ?? null,
+          waiting,
+          lasting,
         },
       ],
       settlements,

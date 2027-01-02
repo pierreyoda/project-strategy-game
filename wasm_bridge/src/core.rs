@@ -32,6 +32,7 @@ use asterra_core::{
         conquest,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
+        incidents::table::IncidentTable,
         logistics,
         market::MarketRules,
         military::{Unit, UnitTemplate},
@@ -54,7 +55,7 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
+    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, StartingUnit,
 };
 
 use crate::wire::{
@@ -299,9 +300,11 @@ impl GameSession {
     #[wasm_bindgen(js_name = drainEvents)]
     pub fn drain_events(&mut self) -> Result<String, JsError> {
         let viewer = self.inner.local_player();
-        // what a rival learns is its own to know: not even the client is told
+        // what a rival learns, and what happens to it, is its own to know: not even the client is told
         let is_told = |event: &&GameEvent| match event {
-            GameEvent::TechnologyDiscovered { nation, .. } => *nation == viewer,
+            GameEvent::TechnologyDiscovered { nation, .. }
+            | GameEvent::IncidentRaised { nation, .. }
+            | GameEvent::IncidentAnswered { nation, .. } => *nation == viewer,
             _ => true,
         };
         let events = self.inner.drain_events();
@@ -1104,6 +1107,8 @@ struct StartingContent {
     outpost_rules: Option<ScriptedOutpostRules>,
     /// What becomes of a settlement that is taken; none, and nothing ever is.
     conquest_rules: Option<ScriptedConquestRules>,
+    /// What happens to nations by itself, and what it says of it; none, and nothing does.
+    incidents: Option<(IncidentTable, ScriptedIncidentRules)>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -1140,6 +1145,7 @@ impl StartingContent {
             district_rules: scenario.district_rules(),
             outpost_rules: scenario.outpost_rules(),
             conquest_rules: scenario.conquest_rules(),
+            incidents: scenario.incidents(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
@@ -1180,6 +1186,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.conquest_rules {
         world.set_conquest_rules(Box::new(rules));
+    }
+    if let Some((table, rules)) = content.incidents {
+        world.set_incident_rules(table, Box::new(rules), seed);
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
@@ -3048,6 +3057,117 @@ mod tests {
             }),
         );
         resolve_turn(&mut session);
+    }
+
+    #[test]
+    fn test_an_event_reaches_the_client_as_it_will_be_answered_and_keeps_its_secrets() {
+        let source = r#"
+            scenario.define_event(#{
+                id: "knock", about: "settlement", icon: "elevation", title: "A knock",
+                text: |view, city| `Under ${city.name}.`,
+                trigger: |view, city| now(),
+                options: [
+                    #{ id: "dig", text: "Dig", cost: #{ credits: 30 }, effect: |view, city, it| {
+                        it.remember("dug", true);
+                        it.effects(city, 2, #{ taxes: percent(-25) });
+                        it.chance(100, |it| it.gain(#{ credits: 5 }));
+                        it.follow("answer", 4);
+                    } },
+                    #{ id: "ask", text: "Ask", when: |view, city| "Nobody to ask" },
+                    #{ id: "wait", text: "Wait",
+                       effect: |view, city, it| it.unknown(|it| it.lose(#{ credits: 50 })) }
+                ]
+            });
+            scenario.define_event(#{
+                id: "answer", about: "settlement", title: "An answer", text: "Nothing.",
+                options: [#{ id: "fine", text: "Fine" }]
+            });
+            fn nation(slot) {
+                #{ definition: `nation_${slot}`, name: `Nation ${slot}`, stockpile: #{ credits: 100 } }
+            }
+            fn starting_units(slot, view, rng) { [] }
+        "#;
+        let settings = settings(serde_json::json!({
+            "scripts": [script("knocking", "scenario", source)],
+        }));
+        let mut session = GameSession::new_game(&settings).expect("the settings are valid");
+        resolve_turn(&mut session);
+
+        let meta = meta_of(&session.snapshot(0, false).meta());
+        let capital = meta["nations"][0]["capital"].clone();
+        let waiting = &meta["nations"][0]["waiting"];
+        let taxes = serde_json::json!([
+            { "figure": "taxes", "of": null, "percent": -25, "units": 0 }
+        ]);
+        let does = serde_json::json!([
+            { "type": "lasting", "settlement": capital, "turns": 2, "effects": taxes },
+            {
+                "type": "chance", "percent": 100,
+                "then": [{ "type": "gain", "resource": "credits", "amount": 5, "lost": 0 }],
+                "otherwise": [{ "type": "nothing" }],
+            },
+            { "type": "follow", "turns": 4 },
+        ]);
+        let nothing = serde_json::json!([{ "type": "nothing" }]);
+        let name = meta["settlements"][0]["name"].as_str().unwrap();
+        assert_eq!(
+            waiting,
+            &serde_json::json!([{
+                "number": 1, "icon": "elevation", "settlement": capital, "unit": null,
+                "title": "A knock", "text": format!("Under {name}."),
+                "options": [
+                    { "id": "dig", "text": "Dig", "cost": { "credits": 30 }, "closed": null, "does": does },
+                    { "id": "ask", "text": "Ask", "cost": {}, "closed": "Nobody to ask", "does": nothing },
+                    { "id": "wait", "text": "Wait", "cost": {}, "closed": null, "does": [{ "type": "unknown" }] },
+                ],
+            }])
+        );
+        assert_eq!(
+            meta["nations"][1]["waiting"],
+            serde_json::json!([]),
+            "a rival's are its own to know"
+        );
+        let refusal = session.begin_turn().ok().flatten().expect("refused");
+        let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
+        assert_eq!(
+            (&refusal["kind"], &refusal["events"]),
+            (&"eventsWaiting".into(), &serde_json::json!([1]))
+        );
+
+        let drained = |session: &mut GameSession| -> Vec<serde_json::Value> {
+            serde_json::from_str(&session.drain_events().ok().unwrap()).unwrap()
+        };
+        let raised = drained(&mut session).into_iter();
+        let raised: Vec<_> = raised.filter(|it| it["type"] == "incidentRaised").collect();
+        assert_eq!(raised.len(), 1, "nor is the client told of a rival's");
+        order(
+            &mut session,
+            serde_json::json!({ "type": "answerEvent", "event": 1, "option": "dig" }),
+        );
+        let gained =
+            serde_json::json!({ "type": "gain", "resource": "credits", "amount": 5, "lost": 0 });
+        assert_eq!(
+            drained(&mut session),
+            [serde_json::json!({
+                "type": "incidentAnswered", "nation": 0, "number": 1, "title": "A knock", "option": "Dig",
+                "came": [does[0], gained, does[2]],
+            })]
+        );
+
+        let lasting = |session: &GameSession| {
+            let meta = meta_of(&session.snapshot(0, false).meta());
+            meta["nations"][0]["lasting"].clone()
+        };
+        let left = |turns: u32| {
+            serde_json::json!([
+                { "title": "A knock", "settlement": capital, "turns": turns, "effects": taxes }
+            ])
+        };
+        assert_eq!(lasting(&session), left(2));
+        resolve_turn(&mut session);
+        assert_eq!(lasting(&session), left(1));
+        resolve_turn(&mut session);
+        assert_eq!(lasting(&session), serde_json::json!([]));
     }
 
     #[test]

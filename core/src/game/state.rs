@@ -8,7 +8,7 @@
 //! touched in the journal's pending batch. A write that skips the gate is a change the client will
 //! never be told about, and that class of bug is invisible until someone notices a stale hex.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     game::{
@@ -32,6 +32,10 @@ use crate::{
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
             NationId, PopulationGroupId, SettlementId, SimulationID, UnitId, WithSimulationID,
+        },
+        incidents::{
+            Subject,
+            table::{IncidentRules, IncidentTable},
         },
         infrastructure::Infrastructure,
         logistics::SupplyMap,
@@ -66,6 +70,17 @@ pub struct Outcome {
 ///
 /// This is the index the client's buffers are laid out along, and the one the journal records.
 pub type TileIndex = u32;
+
+/// The events of a scenario: which there are, what they say and do, and the seed of the playthrough, which they are
+/// drawn from.
+#[derive(Debug)]
+struct IncidentBook {
+    table: IncidentTable,
+    rules: Box<dyn IncidentRules>,
+    seed: GameSeed,
+    /// Those whose script failed: they never happen again.
+    withdrawn: BTreeSet<SimulationID>,
+}
 
 #[derive(Debug)]
 pub struct World {
@@ -107,6 +122,8 @@ pub struct World {
     outpost_rules: Option<Box<dyn OutpostRules>>,
     /// What becomes of a settlement that is taken; none, and nothing is ever taken.
     conquest_rules: Option<Box<dyn ConquestRules>>,
+    /// The scenario's events; none, and nothing ever happens by itself.
+    incident_book: Option<IncidentBook>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -160,6 +177,7 @@ impl World {
             district_rules: None,
             outpost_rules: None,
             conquest_rules: None,
+            incident_book: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
@@ -345,34 +363,43 @@ impl World {
             .name_place(self.names_seed, tile, &taken)
     }
 
-    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, and what does
-    /// all over its nation.
+    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, what events left
+    /// there for a while, and what does all over its nation.
     ///
     /// Effects are gathered here and in `effects_across`, and nowhere else. Whatever comes to have some - one
-    /// of its buildings, an event - is chained here, and every figure below follows.
+    /// of its buildings - is chained here, and every figure below follows.
     pub fn effects_on(&self, settlement: SettlementId) -> Effects {
         let mayor = self.mayor_of(settlement);
         let owner = self.settlements.get(settlement).map(Settlement::owner);
+        let across = owner.map(|owner| self.effects_across(owner));
+        let owner = owner.and_then(|owner| self.nations.get(owner));
+        let lasting = owner.map(|owner| owner.incidents().lasting_on(Some(settlement)));
         mayor
             .into_iter()
             .flat_map(|mayor| mayor.traits())
             .filter_map(|id| self.trait_named(id))
             .map(|had| &had.effects)
-            .chain(owner.and_then(|owner| self.effects_across(owner)))
+            .chain(lasting.into_iter().flatten())
+            .chain(&across)
             .sum()
     }
 
     /// Likewise, of everything a nation has, its outposts and what stands beside them included: what the
-    /// technologies it knows do.
-    pub fn effects_across(&self, nation: NationId) -> Option<&Effects> {
-        let nation = self.nations.get(nation)?;
-        Some(nation.research().effects())
+    /// technologies it knows do, and what events left all over it for a while.
+    pub fn effects_across(&self, nation: NationId) -> Effects {
+        let Some(nation) = self.nations.get(nation) else {
+            return Effects::default();
+        };
+        let lasting = nation.incidents().lasting_on(None);
+        std::iter::once(nation.research().effects())
+            .chain(lasting)
+            .sum()
     }
 
     /// What moves the figures of something of a nation's, in a settlement or in none.
     pub fn effects_over(&self, owner: NationId, settlement: Option<SettlementId>) -> Effects {
         settlement.map_or_else(
-            || self.effects_across(owner).cloned().unwrap_or_default(),
+            || self.effects_across(owner),
             |settlement| self.effects_on(settlement),
         )
     }
@@ -694,6 +721,34 @@ impl World {
         self.conquest_rules.as_deref()
     }
 
+    /// Have events happen: those of `table`, by what `rules` says of each, drawn from the seed of the playthrough.
+    /// See `register_unit_template`.
+    pub fn set_incident_rules(
+        &mut self,
+        table: IncidentTable,
+        rules: Box<dyn IncidentRules>,
+        seed: GameSeed,
+    ) {
+        self.incident_book = Some(IncidentBook {
+            table,
+            rules,
+            seed,
+            withdrawn: BTreeSet::new(),
+        });
+    }
+
+    /// The events there are, what is asked about them, and the seed they are drawn from.
+    pub fn incident_rules(&self) -> Option<(&IncidentTable, &dyn IncidentRules, GameSeed)> {
+        let book = self.incident_book.as_ref()?;
+        Some((&book.table, book.rules.as_ref(), book.seed))
+    }
+
+    /// Whether an event happens no more, for anyone: its script failed.
+    pub fn is_withdrawn(&self, incident: &SimulationID) -> bool {
+        let book = self.incident_book.as_ref();
+        book.is_some_and(|book| book.withdrawn.contains(incident))
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -859,7 +914,23 @@ impl<'a> WorldMut<'a> {
         let unit = self.world.units.remove(id)?;
         self.changes.mark_removed(EntityRef::Unit(id));
         self.mark_tile(unit.position());
+        self.forget_incidents(unit.owner(), Subject::Unit(id));
         Some(unit)
+    }
+
+    /// Have an event happen no more, for anyone.
+    pub fn withdraw_incident(&mut self, incident: SimulationID) {
+        if let Some(book) = &mut self.world.incident_book {
+            book.withdrawn.insert(incident);
+        }
+    }
+
+    /// Let go of what was to happen to something a nation has no more.
+    pub fn forget_incidents(&mut self, nation: NationId, subject: Subject) {
+        let bereft = self.world.nations.get_mut(nation);
+        if bereft.is_some_and(|nation| nation.incidents_mut().forget(subject)) {
+            self.changes.mark_nation(nation);
+        }
     }
 
     /// Add someone to a nation's leaders, with these traits and a name out of its culture. Nobody, if it

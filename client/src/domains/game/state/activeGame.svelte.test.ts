@@ -4,6 +4,7 @@ import type { GameSessionHandle, GameSessionListener } from "../session/gameSess
 import {
   type AlertMeta,
   type CommandRejection,
+  type Consequence,
   type GameCommand,
   type ProjectionMeta,
   RoadGround,
@@ -11,6 +12,7 @@ import {
   type SettlementMeta,
   type TurnRefusal,
   type UnitOrders,
+  type WaitingEvent,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
@@ -842,6 +844,109 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the events that wait for an answer", () => {
+  let game: ActiveGame;
+  const event = (number: number, does: Consequence[]): WaitingEvent => ({
+    number,
+    icon: "population",
+    settlement: CAPITAL,
+    unit: null,
+    title: `Event ${number}`,
+    text: "",
+    options: [
+      { id: "fine", text: "Fine", cost: {}, closed: null, does: [{ type: "nothing" }] },
+      { id: "risk", text: "Risk it", cost: {}, closed: null, does },
+    ],
+  });
+  const loss: Consequence = { type: "people", settlement: CAPITAL, change: -5 };
+  const risk: Consequence = { type: "chance", percent: 40, then: [loss], otherwise: [{ type: "nothing" }] };
+  const waiting = (...events: WaitingEvent[]) => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], waiting: events, market: marketWith() }, ROW);
+  };
+
+  beforeEach(async () => {
+    waiting();
+    submitted.length = 0;
+    turnRefusal = null;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("show as they come, one after the other, until they are all answered", async () => {
+    expect([game.events.length, game.eventShown]).toStrictEqual([0, false]);
+    waiting(event(1, []), event(2, []));
+    await game.endTurn();
+    expect([game.events.length, game.eventShown]).toStrictEqual([2, true]);
+
+    waiting(event(2, []));
+    await game.answerEvent("fine");
+    expect(submitted).toStrictEqual([{ type: "answerEvent", event: 1, option: "fine" }]);
+    expect([game.events[0].title, game.eventShown], "nothing was left to chance").toStrictEqual(["Event 2", true]);
+
+    waiting();
+    await game.answerEvent("fine");
+    expect(game.eventShown).toBe(false);
+    await game.answerEvent("fine");
+    expect(submitted, "there is none to answer").toHaveLength(2);
+  });
+
+  it("tell what came of a chance before the next one shows", async () => {
+    waiting(event(1, [risk]), event(2, []));
+    await game.endTurn();
+    waiting(event(2, []));
+    listener({
+      type: "events",
+      events: [
+        { type: "incidentAnswered", nation: VIEWER, number: 1, title: "Event 1", option: "Risk it", came: [loss] },
+      ],
+    });
+    await game.answerEvent("risk");
+    expect(game.eventOutcome).toStrictEqual({
+      icon: "population",
+      title: "Event 1",
+      about: "Landfall",
+      tile: CAPITAL,
+      chosen: "Risk it",
+      came: [{ type: "people", settlement: null, change: -5 }],
+    });
+    game.escape();
+    expect([game.eventOutcome, game.events[0].title, game.eventShown]).toStrictEqual([null, "Event 2", true]);
+  });
+
+  it("stay put aside until they are asked for, or a turn is refused for them", async () => {
+    waiting(event(1, []));
+    await game.endTurn();
+    game.escape();
+    expect([game.eventShown, game.events.length]).toStrictEqual([false, 1]);
+    game.showEvent(true);
+    expect(game.eventShown).toBe(true);
+    game.showEvent(false);
+    turnRefusal = { kind: "eventsWaiting", events: [1], message: "an event waits for an answer" };
+    await game.endTurn();
+    expect(game.eventShown).toBe(true);
+  });
+
+  it("make way for the market, to buy what an option asks, and for the grid panel", async () => {
+    waiting(event(1, []));
+    await game.endTurn();
+    game.toggleMarket();
+    expect([game.marketOpen, game.eventShown]).toStrictEqual([true, false]);
+    game.escape();
+    expect([game.marketOpen, game.eventShown], "back where the player was").toStrictEqual([false, true]);
+    game.toggleGrid();
+    expect([game.gridOpen, game.eventShown]).toStrictEqual([true, false]);
+  });
+
+  it("keep an answer that is refused from doing anything", async () => {
+    waiting(event(1, [risk]));
+    await game.endTurn();
+    rejection = { kind: "insufficientResources", message: "not enough credits" };
+    await game.answerEvent("risk");
+    rejection = null;
+    expect([game.eventOutcome, game.eventShown]).toStrictEqual([null, true]);
   });
 });
 

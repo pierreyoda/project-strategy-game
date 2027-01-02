@@ -24,6 +24,8 @@
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
+  import EventWindow from "./events/EventWindow.svelte";
+  import TurnButton from "./events/TurnButton.svelte";
   import GameView from "./GameView.svelte";
   import GridPanel from "./grid/GridPanel.svelte";
   import { heldText } from "./grid/gridText";
@@ -89,7 +91,7 @@
   });
 
   /** Whether the map and its panels are out of reach, something being open over them. */
-  const covered = $derived(game.marketOpen || game.researchOpen);
+  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown);
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -593,16 +595,13 @@
             <Button size="sm" onclick={() => game.showEnding(true)}>Result</Button>
           {:else}
             <div class="turn">
-              <Button
-                variant="primary"
-                size="lg"
-                icon="turn"
-                class={{ invisible: game.slowTurn }}
+              <TurnButton
+                events={game.events}
+                hidden={game.slowTurn}
                 disabled={!game.world}
-                onclick={() => void game.endTurn()}
-              >
-                End turn
-              </Button>
+                onEndTurn={() => void game.endTurn()}
+                onEvents={() => game.showEvent(true)}
+              />
               <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>
                 Interrupt
               </Button>
@@ -649,6 +648,24 @@
           onClose={() => game.closeResearch()}
         />
       {/await}
+    </div>
+  {/if}
+
+  {#if game.eventShown}
+    <div class="over">
+      <EventWindow
+        events={game.events}
+        outcome={game.eventOutcome}
+        turn={game.turn}
+        chain={concepts}
+        unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+        onAnswer={(option) => void game.answerEvent(option)}
+        onAside={(tile) => {
+          game.showEvent(false);
+          if (tile !== null) framing = { tile, insetLeft: settlement ? dockWidth : 0 };
+        }}
+        onSeen={() => game.showEvent(true)}
+      />
     </div>
   {/if}
 

@@ -113,7 +113,7 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
 /// The nodes of a nation that carry supply on, and how far each does. Not those in supply, which is
 /// what is being worked out: those that would work, were they reached.
 fn relays_of(world: &World, nation: NationId) -> BTreeMap<TileIndex, u8> {
-    let effects = world.effects_across(nation).cloned().unwrap_or_default();
+    let effects = world.effects_across(nation);
     world
         .buildings()
         .iter()

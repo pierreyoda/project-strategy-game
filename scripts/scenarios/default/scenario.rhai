@@ -1,7 +1,7 @@
 // The default scenario: what a new game starts with when nothing else is chosen.
 //
 // It is run once, with the `scenario` handle everything is defined through: each file next to it has a `define` that
-// is handed it. A game lists the templates in the order they are defined. A template's `type` defaults to its `id`; a
+// is handed it, and so do those of `events`. A game lists the templates in the order they are defined. A template's `type` defaults to its `id`; a
 // building level's `sprite` to `{type}_{level}`, the naming the client's art follows.
 //
 // The game then calls the functions below by their names, and those of this file alone.
@@ -11,6 +11,7 @@ import "scenarios/default/combat" as combat;
 import "scenarios/default/conquest" as conquest;
 import "scenarios/default/cultures" as cultures;
 import "scenarios/default/divisions" as divisions;
+import "scenarios/default/events/events" as events;
 import "scenarios/default/leaders" as leaders;
 import "scenarios/default/market" as market;
 import "scenarios/default/outposts" as outposts;
@@ -23,6 +24,7 @@ buildings::define(scenario);
 combat::define(scenario);
 cultures::define(scenario);
 divisions::define(scenario);
+events::define(scenario);
 leaders::define(scenario);
 market::define(scenario);
 outposts::define(scenario);

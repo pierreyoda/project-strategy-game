@@ -189,6 +189,7 @@ export const LANDFALL: SettlementView = {
     total: { credits: 4, water: -2, food: -4, electricity: -1, metals: 8 },
   },
   mayor: MAYOR,
+  lasting: [],
   divisions: ABLE,
 };
 

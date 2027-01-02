@@ -638,10 +638,7 @@ fn test_a_technology_moves_the_figures_of_all_a_nation_has() {
     assert_eq!(school.held(Resource::Credits), credits - 80);
 
     let world = school.session.world();
-    assert_eq!(
-        world.effects_across(school.second),
-        Some(&Effects::default())
-    );
+    assert_eq!(world.effects_across(school.second), Effects::default());
 }
 
 #[test]

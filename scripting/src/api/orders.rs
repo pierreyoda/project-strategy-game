@@ -11,15 +11,13 @@ use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map, NativeCallContext}
 use asterra_core::{
     game::commands::GameCommand,
     hex_map::coordinates::CubeCoords,
-    simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
+    simulation::{
+        ids::{BuildingId, SettlementId, SimulationID, UnitId},
+        memory::Memory,
+    },
 };
 
-use super::{
-    ScriptResult,
-    common::lots_from,
-    coords, entity_id,
-    memory::{Memory, Plain},
-};
+use super::{ScriptResult, common::lots_from, coords, entity_id, memory::plain_from};
 
 /// The orders given during one `plan`.
 ///
@@ -90,8 +88,9 @@ pub fn register(engine: &mut Engine) {
              name: ImmutableString,
              value: Dynamic|
              -> ScriptResult<()> {
-                let value = Plain::from_dynamic(&value, context.engine())?;
-                orders.0.borrow_mut().memory.keep(name.to_string(), value)
+                let value = plain_from(&value, context.engine())?;
+                let memory = &mut orders.0.borrow_mut().memory;
+                Ok(memory.keep(name.to_string(), value)?)
             },
         )
         .register_fn(
@@ -263,6 +262,19 @@ pub fn register(engine: &mut Engine) {
             |orders: &mut Orders, lots: Map| -> ScriptResult<()> {
                 let lots = lots_from(&lots)?;
                 orders.push(GameCommand::Trade { lots });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "answer",
+            // one of `view.events`, by its number, with one of its `options`, by its ID: it pays its `cost`, and what it
+            // `does` comes about at once
+            |orders: &mut Orders, event: INT, option: ImmutableString| -> ScriptResult<()> {
+                orders.push(GameCommand::AnswerEvent {
+                    event: u32::try_from(event)
+                        .map_err(|_| format!("there is no event {event} to answer"))?,
+                    option: option.to_string(),
+                });
                 Ok(())
             },
         )

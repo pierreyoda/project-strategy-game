@@ -1,6 +1,6 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
 //! settlements, what their people live by, who runs them and what they are called, what there is to research,
-//! what laying roads asks, and what fighting comes to.
+//! what laying roads asks, what fighting comes to, and what happens to them.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -16,6 +16,7 @@ use asterra_core::simulation::{
     economy::{ConstructionCosts, MaintenanceCosts},
     effects::Effects,
     ids::SimulationID,
+    incidents::table::{IncidentPace, IncidentTable, SharedClock},
     market::{Good, MarketRules, Rate},
     military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
@@ -35,7 +36,10 @@ use asterra_core::simulation::{
 
 use crate::api::{common::Fields, effects::read_effects};
 
-use super::ScriptResult;
+use super::{
+    ScriptResult,
+    events::{EventDefinition, read_clock, read_pace},
+};
 
 /// A unit template, as a scenario defines it: checked, so that `core`'s asserts never fire.
 #[derive(Clone, Debug)]
@@ -888,6 +892,10 @@ pub struct Definitions {
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
+    pub events: Vec<EventDefinition>,
+    pub event_clocks: Vec<SharedClock>,
+    /// How many events come, and how often.
+    pub event_pace: Option<IncidentPace>,
 }
 
 impl Definitions {
@@ -953,7 +961,16 @@ impl Definitions {
                 .into());
             }
         }
+        self.incident_table()?;
         self.technologies().map(|_| ())
+    }
+
+    /// Its events and how they come, if they hold together.
+    pub fn incident_table(&self) -> ScriptResult<IncidentTable> {
+        let all = self.events.iter().map(|event| event.incident.clone());
+        let pace = self.event_pace.unwrap_or_default();
+        let table = IncidentTable::new(all.collect(), self.event_clocks.clone(), pace);
+        Ok(table?)
     }
 
     /// What there is to research, each technology at its cost, if it holds together: it unlocks what the
@@ -1177,6 +1194,35 @@ pub fn register(engine: &mut Engine) {
                     return Err("the mayors are defined twice".into());
                 }
                 definitions.mayor_rules = Some(rules);
+                Ok(())
+            },
+        )
+        // something that happens to a nation, for it to answer: see `events`
+        .register_fn(
+            "define_event",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let event = EventDefinition::read(&definition)?;
+                scenario.0.borrow_mut().events.push(event);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_event_clock",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let clock = read_clock(&definition)?;
+                scenario.0.borrow_mut().event_clocks.push(clock);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_event_pace",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let pace = read_pace(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.event_pace.is_some() {
+                    return Err("the pace of events is defined twice".into());
+                }
+                definitions.event_pace = Some(pace);
                 Ok(())
             },
         );
