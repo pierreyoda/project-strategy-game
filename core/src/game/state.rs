@@ -8,7 +8,7 @@
 //! touched in the journal's pending batch. A write that skips the gate is a change the client will
 //! never be told about, and that class of bug is invisible until someone notices a stale hex.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     game::{
@@ -33,7 +33,10 @@ use crate::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
             NationId, PopulationGroupId, SettlementId, SimulationID, UnitId, WithSimulationID,
         },
-        incidents::Subject,
+        incidents::{
+            Subject,
+            table::{IncidentRules, IncidentTable},
+        },
         infrastructure::Infrastructure,
         logistics::SupplyMap,
         market::MarketRules,
@@ -67,6 +70,17 @@ pub struct Outcome {
 ///
 /// This is the index the client's buffers are laid out along, and the one the journal records.
 pub type TileIndex = u32;
+
+/// The events of a scenario: which there are, what they say and do, and the seed of the playthrough, which they are
+/// drawn from.
+#[derive(Debug)]
+struct IncidentBook {
+    table: IncidentTable,
+    rules: Box<dyn IncidentRules>,
+    seed: GameSeed,
+    /// Those whose script failed: they never happen again.
+    withdrawn: BTreeSet<SimulationID>,
+}
 
 #[derive(Debug)]
 pub struct World {
@@ -108,6 +122,8 @@ pub struct World {
     outpost_rules: Option<Box<dyn OutpostRules>>,
     /// What becomes of a settlement that is taken; none, and nothing is ever taken.
     conquest_rules: Option<Box<dyn ConquestRules>>,
+    /// The scenario's events; none, and nothing ever happens by itself.
+    incident_book: Option<IncidentBook>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -161,6 +177,7 @@ impl World {
             district_rules: None,
             outpost_rules: None,
             conquest_rules: None,
+            incident_book: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
@@ -704,6 +721,34 @@ impl World {
         self.conquest_rules.as_deref()
     }
 
+    /// Have events happen: those of `table`, by what `rules` says of each, drawn from the seed of the playthrough.
+    /// See `register_unit_template`.
+    pub fn set_incident_rules(
+        &mut self,
+        table: IncidentTable,
+        rules: Box<dyn IncidentRules>,
+        seed: GameSeed,
+    ) {
+        self.incident_book = Some(IncidentBook {
+            table,
+            rules,
+            seed,
+            withdrawn: BTreeSet::new(),
+        });
+    }
+
+    /// The events there are, what is asked about them, and the seed they are drawn from.
+    pub fn incident_rules(&self) -> Option<(&IncidentTable, &dyn IncidentRules, GameSeed)> {
+        let book = self.incident_book.as_ref()?;
+        Some((&book.table, book.rules.as_ref(), book.seed))
+    }
+
+    /// Whether an event happens no more, for anyone: its script failed.
+    pub fn is_withdrawn(&self, incident: &SimulationID) -> bool {
+        let book = self.incident_book.as_ref();
+        book.is_some_and(|book| book.withdrawn.contains(incident))
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -871,6 +916,13 @@ impl<'a> WorldMut<'a> {
         self.mark_tile(unit.position());
         self.forget_incidents(unit.owner(), Subject::Unit(id));
         Some(unit)
+    }
+
+    /// Have an event happen no more, for anyone.
+    pub fn withdraw_incident(&mut self, incident: SimulationID) {
+        if let Some(book) = &mut self.world.incident_book {
+            book.withdrawn.insert(incident);
+        }
     }
 
     /// Let go of what was to happen to something a nation has no more.

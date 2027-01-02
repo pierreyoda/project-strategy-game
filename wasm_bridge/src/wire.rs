@@ -398,6 +398,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::ResearchRefused(_) => "researchRefused",
+            CommandRejection::AnswerRefused(_) => "answerRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
@@ -422,6 +423,11 @@ pub enum TurnRefusalWire {
         /// Human-readable, straight from `TurnRefusal`'s `Display`.
         message: String,
     },
+    EventsWaiting {
+        /// The numbers of those to answer: then the turn can end.
+        events: Vec<u32>,
+        message: String,
+    },
 }
 
 impl From<&TurnRefusal> for TurnRefusalWire {
@@ -432,6 +438,10 @@ impl From<&TurnRefusal> for TurnRefusalWire {
             },
             TurnRefusal::GridShort { buildings } => Self::GridShort {
                 buildings: buildings.iter().map(|building| building.raw()).collect(),
+                message: value.to_string(),
+            },
+            TurnRefusal::EventsWaiting { events } => Self::EventsWaiting {
+                events: events.clone(),
                 message: value.to_string(),
             },
         }
@@ -600,6 +610,18 @@ pub enum EventWire {
     TechnologyDiscovered {
         nation: u16,
         technology: String,
+    },
+    /// Told to the nation it happened to alone, like its answer.
+    IncidentRaised {
+        nation: u16,
+        number: u32,
+        title: String,
+    },
+    IncidentAnswered {
+        nation: u16,
+        number: u32,
+        title: String,
+        option: String,
     },
     GameWon {
         nation: u16,
@@ -809,6 +831,27 @@ impl From<&GameEvent> for EventWire {
             GameEvent::TechnologyDiscovered { nation, technology } => Self::TechnologyDiscovered {
                 nation: nation.raw(),
                 technology: technology.name().to_string(),
+            },
+            GameEvent::IncidentRaised {
+                nation,
+                number,
+                title,
+            } => Self::IncidentRaised {
+                nation: nation.raw(),
+                number: *number,
+                title: title.clone(),
+            },
+            GameEvent::IncidentAnswered {
+                nation,
+                number,
+                title,
+                option,
+                ..
+            } => Self::IncidentAnswered {
+                nation: nation.raw(),
+                number: *number,
+                title: title.clone(),
+                option: option.clone(),
             },
             GameEvent::GameWon { nation } => Self::GameWon {
                 nation: nation.raw(),

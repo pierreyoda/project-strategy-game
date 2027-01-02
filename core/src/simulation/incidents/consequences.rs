@@ -152,11 +152,26 @@ pub fn check(world: &World, nation: NationId, list: &[Consequence]) -> Result<()
                 check(world, nation, otherwise)?;
             }
             Consequence::Unknown(list) => check(world, nation, list)?,
-            Consequence::Follow { subject, .. } => match *subject {
-                Subject::Nation => {}
-                Subject::Settlement(id) => check_settlement(world, nation, id)?,
-                Subject::Unit(id) => check_unit(world, nation, id)?,
-            },
+            Consequence::Follow {
+                incident, subject, ..
+            } => {
+                let (id, kind) = (incident.name(), subject.kind());
+                let table = world.incident_rules().map(|(table, ..)| table);
+                let followed = table.and_then(|table| table.get(incident));
+                let about = followed.map(|followed| followed.about);
+                let about = about.ok_or_else(|| format!("there is no event `{id}` to follow"))?;
+                if about != kind {
+                    let (about, kind) = (about.name(), kind.name());
+                    return Err(format!(
+                        "event `{id}` is about a {about}, and follows with a {kind}"
+                    ));
+                }
+                match *subject {
+                    Subject::Nation => {}
+                    Subject::Settlement(id) => check_settlement(world, nation, id)?,
+                    Subject::Unit(id) => check_unit(world, nation, id)?,
+                }
+            }
             Consequence::Nothing | Consequence::Remember { .. } => {}
         }
     }

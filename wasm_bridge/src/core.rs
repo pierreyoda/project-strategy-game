@@ -299,9 +299,11 @@ impl GameSession {
     #[wasm_bindgen(js_name = drainEvents)]
     pub fn drain_events(&mut self) -> Result<String, JsError> {
         let viewer = self.inner.local_player();
-        // what a rival learns is its own to know: not even the client is told
+        // what a rival learns, and what happens to it, is its own to know: not even the client is told
         let is_told = |event: &&GameEvent| match event {
-            GameEvent::TechnologyDiscovered { nation, .. } => *nation == viewer,
+            GameEvent::TechnologyDiscovered { nation, .. }
+            | GameEvent::IncidentRaised { nation, .. }
+            | GameEvent::IncidentAnswered { nation, .. } => *nation == viewer,
             _ => true,
         };
         let events = self.inner.drain_events();

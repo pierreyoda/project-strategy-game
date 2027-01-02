@@ -13,12 +13,13 @@ use crate::{
         buildings::HaltCause,
         combat::Fight,
         ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
+        incidents::{consequences::Consequence, table::Happening},
         resources::Resource,
         settlements::SettlementStage,
     },
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum GameEvent {
     /// A new turn started.
     TurnStarted { turn: GameTurnScalar },
@@ -138,6 +139,21 @@ pub enum GameEvent {
         nation: NationId,
         technology: SimulationID,
     },
+    /// A scripted event happened to a nation, which has to answer it: see `simulation::incidents`. Its own to know,
+    /// like what came of it.
+    IncidentRaised {
+        nation: NationId,
+        number: u32,
+        title: String,
+    },
+    /// A nation answered one: what it chose, and what came of it.
+    IncidentAnswered {
+        nation: NationId,
+        number: u32,
+        title: String,
+        option: String,
+        came: Vec<Consequence>,
+    },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {
         nation: NationId,
@@ -199,6 +215,8 @@ pub enum GameEvent {
 #[derive(Debug, Default)]
 pub struct EventBuffer {
     events: Vec<GameEvent>,
+    /// What of them may set scripted events off, whether the client drained them or not.
+    happened: Vec<Happening>,
 }
 
 impl EventBuffer {
@@ -207,6 +225,7 @@ impl EventBuffer {
     }
 
     pub fn push(&mut self, event: GameEvent) {
+        self.happened.extend(Happening::of(&event));
         self.events.push(event);
     }
 
@@ -230,5 +249,10 @@ impl EventBuffer {
     /// Hand over everything buffered, leaving the buffer empty.
     pub fn drain(&mut self) -> Vec<GameEvent> {
         std::mem::take(&mut self.events)
+    }
+
+    /// Hand over what may set scripted events off, once a turn.
+    pub fn take_happened(&mut self) -> Vec<Happening> {
+        std::mem::take(&mut self.happened)
     }
 }

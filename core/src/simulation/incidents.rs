@@ -14,7 +14,7 @@ use crate::game::{
     rng::{GameRng, GameSeed, RngPurpose},
 };
 
-use self::{clock::Clock, consequences::Lasting};
+use self::{clock::Clock, consequences::Lasting, table::Scene};
 use super::{
     effects::Effects,
     ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
@@ -23,6 +23,8 @@ use super::{
 
 pub mod clock;
 pub mod consequences;
+pub mod running;
+pub mod table;
 
 /// What an event happens to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -42,6 +44,14 @@ pub struct Incidents {
     draws: BTreeMap<SimulationID, u32>,
     /// The events that are to follow others, in the order they were said to.
     expected: Vec<Expected>,
+    /// Those that happened and wait for an answer, the oldest first.
+    waiting: Vec<Waiting>,
+    /// How many happened so far.
+    raised: u32,
+    /// The last turn each one happened on.
+    last: BTreeMap<SimulationID, GameTurnScalar>,
+    /// The first turn another may come by a clock: see `table::IncidentPace`.
+    quiet_until: GameTurnScalar,
     /// What they left to move figures for a while.
     lasting: Vec<Lasting>,
     /// What its events asked to remember.
@@ -54,6 +64,19 @@ pub struct Expected {
     pub incident: SimulationID,
     pub subject: Subject,
     pub turn: GameTurnScalar,
+}
+
+/// An event that happened, until its nation answers it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Waiting {
+    /// Its nation's first is 1, and no two of them share one.
+    pub number: u32,
+    pub incident: SimulationID,
+    pub icon: String,
+    pub subject: Subject,
+    /// What it says and lets its nation do, as written down when it happened: asking its script again could tell
+    /// another story.
+    pub scene: Scene,
 }
 
 impl Incidents {
@@ -98,13 +121,15 @@ impl Incidents {
             had_any |= clocks.remove(&subject).is_some();
             !clocks.is_empty()
         });
-        let count = self.expected.len() + self.lasting.len();
+        let count = |it: &Self| it.expected.len() + it.waiting.len() + it.lasting.len();
+        let had = count(self);
+        self.waiting.retain(|waiting| waiting.subject != subject);
         self.expected.retain(|expected| expected.subject != subject);
         self.lasting.retain(|lasting| {
             let place = lasting.settlement.map(Subject::Settlement);
             place != Some(subject)
         });
-        had_any || count > self.expected.len() + self.lasting.len()
+        had_any || had > count(self)
     }
 
     /// Have an event happen on a given turn.

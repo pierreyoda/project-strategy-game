@@ -242,6 +242,7 @@ export type TurnPhase =
   | "logistics"
   | "military"
   | "population"
+  | "events"
   | "fog"
   | "finalize"
   | "idle"
@@ -254,6 +255,7 @@ export const TURN_PHASE_NAMES: Record<TurnPhase, string> = {
   logistics: "Logistics",
   military: "Military",
   population: "Population",
+  events: "Events",
   fog: "Reconnaissance",
   finalize: "Wrapping up the turn",
   idle: "Idle",
