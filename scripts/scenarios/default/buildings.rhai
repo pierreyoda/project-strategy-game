@@ -16,11 +16,11 @@ fn define(scenario) {
         deposit: "metals",
         levels: [
             #{ cost: #{ credits: 200, metals: 100 }, turns: 3,
-               maintenance: #{ credits: 2, electricity: 1 }, production: #{ metals: 5 } },
+               maintenance: #{ credits: 2, electricity: 1 }, production: #{ metals: 7 } },
             #{ cost: #{ credits: 300, metals: 150 }, turns: 4,
-               maintenance: #{ credits: 3, electricity: 2 }, production: #{ metals: 8 } },
+               maintenance: #{ credits: 3, electricity: 2 }, production: #{ metals: 10 } },
             #{ cost: #{ credits: 450, metals: 250 }, turns: 5,
-               maintenance: #{ credits: 5, electricity: 3 }, production: #{ metals: 12 } }
+               maintenance: #{ credits: 5, electricity: 3 }, production: #{ metals: 15 } }
         ]
     });
     // It pumps water: a water deposit springs back, yielding up to its recharge - 4 to 12 a turn -
@@ -54,11 +54,11 @@ fn define(scenario) {
         deposit: "oil",
         levels: [
             #{ cost: #{ credits: 250, metals: 120 }, turns: 3,
-               maintenance: #{ credits: 2, electricity: 1 }, production: #{ oil: 4 } },
+               maintenance: #{ credits: 2, electricity: 1 }, production: #{ oil: 2 } },
             #{ cost: #{ credits: 375, metals: 180 }, turns: 4,
-               maintenance: #{ credits: 3, electricity: 2 }, production: #{ oil: 7 } },
+               maintenance: #{ credits: 3, electricity: 2 }, production: #{ oil: 3 } },
             #{ cost: #{ credits: 550, metals: 300 }, turns: 5,
-               maintenance: #{ credits: 5, electricity: 3 }, production: #{ oil: 10 } }
+               maintenance: #{ credits: 5, electricity: 3 }, production: #{ oil: 5 } }
         ]
     });
     // More electricity than the sun gives, for less - as long as there is oil to burn.
