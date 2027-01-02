@@ -27,14 +27,15 @@
   {type}
   class={[
     "inline-flex shrink-0 items-center justify-center gap-2 border",
-    variant !== "close" && "rounded-tl-cut-lg rounded-br-cut-lg chamfer",
-    "font-display font-bold tracking-wider whitespace-nowrap uppercase transition-colors select-none",
+    variant !== "close" && "rounded-tl-[7px] rounded-br-[7px] tracking-[0.055em] chamfer",
+    "font-display font-bold whitespace-nowrap uppercase transition-colors select-none",
     "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent",
     "disabled:cursor-not-allowed disabled:opacity-60 disabled:grayscale motion-reduce:transition-none",
     {
       close:
         "rounded-none border-transparent bg-[#102d40aa] text-ivory enabled:hover:bg-navy enabled:active:text-amber",
-      primary: "border-amber bg-amber text-ink enabled:hover:brightness-110 enabled:active:brightness-95",
+      primary:
+        "border-[#b87d2c] bg-amber bg-[linear-gradient(#ffdd93,#f6b14d)] text-[#132e40] shadow-[inset_0_1px_#ffefbf,0_2px_#925a23] enabled:hover:brightness-[1.09] enabled:active:translate-y-px enabled:active:brightness-95",
       secondary:
         "border-line-strong bg-surface-raised text-fg enabled:hover:border-accent/60 enabled:hover:bg-surface-overlay enabled:active:bg-surface aria-pressed:border-accent aria-pressed:text-accent",
       ghost:

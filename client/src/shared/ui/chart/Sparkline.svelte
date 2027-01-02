@@ -13,6 +13,7 @@
     reference?: number;
     /** Any CSS color: the one of what the line is about. */
     color?: string;
+    muted?: boolean;
     compact?: boolean;
     width?: number;
     height?: number;
@@ -22,13 +23,15 @@
     x,
     y,
     reference,
-    color = "var(--color-accent)",
+    color,
+    muted = false,
     compact = false,
     width = compact ? 65 : 120,
     height = compact ? 23 : 32,
   }: SparklineProps = $props();
 
   /** Room for the dot the line ends with. */
+  const ink = $derived(color ?? (muted ? "var(--color-fg-subtle)" : "var(--color-accent)"));
   const PAD = 4;
   const scaleX = $derived(scaleLinear(x, [0, width - PAD]));
   const scaleY = $derived(scaleLinear(y, [height - PAD, PAD]));
@@ -46,8 +49,8 @@
   {#if reference !== undefined}
     <path d="M0 {scaleY(reference)}H{width}" fill="none" stroke="var(--color-line-strong)" stroke-dasharray="3 4" />
   {/if}
-  <path d={path} fill="none" stroke={color} stroke-width="1.75" stroke-linejoin="round" />
+  <path d={path} fill="none" stroke={ink} stroke-width="1.75" stroke-linejoin="round" />
   {#if end}
-    <circle cx={scaleX(end.x)} cy={scaleY(end.y)} r="2.5" fill={color} />
+    <circle cx={scaleX(end.x)} cy={scaleY(end.y)} r="2.5" fill={ink} />
   {/if}
 </svg>

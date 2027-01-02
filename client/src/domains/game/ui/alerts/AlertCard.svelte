@@ -38,8 +38,8 @@
 </script>
 
 <!-- What an alert is about, as its script says it, and what can be done with it: the content of its tooltip. -->
-<div class="w-66">
-  <div class="flex items-baseline gap-2 font-display font-semibold text-fg">
+<div class="card">
+  <div class="heading flex gap-2 font-display font-semibold">
     <Icon
       name={iconOf(alert.icon)}
       class={[
@@ -49,7 +49,7 @@
     />
     <span class="text-[15px] leading-5 tracking-wider uppercase">{alert.title}</span>
     {#if alert.figure}
-      <span class="ml-auto text-right text-[13px] tracking-wide text-fg-muted">{alert.figure}</span>
+      <span class="figure ml-auto text-right text-[13px] tracking-wide">{alert.figure}</span>
     {/if}
   </div>
   {#if alert.text}
@@ -79,9 +79,51 @@
   {/if}
 
   {#if click || canPutAway(alert)}
-    <div class="mt-2 flex flex-col border-t border-dashed border-line-strong pt-1.5 text-xs text-fg-muted">
+    <div class="instructions flex flex-col text-xs">
       {#if click}<span>{click}</span>{/if}
       {#if canPutAway(alert)}<span>Right-click to put it away until it gets worse</span>{/if}
     </div>
   {/if}
 </div>
+
+<style>
+  .card {
+    width: 288px;
+    max-width: 100%;
+    padding: 0 11px 9px;
+  }
+  .heading {
+    margin: 0 -11px 6px;
+    padding: 6px 11px;
+    background: #15364b;
+    color: #fff6df;
+    align-items: center;
+    border-bottom: 2px solid var(--stripe);
+    --color-danger: #ff9e86;
+    --color-warning: #ffcc78;
+    --color-accent: #89e1d5;
+  }
+  .figure {
+    color: var(--stripe);
+    flex-shrink: 0;
+    line-height: 1.1;
+  }
+  li {
+    padding: 2px 4px;
+    gap: 6px;
+  }
+  li:nth-child(odd) {
+    background: #e8ddc1;
+  }
+  .instructions {
+    gap: 2px;
+    background: #1a3b4e;
+    margin: 7px -11px -9px;
+    padding: 5px 11px;
+    color: #fff3d4;
+  }
+  .instructions span:first-child {
+    font-weight: 600;
+    color: var(--stripe);
+  }
+</style>

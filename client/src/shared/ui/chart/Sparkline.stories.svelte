@@ -19,3 +19,10 @@
 <Story name="Against a reference" />
 
 <Story name="A single point" args={{ points: [{ x: 0, y: 1000 }], y: [900, 1100] }} />
+
+<Story name="Ivory market rows" asChild>
+  <div class="ivory grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-2 bg-surface p-4 font-display text-fg">
+    Selected <Sparkline compact {points} x={[-29, 0]} y={[900, 1400]} />
+    Unselected <Sparkline compact muted {points} x={[-29, 0]} y={[900, 1400]} />
+  </div>
+</Story>

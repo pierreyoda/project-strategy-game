@@ -16,7 +16,7 @@
 
 {#snippet onScreen(args: ComponentProps<typeof EndingCard>)}
   <!-- stands in for the map -->
-  <div class="h-120 bg-[repeating-linear-gradient(60deg,#173a2a_0_24px,#1d4a8a_24px_48px,#7a5a2c_48px_72px)]">
+  <div class="relative h-120 bg-[repeating-linear-gradient(60deg,#173a2a_0_24px,#1d4a8a_24px_48px,#7a5a2c_48px_72px)]">
     <EndingCard {...args} />
   </div>
 {/snippet}

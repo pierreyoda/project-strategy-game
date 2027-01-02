@@ -12,10 +12,21 @@ fn is_left_to_districts(view, tile) {
     false
 }
 
+// Those of `tiles` it does not leave to its districts.
+fn but_for_districts(view, tiles) {
+    let others = [];
+    for tile in tiles {
+        if !is_left_to_districts(view, tile) {
+            others.push(tile);
+        }
+    }
+    others
+}
+
 // The tiles within supply that could take one as far as it knows: those that can now, and those out of sight that nothing
 // it knows of is in the way of. An order for one takes a unit to see the place first.
 fn likely(view) {
-    let sites = view.outpost_sites.filter(|tile| !is_left_to_districts(view, tile));
+    let sites = but_for_districts(view, view.outpost_sites);
     for tile in view.supply {
         if view.visibility(tile) != "visible" && is_free(view, tile) {
             sites.push(tile);
@@ -40,5 +51,5 @@ fn is_free(view, tile) {
 
 // The tiles that can take a building of the template `id`, beside an outpost of its.
 fn beside(view, id) {
-    view.outbuilding_sites(id).filter(|tile| !is_left_to_districts(view, tile))
+    but_for_districts(view, view.outbuilding_sites(id))
 }

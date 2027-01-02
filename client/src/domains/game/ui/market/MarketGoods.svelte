@@ -78,7 +78,7 @@
               AROUND_USUAL,
             )}
             reference={USUAL_RATE}
-            color={picked === resource ? "var(--color-accent)" : "var(--color-fg-subtle)"}
+            muted={picked !== resource}
           />
         </td>
         <td>{@render price(priceAt(good.buy, rate), lot, rate)}</td>

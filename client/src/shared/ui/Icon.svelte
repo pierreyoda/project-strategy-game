@@ -11,37 +11,51 @@
   type IconProps = Omit<LucideProps, "size"> & {
     name: IconName;
     glyph?: boolean;
+    /** Place a resource glyph on an ivory tile without changing inline icons. */
+    framed?: boolean;
     size?: keyof typeof iconSizes;
     /** Accessible name. Without one, the icon is decorative and hidden from assistive technologies. */
     label?: string;
   };
-  const { name, glyph = false, size = "md", label, ...rest }: IconProps = $props();
+  const { name, framed = false, glyph = false, size = "md", label, ...rest }: IconProps = $props();
 
   const Drawing = $derived(icons[name]);
   const path = $derived(glyph && name in resourceGlyphs ? resourceGlyphs[name as keyof typeof resourceGlyphs] : null);
 </script>
 
 <!-- Colored by `currentColor`: set a `text-*` class on the icon or its parent. -->
-{#if path}
-  <svg
-    viewBox="-2 -2 28 28"
-    width={iconSizes[size]}
-    height={iconSizes[size]}
-    fill="currentColor"
-    role={label ? "img" : undefined}
-    aria-label={label}
-    aria-hidden={label ? undefined : true}
-    {...rest}
+{#snippet drawing()}
+  {#if path}
+    <svg
+      viewBox="-2 -2 28 28"
+      width={iconSizes[size]}
+      height={iconSizes[size]}
+      fill="currentColor"
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      {...rest}
+    >
+      <path fill-rule="evenodd" d={path} />
+    </svg>
+  {:else}
+    <Drawing
+      size={iconSizes[size]}
+      strokeWidth={1.75}
+      role={label ? "img" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+      {...rest}
+    />
+  {/if}
+{/snippet}
+{#if framed}
+  <span
+    class="ivory inline-grid size-[27px] shrink-0 place-items-center rounded-tl-[7px] rounded-br-[7px] bg-[#f1e7ce] shadow-[inset_0_0_0_1px_#172e4126] chamfer"
+    style:color={path ? "var(--color-resource-" + name + ",currentColor)" : undefined}
   >
-    <path fill-rule="evenodd" d={path} />
-  </svg>
+    {@render drawing()}
+  </span>
 {:else}
-  <Drawing
-    size={iconSizes[size]}
-    strokeWidth={1.75}
-    role={label ? "img" : undefined}
-    aria-label={label}
-    aria-hidden={label ? undefined : true}
-    {...rest}
-  />
+  {@render drawing()}
 {/if}

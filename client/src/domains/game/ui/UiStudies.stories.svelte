@@ -23,7 +23,7 @@
 
   import { midGame } from "./toolbar/toolbarSamples";
   import { netIncome, RESOURCE_NAMES } from "../resources";
-  const { Story } = defineMeta({ title: "UI/Proposals", parameters: { layout: "fullscreen" } });
+  const { Story } = defineMeta({ title: "UI/On the map", parameters: { layout: "fullscreen" } });
 
   const goods = [
     {
@@ -59,7 +59,7 @@
   const item = $derived(series[index]);
   const cost = $derived(item.price * lots);
   const stock = $derived(midGame[item.key]);
-  const color = "var(--color-signal)";
+  let samples = $state(false);
 </script>
 
 <Story name="Landfall market" asChild>
@@ -77,6 +77,44 @@
     {/snippet}
     {#snippet study()}
       <div class="study">
+        <button class="toggle" aria-expanded={samples} onclick={() => (samples = !samples)}>
+          {samples ? "Hide" : "Show"} component samples <Icon name="chevron-down" size="xs" />
+        </button>
+        {#if samples}
+          <div class="samples ivory">
+            <div>
+              <Button class="min-w-[94px]" size="sm" variant="primary" icon="check" onclick={() => (samples = false)}>
+                Apply
+              </Button>
+              <Button size="sm" onclick={() => (samples = false)}>Cancel</Button>
+              <Button
+                size="sm"
+                variant="danger"
+                onclick={() => {
+                  lots = 1;
+                  confirm = false;
+                }}
+              >
+                Reset
+              </Button>
+              <Button size="sm" disabled icon="plus" aria-label="Unavailable" />
+            </div>
+            <div>
+              <Badge tone="success" icon="check">Ready</Badge><Badge tone="warning" icon="warning">Low</Badge><Badge
+                tone="danger"
+              >
+                Offline
+              </Badge><Badge>Idle</Badge>
+            </div>
+            <div>
+              {#each ["metals", "food", "oil", "water", "electricity", "credits"] as const as resource (resource)}
+                <Tooltip title={resource} content="Resource icon" delay={100}>
+                  <Icon name={resource} glyph framed size="lg" />
+                </Tooltip>
+              {/each}
+            </div>
+          </div>
+        {/if}
         {#if !shown}<Button variant="primary" onclick={() => (shown = true)}>Open market</Button>{/if}
         {#if shown}
           <Panel variant="ivory" padding="none" title="Market" eyebrow="Landfall · Turn 37">
@@ -104,17 +142,8 @@
                       confirm = false;
                     }}
                   >
-                    <span class="glyph" style:color={"var(--color-resource-" + g.key + ")"}>
-                      <Icon glyph name={g.key} size="xl" />
-                    </span>
-                    <b>{RESOURCE_NAMES[g.key]}</b>
-                    <Sparkline
-                      points={g.points}
-                      x={[20, 37]}
-                      y={[g.low, g.high]}
-                      color={index === i ? "var(--color-accent)" : "var(--color-fg-subtle)"}
-                      compact
-                    />
+                    <Icon glyph framed name={g.key} size="xl" /><b>{RESOURCE_NAMES[g.key]}</b>
+                    <Sparkline points={g.points} x={[20, 37]} y={[g.low, g.high]} muted={index !== i} compact />
                     <span class="price">{g.price}<Icon name="credits" size="sm" /></span>
                     <Badge tone={netIncome(midGame[g.key]) < 0 ? "danger" : "success"}>
                       {netIncome(midGame[g.key]) > 0 ? "+" : ""}{netIncome(midGame[g.key])}
@@ -142,48 +171,54 @@
                       </Tooltip>
                       <small class="ml-auto">In stock · {stock.quantity}</small>
                     </div>
-                  {/snippet}<ChartAxisY grid /><ChartAxisX /><ChartLine points={item.points} {color} ended />
+                  {/snippet}<ChartAxisY grid /><ChartAxisX /><ChartLine points={item.points} color="#ffcb76" ended />
                   {#snippet over()}<ChartReadout points={item.points}>
                       {#snippet children({ x, y })}Turn {x} · {y} credits{/snippet}
                     </ChartReadout>{/snippet}
                 </Chart>
               </div>
-              <div class="actions">
-                <Button
-                  size="sm"
-                  icon="minus"
-                  aria-label="Remove lot"
-                  disabled={lots === 1}
-                  onclick={() => {
-                    lots--;
-                    confirm = false;
-                  }}
-                />
-                <b>{lots * 10}</b>
-                <Button
-                  size="sm"
-                  icon="plus"
-                  aria-label="Add lot"
-                  disabled={cost + item.price > midGame.credits.quantity}
-                  onclick={() => {
-                    lots++;
-                    confirm = false;
-                  }}
-                />
-                <Tooltip
-                  title="Buy order"
-                  content={`Receive ${lots * 10} ${item.key} for ${cost} credits. Preview only.`}
-                >
-                  <Button variant="primary" icon={confirm ? "check" : "credits"} onclick={() => (confirm = !confirm)}>
-                    {confirm ? "Previewed" : "Buy · " + cost}
-                  </Button>
-                </Tooltip>
-              </div>
+
               {#if confirm}<p role="status">
                   Preview · {stock.quantity + lots * 10}
                   {item.key} in stock · {midGame.credits.quantity - cost} credits left
                 </p>{/if}
             </div>
+            {#snippet footer()}<Button
+                size="sm"
+                icon="minus"
+                aria-label="Remove lot"
+                disabled={lots === 1}
+                onclick={() => {
+                  lots--;
+                  confirm = false;
+                }}
+              />
+              <b class="quantity">{lots * 10}</b>
+              <Button
+                size="sm"
+                icon="plus"
+                aria-label="Add lot"
+                disabled={cost + item.price > midGame.credits.quantity}
+                onclick={() => {
+                  lots++;
+                  confirm = false;
+                }}
+              />
+              <Tooltip
+                class="ml-auto"
+                title="Buy order"
+                content={`Receive ${lots * 10} ${item.key} for ${cost} credits. Preview only.`}
+              >
+                <Button
+                  class="buy"
+                  variant="primary"
+                  icon={confirm ? "check" : "credits"}
+                  onclick={() => (confirm = !confirm)}
+                >
+                  {confirm ? "Previewed" : "Buy · " + cost}
+                </Button>
+              </Tooltip>
+            {/snippet}
           </Panel>
         {/if}
       </div>
@@ -206,8 +241,7 @@
   }
   .line,
   .row,
-  .price,
-  .actions {
+  .price {
     display: flex;
     align-items: center;
   }
@@ -227,26 +261,29 @@
   }
   .row {
     width: 100%;
-    padding: 4px 13px;
-    gap: 8px;
-    border-bottom: 1px solid var(--color-line);
+    padding: 3px 8px;
+    gap: 6px;
+    border: 1px solid #c8bfa9;
+    border-radius: 7px 0;
+    corner-shape: bevel;
+    background: #fffaf0;
+  }
+  .quotes {
+    display: grid;
+    gap: 3px;
+    padding: 5px;
   }
   .row b {
     flex: 1;
     text-align: left;
   }
-  .row:hover,
-  .row[aria-pressed="true"] {
-    background: var(--color-surface-sunken);
+  .row:hover {
+    border-color: #277a80;
   }
   .row[aria-pressed="true"] {
-    box-shadow: inset 4px 0 var(--color-accent);
-  }
-  .glyph {
-    width: 29px;
-    height: 29px;
-    display: grid;
-    place-items: center;
+    background: linear-gradient(100deg, #ffe09e, #fff1ce);
+    border-color: #bd812f;
+    box-shadow: inset 4px 0 #d78a27;
   }
   .price {
     gap: 4px;
@@ -255,22 +292,20 @@
     font-size: 18px;
     font-weight: 700;
   }
-  .actions {
-    gap: 6px;
-    padding: 7px 14px;
-    border-top: 1px solid var(--color-line);
-    background: var(--color-surface-sunken);
-  }
-  .actions b {
+  .quantity {
     min-width: 36px;
     text-align: center;
     font-size: 20px;
   }
-  .actions :global(button:last-child) {
-    margin-left: auto;
+  .study :global(button.buy) {
+    height: 34px;
+    min-width: 116px;
   }
-  .actions :global(> span) {
-    margin-left: auto;
+  .graph {
+    margin: 0 7px 7px;
+    overflow: hidden;
+    border-radius: 10px 0;
+    corner-shape: bevel;
   }
   p {
     padding: 8px 14px;
@@ -287,12 +322,40 @@
   .graph small {
     color: #bbd7df;
   }
-  .glyph {
-    width: 24px;
-    height: 24px;
+  .toggle,
+  .samples > div {
+    display: flex;
+    align-items: center;
   }
-  .row[aria-pressed="true"] {
-    background: #dae6df;
+  .toggle {
+    color: #fff3d6;
+    font: 700 12px var(--font-display);
+  }
+  .toggle:hover {
+    background: #31566b;
+  }
+  .toggle {
+    margin: 3px 0 7px auto;
+    gap: 5px;
+    font-size: 12px;
+    padding: 4px 9px;
+    background: #102d40;
+    border-radius: 6px 0;
+    corner-shape: bevel;
+  }
+  .samples {
+    background: linear-gradient(112deg, #fff9eb, #f5e8ca);
+    color: #123047;
+    padding: 9px;
+    display: grid;
+    gap: 9px;
+    margin-bottom: 8px;
+    border-radius: 10px 0;
+    corner-shape: bevel;
+  }
+  .samples > div {
+    justify-content: space-between;
+    gap: 3px;
   }
   @media (min-width: 1080px) and (max-height: 780px) {
     .study {
