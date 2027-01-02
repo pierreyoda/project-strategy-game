@@ -73,6 +73,13 @@ describe("what buildings give off", () => {
     }
   });
 
+  it.each([1, 2, 3])("lights the lens and glass of an active tier %i lab", (level) => {
+    const sprite = `research_lab_${level}`;
+    const lights = emittersOf(map, layout, [building(1, sprite), building(2, sprite, false)]);
+    expect(lights.map((light) => light.effect)).toEqual(["lensGlint", ...Array(level - 1).fill("gleam")]);
+    expect(new Set(lights.map((light) => light.seed)).size).toBe(level);
+  });
+
   it("is one plume a chimney, each its own", () => {
     const emitters = emittersOf(map, layout, [building(1, "mine_3"), building(2, "mine_3")]);
     expect(emitters).toHaveLength(4);

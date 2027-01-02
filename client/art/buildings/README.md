@@ -10,6 +10,12 @@ Run `node art/buildings/industry/build.mjs` from `client/` to build 33 base and 
 
 The third field in each row of `industry`, `energy` and `civic` selects A or B. When changing a selection, copy the printed particle coordinates into `src/domains/map/particles/emissions.ts`. These eleven buildings use the PNG sheets in `industry/`. Keep their older SVGs for reference only.
 
+## Research Lab
+
+Run `node art/buildings/lab/build.mjs` from `client/` to rebuild the three numbered observatories and their nation masks.
+The source crops in `lab/` use the Workshop footprints. If the art moves, update the telescope and glass highlights
+in [emissions.ts](../../src/domains/map/particles/emissions.ts).
+
 ## Outposts
 
 Run `node art/outposts/build.mjs` from `client/` to rebuild six base and nation-mask pairs and the

@@ -281,6 +281,7 @@ export const PARTICLE_EFFECTS = {
     },
   ],
   // the light caught by something smooth, now and then: bright on water, dull on ore
+  lensGlint: flash({ size: 190, alpha: 0.9, halo: 0.48, tint: 0x9fffff }),
   glint: flash({ size: 270, alpha: 1, halo: 0.42, tint: 0xffffff }),
   gleam: flash({ size: 190, alpha: 0.4, halo: 0.1, tint: 0xd5e0ec }),
   // the same, small and scattered: the gravel around the ore
