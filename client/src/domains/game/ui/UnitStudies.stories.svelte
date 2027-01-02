@@ -13,6 +13,7 @@
   import type { ReplacementView } from "../state/combat";
   import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
+  import { experienceOf } from "../state/experience";
   import { COMBAT, TIERS } from "../state/testWorld";
   import UnitPanel from "./UnitPanel.svelte";
 
@@ -32,6 +33,7 @@
     combat: COMBAT,
     spent: movementLeft === 0,
     replacement: null,
+    experience: experienceOf(TIERS, { tier: TIERS[0], experience: 12 }, null),
     unit: {
       id: 0,
       tile: 12,
@@ -48,7 +50,7 @@
       upkeep: pay.upkeep,
       turnsUnsupplied: supply.turns,
       tier: TIERS[0],
-      experience: 0,
+      experience: 12,
     },
   });
 

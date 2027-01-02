@@ -10,6 +10,7 @@
   import CompanyDots from "../CompanyDots.svelte";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import ConceptTerm from "../concepts/ConceptTerm.svelte";
+  import TierChevrons from "../TierChevrons.svelte";
   import UnitPortrait from "../UnitPortrait.svelte";
   import { type Fate, factorName, fatesOf, refusalText, remarksOf, truceText } from "./attackText";
   import ChanceBar from "./ChanceBar.svelte";
@@ -60,6 +61,11 @@
     <div class="portrait"><UnitPortrait type={unit.type} tint={ownerColor(nations, unit.owner)} /></div>
     <div class="companies"><CompanyDots strength={unit.strength} size="sm" /></div>
     <span class="text-xs leading-4 text-fg-muted">{unitTypeName(unit.type)}</span>
+    {#if unit.tier && unit.tier.chevrons > 0}
+      <span class="inline-flex items-center gap-1 text-xs leading-4 font-semibold text-fg">
+        <TierChevrons count={unit.tier.chevrons} class="h-3 w-auto text-amber" />{unit.tier.name}
+      </span>
+    {/if}
     {#if figure !== null}
       <span class="font-display text-xs font-semibold tracking-wide text-fg-subtle">
         {counts} <b class="text-base leading-5 text-fg tabular-nums">{figure}</b>

@@ -1,5 +1,6 @@
 import type { AttackForecast } from "../../session/protocol";
 import type { AttackView } from "../../state/combat";
+import { TIERS } from "../../state/testWorld";
 import type { UnitView } from "../../state/worldState";
 
 /** Attacks for the stories, by the default scenario's figures. */
@@ -77,6 +78,23 @@ export const ON_FORT: AttackView = {
     attackerLoses: chances([1, 6], [2, 24], [3, 70]),
     defenderLoses: chances([0, 94], [1, 6]),
     fallsBack: 0,
+    worn: 0,
+  },
+  refusal: null,
+};
+/** Veterans against hardened infantry. */
+export const SEASONED: AttackView = {
+  attacker: { ...MOTORIZED, tier: TIERS[2], experience: 97 },
+  target: { ...infantry(0, 0), tier: TIERS[1] },
+  truce: null,
+  forecast: {
+    ...IN_FOREST_FORECAST,
+    odds: 3,
+    factors: [
+      { factor: "strength", shift: 1 },
+      { factor: "experience", shift: 2 },
+    ],
+    defence: 16,
     worn: 0,
   },
   refusal: null,

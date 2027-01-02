@@ -7,6 +7,7 @@
   import type { ReplacementView } from "../state/combat";
   import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
+  import { experienceOf } from "../state/experience";
   import { COMBAT, TIERS } from "../state/testWorld";
   import UnitPanel from "./UnitPanel.svelte";
 
@@ -29,6 +30,7 @@
     combat: COMBAT,
     spent: movementLeft === 0,
     replacement: null,
+    experience: experienceOf(TIERS, { tier: TIERS[0], experience: 12 }, null),
     unit: {
       id: 0,
       tile: 12,
@@ -45,7 +47,7 @@
       upkeep: pay.upkeep,
       turnsUnsupplied: supply.turns,
       tier: TIERS[0],
-      experience: 0,
+      experience: 12,
     },
   });
 
@@ -56,18 +58,24 @@
     experience: 0,
     lacking: [],
   } satisfies ReplacementView;
-  /** A motorized division that lost a company. */
-  const worn = (overrides: Partial<SelectedUnit["unit"]>, replacement: ReplacementView): SelectedUnit => {
+  /** A motorized division that lost a company, and has learned so much: a replacement takes a tenth of it away. */
+  const worn = (overrides: Partial<SelectedUnit["unit"]>, offer: ReplacementView, experience = 12): SelectedUnit => {
+    const tier = TIERS.findLast(({ from }) => from <= experience)!;
+    const replacement = offer.refusal === null ? { ...offer, experience: Math.round(experience * 0.9) } : offer;
     const whole = unit({ turns: 0, supplied: true }, 4, 0, { ...PAID, upkeep: { credits: 2 } });
     return {
       ...whole,
       replacement,
+      experience: experienceOf(TIERS, { tier, experience }, replacement),
       unit: {
         ...whole.unit,
         type: "motorized_division",
         strength: { companies: 5, suppressed: 0, lost: 1 },
         attack: 4,
         defence: 3,
+        tier,
+        experience,
+        movement: 4 + tier.bonuses.movement,
         ...overrides,
       },
     };
@@ -82,6 +90,13 @@
 {/snippet}
 
 <Story name="Dug in, a company to replace" args={{ selected: worn({ dugIn: true }, REPLACEMENT) }} template={onMap} />
+
+<Story name="Hardened" args={{ selected: worn({}, REPLACEMENT, 46) }} template={onMap} />
+
+<!-- Recruits would have it lose its tier. -->
+<Story name="Barely a veteran" args={{ selected: worn({ dugIn: true }, REPLACEMENT, 84) }} template={onMap} />
+
+<Story name="Elite" args={{ selected: worn({ dugIn: true }, REPLACEMENT, 190) }} template={onMap} />
 
 <!-- It attacked, and what it lost cannot be paid for yet. -->
 <Story

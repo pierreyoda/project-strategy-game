@@ -58,6 +58,15 @@
     }),
   );
 
+  /** From green, without any, to elite. */
+  const seasoned = [0, 1, 2, 3].flatMap((chevrons, row) =>
+    UNIT_TYPES.slice(0, 6).map((type, column): MapEntity => {
+      const tile = (row + 1) * columns + column + 1;
+      const strength = STRENGTHS[row % STRENGTHS.length];
+      return { id: tile, tile, ...unitDrawing(type)!, tint: TINTS[column % 2], strength, chevrons };
+    }),
+  );
+
   const STAGES = Object.values(SettlementStage);
   const garrisonsMap: HexMapData = {
     columns,
@@ -73,7 +82,15 @@
       const strength = STRENGTHS[column % STRENGTHS.length];
       return [
         { id: tile, tile, sprite, token, tint, placement: GARRISONED_SETTLEMENT },
-        { id: -tile, tile, ...unitDrawing(type)!, tint, strength, placement: garrisonPlacement(type) },
+        {
+          id: -tile,
+          tile,
+          ...unitDrawing(type)!,
+          tint,
+          strength,
+          placement: garrisonPlacement(type),
+          chevrons: column % 4,
+        },
       ];
     }),
   );
@@ -99,6 +116,19 @@
       <MapStoryStage {map} zoom={args.zoom ?? 2}>
         {#snippet children(pixi, layout)}
           <MapEntityRenderer {pixi} {map} {layout} entities={units} />
+        {/snippet}
+      </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<!-- How seasoned a division is, from the tier it starts in to the last. -->
+<Story name="Units by experience" args={{ zoom: 2 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <MapStoryStage map={garrisonsMap} zoom={args.zoom ?? 2}>
+        {#snippet children(pixi, layout)}
+          <MapEntityRenderer {pixi} map={garrisonsMap} {layout} entities={seasoned} />
         {/snippet}
       </MapStoryStage>
     {/key}

@@ -70,6 +70,8 @@ export type MapEntity = {
   placement?: EntityPlacement;
   /** Steps of strength to draw at the foot of a unit's counter. Left out by anything that is not a unit. */
   strength?: EntityStrength;
+  /** How many chevrons to draw in the corner of a unit, for how seasoned it is: none when left out. */
+  chevrons?: number;
   /** Whether the entity has nothing left to do this turn, which dims its sprite. */
   spent?: boolean;
   /** Whether it is still being built, which fades it as the panels' portraits are. */
@@ -351,6 +353,24 @@ export const COMPANY_LAYOUTS: Record<"counter" | "painted", CompanyLayout> = {
     perRow: 8,
     strip: { padding: 50, height: 96, corner: 28 },
   },
+};
+
+/**
+ * Where the map draws the chevrons of a seasoned unit, in the pixels of `SPRITE_FRAME`, from the centre of the unit:
+ * one over the other, in its upper left corner, which no formation reaches.
+ *
+ * TODO: placeholders, until they have art of their own.
+ */
+export const CHEVRON_LAYOUT = {
+  /** The tip of the lowest. */
+  x: -335,
+  y: -215,
+  /** From its tip to either end, across and down. */
+  arm: { x: 62, y: 44 },
+  thickness: 27,
+  pitch: 47,
+  /** The dark edge that has them read on any ground. */
+  edge: 17,
 };
 
 /** How a unit's strength reads in words: "3 of 4 companies, 1 suppressed". */

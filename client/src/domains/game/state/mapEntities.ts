@@ -87,7 +87,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
     });
   }
   for (const unit of world.units.values()) {
-    const { id, tile, owner, type, strength } = unit;
+    const { id, tile, owner, type, strength, tier } = unit;
     const drawing = unitDrawing(type);
     if (drawing) {
       entities.push({
@@ -97,6 +97,7 @@ export const mapEntitiesOf = (world: WorldState): MapEntity[] => {
         ...(garrisoned.has(tile) && { placement: garrisonPlacement(type) }),
         tint: ownerColor(nations, owner),
         strength,
+        chevrons: tier?.chevrons,
         // a rival's turn is over whatever it has left
         spent: owner === world.meta.viewer && !canStillAct(world, unit),
       });

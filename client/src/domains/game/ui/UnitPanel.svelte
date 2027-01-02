@@ -2,6 +2,7 @@
   import Badge from "../../../shared/ui/Badge.svelte";
   import Button from "../../../shared/ui/Button.svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
+  import ProgressBar from "../../../shared/ui/ProgressBar.svelte";
   import { unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
@@ -11,7 +12,9 @@
   import CompanyDots from "./CompanyDots.svelte";
   import type { ConceptChain } from "./concepts/chain.svelte";
   import ConceptTerm from "./concepts/ConceptTerm.svelte";
+  import { aheadText, bonusTexts } from "./experienceText";
   import ReplaceCompany from "./ReplaceCompany.svelte";
+  import TierChevrons from "./TierChevrons.svelte";
   import UnitPortrait from "./UnitPortrait.svelte";
   import { unitSupplyText } from "./unitSupplyText";
 </script>
@@ -53,6 +56,10 @@
     `${returned === "" ? "Nothing comes back" : `Only ${returned} come back`}: its people do not return`,
   );
   const strength = $derived(unit.strength);
+  const experience = $derived(selected.experience);
+  const learned = $derived(experience ? bonusTexts(experience.tier.bonuses).join(", ") : "");
+  /** Whether the pointer or the focus is on replacing a company: the bar shows what that takes away. */
+  let weighing = $state(false);
   const active = $derived(strength.companies - strength.suppressed - strength.lost);
 </script>
 
@@ -90,6 +97,22 @@
             strength{/if}
         </span>
       </dd>
+      {#if experience}
+        <dt class="strength experience"><Icon name="experience" /><ConceptTerm id="experience" {chain} /></dt>
+        <dd class="strength experience">
+          <span class="tier"><TierChevrons count={experience.tier.chevrons} />{experience.tier.name}</span>
+          <ProgressBar
+            value={experience.learned}
+            max={experience.asked}
+            change={weighing && experience.next ? -(experience.dilution?.points ?? 0) : 0}
+            tone="amber"
+            height={10}
+            label="Experience"
+            valueText="{experience.tier.name}, {aheadText(experience)}"
+          />
+          <span class="detail">{aheadText(experience)}</span>
+        </dd>
+      {/if}
       {#if combat}
         <dt class="flex items-center gap-2 text-fg-muted">
           <Icon name="attack" /><span><ConceptTerm id="attack" {chain} />, defence</span>
@@ -137,13 +160,26 @@
         </dd>
       {/if}
     </dl>
+    {#if learned !== ""}
+      <p class="m-0 mt-1.5 text-xs leading-4 text-fg-muted">{experience?.tier.name}: {learned}.</p>
+    {/if}
     {#if supply.cost}
       <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
         {supply.cost.text}
       </p>
     {/if}
     {#if selected.replacement}
-      <ReplaceCompany replacement={selected.replacement} {unavailable} {onReplace} />
+      <div
+        role="group"
+        aria-label="Replacement"
+        onpointerenter={() => (weighing = true)}
+        onpointerleave={() => (weighing = false)}
+        onfocusin={() => (weighing = true)}
+        onfocusout={() => (weighing = false)}
+        {@attach () => () => (weighing = false)}
+      >
+        <ReplaceCompany replacement={selected.replacement} dilution={experience?.dilution} {unavailable} {onReplace} />
+      </div>
     {/if}
   </div>
   <footer>
@@ -238,12 +274,12 @@
     font-size: 16px;
     padding-right: 14px;
   }
-  dd:nth-of-type(even):not(:last-of-type) {
+  dd:nth-child(odd of dd:not(.strength)):not(:last-of-type) {
     border-right: 1px solid var(--color-line);
   }
   dd.strength,
   dd.upkeep,
-  dd:last-of-type:nth-of-type(even) {
+  dd:last-of-type:nth-child(odd of dd:not(.strength)) {
     grid-column: 2/-1;
   }
   .strength {
@@ -263,6 +299,30 @@
     padding-left: 14px;
     gap: 10px;
     font: 700 17px var(--font-display);
+  }
+  .experience {
+    min-height: 36px;
+    border-bottom: 0;
+    --color-accent: var(--color-signal);
+    --color-surface-sunken: #0d2537;
+    --color-line-strong: #57818e;
+    --color-danger: #ff9979;
+  }
+  .experience :global(button) {
+    text-transform: inherit;
+    letter-spacing: inherit;
+  }
+  dd.experience > :global([role="progressbar"]) {
+    flex: 1;
+    min-width: 60px;
+  }
+  .tier {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .tier :global(svg) {
+    color: var(--color-amber);
   }
   .detail {
     margin-left: auto;
@@ -293,7 +353,7 @@
     dl {
       grid-template-columns: auto 1fr;
     }
-    dd:nth-of-type(even):not(:last-of-type) {
+    dd:nth-child(odd of dd:not(.strength)):not(:last-of-type) {
       border: 0;
       border-bottom: 1px solid #142d401a;
     }

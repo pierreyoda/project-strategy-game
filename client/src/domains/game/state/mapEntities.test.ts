@@ -14,7 +14,7 @@ import {
   type WorldSnapshotData,
 } from "../session/protocol";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
-import { BANDITS, CAMP, CAMP_IN_SIGHT, worldOf } from "./testWorld";
+import { BANDITS, CAMP, CAMP_IN_SIGHT, TIERS, worldOf } from "./testWorld";
 import { applyProjection } from "./worldState";
 
 const level = (sprite: string): BuildingLevelMeta => ({
@@ -303,6 +303,18 @@ describe("units on the map", () => {
       { tile: 0, strength: { companies: 4, suppressed: 0, lost: 0 } },
       { tile: 1, strength: { companies: 4, suppressed: 1, lost: 2 } },
     ]);
+  });
+
+  it("carry the chevrons of their tier, a rival's as much as the viewer's", () => {
+    const { meta, units, ...rest } = withUnits();
+    const seasoned = { ...rest, meta: { ...meta, tiers: TIERS }, units: { ...units, tiers: new Uint8Array([0, 2]) } };
+    const chevronsOf = (snapshot: WorldSnapshotData) =>
+      mapEntitiesOf(applyProjection(null, { kind: "full", snapshot }).state)
+        .filter(({ strength }) => strength !== undefined)
+        .map(({ chevrons }) => chevrons);
+    expect(chevronsOf(seasoned)).toStrictEqual([0, 2]);
+    // and none in a scenario without tiers
+    expect(chevronsOf(withUnits())).toStrictEqual([undefined, undefined]);
   });
 
   it("share the tile of a settlement they stand in, and have any other to themselves", () => {
