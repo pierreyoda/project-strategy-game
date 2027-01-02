@@ -1,9 +1,9 @@
 <script lang="ts">
   import Icon from "../../../../shared/ui/Icon.svelte";
+  import ProgressBar from "../../../../shared/ui/ProgressBar.svelte";
   import { formatQuantity } from "../../resources";
   import { type ResearchView, isLearned, queueOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
-  import ResearchMeter from "./ResearchMeter.svelte";
   import { type Templates, gainsOf, pointsText } from "./technologyText";
 
   type CurrentResearchProps = { research: ResearchView; templates: Templates; tint: number };
@@ -22,7 +22,7 @@
     <div class="text">
       <b>{current.name}</b>
       <!-- a meter of its own for each project: it fills as turns go by, and never from one project to the next -->
-      {#key current.id}<ResearchMeter {done} cost={current.cost} next={research.own.points} height={14} />{/key}
+      {#key current.id}<ProgressBar value={done} max={current.cost} change={research.own.points} height={14} />{/key}
       <span class="figures">
         <strong>{pointsText(done, current.cost)} points</strong>
         {#if research.own.points > 0}<small>+{formatQuantity(research.own.points)} next turn</small>{/if}

@@ -2,9 +2,9 @@
   import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 
   import Icon from "../../../../shared/ui/Icon.svelte";
+  import ProgressBar from "../../../../shared/ui/ProgressBar.svelte";
   import { type ResearchView, type TechnologyStatus, routeTo, statusOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
-  import ResearchMeter from "./ResearchMeter.svelte";
   import TechnologyDetails from "./TechnologyDetails.svelte";
   import { type Templates, costText, gainsOf, pointsText, turnsText } from "./technologyText";
   import { type CardSize, type TreeNode, layoutTree } from "./treeLayout";
@@ -181,7 +181,7 @@
           <span class="sr-only">{statusText(technologyId, status)}</span>
           {#if underway}
             <span class="progress">
-              <ResearchMeter {done} cost={technology.cost} next={status === "current" ? research.own.points : 0} />
+              <ProgressBar value={done} max={technology.cost} change={status === "current" ? research.own.points : 0} />
               <span>{pointsText(done, technology.cost)}<span class="sr-only"> points</span></span>
             </span>
           {/if}

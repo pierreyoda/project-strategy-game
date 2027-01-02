@@ -1,10 +1,10 @@
 <script lang="ts">
   import Icon from "../../../../shared/ui/Icon.svelte";
+  import ProgressBar from "../../../../shared/ui/ProgressBar.svelte";
   import { formatQuantity } from "../../resources";
   import type { TechnologyMeta } from "../../session/protocol";
   import { type ResearchView, leftOf, routeTo, statusOf, turnsTo } from "../../state/research";
   import GainArt from "./GainArt.svelte";
-  import ResearchMeter from "./ResearchMeter.svelte";
   import { type Templates, gainsOf, pointsText, turnsText } from "./technologyText";
 
   type TechnologyDetailsProps = {
@@ -61,10 +61,10 @@
     <footer>
       {#if progress > 0 || status === "current"}
         <span class="progress">
-          <ResearchMeter
-            done={progress}
-            cost={technology.cost}
-            next={status === "current" ? research.own.points : 0}
+          <ProgressBar
+            value={progress}
+            max={technology.cost}
+            change={status === "current" ? research.own.points : 0}
             height={12}
           />
           <strong>{pointsText(progress, technology.cost)} points</strong>
