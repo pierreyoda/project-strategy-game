@@ -23,6 +23,7 @@ const meta: ProjectionMeta = {
   nations: [],
   settlements: [],
   buildingTemplates: [],
+  tiers: [],
   unitTemplates: [],
   lairs: [],
   technologies: [],
@@ -41,6 +42,8 @@ const noUnits = () => ({
   kinds: new Uint8Array(),
   movementLeft: new Uint8Array(),
   turnsUnsupplied: new Uint8Array(),
+  tiers: new Uint8Array(),
+  experience: new Uint32Array(),
   states: new Uint8Array(),
 });
 const noSettlements = () => ({ ...none(), stages: new Uint8Array() });

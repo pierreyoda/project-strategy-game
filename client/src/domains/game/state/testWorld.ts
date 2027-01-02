@@ -5,6 +5,8 @@ import {
   type AlertMeta,
   type BuildingLevelMeta,
   type CombatMeta,
+  type TierBonuses,
+  type TierMeta,
   type DistrictOffer,
   type GoodMeta,
   type GridMeta,
@@ -76,6 +78,56 @@ const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
 });
 
 /** The default scenario's rules of combat. */
+const NO_BONUSES: TierBonuses = {
+  attack: 0,
+  defence: 0,
+  recovery: 0,
+  movement: 0,
+  sight: 0,
+  overruns: 0,
+  digsInAtOnce: false,
+  noAttack: 0,
+  suppressed: 0,
+  losing: 0,
+};
+/** The tiers of the default scenario. */
+export const TIERS: TierMeta[] = [
+  { id: "green", name: "Green", from: 0, chevrons: 0, bonuses: NO_BONUSES },
+  { id: "hardened", name: "Hardened", from: 30, chevrons: 1, bonuses: { ...NO_BONUSES, attack: 1, recovery: 1 } },
+  {
+    id: "veteran",
+    name: "Veteran",
+    from: 80,
+    chevrons: 2,
+    bonuses: {
+      ...NO_BONUSES,
+      attack: 2,
+      defence: 1,
+      recovery: 1,
+      digsInAtOnce: true,
+      noAttack: 1,
+      suppressed: 1,
+    },
+  },
+  {
+    id: "elite",
+    name: "Elite",
+    from: 160,
+    chevrons: 3,
+    bonuses: {
+      ...NO_BONUSES,
+      attack: 3,
+      defence: 1,
+      recovery: 1,
+      movement: 1,
+      overruns: 30,
+      digsInAtOnce: true,
+      noAttack: 1,
+      suppressed: 1,
+    },
+  },
+];
+
 export const COMBAT: CombatMeta = { zoneCompanies: 3, noAttack: 2, suppressed: 3, losing: 4, loses: 2 };
 
 /** Outposts, for the worlds that have some: one that watches, one that carries supply on, and what goes with it. */
@@ -233,6 +285,7 @@ const meta: ProjectionMeta = {
       levels: [level({ metals: 50 }, 2, { electricity: 3 })],
     },
   ],
+  tiers: TIERS,
   unitTemplates: [
     {
       id: "infantry",
@@ -287,6 +340,8 @@ export type TestTile = {
   supplied?: boolean;
   /** The turns the unit on it has gone without. */
   turnsUnsupplied?: number;
+  /** What the unit on it has learned: nothing unless told otherwise. */
+  experience?: number;
   /** `UnitState` bits of the unit on it. */
   unitState?: number;
   /** What the unit on it can still move, in points: 2 unless told otherwise. */
@@ -520,6 +575,13 @@ export const snapshotOf = (
       kinds: new Uint8Array(posted.length),
       movementLeft: new Uint8Array(posted.map(({ index }) => (tiles[index].movementLeft ?? 2) * HALF_POINTS)),
       turnsUnsupplied: new Uint8Array(posted.map(({ index }) => tiles[index].turnsUnsupplied ?? 0)),
+      tiers: new Uint8Array(
+        posted.map(({ index }) => TIERS.findLastIndex(({ from }) => from <= (tiles[index].experience ?? 0))),
+      ),
+      // a rival's is its own to know
+      experience: new Uint32Array(
+        posted.map(({ index, owner }) => (owner === VIEWER ? (tiles[index].experience ?? 0) : 0)),
+      ),
       states: new Uint8Array(posted.map(({ index }) => tiles[index].unitState ?? 0)),
     },
     settlements: {

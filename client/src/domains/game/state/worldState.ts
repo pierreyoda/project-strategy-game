@@ -10,6 +10,7 @@ import {
   type ProjectionMeta,
   type ResourceAmounts,
   type SettlementStage,
+  type TierMeta,
   TileVisibility,
   UNKNOWN_BUILDING_KIND,
   UNKNOWN_UNIT_KIND,
@@ -29,7 +30,10 @@ export type UnitView = {
   strength: EntityStrength;
   /** Its template's type (`infantry_division`...), `null` for one the simulation could not name. */
   type: string | null;
-  /** Movement points per turn, and those left this turn - with a half, on or off a road. The simulation's figures. */
+  /**
+   * Movement points per turn, and those left this turn - with a half, on or off a road. The simulation's figures, what
+   * its tier adds included, as in how far it sees.
+   */
   movement: number;
   movementLeft: number;
   sight: number;
@@ -43,6 +47,10 @@ export type UnitView = {
   upkeep: ResourceAmounts;
   /** The turns it has gone without supply. Always 0 for a rival's, which is its own to know. */
   turnsUnsupplied: number;
+  /** How seasoned it is, a rival's as much as the viewer's; `null` in a scenario without tiers. */
+  tier: TierMeta | null;
+  /** What it has learned. Always 0 for a rival's, which is its own to know. */
+  experience: number;
 };
 
 export type SettlementView = {
@@ -186,6 +194,7 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
     const id = buffers.ids[index];
     const kind = buffers.kinds[index];
     const template = kind === UNKNOWN_UNIT_KIND ? undefined : meta.unitTemplates[kind];
+    const tier = meta.tiers[buffers.tiers[index]] ?? null;
     into.set(id, {
       id,
       tile: buffers.tiles[index],
@@ -196,15 +205,17 @@ const readUnits = (into: Map<number, UnitView>, buffers: UnitsBuffers, meta: Pro
         lost: buffers.lost[index],
       },
       type: template?.type ?? null,
-      movement: template?.movement ?? 0,
+      movement: (template?.movement ?? 0) + (tier?.bonuses.movement ?? 0),
       movementLeft: buffers.movementLeft[index] / HALF_POINTS,
-      sight: template?.sight ?? 0,
+      sight: (template?.sight ?? 0) + (tier?.bonuses.sight ?? 0),
       attack: template?.attack ?? 0,
       defence: template?.defence ?? 0,
       hasAttacked: (buffers.states[index] & UnitState.HasAttacked) !== 0,
       dugIn: (buffers.states[index] & UnitState.DugIn) !== 0,
       upkeep: template?.upkeep ?? {},
       turnsUnsupplied: buffers.turnsUnsupplied[index],
+      tier,
+      experience: buffers.experience[index],
     });
   }
 };

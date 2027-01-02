@@ -142,6 +142,8 @@ const readSnapshot = (view: {
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
   unitTurnsUnsupplied: Uint8Array;
+  unitTiers: Uint8Array;
+  unitExperience: Uint32Array;
   unitStates: Uint8Array;
   settlementIds: Uint32Array;
   settlementTiles: Uint32Array;
@@ -196,6 +198,8 @@ const readUnits = (view: {
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
   unitTurnsUnsupplied: Uint8Array;
+  unitTiers: Uint8Array;
+  unitExperience: Uint32Array;
   unitStates: Uint8Array;
 }): UnitsBuffers => ({
   ids: view.unitIds,
@@ -207,6 +211,8 @@ const readUnits = (view: {
   kinds: view.unitKinds,
   movementLeft: view.unitMovementLeft,
   turnsUnsupplied: view.unitTurnsUnsupplied,
+  tiers: view.unitTiers,
+  experience: view.unitExperience,
   states: view.unitStates,
 });
 
@@ -268,6 +274,8 @@ const readDelta = (view: {
   unitKinds: Uint8Array;
   unitMovementLeft: Uint8Array;
   unitTurnsUnsupplied: Uint8Array;
+  unitTiers: Uint8Array;
+  unitExperience: Uint32Array;
   unitStates: Uint8Array;
   unitsRemoved: Uint32Array;
   settlementIds: Uint32Array;

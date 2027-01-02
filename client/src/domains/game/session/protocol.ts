@@ -199,6 +199,8 @@ export type GameEvent =
   | { type: "raisingStarted"; nation: number; settlement: number }
   | { type: "unitRaised"; nation: number; unit: number; settlement: number }
   | { type: "companyReplaced"; nation: number; unit: number; settlement: number }
+  /** One of the viewer's own is in another tier of `ProjectionMeta.tiers`, by its ID: it `rose` to it, or fell back to it. */
+  | { type: "tierReached"; nation: number; unit: number; tile: number; tier: string; rose: boolean }
   /** Its upkeep could not be paid; told the turn it begins, once. */
   | { type: "unitUnpaid"; nation: number; unit: number }
   | { type: "unitDisbanded"; nation: number; unit: number }
@@ -849,6 +851,8 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** The tiers of experience units go through, in order: none in a scenario without any. */
+  tiers: TierMeta[];
   /** The raiders' lairs the viewer knows of: nothing in a scenario without raiders. */
   lairs: LairMeta[];
   /** What there is to research, in the order the scenario defines it: nothing in one without research. */
@@ -931,14 +935,29 @@ export type LossChance = { companies: number; percent: number };
 
 /** What moves the odds, like `Factor::name` in the `core` crate. */
 export type CombatFactor =
-  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor" | "pack";
+  | "strength"
+  | "forest"
+  | "hills"
+  | "mountains"
+  | "rough_ice"
+  | "settlement"
+  | "fort"
+  | "dug_in"
+  | "armor"
+  | "pack"
+  /** What the attacker learned, then what the defender did. */
+  | "experience"
+  | "defender_experience";
 
 /** Replacing a company a unit lost, like `ReplacementWire` in the `wasm_bridge` crate. */
 export type Replacement =
   /** It has all of them. */
   | { type: "noneLost" }
-  /** Whether the nation holds its cost is the client's to compare. `settlement` is the one its people leave. */
-  | { type: "offered"; cost: ResourceAmounts; people: number; settlement: number }
+  /**
+   * Whether the nation holds its cost is the client's to compare. `settlement` is the one its people leave, and
+   * `experience` what the unit is left with once they are in.
+   */
+  | { type: "offered"; cost: ResourceAmounts; people: number; settlement: number; experience: number }
   | { type: "refused"; reason: string };
 
 /** How pressing an alert is, like `AlertLevel` in the `scripting` crate. */
@@ -1069,6 +1088,37 @@ export type UnitTemplateMeta = {
   recruitment: { cost: ResourceAmounts; people: number; turns: number } | null;
 };
 
+/** A tier of experience, like `TierWire` in the `wasm_bridge` crate. */
+export type TierMeta = {
+  /** What an event names it by. */
+  id: string;
+  name: string;
+  /** The experience it starts from. */
+  from: number;
+  /** How many chevrons tell it on the map. */
+  chevrons: number;
+  bonuses: TierBonuses;
+};
+
+/** What a tier gives, on top of a unit's own figures and nothing of the tiers before it. */
+export type TierBonuses = {
+  /** How much better the odds of its attacks are, and how much worse those of the attacks on it. */
+  attack: number;
+  defence: number;
+  /** How many more suppressed companies recover every turn. */
+  recovery: number;
+  movement: number;
+  sight: number;
+  /** Added to the chance, in percent, of attacking again once the tile is cleared. */
+  overruns: number;
+  /** Whether it is dug in as soon as it stops, unless it attacked. */
+  digsInAtOnce: boolean;
+  /** The turns later each effect of being out of supply comes, like those of `CombatMeta`. */
+  noAttack: number;
+  suppressed: number;
+  losing: number;
+};
+
 /** The entities of a projection, as parallel arrays. */
 export type UnitsBuffers = {
   ids: Uint32Array;
@@ -1087,6 +1137,10 @@ export type UnitsBuffers = {
   movementLeft: Uint8Array;
   /** The turns each has gone without supply, 0 for a rival's. */
   turnsUnsupplied: Uint8Array;
+  /** The rank of each one's tier in `ProjectionMeta.tiers`, whoever's it is. */
+  tiers: Uint8Array;
+  /** What each has learned, 0 for a rival's. */
+  experience: Uint32Array;
   /** `UnitState` bits. */
   states: Uint8Array;
 };

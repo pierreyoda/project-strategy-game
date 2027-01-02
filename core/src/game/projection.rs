@@ -22,6 +22,7 @@ use crate::{
         districts::{self, DistrictTerms},
         economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast, Share},
         effects::{Effects, Figure},
+        experience::{Tier, is_dug_in},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
         incidents::{Waiting, consequences::Lasting},
@@ -39,6 +40,7 @@ use crate::{
         roads::planning::{self, RoadRules},
         settlements::{Settlement, SettlementLevel, SettlementStage},
         storage,
+        theatre::Truth,
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -432,6 +434,9 @@ pub struct SnapshotMeta {
     /// The registered unit templates, in the fixed order the `unit_kinds` buffers index into. Same
     /// reasoning as `building_templates`.
     pub unit_templates: Vec<UnitTemplateMeta>,
+    /// The tiers of experience units go through, in order, which the `unit_tiers` buffers index into: none in a scenario
+    /// without any.
+    pub tiers: Vec<Tier>,
     /// What there is to research, in the order the scenario defines it: likewise.
     pub technologies: Vec<Technology>,
     /// The scenario's figures for combat, the game's rules likewise; `None` when it has none.
@@ -474,6 +479,10 @@ pub struct WorldSnapshot {
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
+    /// The rank of each unit's tier in the meta's `tiers`, whoever's it is.
+    pub unit_tiers: Vec<u8>,
+    /// `Unit::experience`; zero for a rival's, which shows its tier alone.
+    pub unit_experience: Vec<u32>,
     /// `unit_states` bits.
     pub unit_states: Vec<u8>,
     pub settlement_ids: Vec<u32>,
@@ -568,6 +577,10 @@ pub struct WorldDelta {
     pub unit_movement_left: Vec<u8>,
     /// `Unit::turns_unsupplied`, capped at 255; zero for a rival's, whose supply is its own to know.
     pub unit_turns_unsupplied: Vec<u8>,
+    /// The rank of each unit's tier in the meta's `tiers`, whoever's it is.
+    pub unit_tiers: Vec<u8>,
+    /// `Unit::experience`; zero for a rival's, which shows its tier alone.
+    pub unit_experience: Vec<u32>,
     /// `unit_states` bits.
     pub unit_states: Vec<u8>,
     /// Units the viewer must drop: destroyed, or simply no longer in sight.
@@ -629,6 +642,8 @@ pub fn snapshot(world: &World, viewer: Viewer, version: StateVersion) -> WorldSn
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
         unit_turns_unsupplied: Vec::new(),
+        unit_tiers: Vec::new(),
+        unit_experience: Vec::new(),
         unit_states: Vec::new(),
         settlement_ids: Vec::new(),
         settlement_tiles: Vec::new(),
@@ -685,7 +700,13 @@ pub fn snapshot(world: &World, viewer: Viewer, version: StateVersion) -> WorldSn
         snapshot
             .unit_turns_unsupplied
             .push(turns_unsupplied_of(viewer.nation, unit));
-        snapshot.unit_states.push(unit_state(viewer.nation, unit));
+        snapshot.unit_tiers.push(tier_of(world, unit));
+        snapshot
+            .unit_experience
+            .push(experience_of(viewer.nation, unit));
+        snapshot
+            .unit_states
+            .push(unit_state(world, viewer.nation, unit));
     }
 
     for (id, settlement) in world.settlements().iter() {
@@ -754,6 +775,8 @@ pub fn delta(world: &World, viewer: Viewer, changes: &TurnChanges) -> WorldDelta
         unit_kinds: Vec::new(),
         unit_movement_left: Vec::new(),
         unit_turns_unsupplied: Vec::new(),
+        unit_tiers: Vec::new(),
+        unit_experience: Vec::new(),
         unit_states: Vec::new(),
         units_removed: Vec::new(),
         settlement_ids: Vec::new(),
@@ -881,7 +904,13 @@ pub fn delta(world: &World, viewer: Viewer, changes: &TurnChanges) -> WorldDelta
                     delta
                         .unit_turns_unsupplied
                         .push(turns_unsupplied_of(viewer.nation, unit));
-                    delta.unit_states.push(unit_state(viewer.nation, unit));
+                    delta.unit_tiers.push(tier_of(world, unit));
+                    delta
+                        .unit_experience
+                        .push(experience_of(viewer.nation, unit));
+                    delta
+                        .unit_states
+                        .push(unit_state(world, viewer.nation, unit));
                 } else {
                     delta.units_removed.push(id.raw());
                 }
@@ -1067,13 +1096,28 @@ fn turns_unsupplied_of(viewer: NationId, unit: &Unit) -> u8 {
     }
 }
 
+/// What a unit has learned, for its owner alone.
+fn experience_of(viewer: NationId, unit: &Unit) -> u32 {
+    if unit.owner() == viewer {
+        unit.experience()
+    } else {
+        0
+    }
+}
+
+/// The rank of a unit's tier in the meta's `tiers`.
+fn tier_of(world: &World, unit: &Unit) -> u8 {
+    let rank = world.tiers().rank_at(unit.experience());
+    u8::try_from(rank).unwrap_or(u8::MAX)
+}
+
 /// What the viewer is shown of what a unit did: its `unit_states` bits.
-fn unit_state(viewer: NationId, unit: &Unit) -> u8 {
+fn unit_state(world: &World, viewer: NationId, unit: &Unit) -> u8 {
     let mut state = 0;
     if unit.owner() == viewer && unit.has_attacked() {
         state |= unit_states::HAS_ATTACKED;
     }
-    if unit.is_dug_in() {
+    if is_dug_in(&Truth(world), unit) {
         state |= unit_states::DUG_IN;
     }
     state
@@ -1433,6 +1477,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 recruitment: template.recruitment().cloned(),
             })
             .collect(),
+        tiers: world.tiers().iter().cloned().collect(),
         technologies: world.technologies().iter().cloned().collect(),
         combat: world.combat_rules().cloned(),
         outcome: world.outcome(),

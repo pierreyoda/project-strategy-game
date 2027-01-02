@@ -50,6 +50,7 @@ import {
   type ReplacementView,
   attackViewOf,
   canStillAct,
+  combatFor,
   fightNoteOf,
   mapTargetsOf,
   replacementOf,
@@ -129,7 +130,7 @@ export type SelectedUnit = {
   unit: UnitView;
   supply: UnitSupply;
   pay: UnitPay;
-  /** The rules of combat it goes by, `null` in a scenario without any. */
+  /** The rules of combat as they are for it, `null` in a scenario without any. */
   combat: CombatMeta | null;
   /** Whether it has nothing left to do this turn: nowhere to go, and nobody to attack. */
   spent: boolean;
@@ -1085,7 +1086,7 @@ export const createActiveGame = (): ActiveGame => {
             unit,
             supply: unitSupplyOf(world, unit),
             pay: unitPayOf(meta, unit, currentOrders?.returned ?? {}),
-            combat: meta.combat,
+            combat: combatFor(meta.combat, unit),
             spent: !canStillAct(world, unit),
             replacement: replacementOf(meta, currentOrders?.replacement),
             skipped: skipped.has(unit.id),

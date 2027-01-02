@@ -293,7 +293,7 @@
 
   const nations = $derived(game.world?.meta.nations ?? []);
 
-  const events = $derived(journalRows(game.log, game.viewer, nations, game.world?.meta.technologies));
+  const events = $derived(journalRows(game.log, game.viewer, nations, game.world?.meta));
   onMount(() => void game.open());
   onDestroy(() => game.dispose());
 </script>

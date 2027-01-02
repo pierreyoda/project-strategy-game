@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { type AttackForecast, type Fight, type FightSide, type UnitOrders, UnitState } from "../session/protocol";
-import { attackViewOf, canStillAct, fightNoteOf, mapTargetsOf, replacementOf, targetOn } from "./combat";
-import { BANDITS, RIVAL, type TestTile, VIEWER, worldOf } from "./testWorld";
+import { attackViewOf, canStillAct, combatFor, fightNoteOf, mapTargetsOf, replacementOf, targetOn } from "./combat";
+import { BANDITS, COMBAT, RIVAL, TIERS, type TestTile, VIEWER, worldOf } from "./testWorld";
 
 const FORECAST: AttackForecast = {
   odds: 2,
@@ -38,6 +38,23 @@ const ORDERS: UnitOrders = {
   replacement: { type: "noneLost" },
   returned: {},
 };
+
+describe("what a unit learned", () => {
+  it("shows in its figures, whoever's it is", () => {
+    const { units } = world({ experience: 160 }, [ROW[0], { ...ROW[1], experience: 80 }, ...ROW.slice(2)]);
+    expect(units.get(0)).toMatchObject({ tier: { id: "elite" }, experience: 160, movement: 3, sight: 2 });
+    expect(units.get(1)).toMatchObject({ tier: { id: "veteran" }, experience: 0, movement: 2 });
+    expect(units.get(2)?.tier?.id).toBe("green");
+  });
+
+  it("has it do without supply for longer", () => {
+    const tier = (id: string) => ({ tier: TIERS.find((tier) => tier.id === id)! });
+    expect(combatFor(COMBAT, tier("veteran"))).toStrictEqual({ ...COMBAT, noAttack: 3, suppressed: 4 });
+    expect(combatFor(COMBAT, tier("green"))).toStrictEqual(COMBAT);
+    expect(combatFor(COMBAT, { tier: null })).toStrictEqual(COMBAT);
+    expect(combatFor(null, tier("elite"))).toBeNull();
+  });
+});
 
 describe("the enemies a unit has within reach", () => {
   it("are found by their tile, and marked when they can be attacked", () => {
@@ -79,6 +96,8 @@ describe("whether a unit still has something to do", () => {
     expect(acts({ unitState: UnitState.HasAttacked })).toBe(false);
     expect(acts({ turnsUnsupplied: 1 })).toBe(true);
     expect(acts({ turnsUnsupplied: 2 }), "out of supply for too long").toBe(false);
+    expect(acts({ turnsUnsupplied: 2, experience: 80 }), "veterans do without for a turn longer").toBe(true);
+    expect(acts({ turnsUnsupplied: 3, experience: 80 })).toBe(false);
     expect(acts({}, [ROW[0], {}, ROW[3], {}, {}, {}]), "nobody next to it").toBe(false);
   });
 });
@@ -91,10 +110,13 @@ describe("replacing a company", () => {
   );
 
   it("tells what it takes and what is lacking, or why it cannot be", () => {
-    expect(replacementOf(meta, { type: "offered", cost: { credits: 15 }, people: 125, settlement: 0 })).toStrictEqual({
+    expect(
+      replacementOf(meta, { type: "offered", cost: { credits: 15 }, people: 125, settlement: 0, experience: 28 }),
+    ).toStrictEqual({
       refusal: null,
       cost: { credits: 15 },
       people: 125,
+      experience: 28,
       lacking: [{ resource: "credits", missing: 6, turns: 2, noRoom: false }],
     });
     expect(replacementOf(meta, { type: "refused", reason: "the unit is out of supply" })).toStrictEqual({

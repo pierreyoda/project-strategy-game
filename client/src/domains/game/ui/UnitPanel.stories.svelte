@@ -7,7 +7,7 @@
   import type { ReplacementView } from "../state/combat";
   import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
-  import { COMBAT } from "../state/testWorld";
+  import { COMBAT, TIERS } from "../state/testWorld";
   import UnitPanel from "./UnitPanel.svelte";
 
   const { Story } = defineMeta({
@@ -44,6 +44,8 @@
       dugIn: false,
       upkeep: pay.upkeep,
       turnsUnsupplied: supply.turns,
+      tier: TIERS[0],
+      experience: 0,
     },
   });
 
@@ -51,6 +53,7 @@
     refusal: null,
     cost: { credits: 33, small_arms: 480, vehicles: 3 },
     people: 160,
+    experience: 0,
     lacking: [],
   } satisfies ReplacementView;
   /** A motorized division that lost a company. */

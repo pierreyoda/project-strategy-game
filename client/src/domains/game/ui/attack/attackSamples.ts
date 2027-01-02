@@ -19,6 +19,8 @@ const unit = (id: number, owner: number, type: string, overrides: Partial<UnitVi
   dugIn: false,
   upkeep: {},
   turnsUnsupplied: 0,
+  tier: null,
+  experience: 0,
   ...overrides,
 });
 const MOTORIZED = unit(0, 0, "motorized_division", {});

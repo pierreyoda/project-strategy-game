@@ -29,6 +29,7 @@ use asterra_core::{
         combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
         conquest::{BuildingsFate, Prize, PrizeOf},
         effects::{Effects, Figure, Flow},
+        experience::Tier,
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
         incidents::{
             Subject, Waiting,
@@ -1091,6 +1092,8 @@ pub struct MetaWire {
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
     pub unit_templates: Vec<UnitTemplateWire>,
+    /// What the `unitTiers` buffers index into: nothing in a scenario without experience.
+    pub tiers: Vec<TierWire>,
     /// What there is to research, in the order the scenario defines it: nothing in one without research.
     pub technologies: Vec<TechnologyWire>,
     /// What the client says of the rules of combat; `null` in a scenario without any.
@@ -1365,6 +1368,61 @@ pub struct UnitTemplateWire {
     pub upkeep: BTreeMap<&'static str, ResourceQuantity>,
     /// What raising one asks: `null` for one no settlement raises.
     pub recruitment: Option<RecruitmentWire>,
+}
+
+/// A tier of experience, like `experience::Tier` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TierWire {
+    /// What an event names it by.
+    pub id: String,
+    pub name: String,
+    /// The experience it starts from.
+    pub from: u32,
+    /// How many chevrons tell it on the map.
+    pub chevrons: u8,
+    pub bonuses: BonusesWire,
+}
+
+/// What a tier gives, on top of a unit's own figures and nothing of the tiers before it, like `experience::Bonuses`.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BonusesWire {
+    pub attack: u8,
+    pub defence: u8,
+    pub recovery: u8,
+    pub movement: u8,
+    pub sight: u8,
+    pub overruns: u8,
+    pub digs_in_at_once: bool,
+    /// The turns later each effect of being out of supply comes, like those of `CombatWire`.
+    pub no_attack: u8,
+    pub suppressed: u8,
+    pub losing: u8,
+}
+
+impl From<&Tier> for TierWire {
+    fn from(value: &Tier) -> Self {
+        let given = value.bonuses;
+        Self {
+            id: value.id.clone(),
+            name: value.name.clone(),
+            from: value.from,
+            chevrons: value.chevrons,
+            bonuses: BonusesWire {
+                attack: given.attack,
+                defence: given.defence,
+                recovery: given.recovery,
+                movement: given.movement,
+                sight: given.sight,
+                overruns: given.overruns,
+                digs_in_at_once: given.digs_in_at_once,
+                no_attack: given.shortage.no_attack,
+                suppressed: given.shortage.suppressed,
+                losing: given.shortage.losing,
+            },
+        }
+    }
 }
 
 /// What raising a unit asks of a settlement, like `military::Recruitment` in the `core` crate.
@@ -1814,6 +1872,8 @@ pub enum ReplacementWire {
         people: u32,
         /// The settlement they leave.
         settlement: u32,
+        /// What the unit has learned, as it would be with them.
+        experience: u32,
     },
     Refused {
         reason: &'static str,
@@ -1872,6 +1932,7 @@ impl From<Result<Replacement, ReplaceRefusal>> for ReplacementWire {
                 cost: named(&terms.cost),
                 people: terms.people,
                 settlement: terms.from.raw(),
+                experience: terms.experience,
             },
             Err(ReplaceRefusal::NoneLost) => Self::NoneLost,
             Err(refusal) => Self::Refused {
@@ -2252,6 +2313,7 @@ impl MetaWire {
                     }),
                 })
                 .collect(),
+            tiers: value.tiers.iter().map(TierWire::from).collect(),
             technologies: value
                 .technologies
                 .iter()
