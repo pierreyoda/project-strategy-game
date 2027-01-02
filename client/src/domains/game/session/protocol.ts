@@ -56,7 +56,7 @@ export type ScriptSource = {
    * Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. A `module` has none:
    * it is there for the others to import.
    */
-  kind: "ai" | "scenario" | "alerts" | "module";
+  kind: "ai" | "raiders" | "scenario" | "alerts" | "module";
   source: string;
 };
 

@@ -125,6 +125,7 @@ pub struct ScriptSourceWire {
 #[serde(rename_all = "camelCase")]
 pub enum ScriptKindWire {
     Ai,
+    Raiders,
     Scenario,
     Alerts,
     Module,
@@ -134,6 +135,7 @@ impl From<ScriptSourceWire> for ScriptSource {
     fn from(value: ScriptSourceWire) -> Self {
         let kind = match value.kind {
             ScriptKindWire::Ai => ScriptKind::Ai,
+            ScriptKindWire::Raiders => ScriptKind::Raiders,
             ScriptKindWire::Scenario => ScriptKind::Scenario,
             ScriptKindWire::Alerts => ScriptKind::Alerts,
             ScriptKindWire::Module => ScriptKind::Module,

@@ -72,6 +72,7 @@ pub const FILES: &[(&str, &str)] = files!(
     "scenarios/default/market",
     "scenarios/default/outposts",
     "scenarios/default/people",
+    "scenarios/default/raiders",
     "scenarios/default/research",
     "scenarios/default/roads",
     "scenarios/default/scenario",
@@ -110,4 +111,15 @@ pub fn default_ai() -> ScriptSource {
 pub fn default_alerts() -> ScriptSource {
     let source = source_of(DEFAULT_ALERTS);
     ScriptSource::new(DEFAULT_ALERTS, ScriptKind::Alerts, source)
+}
+
+/// The default scenario, with the raiders it does not have in the game yet.
+pub fn raided_scenario() -> ScriptSource {
+    let mut scenario = default_scenario();
+    let without = "// TODO: `raiders::define(scenario);`, once the game shows them";
+    assert!(scenario.source.contains(without));
+    scenario.source = scenario
+        .source
+        .replace(without, "raiders::define(scenario);");
+    scenario
 }

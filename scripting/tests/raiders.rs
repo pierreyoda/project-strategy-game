@@ -1,0 +1,518 @@
+//! Raiders, as scenarios define them and as scripts play them and hear of them.
+
+mod common;
+
+use asterra_core::{
+    game::{
+        events::GameEvent,
+        journal::TurnChanges,
+        session::GameSession,
+        state::{World, WorldMut},
+        turn::{StepBudget, TurnProgress},
+    },
+    hex_map::{
+        HexMap, HexMapStorage,
+        coordinates::{CubeCoords, OffsetCoords},
+        shape::RectangularHexMapShape,
+        terrain::TerrainKind,
+        tile::HexMapTile,
+    },
+    simulation::{
+        ids::{BuildingId, EntityIndex, NationId, SimulationID},
+        military::Unit,
+        nations::Nation,
+        raiders::{
+            Founding, Gathering, Prey, RaiderPace, lairs,
+            raids::{Sack, SackedSettlement},
+        },
+        resources::{Resource, ResourceDataStore},
+        settlements::{Settlement, SettlementStage},
+    },
+};
+use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
+
+use common::{raided_scenario, with_modules};
+
+fn named(name: &str) -> SimulationID {
+    SimulationID::new_abstract_id(name)
+}
+
+fn at(col: i16, row: i16) -> CubeCoords {
+    OffsetCoords::new(col, row).into()
+}
+
+/// A scenario with a camp of bandits, `define` and `hooks` aside.
+fn scenario(define: &str, hooks: &str) -> ScriptSource {
+    let source = format!(
+        r#"
+        scenario.define_unit_template(#{{ id: "band", movement: 3, sight: 2, companies: 4 }});
+        {define}
+        fn nation(slot) {{ #{{ definition: "us", name: "Us" }} }}
+        fn starting_units(slot, view, rng) {{ [] }}
+        {hooks}
+        "#
+    );
+    ScriptSource::new("test", ScriptKind::Scenario, source)
+}
+
+const HOOKS: &str = r#"
+    fn threat(lair) {
+        if lair.level > 1 { throw "too big"; }
+        if lair.turn > 90 { return "much"; }
+        if lair.turn > 80 { return -1; }
+        if lair.raiders == "bandits" { lair.riches / 100 + lair.settlements } else { lair.industry + lair.people / 10 }
+    }
+    fn sacked(settlement) {
+        if settlement.capital { return #{ leaving: 120 }; }
+        if settlement.stage == "foothold" { return #{}; }
+        #{ stolen: #{ credits: 25 }, leaving: 15, razed: 1, strength: settlement.population / 10 }
+    }
+"#;
+
+const RAIDERS: &str = r#"
+    scenario.define_raiders(#{ clear_of: 6, apart: 5, most: 4, gathers: 3, lasts: 12, at_once: 1, spared: 15 });
+"#;
+
+fn camp(changed: &str, by: &str) -> String {
+    let camp = r#"
+        scenario.define_lair(#{
+            raiders: "bandits", name: "Bandits", id: "camp",
+            units: #{ band: #{ strength: 100 } },
+            returns: #{ after: 30, nearest: 6, farthest: 12 },
+            levels: [
+                #{ supply: 2, sight: 4, keeps: 300, sends: 3, guards: ["band"], rises_after: 40 },
+                #{ keeps: 500, sends: 5, stops_rivals: true, shelters: 1, sprite: "hut",
+                   spreads: #{ after: 20, nearest: 5, farthest: 7 },
+                   reward: #{ goods: #{ credits: 200 }, research: 12 } }
+            ]
+        });
+    "#;
+    assert!(camp.contains(changed), "{changed}");
+    camp.replace(changed, by)
+}
+
+fn failure(define: &str, hooks: &str) -> String {
+    match ScriptEngine::load(&[scenario(define, hooks)]) {
+        Err(error) => error.to_string(),
+        Ok(_) => panic!("expected a refusal, it went through: {define}"),
+    }
+}
+
+#[test]
+fn test_a_scenario_defines_raiders_and_their_lairs() {
+    let define = RAIDERS.to_string() + camp("", "").as_str();
+    let engine = ScriptEngine::load(&[scenario(&define, HOOKS)]).expect("nothing to refuse");
+    let scenario = engine.scenario().unwrap();
+    let (rules, _) = scenario.raiders().expect("it has some");
+    assert_eq!((rules.clear_of, rules.apart, rules.most), (6, 5, 4));
+    let raids = (rules.gathers, rules.lasts, rules.at_once, rules.spared);
+    assert_eq!(raids, (3, 12, 1, 15));
+    let side = &rules.sides[&named("bandits")];
+    assert_eq!(side.lair, named("camp"));
+    let founding = |after, nearest, farthest| {
+        Some(Founding {
+            after,
+            nearest,
+            farthest,
+        })
+    };
+    assert_eq!(side.returns, founding(30, 6, 12));
+    let band = side.units[&named("band")];
+    assert_eq!((band.strength, band.level), (100, 1));
+    let [small, big] = &side.levels[..] else {
+        panic!("two levels");
+    };
+    assert_eq!(
+        (small.keeps, small.sends, small.rises_after),
+        (300, 3, Some(40))
+    );
+    assert_eq!(small.guards, [named("band")]);
+    assert_eq!((small.spreads, big.rises_after), (None, None));
+    assert_eq!(big.spreads, founding(20, 5, 7));
+    assert_eq!(big.reward.goods, [(Resource::Credits, 200)].into());
+    assert_eq!(big.reward.research, 12);
+
+    // what it is on the map
+    let mut templates = scenario.building_templates();
+    let camp = templates.next().expect("the camp");
+    assert!(camp.is_outpost() && camp.max_level() == 2);
+    let [small, big] = camp.levels() else {
+        panic!("two levels");
+    };
+    let outpost = small.outpost.as_ref().unwrap();
+    assert_eq!((outpost.supply, outpost.sight), (Some(2), 4));
+    let outpost = big.outpost.as_ref().unwrap();
+    assert!(outpost.stops_rivals && outpost.shelters == 1 && outpost.supply.is_none());
+    assert_eq!((&small.sprite[..], &big.sprite[..]), ("camp_1", "hut"));
+
+    let nations = scenario.raider_nations();
+    let names: Vec<&str> = nations.iter().map(Nation::name).collect();
+    assert_eq!(names, ["Bandits"]);
+    assert!(nations.iter().all(Nation::is_raiders));
+}
+
+#[test]
+fn test_a_scenario_without_raiders_has_none() {
+    let engine = ScriptEngine::load(&[scenario("", "")]).expect("it needs nothing of them");
+    let scenario = engine.scenario().unwrap();
+    assert!(scenario.raiders().is_none() && scenario.raider_nations().is_empty());
+}
+
+#[test]
+fn test_raiders_that_do_not_hold_together_are_refused() {
+    let with = |changed: &str, by: &str| RAIDERS.to_string() + camp(changed, by).as_str();
+    for (define, reason) in [
+        (RAIDERS.to_string(), "no lair for them"),
+        (camp("", ""), "defines no raiders"),
+        (RAIDERS.repeat(2), "defined twice"),
+        (
+            with("", "") + camp("", "").as_str(),
+            "`camp` is defined twice",
+        ),
+        (
+            with("", "") + camp("\"camp\"", "\"den\"").as_str(),
+            "two kinds of lairs",
+        ),
+        (with("[\"band\"]", "[\"gang\"]"), "guarded by `gang`"),
+        (
+            with("band: #{", "gang: #{"),
+            "raise `gang`, which is no unit",
+        ),
+        (
+            with("strength: 100", "strength: 100, level: 2"),
+            "guarded by `band`",
+        ),
+        (with("farthest: 12", "farthest: 3"), "nowhere to found"),
+        (with("keeps: 300, ", ""), "`keeps`"),
+        (with("sight: 4", "cost: 4"), "has no `cost`"),
+        (
+            RAIDERS.replace("gathers: 3", "gathers: 0") + camp("", "").as_str(),
+            "gathers for a turn",
+        ),
+        (
+            RAIDERS.replace("most: 4, ", "") + camp("", "").as_str(),
+            "`most`",
+        ),
+    ] {
+        let told = failure(&define, HOOKS);
+        assert!(told.contains(reason), "{reason}: {told}");
+    }
+    let define = with("", "");
+    for missing in ["threat(lair)", "sacked(settlement)"] {
+        let hooks = HOOKS.replace(&format!("fn {missing}"), "fn other(it)");
+        let told = failure(&define, &hooks);
+        assert!(
+            told.contains(&format!("does not declare `fn {missing}`")),
+            "{told}"
+        );
+    }
+}
+
+#[test]
+fn test_a_scenario_says_how_lairs_grow_and_what_a_sack_comes_to() {
+    let define = RAIDERS.to_string() + camp("", "").as_str();
+    let engine = ScriptEngine::load(&[scenario(&define, HOOKS)]).unwrap();
+    let (_, pace) = engine.scenario().unwrap().raiders().unwrap();
+    let lair = |side: &str, level, turn| Gathering {
+        side: named(side),
+        level,
+        turn,
+        prey: Prey {
+            nation: NationId::from_index(0),
+            settlements: 3,
+            people: 500,
+            industry: 7,
+            riches: 1_250,
+        },
+    };
+    assert_eq!(pace.gathered(&lair("bandits", 1, 5)), Ok(15));
+    assert_eq!(pace.gathered(&lair("aliens", 1, 5)), Ok(57));
+    for (lair, reason) in [
+        (lair("bandits", 2, 5), "too big"),
+        (lair("bandits", 1, 85), "no strength like -1"),
+        (
+            lair("bandits", 1, 95),
+            "must return a whole number, not string",
+        ),
+    ] {
+        let told = pace.gathered(&lair).expect_err(reason);
+        assert!(told.contains(reason), "{told}");
+    }
+
+    let town = |stage, capital| SackedSettlement {
+        settlement: EntityIndex::from_index(0),
+        stage,
+        capital,
+        population: 400,
+    };
+    let sacked = Sack {
+        stolen: [(Resource::Credits, 25)].into(),
+        leaving: 15,
+        razed: 1,
+        strength: 40,
+    };
+    assert_eq!(pace.sacked(&town(SettlementStage::Town, false)), Ok(sacked));
+    let untouched = pace.sacked(&town(SettlementStage::Foothold, false));
+    assert_eq!(untouched, Ok(Sack::default()));
+    let told = pace.sacked(&town(SettlementStage::Town, true)).unwrap_err();
+    assert!(told.contains("`leaving` is out of 100, not 120"), "{told}");
+}
+
+/// A nation at (5, 4) and a camp of the default scenario's at (13, 4) that has gathered 300, on a plain.
+fn near_a_camp(
+    scripts: impl IntoIterator<Item = (ScriptKind, &'static str)>,
+) -> (GameSession, BuildingId) {
+    let scripts = scripts.into_iter();
+    let scripts = scripts.map(|(kind, source)| ScriptSource::new(kind.to_string(), kind, source));
+    let scripts = with_modules(scripts.chain([raided_scenario()]));
+    let engine = ScriptEngine::load(&scripts).expect("they load");
+    let scenario = engine.scenario().unwrap();
+
+    let shape = RectangularHexMapShape::new(30, 9);
+    let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
+    for coords in shape.coords() {
+        tiles.insert(coords, HexMapTile::from_properties(120));
+    }
+    let mut world = World::new(shape, HexMap::from_tiles(tiles));
+    world.paint_terrain(&vec![TerrainKind::Flat; shape.tiles_count()]);
+    for template in scenario.unit_templates() {
+        world.register_unit_template(template);
+    }
+    for template in scenario.building_templates() {
+        world.register_building_template(template);
+    }
+    world.set_settlement_levels(scenario.settlement_levels());
+    world.set_combat_rules(scenario.combat_rules().unwrap(), 7);
+    let (rules, pace) = scenario.raiders().unwrap();
+    world.set_raider_rules(rules, Box::new(pace), 7);
+    let mut ours = Nation::new(named("ours"), "Ours".to_string());
+    ours.resources_mut().replenish(Resource::Credits, 400);
+    let us = world.register_nation(ours);
+    let raiders: Vec<NationId> = scenario
+        .raider_nations()
+        .into_iter()
+        .map(|nation| world.register_nation(nation))
+        .collect();
+    let guard = world.unit_template(&named("infantry_division")).cloned();
+    let guard = Unit::recruit(&guard.unwrap(), us, at(5, 5));
+
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(&mut world, &mut changes);
+    let town = gate.insert_settlement(Settlement::found("Town".to_string(), us, at(5, 4)));
+    gate.set_population(town, 800);
+    gate.insert_unit(guard);
+    let camp = lairs::found(&mut gate, raiders[0], at(13, 4), 1).unwrap();
+
+    let mut session = GameSession::new(world, 7, us);
+    for &raiders in &raiders {
+        if let Some(controller) = engine.raiders_for(raiders, 7) {
+            let controller = asterra_core::game::ai::ControllerSlot::Ai(Box::new(controller));
+            session.set_controller(raiders, controller);
+        }
+    }
+    session.drain_events();
+    (session, camp)
+}
+
+/// Resolve turns, and hand back what happened but for what has nothing to do with raiders.
+fn play(session: &mut GameSession, turns: u32) -> Vec<GameEvent> {
+    for _ in 0..turns {
+        session.begin_turn().expect("nobody has won");
+        while !matches!(
+            session.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+    }
+    let mut events = session.drain_events();
+    events.retain(|event| {
+        matches!(
+            event,
+            GameEvent::ControllerLog { .. }
+                | GameEvent::CommandRejected { .. }
+                | GameEvent::RaidGathering { .. }
+                | GameEvent::SettlementSacked { .. }
+        )
+    });
+    events
+}
+
+fn printed(events: &[GameEvent]) -> Vec<&str> {
+    let logs = events.iter().filter_map(|event| match event {
+        GameEvent::ControllerLog { message, .. } => Some(&message[..]),
+        _ => None,
+    });
+    logs.collect()
+}
+
+#[test]
+fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
+    let (mut session, _) = near_a_camp([(
+        ScriptKind::Raiders,
+        r#"
+        fn plan(view, orders, rng) {
+            if view.side != "bandits" || view.turn != 12 { return; }
+            for lair in view.lairs {
+                print(`${lair.level} ${lair.strength} ${lair.keeps} ${lair.sends} ${lair.guards} ${lair.raises} ${lair.raid}`);
+            }
+            for mark in view.marks {
+                let guards = mark.guards.map(|guard| guard.template);
+                print(`${mark.kind} ${mark.owner} ${mark.open} ${mark.people > 0} ${mark.industry} ${mark.riches} ${guards}`);
+            }
+            for unit in view.units { print(`${unit.template} ${unit.leave} ${unit.lair == view.lairs[0].id}`); }
+            print(`${view.visibility(axial(3, 4))} ${view.raids}`);
+        }
+        "#,
+    )]);
+    let events = play(&mut session, 12);
+    assert_eq!(
+        printed(&events),
+        [
+            "1 8 300 3 [\"bandit_band\"] #{\"bandit_band\": 100} ",
+            "settlement 0 true true 0 389 [\"infantry_division\"]",
+            "bandit_band home true",
+            "fogged []",
+        ]
+    );
+}
+
+#[test]
+fn test_raiders_raid_as_their_script_orders_and_their_target_hears_of_it() {
+    let (mut session, _) = near_a_camp([(
+        ScriptKind::Raiders,
+        r#"
+        fn plan(view, orders, rng) {
+            if view.side != "bandits" { return; }
+            let lair = view.lairs[0];
+            if view.turn == 30 {
+                orders.raid(lair.id, view.marks[0].tile, ["bandit_band"]);
+            }
+            if view.turn == 31 {
+                print(`${lair.raid.on} ${lair.raid.sets_out_in} ${view.distance(lair.raid.target, view.marks[0].tile)}`);
+                print(`${view.marks[0].open}`);
+                // refused, and told so
+                orders.raid(lair.id, view.marks[0].tile, ["bandit_band"]);
+            }
+            if view.turn == 33 { print(`${view.units.map(|unit| unit.leave)}`); }
+        }
+        "#,
+    )]);
+    let events = play(&mut session, 29);
+    assert!(events.is_empty(), "{events:?}");
+    let events = play(&mut session, 1);
+    assert!(
+        matches!(events[..], [GameEvent::RaidGathering { turns: 3, .. }]),
+        "{events:?}"
+    );
+    let raids: Vec<_> = {
+        use asterra_core::game::ai::NationView;
+        let view = NationView::new(session.world(), NationId::from_index(0));
+        view.raids_on_us().collect()
+    };
+    let [raid] = raids[..] else {
+        panic!("one: {raids:?}");
+    };
+    assert_eq!((raid.target, raid.side.name()), (at(5, 4), "east"));
+    assert_eq!(raid.sets_out_in, 2);
+
+    let events = play(&mut session, 3);
+    assert_eq!(printed(&events), ["0 2 0", "false", "[\"home\", \"free\"]"]);
+    let refused = events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::CommandRejected { .. }));
+    assert_eq!(refused.count(), 1);
+}
+
+#[test]
+fn test_raiders_have_a_script_of_their_own() {
+    let script = |kind, source| ScriptSource::new("den", kind, source);
+    let plan = "fn plan(view, orders, rng) {}";
+    let engine = ScriptEngine::load(&[script(ScriptKind::Raiders, plan)]).unwrap();
+    let nation = NationId::from_index(2);
+    assert!(engine.raiders_for(nation, 7).is_some());
+    assert!(
+        engine.controller_for(nation, 7).is_none(),
+        "it is no AI of a nation's"
+    );
+
+    let Err(ScriptError::MissingHook { hook, .. }) =
+        ScriptEngine::load(&[script(ScriptKind::Raiders, "fn raid() {}")])
+    else {
+        panic!("it has to plan");
+    };
+    assert_eq!(hook, "plan(view, orders, rng)");
+    let twice = [
+        script(ScriptKind::Raiders, plan),
+        script(ScriptKind::Raiders, plan),
+    ];
+    let Err(error) = ScriptEngine::load(&twice) else {
+        panic!("a game takes one");
+    };
+    assert_eq!(
+        error.to_string(),
+        "script `den` is a second raiders script, and a game takes one"
+    );
+}
+
+#[test]
+fn test_the_raiders_of_the_default_scenario_hold_together() {
+    let engine = ScriptEngine::load(&with_modules([raided_scenario()])).expect("they load");
+    let scenario = engine.scenario().unwrap();
+    let (rules, pace) = scenario.raiders().unwrap();
+    let sides: Vec<&str> = rules.sides.keys().map(SimulationID::name).collect();
+    assert_eq!(sides, ["aliens", "bandits"]);
+    for (id, side) in &rules.sides {
+        for (index, level) in side.levels.iter().enumerate() {
+            // what it sends at most can be paid for out of what it keeps
+            let cheapest = side
+                .units
+                .values()
+                .map(|price| price.strength)
+                .min()
+                .unwrap();
+            assert!(
+                u32::from(level.sends) * cheapest <= level.keeps,
+                "{id:?} {index}"
+            );
+            assert!(level.reward != Default::default());
+        }
+        let weighed = |turn, figure| {
+            let lair = Gathering {
+                side: id.clone(),
+                level: 1,
+                turn,
+                prey: Prey {
+                    nation: NationId::from_index(0),
+                    settlements: 1,
+                    people: figure,
+                    industry: figure / 50,
+                    riches: figure,
+                },
+            };
+            pace.gathered(&lair).unwrap()
+        };
+        assert!(weighed(1, 800) > 0);
+        assert!(weighed(100, 800) > weighed(1, 800), "stronger with time");
+        assert!(weighed(1, 3_000) > weighed(1, 800), "and with growth");
+        assert!(weighed(1, 900_000) < 3 * weighed(1, 800), "within reason");
+    }
+    for stage in [SettlementStage::Foothold, SettlementStage::City] {
+        let sacked = pace.sacked(&SackedSettlement {
+            settlement: EntityIndex::from_index(0),
+            stage,
+            capital: true,
+            population: 1_000,
+        });
+        assert!(sacked.is_ok(), "{sacked:?}");
+    }
+    // nobody raises raiders, and they alone hunt in packs
+    for template in scenario.unit_templates() {
+        let is_raider = rules.sides.values().any(|side| {
+            side.units
+                .keys()
+                .any(|unit| unit.name() == template.r#type())
+        });
+        assert_eq!(template.hunts_in_packs(), is_raider);
+        assert_eq!(template.lives_off_the_land(), is_raider);
+        assert_eq!(template.recruitment().is_none(), is_raider);
+    }
+}

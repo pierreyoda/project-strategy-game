@@ -116,6 +116,28 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "raid",
+            // have a lair of raiders' send these, by their templates, against one of `view.marks`: they gather first
+            |orders: &mut Orders, lair: INT, target: Map, with: Array| -> ScriptResult<()> {
+                let with = with
+                    .iter()
+                    .map(|raider| {
+                        let id = raider.clone().into_string();
+                        let id = id.map_err(|_| {
+                            format!("a raider is told by its template's ID, got {raider}")
+                        })?;
+                        Ok(SimulationID::new_abstract_id(&id))
+                    })
+                    .collect::<ScriptResult<_>>()?;
+                orders.push(GameCommand::Raid {
+                    lair: entity_id::<BuildingId>(lair, "building")?,
+                    target: coords::from_map(&target)?,
+                    with,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
             "lay_road",
             // all along a path, the tile it starts from included: the `path` of `view.road_to`
             |orders: &mut Orders, path: Array| -> ScriptResult<()> {

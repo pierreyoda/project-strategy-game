@@ -42,6 +42,6 @@ pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits};
 pub use incidents::ScriptedIncidentRules;
 pub use scenario::{
     NationSetup, Scenario, ScriptedConquestRules, ScriptedDistrictRules, ScriptedOutpostRules,
-    StartingUnit,
+    ScriptedRaiderPace, StartingUnit,
 };
 pub use script::ScriptSource;

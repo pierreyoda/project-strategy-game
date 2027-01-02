@@ -28,7 +28,7 @@ pub mod lairs;
 pub mod raids;
 
 /// What the scenario makes of raiders.
-#[derive(Debug)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RaiderRules {
     /// The sides there are, each by the definition of its nation.
     pub sides: BTreeMap<SimulationID, Side>,
@@ -46,7 +46,6 @@ pub struct RaiderRules {
     pub at_once: u8,
     /// How many turns a settlement that was sacked is left alone.
     pub spared: u16,
-    pub pace: Box<dyn RaiderPace>,
 }
 
 /// How fast the scenario has raiders grow: a script's function in a game, a plain struct in a test. Like
@@ -141,14 +140,29 @@ pub struct Reward {
 impl RaiderRules {
     /// Whether they hold together and name what there is in `world`: `Err` says what does not.
     pub fn check(&self, world: &World) -> Result<(), String> {
+        let levels_of = |lair: &SimulationID| {
+            let template = world.building_template(lair);
+            template
+                .filter(|template| template.is_outpost())
+                .map(|template| template.levels().len())
+        };
+        self.check_against(levels_of, |unit| world.unit_template(unit).is_some())
+    }
+
+    /// Likewise, before there is a world: with how many levels each outpost there is has, and whether a unit is
+    /// one there is.
+    pub fn check_against(
+        &self,
+        levels_of: impl Fn(&SimulationID) -> Option<usize>,
+        is_unit: impl Fn(&SimulationID) -> bool,
+    ) -> Result<(), String> {
         if self.gathers == 0 {
             return Err("a raid gathers for a turn at least".to_string());
         }
         let mut lairs = BTreeSet::new();
         for (id, side) in &self.sides {
             let (id, lair) = (id.name(), side.lair.name());
-            let template = world.building_template(&side.lair);
-            let Some(template) = template.filter(|template| template.is_outpost()) else {
+            let Some(levels) = levels_of(&side.lair) else {
                 return Err(format!(
                     "raiders `{id}` live in a `{lair}`, which is no outpost there is"
                 ));
@@ -156,11 +170,11 @@ impl RaiderRules {
             if !lairs.insert(&side.lair) {
                 return Err(format!("two sides of raiders live in a `{lair}`"));
             }
-            if side.levels.len() != template.levels().len() {
+            if side.levels.len() != levels {
                 return Err(format!("a `{lair}` has as many levels as its building"));
             }
             for unit in side.units.keys() {
-                if world.unit_template(unit).is_none() {
+                if !is_unit(unit) {
                     let unit = unit.name();
                     return Err(format!("raiders `{id}` raise `{unit}`, which is no unit"));
                 }

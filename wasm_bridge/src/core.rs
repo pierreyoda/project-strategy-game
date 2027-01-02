@@ -37,7 +37,9 @@ use asterra_core::{
         market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        nations::Nation,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        raiders::RaiderRules,
         recruiting,
         research::Technologies,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
@@ -55,7 +57,8 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, StartingUnit,
+    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, ScriptedRaiderPace,
+    StartingUnit,
 };
 
 use crate::wire::{
@@ -232,6 +235,15 @@ impl GameSession {
                 None => stub_ai_for(inner.seed(), nation),
             };
             inner.set_controller(nation, controller);
+        }
+        let nations = inner.world().nations().iter();
+        let raiders = nations.filter(|(_, nation)| nation.is_raiders());
+        for raiders in raiders.map(|(id, _)| id).collect::<Vec<_>>() {
+            let controller = match scripts.raiders_for(raiders, inner.seed()) {
+                Some(scripted) => ControllerSlot::Ai(Box::new(scripted)),
+                None => stub_ai_for(inner.seed(), raiders),
+            };
+            inner.set_controller(raiders, controller);
         }
 
         Ok(Self {
@@ -1136,6 +1148,10 @@ struct StartingContent {
     mayor_rules: Option<MayorRules>,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
+    /// What it makes of raiders; none, and there are none.
+    raiders: Option<(RaiderRules, ScriptedRaiderPace)>,
+    /// The nations their sides are, which come after the others.
+    raider_nations: Vec<Nation>,
 }
 
 impl StartingContent {
@@ -1165,6 +1181,8 @@ impl StartingContent {
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
+            raiders: scenario.raiders(),
+            raider_nations: scenario.raider_nations(),
         })
     }
 }
@@ -1216,6 +1234,9 @@ fn set_up_world(
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
     }
+    if let Some((rules, pace)) = content.raiders {
+        world.set_raider_rules(rules, Box::new(pace), seed);
+    }
 
     // where each nation was meant to grow, kept for the political map and the AI
     world.set_genesis(WorldGenesis::new(
@@ -1259,6 +1280,9 @@ fn set_up_world(
             }
         }
         capitals.push((nation, start.capital()));
+    }
+    for raiders in content.raider_nations {
+        world.register_nation(raiders);
     }
     capitals
 }

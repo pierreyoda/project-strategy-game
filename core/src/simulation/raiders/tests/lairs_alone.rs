@@ -19,7 +19,7 @@ use crate::{
     },
 };
 
-use super::{BAND, CAMP, DIVISION, FORT, Land, Steady, TRUCKS, at, named, rules};
+use super::{BAND, CAMP, DIVISION, FORT, Land, TRUCKS, at, named, rules};
 
 /// `rules`, the levels of the bandits' camps being told.
 fn with_camps(levels: [LairLevel; 2]) -> RaiderRules {
@@ -136,9 +136,7 @@ fn test_a_lair_gathers_strength_rises_and_stops_at_what_it_keeps() {
 
 #[test]
 fn test_a_pace_that_fails_is_told_and_gathers_nothing() {
-    let mut rules = rules();
-    rules.pace = Box::new(Steady(Err("no such figure")));
-    let mut land = Land::under(rules);
+    let mut land = Land::misruled("no such figure");
     land.end_turn();
     assert_eq!(land.lair(land.camp).strength(), 0);
     let events = land.session.drain_events();

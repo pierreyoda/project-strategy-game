@@ -7,7 +7,7 @@ use crate::{
     hex_map::{HexMap, HexMapStorage, shape::RectangularHexMapShape},
     simulation::{
         buildings::{Building, Seat},
-        conquest::{PrizeRefusal, prizes_of},
+        conquest::{PrizeOf, PrizeRefusal, prizes_of},
         ids::{BuildingId, NationId, SettlementId, UnitId},
         incidents::consequences::Consequence,
         military::damage_unit,
@@ -15,14 +15,14 @@ use crate::{
         raiders::{
             LairLevel, RaiderRules,
             lairs::{self, lairs_of},
-            raids::{Bearing, Leave, leave_of, raids_on},
+            raids::{Bearing, Leave, leave_of, marks_for, raids_on},
         },
         resources::Resource,
         strength::Damage,
     },
 };
 
-use super::{BAND, DIVISION, FORT, Land, Steady, TRUCKS, at, named, rules};
+use super::{BAND, DIVISION, FORT, Land, TRUCKS, at, named, rules};
 
 const OURS: (i16, i16) = (4, 4);
 
@@ -325,9 +325,7 @@ fn test_a_sack_empties_no_city() {
 
 #[test]
 fn test_a_sack_the_scenario_gets_wrong_costs_nothing_and_is_told() {
-    let mut rules = rules();
-    rules.pace = Box::new(Steady(Err("no such city")));
-    let mut land = Land::under(rules);
+    let mut land = Land::misruled("no such city");
     let before = land.credits_of(land.us);
     let band = land.place(BAND, land.bandits, (5, 4));
     land.go(band, &[OURS]).unwrap();
@@ -503,6 +501,45 @@ fn test_where_something_comes_from() {
     // the shortest way round the map
     assert_eq!(side((38, 15), (2, 15)), Some("east"));
     assert_eq!(side((2, 15), (38, 15)), Some("west"));
+}
+
+#[test]
+fn test_spies_tell_all_there_is_to_raid() {
+    let mut land = Land::with_strength(rules(), 300);
+    let (us, seat) = (land.us, land.seats[0]);
+    land.build(us, seat, (3, 4));
+    land.build(us, seat, (4, 3));
+    let fort = land.build(us, Seat::Alone, (8, 4));
+    let nest = land.found(land.aliens, (19, 4), 1);
+    land.write(|world| world.set_population(seat, 700));
+    let guard = land.place(DIVISION, us, (5, 5));
+    land.place(DIVISION, us, (7, 7));
+    land.place(DIVISION, land.them, (5, 3));
+
+    let marks = marks_for(land.world(), land.bandits);
+    let of: Vec<PrizeOf> = marks.iter().map(|mark| mark.of).collect();
+    assert_eq!(
+        of,
+        [
+            PrizeOf::Settlement(seat),
+            PrizeOf::Settlement(land.seats[1]),
+            PrizeOf::Outpost(fort),
+            PrizeOf::Lair(nest),
+        ]
+    );
+    let town = &marks[0];
+    assert_eq!((town.owner, town.people, town.industry), (us, 700, 2));
+    assert_eq!(town.riches, land.credits_of(us));
+    let guards: Vec<UnitId> = town.guards.iter().map(|(id, _)| *id).collect();
+    assert_eq!(guards, [guard], "it alone is theirs and near");
+    assert!(marks.iter().all(|mark| mark.open));
+
+    // ours have one on their hands, the others none
+    land.raid(OURS, &[BAND]).unwrap();
+    let open = |mark: &crate::simulation::raiders::raids::Mark<'_>| mark.open;
+    let marks = marks_for(land.world(), land.bandits);
+    let open: Vec<bool> = marks.iter().map(open).collect();
+    assert_eq!(open, [false, true, false, true]);
 }
 
 #[test]

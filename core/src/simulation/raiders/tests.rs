@@ -168,7 +168,6 @@ fn rules() -> RaiderRules {
         lasts: 6,
         at_once: 1,
         spared: 5,
-        pace: Box::new(Steady(Ok(10))),
     }
 }
 
@@ -195,8 +194,22 @@ impl Land {
         Self::on(rules, |_, _| TerrainKind::Flat, &[])
     }
 
+    /// One whose scenario gets everything about raiders wrong.
+    fn misruled(reason: &'static str) -> Self {
+        Self::paced(rules(), Steady(Err(reason)), |_, _| TerrainKind::Flat, &[])
+    }
+
     fn on(
         rules: RaiderRules,
+        terrain: impl Fn(i16, i16) -> TerrainKind,
+        deposits: &[(i16, i16)],
+    ) -> Self {
+        Self::paced(rules, Steady(Ok(10)), terrain, deposits)
+    }
+
+    fn paced(
+        rules: RaiderRules,
+        pace: Steady,
         terrain: impl Fn(i16, i16) -> TerrainKind,
         deposits: &[(i16, i16)],
     ) -> Self {
@@ -238,7 +251,7 @@ impl Land {
             let template = BuildingTemplate::new(named(id), id.to_string(), None, levels);
             world.register_building_template(template);
         }
-        world.set_raider_rules(rules, 5);
+        world.set_raider_rules(rules, Box::new(pace), 5);
         world.set_settlement_levels(SettlementLevels::new(vec![SettlementLevel {
             supply: Some(2),
             ..SettlementLevel::default()

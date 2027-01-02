@@ -31,6 +31,8 @@ fn define(scenario) {
         // what an attacker's armour does: raises them in the `open` and on hills, against a division without any;
         // lowers them in forests, mountains and rough ice, and against settlements and forts
         armor: #{ open: 2, rough: 1 },
+        // how many of the others next to its target help whoever hunts in packs, as raiders do: each raises the odds by 1
+        pack: 2,
         // the companies that have to be fit to fight for a division to hold the ground around it: enemies stop
         // there, and their supply does not get through
         zone_companies: 3,

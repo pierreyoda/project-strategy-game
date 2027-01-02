@@ -1245,7 +1245,7 @@ fn test_the_default_scenario_says_what_fighting_comes_to() {
                 dug_in: 1,
             },
             armor: Armor { open: 2, rough: 1 },
-            pack: 0,
+            pack: 2,
             zone_companies: 3,
             shortage: Shortage {
                 no_attack: 2,
@@ -1694,7 +1694,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             "scenario.define_combat(#{ morale: 3 })",
             "combat has no `morale`; it takes swing, attacker_loses, defender_loses, \
-             defender_suppressed, falls_back, overruns, cover, armor, zone_companies, shortage",
+             defender_suppressed, falls_back, overruns, cover, armor, pack, zone_companies, shortage",
         ),
         ("scenario.define_combat(#{})", "combat needs `cover`"),
         (

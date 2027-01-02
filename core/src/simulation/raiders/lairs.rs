@@ -172,9 +172,9 @@ pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut Event
 /// Have a lair gather a turn's strength, as much as it keeps, and rise once it is time.
 fn gather(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBuffer) {
     let state = world.world();
-    let Some((lair, level, rules)) = state.buildings().get(id).and_then(|lair| {
+    let Some((lair, level, pace)) = state.buildings().get(id).and_then(|lair| {
         let level = level_of(state, lair)?;
-        Some((lair, level, state.raider_rules()?))
+        Some((lair, level, state.raider_pace()?))
     }) else {
         return;
     };
@@ -183,7 +183,7 @@ fn gather(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBuffer) {
     // with nobody left to live off, it stays as it is
     let side = state.nations().get(nation).zip(prey);
     let gathered = side.map_or(Ok(0), |(side, prey)| {
-        rules.pace.gathered(&Gathering {
+        pace.gathered(&Gathering {
             side: side.definition().clone(),
             level: lair.level(),
             turn: state.turn(),

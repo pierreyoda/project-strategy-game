@@ -16,6 +16,7 @@ import "scenarios/default/leaders" as leaders;
 import "scenarios/default/market" as market;
 import "scenarios/default/outposts" as outposts;
 import "scenarios/default/people" as people;
+import "scenarios/default/raiders" as raiders;
 import "scenarios/default/research" as research;
 import "scenarios/default/roads" as roads;
 import "scenarios/default/settlements" as settlements;
@@ -29,6 +30,7 @@ leaders::define(scenario);
 market::define(scenario);
 outposts::define(scenario);
 people::define(scenario);
+// TODO: `raiders::define(scenario);`, once the game shows them
 research::define(scenario);
 roads::define(scenario);
 settlements::define(scenario);
@@ -46,6 +48,16 @@ fn outpost(nation) {
 // What becomes of a settlement a rival takes.
 fn captured(settlement) {
     conquest::captured(settlement)
+}
+
+// The strength a lair of raiders gathers in a turn.
+fn threat(lair) {
+    raiders::threat(lair)
+}
+
+// What becomes of a settlement raiders enter.
+fn sacked(settlement) {
+    raiders::sacked(settlement)
 }
 
 // Who lives in a slot, counting from 0: the local player's is the first. The electricity of its

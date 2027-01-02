@@ -25,6 +25,10 @@ use asterra_core::{
         nations::Nation,
         outposts::OutpostRules,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        raiders::{
+            Gathering, RaiderPace, RaiderRules,
+            raids::{Sack, SackedSettlement},
+        },
         research::Technologies,
         resources::{Resource, ResourceDataStore},
         roads::planning::RoadRules,
@@ -34,8 +38,14 @@ use asterra_core::{
 };
 
 use crate::{
-    api::{Definitions, Fields, ScenarioHandle, ScriptRng, Surroundings, UnitDefinition},
-    engine::{CAPTURED, DISTRICT, Hook, NATION, OUTPOST, Runtime, STARTING_UNITS, ScriptError},
+    api::{
+        Definitions, Fields, LairDefinition, ScenarioHandle, ScriptRng, Surroundings,
+        UnitDefinition,
+    },
+    engine::{
+        CAPTURED, DISTRICT, Hook, NATION, OUTPOST, Runtime, SACKED, STARTING_UNITS, ScriptError,
+        THREAT,
+    },
     incidents::ScriptedIncidentRules,
     script::Script,
 };
@@ -81,6 +91,10 @@ impl Scenario {
         result
             .and_then(|()| definitions.check())
             .map_err(|error| runtime.describe(&script, *error))?;
+        if definitions.raiders.is_some() {
+            script.require(&THREAT)?;
+            script.require(&SACKED)?;
+        }
         Ok(Self {
             definitions,
             runtime,
@@ -171,6 +185,21 @@ impl Scenario {
     /// it declares none.
     pub fn conquest_rules(&self) -> Option<ScriptedConquestRules> {
         self.rule(&CAPTURED).map(ScriptedConquestRules)
+    }
+
+    /// What it makes of raiders, with how fast they grow and what they do, through its `fn threat(lair)` and its
+    /// `fn sacked(settlement)`: there are none, unless it defines them.
+    pub fn raiders(&self) -> Option<(RaiderRules, ScriptedRaiderPace)> {
+        let rules = self.definitions.raider_rules();
+        let rules = rules.expect("checked as it was loaded")?;
+        let (threat, sacked) = self.rule(&THREAT).zip(self.rule(&SACKED))?;
+        Some((rules, ScriptedRaiderPace { threat, sacked }))
+    }
+
+    /// The nations its sides of raiders are, in the order it defines them.
+    pub fn raider_nations(&self) -> Vec<Nation> {
+        let lairs = self.definitions.lairs.iter();
+        lairs.map(LairDefinition::nation).collect()
     }
 
     /// What happens to its nations, and what it says of it: nothing ever does, if it defines no event.
@@ -383,6 +412,14 @@ impl Rule {
         site: Map,
         read: impl FnOnce(&Map) -> Result<T, Box<EvalAltResult>>,
     ) -> Result<T, String> {
+        let terms: Map = self.call(site, "a map")?;
+        // checked, so that `core`'s asserts never fire
+        read(&terms)
+            .map_err(|error| self.failure(thrown(&error).unwrap_or_else(|| error.to_string())))
+    }
+
+    /// Likewise, for whatever `expected` says it returns.
+    fn call<T: Clone + 'static>(&self, site: Map, expected: &str) -> Result<T, String> {
         let result = self.runtime.engine.call_fn::<Dynamic>(
             &mut Scope::new(),
             &self.script.functions,
@@ -393,15 +430,12 @@ impl Rule {
         self.runtime.take_printed();
         let returned = result.map_err(|error| self.refusal(error))?;
         let type_name = returned.type_name();
-        let terms = returned.try_cast::<Map>().ok_or_else(|| {
+        returned.try_cast::<T>().ok_or_else(|| {
             self.failure(format!(
-                "`fn {}` must return a map, not {type_name}",
+                "`fn {}` must return {expected}, not {type_name}",
                 self.hook.signature
             ))
-        })?;
-        // checked, so that `core`'s asserts never fire
-        read(&terms)
-            .map_err(|error| self.failure(thrown(&error).unwrap_or_else(|| error.to_string())))
+        })
     }
 
     /// Why the hook stopped: the reason it threw, when it refused on purpose; what went wrong, when
@@ -499,6 +533,67 @@ impl ConquestRules for ScriptedConquestRules {
                 None => BuildingsFate::Kept,
             };
             Ok(Aftermath { leaving, buildings })
+        })
+    }
+}
+
+/// How raiders grow and what they do, as a scenario's `fn threat(lair)` and `fn sacked(settlement)` say: the
+/// `RaiderPace` a game is set up with.
+///
+/// The first is handed `#{ raiders, level, turn, settlements, people, industry, riches }` - whose lair it is and at
+/// which level, and what the nation nearest to it has - and returns the strength it gathers in a turn. The second
+/// is handed `#{ stage, capital, population }`, as `fn captured(settlement)` is, and returns `#{ stolen, leaving,
+/// razed, strength }`: how much of each of its nation's stocks is carried off and how many of its people leave, out
+/// of 100; how many of its buildings are razed; and the strength the raiders' lair gets from it.
+#[derive(Debug)]
+pub struct ScriptedRaiderPace {
+    threat: Rule,
+    sacked: Rule,
+}
+
+impl RaiderPace for ScriptedRaiderPace {
+    fn gathered(&self, lair: &Gathering) -> Result<u32, String> {
+        let mut site = Map::new();
+        site.insert("raiders".into(), lair.side.name().into());
+        site.insert("level".into(), INT::from(lair.level).into());
+        site.insert("turn".into(), INT::from(lair.turn).into());
+        let prey = lair.prey;
+        for (key, figure) in [
+            ("settlements", prey.settlements),
+            ("people", prey.people),
+            ("industry", prey.industry),
+            ("riches", prey.riches),
+        ] {
+            site.insert(key.into(), INT::from(figure).into());
+        }
+        let strength: INT = self.threat.call(site, "a whole number")?;
+        u32::try_from(strength).map_err(|_| {
+            let refused = format!("a lair gathers no strength like {strength}");
+            self.threat.failure(refused)
+        })
+    }
+
+    fn sacked(&self, sacked: &SackedSettlement) -> Result<Sack, String> {
+        let mut settlement = Map::new();
+        settlement.insert("stage".into(), sacked.stage.name().into());
+        settlement.insert("capital".into(), sacked.capital.into());
+        settlement.insert("population".into(), INT::from(sacked.population).into());
+        self.sacked.ask(settlement, |terms| {
+            let what = "what becomes of a sacked settlement";
+            let fields = Fields::new(what, terms, &["stolen", "leaving", "razed", "strength"])?;
+            let share = |name: &str, share: u32| {
+                let is_share = u8::try_from(share).ok().filter(|&share| share <= 100);
+                is_share.ok_or_else(|| format!("{what}'s `{name}` is out of 100, not {share}"))
+            };
+            let stolen = fields.stocks("stolen")?.into_iter();
+            Ok(Sack {
+                stolen: stolen
+                    .map(|(resource, part)| Ok((resource, share("stolen", part)?)))
+                    .collect::<Result<_, String>>()?,
+                leaving: share("leaving", fields.optional_number("leaving")?.unwrap_or(0))?,
+                razed: fields.optional_number("razed")?.unwrap_or(0),
+                strength: fields.optional_number("strength")?.unwrap_or(0),
+            })
         })
     }
 }

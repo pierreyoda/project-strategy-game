@@ -47,7 +47,7 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
-        raiders::RaiderRules,
+        raiders::{RaiderPace, RaiderRules},
         research::{Technologies, Technology, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
@@ -144,7 +144,7 @@ pub struct World {
     attacks_made: u32,
     /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs and what
     /// they raze are drawn from; none, and there are no raiders.
-    raider_rules: Option<(RaiderRules, GameSeed)>,
+    raider_rules: Option<(RaiderRules, Box<dyn RaiderPace>, GameSeed)>,
     /// How many lairs were founded and settlements sacked so far, whoever by, likewise.
     raiders_draws: u32,
     fog: FogOfWar,
@@ -594,12 +594,18 @@ impl World {
     }
 
     pub fn raider_rules(&self) -> Option<&RaiderRules> {
-        self.raider_rules.as_ref().map(|(rules, _)| rules)
+        self.raider_rules.as_ref().map(|(rules, ..)| rules)
+    }
+
+    /// How fast it has them grow, likewise.
+    pub fn raider_pace(&self) -> Option<&dyn RaiderPace> {
+        let rules = self.raider_rules.as_ref();
+        rules.map(|(_, pace, _)| pace.as_ref())
     }
 
     /// What the next draw about raiders is made from: the site of a lair, or what is razed in a sack.
     pub fn next_raiders_rng(&self) -> GameRng {
-        let seed = self.raider_rules.as_ref().map_or(0, |&(_, seed)| seed);
+        let seed = self.raider_rules.as_ref().map_or(0, |&(.., seed)| seed);
         GameRng::new(seed, RngPurpose::Raiders(self.raiders_draws))
     }
 
@@ -829,11 +835,16 @@ impl World {
 
     /// Have raiders around, by the scenario's figures, and the seed of the playthrough, which the sites of their
     /// lairs are drawn from. Once every template is known. See `register_unit_template`.
-    pub fn set_raider_rules(&mut self, rules: RaiderRules, seed: GameSeed) {
+    pub fn set_raider_rules(
+        &mut self,
+        rules: RaiderRules,
+        pace: Box<dyn RaiderPace>,
+        seed: GameSeed,
+    ) {
         if let Err(reason) = rules.check(self) {
             panic!("{reason}");
         }
-        self.raider_rules = Some((rules, seed));
+        self.raider_rules = Some((rules, pace, seed));
     }
 
     /// Add a nation before the game starts, with its fog record. Raiders know the whole land from the start.

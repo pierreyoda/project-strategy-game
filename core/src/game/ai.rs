@@ -23,6 +23,7 @@ use std::fmt::Debug;
 
 use crate::{
     game::{
+        GameTurnScalar,
         charge::{Charge, WHOLE_NATION},
         commands::GameCommand,
         events::GameEvent,
@@ -48,6 +49,10 @@ use crate::{
         nations::Nation,
         outposts,
         people::leaders::Leader,
+        raiders::{
+            self, LairLevel, Side,
+            raids::{self, Bearing, Leave, Mark},
+        },
         recruiting::{self, Replacement},
         research::{Research, Technologies, Unlock},
         resources::{ResourceDataStorage, ResourceDeposit},
@@ -61,6 +66,18 @@ use crate::{
         theatre::KnownTo,
     },
 };
+
+/// A raid on a nation, as it is told of it: not which lair it comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaidAhead {
+    /// Whose it is.
+    pub from: NationId,
+    pub target: CubeCoords,
+    /// Where it comes from, seen from its target.
+    pub side: Bearing,
+    /// The turns left before it sets out: none once it has.
+    pub sets_out_in: GameTurnScalar,
+}
 
 /// What one nation is allowed to know of the world, and what of it is a controller's to command: all of it,
 /// unless it is `for_charge`.
@@ -288,6 +305,59 @@ impl<'a> NationView<'a> {
                 && building.owner() != self.nation
                 && self.visibility(building.position()) != TileVisibility::Unexplored
         })
+    }
+
+    /// The raids there are against this nation, which it is always told of.
+    pub fn raids_on_us(&self) -> impl Iterator<Item = RaidAhead> {
+        let raids = raids::raids_on(self.world, self.nation);
+        raids.filter_map(|(lair, raid)| {
+            let lair = self.world.buildings().get(lair)?;
+            let target = self.world.tile_coords(raid.target)?;
+            Some(RaidAhead {
+                from: lair.owner(),
+                target,
+                side: Bearing::between(self.world, target, lair.position())?,
+                sets_out_in: raid.sets_out.saturating_sub(self.turn()),
+            })
+        })
+    }
+
+    /// Whether a nation is a side of raiders, which everyone can tell.
+    pub fn are_raiders(&self, nation: NationId) -> bool {
+        raiders::are_raiders(self.world, nation)
+    }
+
+    /// The name this nation is defined by, "bandits" for instance.
+    pub fn own_definition(&self) -> Option<&'a str> {
+        let nation = self.world.nations().get(self.nation)?;
+        Some(nation.definition().name())
+    }
+
+    /// What the scenario makes of this nation as a side of raiders, if it is one.
+    pub fn raider_side(&self) -> Option<&'a Side> {
+        raiders::side_of(self.world, self.nation)
+    }
+
+    /// Its lairs, with what the level of each is for its raiders: none, for anyone else.
+    pub fn own_lairs(&self) -> impl Iterator<Item = (BuildingId, &'a Building, &'a LairLevel)> {
+        let world = self.world;
+        let lairs = raiders::lairs::lairs_of(world, self.nation);
+        lairs.filter_map(|(id, lair)| Some((id, lair, raiders::lairs::level_of(world, lair)?)))
+    }
+
+    /// All there is for it to raid, as its spies tell it: nothing, for anyone else.
+    pub fn marks(&self) -> Vec<Mark<'a>> {
+        match self.are_raiders(self.nation) {
+            true => raids::marks_for(self.world, self.nation),
+            false => Vec::new(),
+        }
+    }
+
+    /// What one of its raiders is free to do; `None` for one of no lair, and for anyone else's.
+    pub fn leave_of(&self, unit: UnitId) -> Option<Leave> {
+        let unit = self.world.units().get(unit)?;
+        unit.home().filter(|_| unit.owner() == self.nation)?;
+        Some(raids::leave_of(self.world, unit))
     }
 
     /// The field its units move and fight on, as it knows it: what a plan starts from.

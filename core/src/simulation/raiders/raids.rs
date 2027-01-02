@@ -32,7 +32,7 @@ use crate::{
 };
 
 use super::{
-    RaiderRules,
+    RaiderPace,
     lairs::{self, LAIR_GROUND, raiders_of},
     side_of,
 };
@@ -154,6 +154,76 @@ fn is_spared(world: &World, seat: &Settlement) -> bool {
     let spared = world.raider_rules().map_or(0, |rules| rules.spared);
     let sacked = seat.sacked_on();
     sacked.is_some_and(|turn| world.turn() < turn + u32::from(spared))
+}
+
+/// Something of someone else's that raiders could raid, as their spies tell it: as it is, wherever they look.
+#[derive(Debug)]
+pub struct Mark<'a> {
+    pub tile: TileIndex,
+    pub of: PrizeOf,
+    pub owner: NationId,
+    /// Whether a lair could be ordered to raid it now, had it the means.
+    pub open: bool,
+    /// For a settlement: its people, the levels of its buildings, and the credits its nation holds.
+    pub people: u32,
+    pub industry: u32,
+    pub riches: u32,
+    /// The units of its nation that are near.
+    pub guards: Vec<(UnitId, &'a Unit)>,
+}
+
+/// How far from a mark spies count its guards, in tiles.
+const GUARDED_WITHIN: u32 = 2;
+
+/// All there is to raid for a side of raiders, the settlements first.
+pub fn marks_for(world: &World, nation: NationId) -> Vec<Mark<'_>> {
+    let seats = world.settlements().iter();
+    let outposts = world.buildings().iter();
+    let outposts = outposts.filter(|(_, building)| building.is_outpost());
+    let tiles = seats
+        .map(|(_, seat)| seat.position())
+        .chain(outposts.map(|(_, outpost)| outpost.position()));
+    let at_once = world.raider_rules().map_or(0, |rules| rules.at_once);
+    tiles
+        .filter_map(|position| {
+            let of = prize_on(world, nation, position)?;
+            let tile = world.tile_index(position)?;
+            let open = target_on(world, nation, position)
+                .is_ok_and(|(owner, _)| raids_on(world, owner).count() < usize::from(at_once));
+            let (owner, seat) = match of {
+                PrizeOf::Settlement(id) => {
+                    let seat = world.settlements().get(id)?;
+                    (seat.owner(), Some((id, seat)))
+                }
+                PrizeOf::Outpost(id) | PrizeOf::Lair(id) => {
+                    (world.buildings().get(id)?.owner(), None)
+                }
+            };
+            let buildings = world.buildings().iter();
+            let industry = buildings
+                .filter(|(_, building)| {
+                    seat.is_some_and(|(id, _)| building.settlement() == Some(id))
+                })
+                .map(|(_, building)| u32::from(building.level()));
+            let stock = world.nations().get(owner)?.resources();
+            let units = world.units().iter();
+            Some(Mark {
+                tile,
+                of,
+                owner,
+                open,
+                people: seat.map_or(0, |(_, seat)| world.population_of(seat)),
+                industry: industry.sum(),
+                riches: seat.map_or(0, |_| stock.quantity_of(Resource::Credits)),
+                guards: units
+                    .filter(|(_, unit)| {
+                        let away = world.shape().distance(unit.position(), position);
+                        unit.owner() == owner && away <= GUARDED_WITHIN
+                    })
+                    .collect(),
+            })
+        })
+        .collect()
 }
 
 /// What a raid takes of a lair, or why it cannot be.
@@ -347,6 +417,16 @@ pub enum Leave {
     Back,
 }
 
+impl Leave {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Free => "free",
+            Self::Home => "home",
+            Self::Back => "back",
+        }
+    }
+}
+
 pub fn leave_of(world: &World, unit: &Unit) -> Leave {
     let home = unit.home().and_then(|home| world.buildings().get(home));
     let Some(home) = home else {
@@ -391,10 +471,10 @@ pub(in crate::simulation) fn sack(
     events: &mut EventBuffer,
 ) {
     let state = world.world();
-    let (Some(seat), Some(unit), Some(rules)) = (
+    let (Some(seat), Some(unit), Some(pace)) = (
         state.settlements().get(id),
         state.units().get(by),
-        state.raider_rules(),
+        state.raider_pace(),
     ) else {
         return;
     };
@@ -403,7 +483,7 @@ pub(in crate::simulation) fn sack(
     }
     let (nation, from, home) = (seat.owner(), unit.owner(), unit.home());
     let tile = state.tile_index(seat.position()).unwrap_or_default();
-    let sacked = weigh(state, rules, id, seat);
+    let sacked = weigh(state, pace, id, seat);
     let (people, sack) = match sacked {
         Ok(sacked) => sacked,
         Err(message) => {
@@ -465,13 +545,13 @@ pub(in crate::simulation) fn sack(
 /// The people of a settlement, and what the scenario makes of its sack.
 fn weigh(
     world: &World,
-    rules: &RaiderRules,
+    pace: &dyn RaiderPace,
     id: SettlementId,
     seat: &Settlement,
 ) -> Result<(u32, Sack), String> {
     let population = world.population_of(seat);
     let nation = world.nations().get(seat.owner());
-    let sack = rules.pace.sacked(&SackedSettlement {
+    let sack = pace.sacked(&SackedSettlement {
         settlement: id,
         stage: seat.stage(),
         capital: nation.is_some_and(|nation| nation.capital() == Some(id)),
