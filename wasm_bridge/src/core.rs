@@ -32,6 +32,7 @@ use asterra_core::{
         conquest,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
+        incidents::table::IncidentTable,
         logistics,
         market::MarketRules,
         military::{Unit, UnitTemplate},
@@ -54,7 +55,7 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
+    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, StartingUnit,
 };
 
 use crate::wire::{
@@ -1106,6 +1107,8 @@ struct StartingContent {
     outpost_rules: Option<ScriptedOutpostRules>,
     /// What becomes of a settlement that is taken; none, and nothing ever is.
     conquest_rules: Option<ScriptedConquestRules>,
+    /// What happens to nations by itself, and what it says of it; none, and nothing does.
+    incidents: Option<(IncidentTable, ScriptedIncidentRules)>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -1142,6 +1145,7 @@ impl StartingContent {
             district_rules: scenario.district_rules(),
             outpost_rules: scenario.outpost_rules(),
             conquest_rules: scenario.conquest_rules(),
+            incidents: scenario.incidents(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
@@ -1182,6 +1186,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.conquest_rules {
         world.set_conquest_rules(Box::new(rules));
+    }
+    if let Some((table, rules)) = content.incidents {
+        world.set_incident_rules(table, Box::new(rules), seed);
     }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);

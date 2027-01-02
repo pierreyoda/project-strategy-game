@@ -40,6 +40,17 @@ impl<'a> Fields<'a> {
         Ok(Self { what, map })
     }
 
+    /// The same, called otherwise: by its `id`, once that is read.
+    pub fn of<'b>(&self, what: &'b str) -> Fields<'b>
+    where
+        'a: 'b,
+    {
+        Fields {
+            what,
+            map: self.map,
+        }
+    }
+
     /// The value under `key` as it is, for a field that takes more than one type.
     pub fn value(&self, key: &str) -> Option<&Dynamic> {
         self.map.get(key)

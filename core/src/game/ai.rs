@@ -41,6 +41,7 @@ use crate::{
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         market::Market,
+        memory::Memory,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
         nations::Nation,
@@ -418,6 +419,12 @@ impl<'a> NationView<'a> {
     pub fn research(&self) -> Option<&Research> {
         let nation = self.world.nations().get(self.nation)?;
         Some(nation.research())
+    }
+
+    /// What its events asked to remember. A rival's is not its to know, like all that happens to it.
+    pub fn events_memory(&self) -> Option<&Memory> {
+        let nation = self.world.nations().get(self.nation)?;
+        Some(nation.incidents().memory())
     }
 
     /// The highest level this nation can raise a building of `template` to: 0 for one it cannot build at all.

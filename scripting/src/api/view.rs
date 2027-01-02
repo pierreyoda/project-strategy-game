@@ -25,6 +25,7 @@ use asterra_core::{
         effects::{Effects, Figure, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        incidents::Subject,
         market::{Market, Quote},
         memory::Memory,
         military::{Recruitment, Unit},
@@ -82,8 +83,12 @@ struct Knowledge {
     /// What the nation has too, in someone else's charge.
     fellow_units: Vec<ForeignUnit>,
     fellow_settlements: Vec<ForeignSettlement>,
-    /// What was kept for it since the game began; `None` for a script nothing is kept for.
-    kept: Option<Kept>,
+    /// Which script it is for, as errors call it.
+    shown_to: &'static str,
+    /// What it asked to remember; `None` for a script that remembers nothing.
+    memory: Option<Memory>,
+    /// What the nation saw of the others since the game began; `None` for a script that is not shown it.
+    seen: Option<Seen>,
     /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
     foreign_settlements: Vec<ForeignSettlement>,
     foreign_outposts: Vec<ForeignOutpost>,
@@ -126,11 +131,9 @@ struct Knowledge {
     power: Grid,
 }
 
-/// What a script finds again from one `plan` to the next.
+/// What a nation saw of the others, from one `plan` to the next.
 #[derive(Debug)]
-struct Kept {
-    /// What it asked to remember.
-    memory: Memory,
+struct Seen {
     /// The units of others the nation saw, as each was the last time.
     sightings: Vec<SeenUnit>,
     /// How many turns ago it last had each tile in sight.
@@ -447,21 +450,61 @@ impl ScriptView {
             in_sight: seen.in_sight,
             has_left: seen.has_left,
         });
-        let kept = Kept {
-            memory: memory.clone(),
+        let seen = Seen {
             sightings: sightings.collect(),
             turns_unseen,
         };
-        Self::with(view, Some(Ground::new(view)), Some(kept))
+        let memory = Some(memory.clone());
+        Self::with(
+            view,
+            "an AI script",
+            Some(Ground::new(view)),
+            memory,
+            Some(seen),
+        )
+    }
+
+    /// What the nation has, and what its events remember: without the map, for a scenario's events to be asked when
+    /// they come.
+    pub fn for_events(view: &NationView<'_>) -> Self {
+        let memory = view.events_memory().cloned();
+        Self::with(
+            view,
+            "an event",
+            None,
+            Some(memory.unwrap_or_default()),
+            None,
+        )
+    }
+
+    /// Something an event is about, as `settlements` or `units` lists it: nothing for the nation as a whole.
+    pub fn subject(&self, subject: Subject) -> Option<Dynamic> {
+        match subject {
+            Subject::Nation => None,
+            Subject::Settlement(id) => {
+                let settlement = self.0.settlements.iter().find(|own| own.id == id);
+                settlement.map(OwnSettlement::to_dynamic)
+            }
+            Subject::Unit(id) => {
+                let unit = self.0.units.iter().find(|own| own.id == id);
+                unit.map(OwnUnit::to_dynamic)
+            }
+        }
     }
 
     /// What the nation has, without the map: for a script that runs after every order, which gathering
     /// what is known of each tile would slow down for nothing.
     pub fn without_ground(view: &NationView<'_>) -> Self {
-        Self::with(view, None, None)
+        Self::with(view, "an alerts script", None, None, None)
     }
 
-    fn with(view: &NationView<'_>, ground: Option<Ground>, kept: Option<Kept>) -> Self {
+    fn with(
+        view: &NationView<'_>,
+        shown_to: &'static str,
+        ground: Option<Ground>,
+        memory: Option<Memory>,
+        seen: Option<Seen>,
+    ) -> Self {
         let shape = view.shape();
         let units: Vec<OwnUnit> = view
             .own_units()
@@ -647,7 +690,9 @@ impl ScriptView {
             foreign_units,
             fellow_units,
             fellow_settlements,
-            kept,
+            shown_to,
+            memory,
+            seen,
             foreign_settlements,
             foreign_outposts,
             settlements_lost: view.settlements_lost().cloned().collect(),
@@ -722,16 +767,32 @@ impl Knowledge {
     /// The map, or why there is none to ask about.
     fn ground(&self) -> ScriptResult<&Ground> {
         self.ground.as_ref().ok_or_else(|| {
-            "an alerts script is not shown the map: what is on a tile, supply, land and where units \
-             can go are for an AI script to ask"
+            format!(
+                "{} is not shown the map: what is on a tile, supply, land and where units can go are for an AI \
+                 script to ask",
+                self.shown_to
+            )
+            .into()
+        })
+    }
+
+    /// What the script asked to remember, or why nothing is.
+    fn memory(&self) -> ScriptResult<&Memory> {
+        self.memory.as_ref().ok_or_else(|| {
+            let shown_to = self.shown_to;
+            format!("{shown_to} remembers nothing: what it says is worked out anew each time")
                 .into()
         })
     }
 
-    /// What was kept for the script, or why nothing was.
-    fn kept(&self) -> ScriptResult<&Kept> {
-        self.kept.as_ref().ok_or_else(|| {
-            "an alerts script remembers nothing: what it raises is worked out anew each time".into()
+    /// What the nation saw of the others, or why it is not told.
+    fn seen(&self) -> ScriptResult<&Seen> {
+        self.seen.as_ref().ok_or_else(|| {
+            let shown_to = self.shown_to;
+            format!(
+                "{shown_to} is not shown what was seen of others: it is for an AI script to ask"
+            )
+            .into()
         })
     }
 
@@ -847,15 +908,16 @@ pub fn register(engine: &mut Engine) {
             settlements.map(ForeignSettlement::to_dynamic).collect()
         })
         .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
-            // what the last `plan` left with `orders.remember`: `()` under any other name
-            Ok(remembered(&view.0.kept()?.memory))
+            // what the last `plan` left with `orders.remember`, or events with `it.remember`: `()` under any
+            // other name
+            Ok(remembered(view.0.memory()?))
         })
         .register_get(
             "sightings",
             |view: &mut ScriptView| -> ScriptResult<Array> {
                 // every unit of the others it ever saw, as each was the last time: how long to believe it is the
                 // script's to say. Those whose tile was seen since without them have `has_left`
-                let sightings = view.0.kept()?.sightings.iter();
+                let sightings = view.0.seen()?.sightings.iter();
                 Ok(sightings.map(SeenUnit::to_dynamic).collect())
             },
         )
@@ -1046,7 +1108,7 @@ pub fn register(engine: &mut Engine) {
             "turns_unseen",
             // how many turns ago each tile was last in sight: nothing to tell of one never explored
             |view: &mut ScriptView| -> ScriptResult<ScriptTileMap> {
-                Ok(ScriptTileMap::new(view.0.kept()?.turns_unseen.clone()))
+                Ok(ScriptTileMap::new(view.0.seen()?.turns_unseen.clone()))
             },
         )
         .register_get(
