@@ -1,27 +1,13 @@
-# Raiders: placeholders, and how to put the real art in
+# Raider formations and lairs
 
-The lairs and units of the bandits and the aliens have no art yet. Each is a plate with its name on it, drawn by
-`node art/raiders/placeholders.mjs` (from `client/`) straight into `raw-assets/entities/`.
+From `client/`, run `node art/raiders/build.mjs` to fit the selected transparent crops
+in `source/` into the map's 1110 × 1280 frame and separate their nation-color masks.
+Keep the crop margins. The first two footprints follow infantry and motorized units,
+with an extra 12% for the swarm. Camp and nest levels use the workshop baselines.
 
-| Picture                                          | Plate            |
-| ------------------------------------------------ | ---------------- |
-| `buildings{m}{tps}/bandit_camp_1` to `_3`        | CAMP 1 to CAMP 3 |
-| `buildings{m}{tps}/alien_nest_1` to `_3`         | NEST 1 to NEST 3 |
-| `units{m}{tps}/bandit_band`, `bandit_gun_trucks` | BAND, GUN TRUCKS |
-| `units{m}{tps}/alien_swarm`, `alien_brute`       | SWARM, BRUTE     |
+Run `node art/units/counters.mjs` to rebuild the NATO-style alternatives with the regular units.
+`USE_NATO_COUNTERS` selects the plain unit key or the painted `_formation` key.
+The renderer adds strength dots at y = 835 or 951 respectively.
 
-Every unit has two pictures, for `USE_NATO_COUNTERS` in [entities.ts](../../src/domains/map/entities.ts): `<name>` for
-the counters, and `<name>_formation` for the painted units, which is the one shown today.
-
-## To replace one
-
-1. Save the picture over the placeholder, under the same name: a transparent PNG of 1110 × 1280, the hex filling it.
-2. Save its `_mark` over the other one: white wherever the side's color goes, transparent elsewhere. Without any, delete
-   the placeholder's: the picture is then shown in its own colors.
-3. Take its line off the list in [placeholders.mjs](placeholders.mjs), or the next run draws over it.
-
-No code changes: the map and the panels load these pictures by name. A unit's strength is drawn over its picture, in a row
-at y = 951 for the painted ones and y = 835 for the counters, so keep its feet above that.
-
-Smoke and fire wait for the real art, since they are placed on its chimneys and campfires: list them in
-[emissions.ts](../../src/domains/map/particles/emissions.ts), and take the lair off the ones without any in its test.
+If a lair moves, update its light sources in
+[emissions.ts](../../src/domains/map/particles/emissions.ts) in the same frame.

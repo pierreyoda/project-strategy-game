@@ -95,6 +95,41 @@ const flash = (look: { size: number; alpha: number; halo: number; tint: number }
   ];
 };
 
+// A slowly pulsing pool of light and a few ascending flecks.
+const lairLight = (glow: number, fleck: number, life: number): readonly ParticleLayer[] => [
+  {
+    shape: "haze",
+    light: true,
+    count: 2,
+    life,
+    rise: 0,
+    drift: 0,
+    spread: line(0),
+    sway: 0,
+    from: square(110),
+    to: square(210),
+    swell: true,
+    alpha: 0.52,
+    fade: { in: 0.5, out: 0.5 },
+    tint: [glow],
+  },
+  {
+    shape: "puff",
+    light: true,
+    count: 5,
+    life,
+    rise: 185,
+    drift: 12,
+    spread: line(115),
+    sway: 19,
+    from: square(26),
+    to: square(10),
+    alpha: 0.96,
+    fade: { in: 0.12, out: 0.55 },
+    tint: [fleck, glow],
+  },
+];
+
 /**
  * The effects, each one its layers from back to front.
  *
@@ -103,6 +138,8 @@ const flash = (look: { size: number; alpha: number; halo: number; tint: number }
  * Adding an effect is adding an entry here; only a new silhouette needs a new shape.
  */
 export const PARTICLE_EFFECTS = {
+  campEmbers: lairLight(0xff841c, 0xffdb75, 1.7),
+  nestSpores: lairLight(0x03cedf, 0xafffff, 3.8),
   smoke: [
     {
       shape: "haze",

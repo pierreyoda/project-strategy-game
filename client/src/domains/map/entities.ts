@@ -246,7 +246,6 @@ export const UNIT_SPRITES: Record<UnitType, EntitySprite> = {
   mountaineer_division: unitSprite("mountaineer_division"),
   heavy_tank_division: unitSprite("heavy_tank_division"),
   recon_division: unitSprite("recon_division"),
-  // placeholders, to replace by their files alone: see `art/raiders/README.md`
   bandit_band: unitSprite("bandit_band"),
   bandit_gun_trucks: unitSprite("bandit_gun_trucks"),
   alien_swarm: unitSprite("alien_swarm"),
