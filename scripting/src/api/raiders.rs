@@ -5,7 +5,7 @@ use rhai::Map;
 use asterra_core::simulation::{
     ids::SimulationID,
     nations::Nation,
-    raiders::{Founding, LairLevel, Price, RaiderRules, Reward, Side},
+    raiders::{Founding, LairLevel, Price, RaiderRules, Reach, Reward, Side},
 };
 
 use super::{ScriptResult, common::Fields, scenario::BuildingDefinition};
@@ -49,7 +49,7 @@ impl LairDefinition {
             "a lair",
             definition,
             &[
-                "raiders", "name", "id", "type", "units", "returns", "levels",
+                "raiders", "name", "id", "type", "units", "near", "midway", "returns", "levels",
             ],
         )?;
         let id = fields.text("id")?;
@@ -72,6 +72,8 @@ impl LairDefinition {
         let side = Side {
             lair: SimulationID::new_abstract_id(&id),
             units: units.collect::<ScriptResult<_>>()?,
+            near: read_reach(&format!("where `{id}` is at first"), &fields, "near")?,
+            midway: fields.optional_number("midway")?,
             returns: read_founding(&format!("how `{id}` returns"), &fields, "returns")?,
             levels: levels.collect::<ScriptResult<_>>()?,
         };
@@ -158,6 +160,18 @@ pub fn known_in_level() -> Vec<&'static str> {
         "reward",
     ];
     on_the_map.into_iter().chain(for_raiders).collect()
+}
+
+/// How far something is, `#{ nearest: 6, farthest: 10 }`, in movement points.
+fn read_reach(what: &str, fields: &Fields<'_>, key: &str) -> ScriptResult<Option<Reach>> {
+    let Some(reach) = fields.optional_map(key)? else {
+        return Ok(None);
+    };
+    let fields = Fields::new(what, &reach, &["nearest", "farthest"])?;
+    Ok(Some(Reach {
+        nearest: fields.number("nearest")?,
+        farthest: fields.number("farthest")?,
+    }))
 }
 
 /// When and where a lair is founded, `#{ after: 40, nearest: 5, farthest: 7 }`.

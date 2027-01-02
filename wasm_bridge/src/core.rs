@@ -39,7 +39,7 @@ use asterra_core::{
         movement::{self, Reachable},
         nations::Nation,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
-        raiders::RaiderRules,
+        raiders::{self, RaiderRules},
         recruiting,
         research::Technologies,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
@@ -52,6 +52,7 @@ use asterra_procgen::{
     deposits::{self, DepositKind, DepositsGeneratorSettings, GeneratedDeposits},
     duel::{self, DuelSettings},
     forests::Forests,
+    lairs::{self, GeneratedLair},
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
@@ -214,7 +215,8 @@ impl GameSession {
             deposit_settings,
         } = GeneratedWorld::generate(&settings);
         let terrain: Vec<u8> = surface.terrain().iter().map(|&kind| kind as u8).collect();
-        let vegetation = Forests::grow(&surface).vegetation();
+        let forests = Forests::grow(&surface);
+        let vegetation = forests.vegetation();
 
         let mut world = World::new(shape, map);
         // the simulation reads the ground for its rules; the client gets the same kinds from `terrain`
@@ -222,7 +224,11 @@ impl GameSession {
         world.paint_vegetation(&vegetation);
         lay_deposits(&mut world, &deposits, &deposit_settings);
         let seed: GameSeed = settings.seed.into();
+        let rules = content.raiders.as_ref().map(|(rules, _)| rules);
+        let lairs =
+            rules.map(|rules| lairs::place(&surface, &forests, &nations, &deposits, rules, seed));
         let capitals = set_up_world(&mut world, &nations, content, seed);
+        found_lairs(&mut world, &lairs.unwrap_or_default());
         place_starting_units(&mut world, &scripts, &capitals, seed)
             .map_err(|error| JsError::new(&error))?;
 
@@ -1287,6 +1293,28 @@ fn set_up_world(
     capitals
 }
 
+/// Found the lairs there are as a game starts, each side's for the nation it is.
+fn found_lairs(world: &mut World, lairs: &[GeneratedLair]) {
+    // like the capitals: nothing has a version to catch up from yet
+    let mut changes = TurnChanges::new();
+    for lair in lairs {
+        let nations = world.nations().iter();
+        let mut sides = nations.filter(|(_, nation)| *nation.definition() == lair.side);
+        let side = sides.next().map(|(nation, _)| nation);
+        drop(sides);
+        if let Some(nation) = side
+            && let Some(tile) = world.tile_coords(lair.tile)
+        {
+            raiders::lairs::found(
+                &mut WorldMut::new(world, &mut changes),
+                nation,
+                tile,
+                lair.level,
+            );
+        }
+    }
+}
+
 /// Place the units each nation starts with, where the scenario has them, once every capital stands: no unit
 /// starts on a rival's. What the scenario leaves to chance is drawn from `seed`, the playthrough's.
 fn place_starting_units(
@@ -1743,6 +1771,72 @@ mod tests {
             .err()
             .expect("no scenario, no game");
         assert!(error.contains("scenario"), "{error}");
+    }
+
+    #[test]
+    fn test_raiders_and_their_lairs_come_after_the_nations() {
+        use asterra_core::{
+            game::{
+                events::GameEvent,
+                turn::{StepBudget, TurnProgress},
+            },
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let plan = r#"fn plan(view, orders, rng) {
+            if view.turn == 1 { print(`${view.side}: ${view.lairs.len()} lairs`); }
+        }"#;
+        let with = |scenario: serde_json::Value| {
+            let raiders = script("ai/raiders/plan", "raiders", plan);
+            let settings = settings(serde_json::json!({
+                "layout": "duel",
+                "columns": 46,
+                "rows": 32,
+                "scripts": with_modules([scenario, raiders]),
+            }));
+            GameSession::new_game(&settings).expect("the settings are valid")
+        };
+        let raided = default_scripts::raided_scenario();
+        let raided = with(script(&raided.name, "scenario", &raided.source));
+        let world = raided.inner.world();
+        let nations = world.nations().iter();
+        let raiders: Vec<bool> = nations.map(|(_, nation)| nation.is_raiders()).collect();
+        assert_eq!(raiders, [false, false, true, true]);
+        let buildings = world.buildings().iter();
+        let lairs = buildings.filter(|(_, building)| building.as_lair().is_some());
+        assert_eq!(lairs.count(), 5, "two by each nation, and one between them");
+
+        // the rest of the map is as it is without them
+        let without = with(default_scenario());
+        let spared = without.inner.world();
+        assert_eq!(spared.nations().iter().count(), 2);
+        assert_eq!(
+            spared.deposits().iter().count(),
+            world.deposits().iter().count()
+        );
+        for index in 0..2 {
+            let capital = |world: &World| {
+                let nation = world.nations().get(NationId::from_index(index))?;
+                let capital = world.settlements().get(nation.capital()?)?;
+                Some((capital.position(), capital.name().to_string()))
+            };
+            assert_eq!(capital(spared), capital(world));
+        }
+
+        let mut raided = raided;
+        let mut said = Vec::new();
+        raided.inner.begin_turn().unwrap();
+        while !matches!(
+            raided.inner.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+        for event in raided.inner.drain_events() {
+            if let GameEvent::ControllerLog { message, .. } = event {
+                said.push(message);
+            }
+        }
+        said.sort();
+        assert_eq!(said, ["aliens: 3 lairs", "bandits: 2 lairs"]);
     }
 
     #[test]

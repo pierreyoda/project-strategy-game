@@ -60,6 +60,8 @@ pub enum RngPurpose {
     /// One stream per lair founded and per settlement sacked, in the order they are, so that how one goes never
     /// depends on how many draws the one before took.
     Raiders(u32),
+    /// Where the lairs there are as a game starts stand, which nothing else of the map depends on.
+    LairPlacement,
 }
 
 impl RngPurpose {
@@ -87,6 +89,7 @@ impl RngPurpose {
             Self::Successor(number) => (13, number),
             Self::Incident(number) => (14, number),
             Self::Raiders(number) => (15, number),
+            Self::LairPlacement => (16, 0),
         };
         (u64::from(purpose) << 32) | u64::from(whose)
     }
@@ -205,6 +208,10 @@ mod tests {
         assert_ne!(
             draws(7, RngPurpose::Incident(0)),
             draws(7, RngPurpose::Successor(0))
+        );
+        assert_ne!(
+            draws(7, RngPurpose::Raiders(0)),
+            draws(7, RngPurpose::LairPlacement)
         );
     }
 

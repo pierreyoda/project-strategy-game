@@ -154,6 +154,8 @@ fn rules() -> RaiderRules {
         ]
         .into(),
         returns: None,
+        near: None,
+        midway: None,
     };
     RaiderRules {
         sides: [

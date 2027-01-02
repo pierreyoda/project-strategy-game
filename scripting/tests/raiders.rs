@@ -78,6 +78,7 @@ fn camp(changed: &str, by: &str) -> String {
         scenario.define_lair(#{
             raiders: "bandits", name: "Bandits", id: "camp",
             units: #{ band: #{ strength: 100 } },
+            near: #{ nearest: 6, farthest: 10 }, midway: 2,
             returns: #{ after: 30, nearest: 6, farthest: 12 },
             levels: [
                 #{ supply: 2, sight: 4, keeps: 300, sends: 3, guards: ["band"], rises_after: 40 },
@@ -117,6 +118,8 @@ fn test_a_scenario_defines_raiders_and_their_lairs() {
         })
     };
     assert_eq!(side.returns, founding(30, 6, 12));
+    let near = side.near.map(|near| (near.nearest, near.farthest));
+    assert_eq!((near, side.midway), (Some((6, 10)), Some(2)));
     let band = side.units[&named("band")];
     assert_eq!((band.strength, band.level), (100, 1));
     let [small, big] = &side.levels[..] else {
@@ -183,6 +186,8 @@ fn test_raiders_that_do_not_hold_together_are_refused() {
             "guarded by `band`",
         ),
         (with("farthest: 12", "farthest: 3"), "nowhere to found"),
+        (with("farthest: 10", "farthest: 5"), "to be at first"),
+        (with("midway: 2", "midway: 3"), "ever of level 3"),
         (with("keeps: 300, ", ""), "`keeps`"),
         (with("sight: 4", "cost: 4"), "has no `cost`"),
         (

@@ -94,6 +94,17 @@ pub struct Side {
     /// How it comes back by a nation that has none of its lairs around any more: around its capital. `None`, and it
     /// does not.
     pub returns: Option<Founding>,
+    /// How far from each nation's capital one of its lairs stands when a game starts. `None`, and none does.
+    pub near: Option<Reach>,
+    /// The level of the one that stands halfway between two nations when a game starts. `None`, and there is none.
+    pub midway: Option<u8>,
+}
+
+/// How far marching takes, in movement points: an infantry division has two a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reach {
+    pub nearest: u32,
+    pub farthest: u32,
 }
 
 /// What a unit takes of a lair.
@@ -198,6 +209,14 @@ impl RaiderRules {
                 if founding.nearest > founding.farthest || founding.farthest == 0 {
                     return Err(format!("there is nowhere to found a `{lair}`"));
                 }
+            }
+            if side.near.is_some_and(|near| near.nearest > near.farthest) {
+                return Err(format!("there is nowhere for a `{lair}` to be at first"));
+            }
+            if let Some(level) = side.midway
+                && !(1..=levels).contains(&usize::from(level))
+            {
+                return Err(format!("no `{lair}` is ever of level {level}"));
             }
         }
         Ok(())

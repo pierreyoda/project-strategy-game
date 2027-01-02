@@ -45,6 +45,9 @@ fn define(scenario) {
         spared: 15
     });
 
+    // As a game starts, each nation has one of each side `near` its capital, as far for all of them: so many movement
+    // points away, of which infantry has two a turn. Another stands `midway` between two nations, of that level.
+    //
     // At each level, a lair `keeps` so much strength at most, `sends` so many raiders at once, has some `guards` around
     // it, `rises_after` so many turns and, if it `spreads`, founds another so far on foot. What is found there is its
     // `reward`, and what its raiders stole. One that is cleared `returns` in the end, somewhere around the capital.
@@ -55,6 +58,7 @@ fn define(scenario) {
             bandit_band: #{ strength: 100 },
             bandit_gun_trucks: #{ strength: 180, level: 2 }
         },
+        near: #{ nearest: 6, farthest: 10 },
         returns: #{ after: 30, nearest: 6, farthest: 12 },
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
@@ -75,6 +79,8 @@ fn define(scenario) {
             alien_swarm: #{ strength: 150 },
             alien_brute: #{ strength: 280, level: 2 }
         },
+        near: #{ nearest: 10, farthest: 16 },
+        midway: 2,
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
                keeps: 300, sends: 2, guards: ["alien_swarm"], rises_after: 45,
