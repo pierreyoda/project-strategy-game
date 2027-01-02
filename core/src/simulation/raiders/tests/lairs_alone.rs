@@ -182,9 +182,9 @@ fn test_a_lair_raises_who_guards_it_as_it_can() {
     });
     assert_eq!(away.collect::<Vec<_>>(), [0, 1]);
 
-    // at the next level, it wants trucks besides one of them
-    assert_eq!(played(&mut land, 11), (3, 0));
-    assert_eq!(land.raised(land.camp), [BAND, BAND, TRUCKS]);
+    // at the next level, it wants trucks besides one of them: the other's strength goes into it
+    assert_eq!(played(&mut land, 1), (2, 0));
+    assert_eq!(land.raised(land.camp), [BAND, TRUCKS]);
 }
 
 #[test]
@@ -300,7 +300,10 @@ fn test_an_old_lair_founds_others_away_from_all_there_is() {
     assert!(away(camps[1], (4, 4)) >= 4 && away(camps[1], (25, 4)) >= 4);
     let told = land.events_of_lairs();
     assert!(
-        matches!(told[..], [GameEvent::LairFounded { from, .. }] if from == land.bandits),
+        matches!(
+            told[..],
+            [GameEvent::LairFounded { from, side: Some(_), .. }] if from == land.bandits
+        ),
         "{told:?}"
     );
 

@@ -27,7 +27,7 @@ use super::{
     combat, handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
     logistics, movement,
-    raiders::{self, lairs},
+    raiders::{self, lairs, raids},
     settlements::SettlementStage,
     theatre::{Theatre, Truth},
 };
@@ -55,6 +55,12 @@ pub struct Aftermath {
     pub leaving: u8,
     pub buildings: BuildingsFate,
 }
+
+/// What is taken as it stands.
+const UNHURT: Aftermath = Aftermath {
+    leaving: 0,
+    buildings: BuildingsFate::Kept,
+};
 
 /// What becomes of the buildings that stand in a settlement that is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,15 +185,18 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
             let of = prize_on(world, viewer, world.tile_coords(tile)?)?;
             let terms = match (&holds, of) {
                 (Err(refusal), _) => Err(refusal.clone()),
+                // they take nothing: what a sack comes to is theirs to find out
+                (Ok(()), PrizeOf::Settlement(id)) if raiders::are_raiders(world, viewer) => {
+                    let refused = raids::sack_refusal(world, unit, world.settlements().get(id)?);
+                    let refused = refused.map(|reason| PrizeRefusal::Rules(reason.to_string()));
+                    refused.map_or(Ok(UNHURT), Err)
+                }
                 (Ok(()), PrizeOf::Settlement(id)) => {
                     let (_, aftermath) = aftermath_of(world, id)?;
                     aftermath.map_err(PrizeRefusal::Rules)
                 }
                 // it changes hands as it stands, or there is nothing left of it
-                (Ok(()), PrizeOf::Outpost(_) | PrizeOf::Lair(_)) => Ok(Aftermath {
-                    leaving: 0,
-                    buildings: BuildingsFate::Kept,
-                }),
+                (Ok(()), PrizeOf::Outpost(_) | PrizeOf::Lair(_)) => Ok(UNHURT),
             };
             Some(Prize { tile, of, terms })
         })
@@ -195,7 +204,7 @@ pub fn prizes_of(world: &World, viewer: NationId, unit: UnitId) -> Vec<Prize> {
 }
 
 /// What a rival of `nation`'s has on a tile that can be taken: its settlement, or its outpost.
-fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<PrizeOf> {
+pub(super) fn prize_on(world: &World, nation: NationId, coords: CubeCoords) -> Option<PrizeOf> {
     let ground = world.tile(coords)?.artificial();
     let seat = ground.settlement().filter(|&id| {
         let seat = world.settlements().get(id);
@@ -240,7 +249,7 @@ pub fn seats(theatre: &impl Theatre, nation: NationId) -> BTreeSet<TileIndex> {
 }
 
 /// Have a unit take the settlement or the outpost it stands on, or destroy the lair, if a rival has one there and
-/// it holds the ground.
+/// it holds the ground. Raiders sack the one and raze the other.
 ///
 /// Both nations' supply is worked out again there and then: what is taken supplies its new owner, and the unit
 /// that took it first of all.
@@ -260,7 +269,15 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
         return;
     }
     // raiders have no use for what they would have to run
-    if state.conquest_rules().is_none() || raiders::are_raiders(state, nation) {
+    if raiders::are_raiders(state, nation) {
+        match prize {
+            Some(PrizeOf::Settlement(seat)) => raids::sack(world, seat, unit, events),
+            Some(PrizeOf::Outpost(outpost)) => raids::raze_outpost(world, outpost, unit, events),
+            Some(PrizeOf::Lair(_)) | None => {}
+        }
+        return;
+    }
+    if state.conquest_rules().is_none() {
         return;
     }
     match state.tile_index(position).zip(prize) {

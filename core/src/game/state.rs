@@ -142,11 +142,11 @@ pub struct World {
     combat_rules: Option<(CombatRules, GameSeed)>,
     /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
     attacks_made: u32,
-    /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs are
-    /// drawn from; none, and there are no raiders.
+    /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs and what
+    /// they raze are drawn from; none, and there are no raiders.
     raider_rules: Option<(RaiderRules, GameSeed)>,
-    /// How many lairs were founded so far, whosever they are, likewise.
-    lairs_founded: u32,
+    /// How many lairs were founded and settlements sacked so far, whoever by, likewise.
+    raiders_draws: u32,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -193,7 +193,7 @@ impl World {
             combat_rules: None,
             attacks_made: 0,
             raider_rules: None,
-            lairs_founded: 0,
+            raiders_draws: 0,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -597,10 +597,10 @@ impl World {
         self.raider_rules.as_ref().map(|(rules, _)| rules)
     }
 
-    /// What the site of the next lair is drawn from.
-    pub fn next_lair_rng(&self) -> GameRng {
+    /// What the next draw about raiders is made from: the site of a lair, or what is razed in a sack.
+    pub fn next_raiders_rng(&self) -> GameRng {
         let seed = self.raider_rules.as_ref().map_or(0, |&(_, seed)| seed);
-        GameRng::new(seed, RngPurpose::Lair(self.lairs_founded))
+        GameRng::new(seed, RngPurpose::Raiders(self.raiders_draws))
     }
 
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
@@ -947,9 +947,9 @@ impl<'a> WorldMut<'a> {
         self.world.attacks_made += 1;
     }
 
-    /// Note that a lair was founded: the site of the next is drawn from another stream.
-    pub fn count_lair(&mut self) {
-        self.world.lairs_founded += 1;
+    /// Note that a lair was founded or a settlement sacked: the next is drawn from another stream.
+    pub fn count_raiders_draw(&mut self) {
+        self.world.raiders_draws += 1;
     }
 
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {

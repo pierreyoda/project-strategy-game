@@ -304,7 +304,13 @@ impl GameSession {
         let is_told = |event: &&GameEvent| match event {
             GameEvent::TechnologyDiscovered { nation, .. }
             | GameEvent::IncidentRaised { nation, .. }
-            | GameEvent::IncidentAnswered { nation, .. } => *nation == viewer,
+            | GameEvent::IncidentAnswered { nation, .. }
+            | GameEvent::LairFounded { nation, .. }
+            | GameEvent::LairCleared { nation, .. }
+            | GameEvent::RaidGathering { nation, .. }
+            | GameEvent::RaidOver { nation, .. }
+            | GameEvent::SettlementSacked { nation, .. }
+            | GameEvent::OutpostRazed { nation, .. } => *nation == viewer,
             _ => true,
         };
         let events = self.inner.drain_events();

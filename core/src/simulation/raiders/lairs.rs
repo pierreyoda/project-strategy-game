@@ -34,7 +34,11 @@ use crate::{
     },
 };
 
-use super::{Founding, Gathering, LairLevel, are_raiders, prey, side_of, weighed};
+use super::{
+    Founding, Gathering, LairLevel, are_raiders, complaint, prey,
+    raids::{self, Bearing, Raid},
+    side_of, weighed,
+};
 
 /// How far from its lair a raider comes out, at most.
 pub const LAIR_GROUND: u32 = 2;
@@ -47,6 +51,8 @@ pub struct Lair {
     age: u16,
     /// What its raiders brought back.
     loot: Storage,
+    /// The raid it has under way.
+    raid: Option<Raid>,
 }
 
 impl Lair {
@@ -62,11 +68,31 @@ impl Lair {
         &self.loot
     }
 
-    fn store(&mut self, goods: &Storage) {
+    pub fn raid(&self) -> Option<&Raid> {
+        self.raid.as_ref()
+    }
+
+    pub(super) fn raid_mut(&mut self) -> Option<&mut Raid> {
+        self.raid.as_mut()
+    }
+
+    /// Spend this much strength on a raid.
+    pub(super) fn start_raid(&mut self, strength: u32, raid: Raid) {
+        self.strength = self.strength.saturating_sub(strength);
+        self.raid = Some(raid);
+    }
+
+    pub(super) fn end_raid(&mut self) {
+        self.raid = None;
+    }
+
+    /// Keep what its raiders bring back, and the strength it gives them.
+    pub(super) fn take_in(&mut self, goods: &Storage, strength: u32) {
         for (&resource, &amount) in goods {
             let held = self.loot.entry(resource).or_default();
             *held = held.saturating_add(amount);
         }
+        self.strength = self.strength.saturating_add(strength);
     }
 }
 
@@ -115,15 +141,15 @@ pub fn found(
 ) -> Option<BuildingId> {
     let template = side_of(world.world(), nation)?.lair.clone();
     let lair = world.insert_building(Building::lair(template, nation, tile, level));
-    world.count_lair();
+    world.count_raiders_draw();
     outposts::settle_in(world, lair);
     // it is supplied from there on, which is no news of any of its others'
     logistics::resupply_nations(world, &[nation], &mut EventBuffer::new());
     Some(lair)
 }
 
-/// Open the turn of a side of raiders' lairs: each gathers strength, grows and raises who guards it, and new ones
-/// are founded.
+/// Open the turn of a side of raiders' lairs: each gathers strength, grows, takes back those who are home from a
+/// raid, raises who guards it and has its raid get on, and new ones are founded.
 pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
     if side_of(world.world(), nation).is_none() {
         return;
@@ -131,6 +157,8 @@ pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut Event
     let lairs: Vec<BuildingId> = lairs_of(world.world(), nation).map(|(id, _)| id).collect();
     for lair in lairs {
         gather(world, lair, events);
+        raids::run(world, lair, events);
+        rest(world, lair);
         raise_guards(world, lair);
         if let Some(tile) = spread(world, lair) {
             settle(world, nation, tile, events);
@@ -164,11 +192,7 @@ fn gather(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBuffer) {
     });
     let (keeps, rises_after) = (level.keeps, level.rises_after);
     let gathered = gathered.unwrap_or_else(|message| {
-        events.push(GameEvent::ControllerLog {
-            nation,
-            controller: "raiders".to_string(),
-            message,
-        });
+        events.push(complaint(nation, message));
         0
     });
     let Some(building) = world.building_mut(id) else {
@@ -177,7 +201,9 @@ fn gather(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBuffer) {
     let Some(lair) = building.lair_mut() else {
         return;
     };
-    lair.strength = lair.strength.saturating_add(gathered).min(keeps);
+    // what its raiders brought on top of what it keeps is not lost
+    let most = keeps.max(lair.strength);
+    lair.strength = lair.strength.saturating_add(gathered).min(most);
     lair.age = lair.age.saturating_add(1);
     if rises_after.is_some_and(|turns| lair.age >= turns) {
         lair.age = 0;
@@ -191,6 +217,52 @@ pub fn raiders_of(world: &World, lair: BuildingId) -> impl Iterator<Item = (Unit
     units.filter(move |(_, unit)| unit.home() == Some(lair))
 }
 
+/// Have those of a lair's raiders that are home and on no raid rest: each has one of the companies it lost replaced,
+/// for its share of what the unit takes, and those the lair has no use for as guards give it back their strength.
+fn rest(world: &mut WorldMut<'_>, id: BuildingId) {
+    let state = world.world();
+    let Some((lair, guards, side)) = state.buildings().get(id).and_then(|lair| {
+        let guards = level_of(state, lair)?.guards.clone();
+        Some((lair, guards, side_of(state, lair.owner())?))
+    }) else {
+        return;
+    };
+    let mut wanted = guards;
+    let mut left = lair.as_lair().map_or(0, Lair::strength);
+    let (mut healed, mut back) = (Vec::new(), Vec::new());
+    for (raider, unit) in raiders_of(state, id) {
+        if unit.is_raiding() || !raids::is_home(state, unit, lair.position()) {
+            continue;
+        }
+        let price = side.units.get(unit.template());
+        let price = price.map_or(0, |price| price.strength);
+        let strength = unit.strength();
+        let companies = u32::from(strength.remaining() + strength.lost()).max(1);
+        let guard = wanted.iter().position(|guard| guard == unit.template());
+        if let Some(guard) = guard {
+            wanted.swap_remove(guard);
+            if strength.lost() > 0 && left >= price / companies {
+                left -= price / companies;
+                healed.push(raider);
+            }
+        } else {
+            left += price * u32::from(strength.remaining()) / companies;
+            back.push(raider);
+        }
+    }
+    for raider in healed {
+        if let Some(raider) = world.unit_mut(raider) {
+            raider.strength_mut().replace();
+        }
+    }
+    for raider in back {
+        world.remove_unit(raider);
+    }
+    if let Some(lair) = world.building_mut(id).and_then(|lair| lair.lair_mut()) {
+        lair.strength = left;
+    }
+}
+
 /// Have a lair raise the first of those that guard it it has not, if it has the strength and the room.
 fn raise_guards(world: &mut WorldMut<'_>, id: BuildingId) {
     let state = world.world();
@@ -201,7 +273,7 @@ fn raise_guards(world: &mut WorldMut<'_>, id: BuildingId) {
         return;
     };
     let mut standing: BTreeMap<&SimulationID, usize> = BTreeMap::new();
-    for (_, unit) in raiders_of(state, id) {
+    for (_, unit) in raiders_of(state, id).filter(|(_, unit)| !unit.is_raiding()) {
         *standing.entry(unit.template()).or_default() += 1;
     }
     let missing = guards.iter().find(|&guard| match standing.get_mut(guard) {
@@ -218,7 +290,7 @@ fn raise_guards(world: &mut WorldMut<'_>, id: BuildingId) {
 }
 
 /// Have a lair raise a unit next to it for this much strength. `None` if it has not as much, or no room.
-fn raise(
+pub(super) fn raise(
     world: &mut WorldMut<'_>,
     id: BuildingId,
     template: &SimulationID,
@@ -300,12 +372,12 @@ fn settle(world: &mut WorldMut<'_>, nation: NationId, tile: CubeCoords, events: 
         return;
     };
     let state = world.world();
-    if let Some((prey, tile)) = prey_near(state, tile).zip(state.tile_index(tile)) {
+    if let Some(prey) = prey_near(state, tile) {
         events.push(GameEvent::LairFounded {
             nation: prey,
             from: nation,
             building,
-            tile,
+            side: Bearing::from_capital(state, prey, tile),
         });
     }
 }
@@ -325,7 +397,7 @@ fn site_around(world: &World, center: CubeCoords, founding: Founding) -> Option<
         .filter(|&site| shape.neighbors(site).any(|tile| has_deposit(world, tile)))
         .collect();
     let sites = if rich.is_empty() { sites } else { rich };
-    let mut rng: GameRng = world.next_lair_rng();
+    let mut rng: GameRng = world.next_raiders_rng();
     sites.choose(&mut rng).copied()
 }
 
@@ -467,7 +539,7 @@ pub fn clear(world: &mut WorldMut<'_>, id: BuildingId, by: UnitId, events: &mut 
     }
     let home = home.and_then(|home| world.building_mut(home)?.lair_mut());
     if let Some((home, loot)) = home.zip(loot) {
-        home.store(&loot);
+        home.take_in(&loot, 0);
     }
     events.push(GameEvent::LairCleared {
         nation,

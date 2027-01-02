@@ -251,6 +251,8 @@ pub struct Unit {
     hurt: u8,
     /// The lair it came out of, for a raider: it is gone with it.
     home: Option<BuildingId>,
+    /// Whether it is of the raid its lair has under way, gathering or out: see `raiders::raids`.
+    raiding: bool,
 }
 
 impl Unit {
@@ -272,6 +274,7 @@ impl Unit {
             fallen_back: false,
             hurt: 0,
             home: None,
+            raiding: false,
         }
     }
 
@@ -284,6 +287,14 @@ impl Unit {
     /// The lair it came out of; `None` for what is no raider.
     pub fn home(&self) -> Option<BuildingId> {
         self.home
+    }
+
+    pub fn is_raiding(&self) -> bool {
+        self.raiding
+    }
+
+    pub fn set_raiding(&mut self, raiding: bool) {
+        self.raiding = raiding;
     }
 
     pub fn template(&self) -> &SimulationID {

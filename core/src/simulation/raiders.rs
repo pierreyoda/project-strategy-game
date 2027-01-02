@@ -13,7 +13,9 @@ use std::{
     fmt::Debug,
 };
 
-use crate::game::{GameTurnScalar, commands::GameCommand, state::World};
+use crate::game::{GameTurnScalar, commands::GameCommand, events::GameEvent, state::World};
+
+use self::raids::{Sack, SackedSettlement};
 
 use super::{
     ids::{NationId, SettlementId, SimulationID},
@@ -23,6 +25,7 @@ use super::{
 };
 
 pub mod lairs;
+pub mod raids;
 
 /// What the scenario makes of raiders.
 #[derive(Debug)]
@@ -35,6 +38,14 @@ pub struct RaiderRules {
     pub apart: u32,
     /// How many lairs there are by a nation at most, whosever they are, for one more to be founded.
     pub most: u32,
+    /// How many turns a raid gathers for before it sets out, at least 1: the warning the nation it is against has.
+    pub gathers: u16,
+    /// How many turns it is out for at most.
+    pub lasts: u16,
+    /// How many raids there are on a nation at once at most, whosever they are.
+    pub at_once: u8,
+    /// How many turns a settlement that was sacked is left alone.
+    pub spared: u16,
     pub pace: Box<dyn RaiderPace>,
 }
 
@@ -43,6 +54,9 @@ pub struct RaiderRules {
 pub trait RaiderPace: Debug {
     /// The strength a lair gathers in a turn.
     fn gathered(&self, lair: &Gathering) -> Result<u32, String>;
+
+    /// What becomes of a settlement raiders enter.
+    fn sacked(&self, settlement: &SackedSettlement) -> Result<Sack, String>;
 }
 
 /// A lair about to gather strength, as the scenario's rules weigh it.
@@ -95,6 +109,8 @@ pub struct Price {
 pub struct LairLevel {
     /// The most strength it keeps.
     pub keeps: u32,
+    /// How many raiders it sends at once, at most.
+    pub sends: u8,
     /// The units that stay around it, which it raises before any other.
     pub guards: Vec<SimulationID>,
     /// The turns it takes to rise to the next; `None` for one that stays there.
@@ -125,6 +141,9 @@ pub struct Reward {
 impl RaiderRules {
     /// Whether they hold together and name what there is in `world`: `Err` says what does not.
     pub fn check(&self, world: &World) -> Result<(), String> {
+        if self.gathers == 0 {
+            return Err("a raid gathers for a turn at least".to_string());
+        }
         let mut lairs = BTreeSet::new();
         for (id, side) in &self.sides {
             let (id, lair) = (id.name(), side.lair.name());
@@ -198,12 +217,22 @@ pub fn side_of(world: &World, nation: NationId) -> Option<&Side> {
         .filter(|_| nation.is_raiders())
 }
 
-/// Whether an order is one raiders can give: those to their units, and nothing of what runs a nation.
+/// Whether an order is one raiders can give: raids and those to their units, and nothing of what runs a nation.
 pub fn can_order(command: &GameCommand) -> bool {
     matches!(
         command,
-        GameCommand::MoveUnit { .. } | GameCommand::AttackUnit { .. }
+        GameCommand::MoveUnit { .. } | GameCommand::AttackUnit { .. } | GameCommand::Raid { .. }
     )
+}
+
+/// What went wrong with the scenario's rules for raiders, for whoever writes them: it is told like a controller's
+/// errors.
+fn complaint(raiders: NationId, message: String) -> GameEvent {
+    GameEvent::ControllerLog {
+        nation: raiders,
+        controller: "raiders".to_string(),
+        message,
+    }
 }
 
 /// The nations raiders live off: those still in the game.

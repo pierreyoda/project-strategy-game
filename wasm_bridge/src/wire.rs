@@ -404,6 +404,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
             CommandRejection::AttackRefused(_) => "attackRefused",
+            CommandRejection::RaidRefused(_) => "raidRefused",
             CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
             CommandRejection::ResearchRefused(_) => "researchRefused",
@@ -612,6 +613,40 @@ pub enum EventWire {
     },
     #[serde(rename_all = "camelCase")]
     LairFounded {
+        nation: u16,
+        from: u16,
+        /// On which side of its capital: see `Bearing` in the `core` crate.
+        side: Option<&'static str>,
+    },
+    #[serde(rename_all = "camelCase")]
+    RaidGathering {
+        nation: u16,
+        from: u16,
+        /// The settlement or the outpost it is after.
+        target: u32,
+        /// Where it comes from, seen from there.
+        side: &'static str,
+        /// How many turns it sets out in.
+        turns: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    RaidOver {
+        nation: u16,
+        from: u16,
+        beaten: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementSacked {
+        nation: u16,
+        from: u16,
+        settlement: u32,
+        tile: u32,
+        stolen: BTreeMap<&'static str, ResourceQuantity>,
+        left: u32,
+        razed: Vec<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    OutpostRazed {
         nation: u16,
         from: u16,
         building: u32,
@@ -852,11 +887,57 @@ impl From<&GameEvent> for EventWire {
                 tile: *tile,
             },
             GameEvent::LairFounded {
+                nation, from, side, ..
+            } => Self::LairFounded {
+                nation: nation.raw(),
+                from: from.raw(),
+                side: side.map(|side| side.name()),
+            },
+            GameEvent::RaidGathering {
+                nation,
+                from,
+                target,
+                side,
+                turns,
+            } => Self::RaidGathering {
+                nation: nation.raw(),
+                from: from.raw(),
+                target: *target,
+                side: side.name(),
+                turns: *turns,
+            },
+            GameEvent::RaidOver {
+                nation,
+                from,
+                beaten,
+            } => Self::RaidOver {
+                nation: nation.raw(),
+                from: from.raw(),
+                beaten: *beaten,
+            },
+            GameEvent::SettlementSacked {
+                nation,
+                from,
+                settlement,
+                tile,
+                stolen,
+                left,
+                razed,
+            } => Self::SettlementSacked {
+                nation: nation.raw(),
+                from: from.raw(),
+                settlement: settlement.raw(),
+                tile: *tile,
+                stolen: named(stolen),
+                left: *left,
+                razed: razed.iter().map(|id| id.to_string()).collect(),
+            },
+            GameEvent::OutpostRazed {
                 nation,
                 from,
                 building,
                 tile,
-            } => Self::LairFounded {
+            } => Self::OutpostRazed {
                 nation: nation.raw(),
                 from: from.raw(),
                 building: building.raw(),

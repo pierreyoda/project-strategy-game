@@ -579,12 +579,13 @@ impl GameSession {
             })
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+        market::end_turn(&mut world);
+        // the turn they begin is the next one
+        let turn = world.advance_turn();
         for nation in next {
             lairs::begin_turn(&mut world, nation, &mut self.events);
             military::begin_turn(&mut world, nation, &mut self.events);
         }
-        market::end_turn(&mut world);
-        let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
     }

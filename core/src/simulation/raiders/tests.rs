@@ -33,10 +33,13 @@ use crate::{
 use super::{
     Gathering, LairLevel, Price, RaiderPace, RaiderRules, Side,
     lairs::{self, Lair},
+    raids::{Sack, SackedSettlement},
 };
 
 /// Lairs by themselves.
 mod lairs_alone;
+/// What comes out of them.
+mod raids;
 
 const DIVISION: &str = "division";
 const BAND: &str = "band";
@@ -109,6 +112,16 @@ impl RaiderPace for Steady {
         assert!(lair.level >= 1 && lair.prey.settlements > 0);
         self.0.map_err(str::to_string)
     }
+
+    fn sacked(&self, _: &SackedSettlement) -> Result<Sack, String> {
+        self.0.map_err(str::to_string)?;
+        Ok(Sack {
+            stolen: [(Resource::Credits, 25)].into(),
+            leaving: 15,
+            razed: 1,
+            strength: 40,
+        })
+    }
 }
 
 /// Camps and nests of two levels, that do nothing by themselves but gather.
@@ -118,6 +131,7 @@ fn rules() -> RaiderRules {
         levels: vec![
             LairLevel {
                 keeps: 300,
+                sends: 3,
                 ..LairLevel::default()
             };
             2
@@ -150,6 +164,10 @@ fn rules() -> RaiderRules {
         clear_of: 4,
         apart: 3,
         most: 4,
+        gathers: 3,
+        lasts: 6,
+        at_once: 1,
+        spared: 5,
         pace: Box::new(Steady(Ok(10))),
     }
 }
