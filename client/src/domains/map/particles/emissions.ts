@@ -17,6 +17,18 @@ export type Emission = { effect: ParticleEffect; x: number; y: number; scale: nu
  * building or makes of its levels. A key missing here gives off nothing.
  */
 export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> = {
+  bandit_camp_1: [{ effect: "campEmbers", x: 456, y: 862, scale: 0.23 }],
+  bandit_camp_2: [{ effect: "campEmbers", x: 490, y: 920, scale: 0.25 }],
+  bandit_camp_3: [
+    { effect: "campEmbers", x: 350, y: 945, scale: 0.22 },
+    { effect: "campEmbers", x: 718, y: 945, scale: 0.22 },
+  ],
+  alien_nest_1: [{ effect: "nestSpores", x: 550, y: 960, scale: 0.32 }],
+  alien_nest_2: [{ effect: "nestSpores", x: 555, y: 960, scale: 0.36 }],
+  alien_nest_3: [
+    { effect: "nestSpores", x: 294, y: 989, scale: 0.3 },
+    { effect: "nestSpores", x: 575, y: 989, scale: 0.36 },
+  ],
   mine_2: [{ effect: "smoke", x: 368, y: 448, scale: 0.42 }],
   mine_3: [
     { effect: "smoke", x: 267, y: 405, scale: 0.5 },

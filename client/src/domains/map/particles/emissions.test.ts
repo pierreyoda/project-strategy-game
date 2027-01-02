@@ -25,8 +25,6 @@ const WITHOUT_CHIMNEY = [
     // at every level
     .flatMap((type) => [1, 2, 3].map((level) => `${type}_${level}`)),
   ...["fort_1", "mine_1", "observation_post_1", "recycling_plant_1", "small_arms_factory_1", "workshop_1"],
-  // plates with a name on, until there is art of them: see `art/raiders/README.md`
-  ...["bandit_camp", "alien_nest"].flatMap((type) => [1, 2, 3].map((level) => `${type}_${level}`)),
 ];
 
 describe("what buildings give off", () => {
@@ -62,6 +60,17 @@ describe("what buildings give off", () => {
     expect(emitter.y).toBeCloseTo(center.y + (y / SPRITE_FRAME.height - 0.5) * 2 * layout.size);
     // three times the size its chimney is given, for it to show
     expect(emitter.scale).toBeCloseTo((3 * scale * 2 * layout.size) / SPRITE_FRAME.height);
+  });
+
+  it.each([
+    ["bandit_camp", "campEmbers"],
+    ["alien_nest", "nestSpores"],
+  ])("lights visible %s levels", (key, effect) => {
+    for (const level of [1, 2, 3]) {
+      const sprite = key + "_" + level;
+      const lights = emittersOf(map, layout, [building(1, sprite), building(2, sprite, false)]);
+      expect(lights.map((light) => light.effect)).toEqual(level === 3 ? [effect, effect] : [effect]);
+    }
   });
 
   it("is one plume a chimney, each its own", () => {
