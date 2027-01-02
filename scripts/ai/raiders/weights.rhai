@@ -1,4 +1,7 @@
 // What each side of raiders is like, in figures, to tune. What it is made of is the scenario's: see its `raiders.rhai`.
+//
+// Their `turns_kept` are few: they look again after each attack, and over 48 duels did no better with eight, which took
+// three times as long on the turns they strike.
 // TODO: first guesses, to tune by playing.
 
 fn of(side) {
@@ -26,7 +29,7 @@ fn bandits() {
         patience: 8,
         fights: #{
             own_company: 60, their_company: 100, destroyed: 200, driven_off: 300,
-            target: 3000, outpost: 400, way_open: 40, cover: 6, turns_kept: 8
+            target: 3000, outpost: 400, way_open: 40, cover: 6, turns_kept: 2
         }
     }
 }
@@ -44,7 +47,7 @@ fn aliens() {
         patience: 8,
         fights: #{
             own_company: 30, their_company: 100, destroyed: 200, driven_off: 300,
-            target: 3000, outpost: 400, way_open: 40, cover: 2, turns_kept: 8
+            target: 3000, outpost: 400, way_open: 40, cover: 2, turns_kept: 2
         }
     }
 }
