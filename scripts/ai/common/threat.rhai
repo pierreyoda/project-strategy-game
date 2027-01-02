@@ -10,13 +10,43 @@ fn divisions(view) {
     divisions
 }
 
+// What the tiers of experience give, by their IDs.
+fn tiers(view) {
+    let tiers = #{};
+    for tier in view.tiers {
+        tiers[tier.id] = tier.bonuses;
+    }
+    tiers
+}
+
+// The division a unit is, going and seeing as far as its experience has it. `learned` is what its tier gives, `()` in a
+// game without any. `known` has the `divisions` and the `tiers` there are, as `survey` does.
+fn division_of(unit, known) {
+    let division = known.divisions[unit.template];
+    let learned = known.tiers[unit.tier];
+    division.learned = learned;
+    if learned != () {
+        division.movement += learned.movement;
+        division.sight += learned.sight;
+    }
+    division
+}
+
 // What a unit's companies count for together, attacking or attacked, those that are only suppressed included: they
-// will be back.
+// will be back. `division` is its own, as above.
 fn attack_of(unit, division) {
-    division.attack * (unit.strength.companies - unit.strength.lost)
+    seasoned(division.attack * (unit.strength.companies - unit.strength.lost), division.learned?.attack ?? 0)
 }
 fn defence_of(unit, division) {
-    division.defence * (unit.strength.companies - unit.strength.lost)
+    seasoned(division.defence * (unit.strength.companies - unit.strength.lost), division.learned?.defence ?? 0)
+}
+
+// So much of it with odds so much better: three of them are as good as three times as much, and one as 1.44 times.
+fn seasoned(count, odds) {
+    for better in 0..odds {
+        count = count * 144 / 100;
+    }
+    count
 }
 
 // The raiders it has a truce with, by the IDs of their nations: it does nothing to have them end it.
@@ -35,18 +65,18 @@ fn trust(seen) {
 }
 
 // What it makes of the field:
-// - `divisions`, as above;
+// - `divisions` and `tiers`, as above;
 // - `danger`, how much its rivals could attack each tile with in their next turn: a unit whole as far as it goes, and less
 //   and less beyond, for how long it has been out of sight;
 // - `pressure`, how much they could bring there before long: whole for those a turn or two away, and less and less from
 //   there on. Raiders count for more, since they help each other, and so does a raid it was warned of, before it knows who
 //   comes.
 fn survey(view) {
-    let divisions = divisions(view);
+    let known = #{ divisions: divisions(view), tiers: tiers(view) };
     let danger = view.tile_map(0);
     let pressure = view.tile_map(0);
     for seen in view.sightings {
-        let division = divisions[seen.template];
+        let division = division_of(seen, known);
         let attack = attack_of(seen, division) * trust(seen) / 100;
         if attack > 0 {
             // it attacks from the tile next to where it stops
@@ -63,5 +93,5 @@ fn survey(view) {
             pressure.stamp(raid.target, unseen, 0, 1);
         }
     }
-    #{ divisions: divisions, danger: danger, pressure: pressure }
+    #{ divisions: known.divisions, tiers: known.tiers, danger: danger, pressure: pressure }
 }

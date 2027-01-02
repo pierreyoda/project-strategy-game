@@ -11,6 +11,8 @@ const FACTOR_NAMES: Record<Exclude<CombatFactor, "strength" | "armor">, string> 
   fort: "Fort",
   dug_in: "Dug in",
   pack: "Pack",
+  experience: "Experience",
+  defender_experience: "Their experience",
 };
 
 /** What moves the odds, in a word or two. */

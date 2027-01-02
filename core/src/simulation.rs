@@ -8,6 +8,7 @@ pub mod conquest;
 pub mod districts;
 pub mod economy;
 pub mod effects;
+pub mod experience;
 pub mod fog;
 pub mod handover;
 pub mod ids;

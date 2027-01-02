@@ -20,6 +20,7 @@ use crate::{
         conquest,
         districts::{self, District},
         economy::{self, ConstructionCosts},
+        experience::{self, Deed},
         ids::{
             BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId, WithSimulationID,
         },
@@ -385,6 +386,9 @@ fn move_unit(
     moved.spend_movement(walk.spent);
 
     events.push(GameEvent::UnitMoved { unit, from, to });
+    for find in experience::finds_of(world.world(), unit) {
+        experience::learn(world, unit, &Deed::Found(find), events);
+    }
     if let Some(stopped) = walk.stopped {
         let who = match stopped {
             StoppedBy::Fort => "A rival's fort",
@@ -1030,6 +1034,7 @@ fn replace_company(
 
     pay(world, issuer, &terms.cost);
     world.set_population(settlement, people.saturating_sub(terms.people));
+    experience::dilute(world, unit, events);
     if let Some(short) = world.unit_mut(unit) {
         short.replace_company();
     }

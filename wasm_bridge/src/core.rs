@@ -30,6 +30,7 @@ use asterra_core::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
         conquest,
+        experience::Tiers,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         incidents::table::IncidentTable,
@@ -58,8 +59,8 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, ScriptedRaiderPace,
-    StartingUnit,
+    ScriptedDistrictRules, ScriptedExperienceRules, ScriptedIncidentRules, ScriptedOutpostRules,
+    ScriptedRaiderPace, StartingUnit,
 };
 
 use crate::wire::{
@@ -322,6 +323,7 @@ impl GameSession {
         // what a rival learns, and what happens to it, is its own to know: not even the client is told
         let is_told = |event: &&GameEvent| match event {
             GameEvent::TechnologyDiscovered { nation, .. }
+            | GameEvent::TierReached { nation, .. }
             | GameEvent::IncidentRaised { nation, .. }
             | GameEvent::IncidentAnswered { nation, .. }
             | GameEvent::LairFounded { nation, .. }
@@ -679,6 +681,18 @@ impl WorldSnapshotView {
         self.inner.unit_turns_unsupplied.clone()
     }
 
+    /// The rank of each one's tier in the meta's `tiers`.
+    #[wasm_bindgen(getter, js_name = unitTiers)]
+    pub fn unit_tiers(&self) -> Vec<u8> {
+        self.inner.unit_tiers.clone()
+    }
+
+    /// What each has learned; zero for a rival's.
+    #[wasm_bindgen(getter, js_name = unitExperience)]
+    pub fn unit_experience(&self) -> Vec<u32> {
+        self.inner.unit_experience.clone()
+    }
+
     /// `unit_states` bits: what each did.
     #[wasm_bindgen(getter, js_name = unitStates)]
     pub fn unit_states(&self) -> Vec<u8> {
@@ -951,6 +965,18 @@ impl WorldDeltaView {
         self.inner.unit_turns_unsupplied.clone()
     }
 
+    /// The rank of each one's tier in the meta's `tiers`.
+    #[wasm_bindgen(getter, js_name = unitTiers)]
+    pub fn unit_tiers(&self) -> Vec<u8> {
+        self.inner.unit_tiers.clone()
+    }
+
+    /// What each has learned; zero for a rival's.
+    #[wasm_bindgen(getter, js_name = unitExperience)]
+    pub fn unit_experience(&self) -> Vec<u32> {
+        self.inner.unit_experience.clone()
+    }
+
     /// `unit_states` bits: what each did.
     #[wasm_bindgen(getter, js_name = unitStates)]
     pub fn unit_states(&self) -> Vec<u8> {
@@ -1148,6 +1174,8 @@ struct StartingContent {
     technologies: Technologies,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
+    /// The tiers divisions go through, and what they learn; none, and they learn nothing.
+    experience: Option<(Tiers, ScriptedExperienceRules)>,
     /// What the nations' settlements and leaders are named out of.
     cultures: Vec<Culture>,
     traits: Vec<Trait>,
@@ -1182,6 +1210,7 @@ impl StartingContent {
             market_rules: scenario.market_rules(),
             technologies: scenario.technologies(),
             combat_rules: scenario.combat_rules(),
+            experience: scenario.experience(),
             cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
@@ -1237,6 +1266,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.combat_rules {
         world.set_combat_rules(rules, seed);
+    }
+    if let Some((tiers, rules)) = content.experience {
+        world.set_experience(tiers, Box::new(rules));
     }
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
@@ -3456,6 +3488,11 @@ mod tests {
     /// Two nations on a plain, by the default scenario's rules: the player's infantry and tanks next to a
     /// rival's infantry, each in supply. The rival attacks whatever it can.
     fn battle() -> (GameSession, [u32; 3]) {
+        battle_between([0; 3])
+    }
+
+    /// `battle`, each of its units having learned so much.
+    fn battle_between(learned: [u32; 3]) -> (GameSession, [u32; 3]) {
         let source = r#"
             fn plan(view, orders, rng) {
                 for unit in view.units {
@@ -3518,10 +3555,16 @@ mod tests {
             recruit("infantry_division", us, 4, 4),
             recruit("light_tank_division", us, 4, 3),
             recruit("infantry_division", them, 5, 4),
-        ]
-        .map(|unit| world.place_unit(unit).raw());
+        ];
+        let units = std::array::from_fn(|index| {
+            let mut unit = units[index].clone();
+            unit.set_experience(learned[index]);
+            world.place_unit(unit).raw()
+        });
         world.set_settlement_levels(content.settlement_levels);
         world.set_combat_rules(content.combat_rules.expect("it has combat"), 7);
+        let (tiers, rules) = content.experience.expect("it has experience");
+        world.set_experience(tiers, Box::new(rules));
         world.set_conquest_rules(Box::new(content.conquest_rules.expect("it has capture")));
         for template in content.unit_templates {
             world.register_unit_template(template);
@@ -3629,6 +3672,57 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_a_viewer_is_told_what_its_units_learned_and_the_tier_alone_of_a_rivals() {
+        // one short of the next tier each, but for the tanks
+        let (mut session, [infantry, _, rival]) = battle_between([29, 160, 79]);
+        let since = session.version();
+        let snapshot = session.snapshot(0, false);
+        let meta = meta_of(&snapshot.meta());
+        let tiers = meta["tiers"].as_array().expect("there are some");
+        let names: Vec<_> = tiers.iter().map(|tier| &tier["id"]).collect();
+        assert_eq!(names, ["green", "hardened", "veteran", "elite"]);
+        assert_eq!(
+            tiers[3],
+            serde_json::json!({
+                "id": "elite", "name": "Elite", "from": 160, "chevrons": 3,
+                "bonuses": {
+                    "attack": 3, "defence": 1, "recovery": 1, "movement": 1, "sight": 0, "overruns": 30,
+                    "digsInAtOnce": true, "noAttack": 1, "suppressed": 1, "losing": 0,
+                },
+            })
+        );
+        assert_eq!(snapshot.unit_tiers(), [0, 3, 1]);
+        assert_eq!(snapshot.unit_experience(), [29, 160, 0]);
+        // the tanks dig in as soon as they stop
+        assert_eq!(snapshot.unit_states(), [0, unit_states::DUG_IN, 0]);
+
+        let attack = serde_json::json!({ "type": "attackUnit", "unit": infantry, "target": rival });
+        order(&mut session, attack);
+        let events: serde_json::Value =
+            serde_json::from_str(&session.drain_events().ok().unwrap()).unwrap();
+        let reached: Vec<_> = events.as_array().unwrap().iter().collect();
+        let reached: Vec<_> = reached
+            .iter()
+            .filter(|event| event["type"] == "tierReached")
+            .collect();
+        assert_eq!(
+            serde_json::json!(reached),
+            serde_json::json!([{
+                "type": "tierReached", "nation": 0, "unit": infantry, "tile": 52, "tier": "hardened", "rose": true,
+            }]),
+            "the rival's is its own to know"
+        );
+        let delta = session.project(0, since, true).take_delta();
+        let delta = delta.expect("the same turn");
+        assert_eq!(delta.unit_tiers(), [1, 2]);
+        let learned = delta.unit_experience();
+        assert!(learned[0] > 29 && learned[1] == 0, "{learned:?}");
+        // one of its companies replaced takes some of it away
+        let left = &orders_of(&session, infantry)["replacement"]["experience"];
+        assert!(left.as_u64().expect("a figure") < u64::from(learned[0]));
+    }
+
     /// The same in every build: this runs in WASM too, and the fights are written down.
     #[test]
     #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
@@ -3707,6 +3801,7 @@ mod tests {
                 "cost": { "credits": 15, "small_arms": 375 },
                 "people": 125,
                 "settlement": 0,
+                "experience": 9,
             })
         );
         assert_eq!(

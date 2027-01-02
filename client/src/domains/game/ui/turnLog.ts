@@ -1,11 +1,16 @@
 import type { IconName } from "../../../shared/ui/icons";
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
 import { nationName, type NationNames } from "../nations";
-import type { Bearing, Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
+import type { Bearing, Fight, FightSide, GameEvent, TechnologyMeta, TierMeta } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
 
-/** What technologies are called, by their IDs. */
-export type TechnologyNames = readonly Pick<TechnologyMeta, "id" | "name">[];
+/** What the scenario calls its technologies and its tiers of experience, by their IDs. */
+export type ScriptedNames = {
+  technologies: readonly Pick<TechnologyMeta, "id" | "name">[];
+  tiers: readonly Pick<TierMeta, "id" | "name">[];
+};
+
+const NO_NAMES: ScriptedNames = { technologies: [], tiers: [] };
 
 /** "lost 1 company, had 2 suppressed and fell back": what a fight did to one side, `null` for nothing to tell. */
 const tollText = (
@@ -52,7 +57,7 @@ const describeEvent = (
   event: GameEvent,
   viewer: number,
   nations: NationNames,
-  technologies: TechnologyNames,
+  { technologies, tiers }: ScriptedNames,
 ): string | null => {
   switch (event.type) {
     case "turnStarted":
@@ -165,6 +170,13 @@ const describeEvent = (
         : null;
     case "companyReplaced":
       return event.nation === viewer ? "A division had a company replaced." : null;
+    case "tierReached": {
+      const name = (tiers.find(({ id }) => id === event.tier)?.name ?? event.tier).toLowerCase();
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return event.rose ? `A division is now ${name}.` : `With recruits in its ranks, a division is back to ${name}.`;
+    }
     case "unitDestroyed":
       // a rival's losses may happen out of sight: the fight that inflicts them is what tells
       return event.nation === viewer ? "One of our units was destroyed." : null;
@@ -192,11 +204,11 @@ export const logLineOf = (
   entry: GameLogEntry,
   viewer: number,
   nations: NationNames,
-  technologies: TechnologyNames = [],
+  names: ScriptedNames = NO_NAMES,
 ): string | null => {
   switch (entry.kind) {
     case "event":
-      return describeEvent(entry.event, viewer, nations, technologies);
+      return describeEvent(entry.event, viewer, nations, names);
     case "rejected":
       return entry.rejection.message;
     case "turnRefused":
@@ -226,6 +238,7 @@ function journalIcon(entry: GameLogEntry): IconName {
       return "attack";
     case "raisingStarted":
     case "companyReplaced":
+    case "tierReached":
     case "unitDisbanded":
     case "unitRaised":
       return "division";
@@ -261,12 +274,12 @@ export function journalRows(
   entries: readonly GameLogEntry[],
   viewer: number,
   nations: NationNames,
-  technologies: TechnologyNames = [],
+  names: ScriptedNames = NO_NAMES,
 ) {
   // Filter first so hidden events neither count toward the badge nor displace visible ones.
   return entries
     .flatMap((entry) => {
-      const text = logLineOf(entry, viewer, nations, technologies);
+      const text = logLineOf(entry, viewer, nations, names);
       return text === null ? [] : [{ text, icon: journalIcon(entry) }];
     })
     .slice(-8);

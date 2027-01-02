@@ -28,6 +28,7 @@ use asterra_core::{
         districts::District,
         economy::ConstructionCosts,
         effects::{Modifier, Project, Stat},
+        experience::{Bonuses, Deed, ExperienceRules, Fighter, Tier, Tiers},
         ids::{NationId, SettlementId, SimulationID, UnitId},
         market::{Good, MarketRules, Rate},
         military::{self, Recruitment, Unit, UnitTemplate},
@@ -1227,7 +1228,7 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
         logged_by(ai, &events),
         [
             format!(
-                "{id} 1 false true 0 #{{\"cost\": #{{\"credits\": 3}}, \"people\": 10, \"settlement\": 0}}"
+                "{id} 1 false true 0 #{{\"cost\": #{{\"credits\": 3}}, \"experience\": 0, \"people\": 10, \"settlement\": 0}}"
             ),
             // three companies of 6 against four of 2
             "guard #{\"attacker_loses\": [#{\"companies\": 0, \"percent\": 100}], \"cornered\": false, \
@@ -1240,6 +1241,76 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
     assert_eq!(rejections(&events).len(), 1, "{events:?}");
     let left = session.world().units().get(target).unwrap().strength();
     assert_eq!(left.lost(), 1);
+}
+
+#[test]
+fn test_a_script_is_told_what_divisions_learned() {
+    #[derive(Debug)]
+    struct Untaught;
+    impl ExperienceRules for Untaught {
+        fn earned(&self, _: &Fighter, _: &Deed) -> Result<u32, String> {
+            Ok(0)
+        }
+        fn reinforced(&self, fighter: &Fighter) -> Result<u32, String> {
+            Ok(fighter.experience)
+        }
+    }
+    let script = r#"
+        fn plan(view, orders, rng) {
+            let old = view.tiers[1];
+            print(`${view.tiers.len()} ${old.id} ${old.name} ${old.from} ${old.chevrons} ${old.bonuses}`);
+            for unit in view.units {
+                print(`${unit.id} ${unit.experience} ${unit.tier} ${unit.dug_in}`);
+            }
+            for unit in view.board.mine {
+                print(`${unit.id} ${unit.tier} ${unit.dug_in}`);
+            }
+            // how far a rival's is from the next is not its to know
+            for unit in view.foreign_units + view.sightings {
+                print(`${unit.tier} ${unit.experience}`);
+            }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, player, scouts| {
+        let tier = |id: &str, from, bonuses| Tier {
+            id: id.to_string(),
+            name: id.to_uppercase(),
+            from,
+            chevrons: 1,
+            bonuses,
+        };
+        let learned = Bonuses {
+            attack: 2,
+            digs_in_at_once: true,
+            ..Bonuses::default()
+        };
+        let tiers = Tiers::new(vec![
+            tier("new", 0, Bonuses::default()),
+            tier("old", 50, learned),
+        ]);
+        world.set_experience(tiers.expect("they go up"), Box::new(Untaught));
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        gate.unit_mut(scouts[0]).unwrap().set_experience(60);
+        gate.remove_unit(scouts[1]);
+        let mut rival = Unit::recruit(&scout_template(), player, at(8, 6));
+        rival.set_experience(49);
+        gate.insert_unit(rival);
+    });
+    assert_eq!(
+        logged_by(ai, &end_turn(&mut session)),
+        [
+            "2 old OLD 50 1 #{\"attack\": 2, \"defence\": 0, \"digs_in_at_once\": true, \"movement\": 0, \
+             \"overruns\": 0, \"recovery\": 0, \"shortage\": #{\"losing\": 0, \"no_attack\": 0, \
+             \"suppressed\": 0}, \"sight\": 0}",
+            "1 60 old true",
+            "1 old true",
+            "new ",
+            "new ",
+        ]
+    );
 }
 
 #[test]

@@ -19,6 +19,7 @@ use crate::{
         buildings::{Building, BuildingLevel, BuildingTemplate},
         combat::{Armor, ByOdds, CombatRules, Cover, Factor, Fight, Shortage, forecast},
         conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
+        experience::{Deed, Find, Tiers, tests::Witness},
         ids::{BuildingId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate, damage_unit},
         movement::POINT,
@@ -188,6 +189,7 @@ struct Land {
     aliens: NationId,
     seats: [SettlementId; 2],
     camp: BuildingId,
+    witness: Witness,
     /// What came of the orders given.
     told: Vec<GameEvent>,
 }
@@ -264,6 +266,8 @@ impl Land {
             ..SettlementLevel::default()
         }]));
         world.set_combat_rules(fighting(2), 23);
+        let witness = Witness::of(Ok(1));
+        world.set_experience(Tiers::default(), Box::new(witness.clone()));
         world.set_conquest_rules(Box::new(Taken));
         let nation = |name: &str| {
             let mut nation = Nation::new(named(name), name.to_string());
@@ -283,6 +287,7 @@ impl Land {
             aliens,
             seats: [SettlementId::from_index(0); 2],
             camp: BuildingId::from_index(0),
+            witness,
             told: Vec::new(),
         };
         land.seats = [(us, (4, 4)), (them, (25, 4))].map(|(owner, tile)| land.settle(owner, tile));
@@ -517,4 +522,19 @@ fn test_raiders_live_off_the_land_and_rest_better_where_they_are_supplied() {
         suppressed(division) >= 2,
         "no nation's own does without supply"
     );
+}
+
+#[test]
+fn test_a_division_learns_from_clearing_a_lair() {
+    let mut land = Land::new();
+    let unit = land.place(DIVISION, land.us, (14, 2));
+    land.go(unit, &[(14, 1)]).unwrap();
+    assert!(land.world().buildings().get(land.camp).is_none());
+    let cleared = Deed::ClearedLair {
+        raiders: named("bandits"),
+        level: 1,
+    };
+    let found = Deed::Found(Find::Lair);
+    assert_eq!(land.witness.deeds(), [(0, found), (1, cleared)]);
+    assert_eq!(land.unit(unit).experience(), 2);
 }

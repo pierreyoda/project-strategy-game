@@ -15,6 +15,7 @@ use asterra_core::simulation::{
     combat::{Armor, BEST_ODDS, ByOdds, CombatRules, Cover, Shortage, WORST_ODDS},
     economy::{ConstructionCosts, MaintenanceCosts},
     effects::Effects,
+    experience::Tiers,
     ids::SimulationID,
     incidents::table::{IncidentPace, IncidentTable, SharedClock},
     market::{Good, MarketRules, Rate},
@@ -40,6 +41,7 @@ use crate::api::{common::Fields, effects::read_effects};
 use super::{
     ScriptResult,
     events::{EventDefinition, read_clock, read_pace},
+    experience::read_tiers,
     raiders::{LairDefinition, known_in_level, read_raiders, rules_of},
 };
 
@@ -956,6 +958,8 @@ pub struct Definitions {
     pub technologies: Vec<TechnologyDefinition>,
     /// What fighting comes to; none, and nobody does.
     pub combat_rules: Option<CombatRules>,
+    /// The tiers its divisions go through; none, and they learn nothing.
+    pub tiers: Option<Tiers>,
     /// What its nations' settlements and leaders are named out of.
     pub cultures: Vec<Culture>,
     pub traits: Vec<Trait>,
@@ -1205,6 +1209,18 @@ pub fn register(engine: &mut Engine) {
                     return Err("the market is defined twice".into());
                 }
                 definitions.market_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_experience",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let tiers = read_tiers(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.tiers.is_some() {
+                    return Err("experience is defined twice".into());
+                }
+                definitions.tiers = Some(tiers);
                 Ok(())
             },
         )

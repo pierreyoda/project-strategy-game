@@ -22,6 +22,7 @@ import Landmark from "@lucide/svelte/icons/landmark";
 import LocateFixed from "@lucide/svelte/icons/locate-fixed";
 import Lock from "@lucide/svelte/icons/lock";
 import MapIcon from "@lucide/svelte/icons/map";
+import Medal from "@lucide/svelte/icons/medal";
 import Minus from "@lucide/svelte/icons/minus";
 import Mountain from "@lucide/svelte/icons/mountain";
 import Pickaxe from "@lucide/svelte/icons/pickaxe";
@@ -88,6 +89,7 @@ export const icons = {
   district: Hexagon,
   outpost: TowerControl,
   division: ChevronsUp,
+  experience: Medal,
   balance: Scale,
   unpowered: ZapOff,
   raid: Skull,

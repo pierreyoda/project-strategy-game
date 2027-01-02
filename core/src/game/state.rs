@@ -28,6 +28,7 @@ use crate::{
         districts::{DISTRICT_REACH, District, DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
         effects::{Effects, Stat},
+        experience::{ExperienceRules, Tiers},
         fog::{self, FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
@@ -142,6 +143,10 @@ pub struct World {
     combat_rules: Option<(CombatRules, GameSeed)>,
     /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
     attacks_made: u32,
+    /// The scenario's tiers of experience; none, and it counts for nothing.
+    tiers: Tiers,
+    /// What units learn from what they do; none, and they learn nothing. Behaviour, like `district_rules`.
+    experience_rules: Option<Box<dyn ExperienceRules>>,
     /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs and what
     /// they raze are drawn from; none, and there are no raiders.
     raider_rules: Option<(RaiderRules, Box<dyn RaiderPace>, GameSeed)>,
@@ -192,6 +197,8 @@ impl World {
             technologies: Technologies::default(),
             combat_rules: None,
             attacks_made: 0,
+            tiers: Tiers::default(),
+            experience_rules: None,
             raider_rules: None,
             raiders_draws: 0,
             fog: FogOfWar::new(shape.tiles_count()),
@@ -593,6 +600,14 @@ impl World {
         GameRng::new(seed, RngPurpose::Attack(self.attacks_made))
     }
 
+    pub fn tiers(&self) -> &Tiers {
+        &self.tiers
+    }
+
+    pub fn experience_rules(&self) -> Option<&dyn ExperienceRules> {
+        self.experience_rules.as_deref()
+    }
+
     pub fn raider_rules(&self) -> Option<&RaiderRules> {
         self.raider_rules.as_ref().map(|(rules, ..)| rules)
     }
@@ -831,6 +846,13 @@ impl World {
             panic!("{reason}");
         }
         self.combat_rules = Some((rules, seed));
+    }
+
+    /// Have units learn from what they do, by the scenario's rules, and its tiers make what they say of it. See
+    /// `register_unit_template`.
+    pub fn set_experience(&mut self, tiers: Tiers, rules: Box<dyn ExperienceRules>) {
+        self.tiers = tiers;
+        self.experience_rules = Some(rules);
     }
 
     /// Have raiders around, by the scenario's figures, and the seed of the playthrough, which the sites of their

@@ -18,6 +18,7 @@ use asterra_core::{
     hex_map::{coordinates::CubeCoords, shape::RectangularHexMapShape},
     simulation::{
         combat::{self, AttackRefusal, Blow, CombatRules, Forecast},
+        experience::Tiers,
         ids::{NationId, SimulationID, UnitId},
         military::{Unit, UnitTemplate},
         movement::{self, Reachable, StepRefusal, Walk},
@@ -41,6 +42,7 @@ struct Field {
     nation: NationId,
     shape: RectangularHexMapShape,
     rules: Option<CombatRules>,
+    tiers: Tiers,
     templates: BTreeMap<SimulationID, UnitTemplate>,
     ground: Vec<Option<Ground>>,
     explored: Vec<bool>,
@@ -70,6 +72,7 @@ impl Board {
             nation: known.nation,
             shape,
             rules: known.combat_rules().cloned(),
+            tiers: known.tiers().clone(),
             templates: templates
                 .into_iter()
                 .filter_map(|id| Some((id.clone(), known.unit_template(id)?.clone())))
@@ -195,6 +198,10 @@ impl Theatre for Board {
 
     fn combat_rules(&self) -> Option<&CombatRules> {
         self.field.rules.as_ref()
+    }
+
+    fn tiers(&self) -> &Tiers {
+        &self.field.tiers
     }
 
     fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {

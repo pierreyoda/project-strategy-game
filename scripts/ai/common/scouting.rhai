@@ -1,6 +1,7 @@
 // Scouting: what is worth a look, and which way its units go to have one.
 import "ai/common/weights" as weights;
 import "ai/common/moves" as moves;
+import "ai/common/threat" as threat;
 
 // What it would be worth to see each tile now: the longer ago it last did, the more, and more yet when it never has.
 // `places` are those something waits for.
@@ -56,7 +57,7 @@ fn look_around(view, orders, field, units, survey, curiosity, at_home) {
     let sights = view.memory.sights ?? #{};
     let chosen = #{};
     for unit in units {
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         let ways = view.ways_from([unit.tile], 2 * weights::farthest(), division.climbs);
         if at_home {
             ways.keep_where(home);

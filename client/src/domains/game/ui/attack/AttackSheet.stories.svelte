@@ -4,7 +4,7 @@
   import { expect, fn } from "storybook/test";
 
   import AttackSheet from "./AttackSheet.svelte";
-  import { CORNERED, DONE, IN_FOREST, ON_FORT } from "./attackSamples";
+  import { CORNERED, DONE, IN_FOREST, ON_FORT, SEASONED } from "./attackSamples";
 
   const { Story } = defineMeta({
     title: "Game/Attack sheet",
@@ -33,4 +33,5 @@
 />
 <Story name="Dug in on a fort" args={{ attack: ON_FORT }} template={onMap} />
 <Story name="Cornered" args={{ attack: CORNERED }} template={onMap} />
+<Story name="Veterans against hardened infantry" args={{ attack: SEASONED }} template={onMap} />
 <Story name="Attacked already" args={{ attack: DONE }} template={onMap} />

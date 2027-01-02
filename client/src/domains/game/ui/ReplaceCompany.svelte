@@ -2,8 +2,10 @@
   import Button from "../../../shared/ui/Button.svelte";
   import { formatQuantity } from "../resources";
   import type { ReplacementView } from "../state/combat";
+  import type { Dilution } from "../state/experience";
   import { type Shortfall, amountText, shortfallText } from "../state/stocks";
   import OrderTooltip from "./building/OrderTooltip.svelte";
+  import { dilutionText } from "./experienceText";
 
   const comesText = ({ turns, noRoom }: Shortfall): string =>
     noRoom
@@ -18,11 +20,13 @@
 
   type ReplaceCompanyProps = {
     replacement: ReplacementView;
+    /** What it takes away from what the unit has learned, `null` in a scenario without experience. */
+    dilution?: Dilution | null;
     /** Why no order can be given, as the button's tooltip; `null` lets it be. */
     unavailable?: string | null;
     onReplace: () => void;
   };
-  const { replacement, unavailable = null, onReplace }: ReplaceCompanyProps = $props();
+  const { replacement, dilution = null, unavailable = null, onReplace }: ReplaceCompanyProps = $props();
 
   const offer = $derived(replacement.refusal === null ? replacement : null);
   const refusal = $derived(
@@ -64,6 +68,11 @@
             {text}
           </span>{/each}
       </p>
+      {#if dilution && dilution.points > 0}
+        <p class={["m-0", dilution.tier ? "text-warning" : "text-fg-muted"]}>
+          {dilutionText(dilution)}
+        </p>
+      {/if}
       {#each offer.lacking as shortfall (shortfall.resource)}
         <p class="m-0 text-danger">Missing {shortfallText(shortfall).replace(" more ", " ")}: {comesText(shortfall)}</p>
       {/each}

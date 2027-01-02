@@ -18,6 +18,7 @@ use asterra_core::{
         conquest::{Aftermath, BuildingsFate, ConquestRules, TakenSettlement},
         districts::{DistrictRules, DistrictSite, DistrictTerms},
         economy::ConstructionCosts,
+        experience::Tiers,
         ids::SimulationID,
         incidents::table::IncidentTable,
         market::MarketRules,
@@ -43,9 +44,10 @@ use crate::{
         UnitDefinition,
     },
     engine::{
-        CAPTURED, DISTRICT, Hook, NATION, OUTPOST, Runtime, SACKED, STARTING_UNITS, ScriptError,
-        THREAT,
+        CAPTURED, DISTRICT, EARNED, Hook, NATION, OUTPOST, REINFORCED, Runtime, SACKED,
+        STARTING_UNITS, ScriptError, THREAT,
     },
+    experience::ScriptedExperienceRules,
     incidents::ScriptedIncidentRules,
     script::Script,
 };
@@ -94,6 +96,10 @@ impl Scenario {
         if definitions.raiders.is_some() {
             script.require(&THREAT)?;
             script.require(&SACKED)?;
+        }
+        if definitions.tiers.is_some() {
+            script.require(&EARNED)?;
+            script.require(&REINFORCED)?;
         }
         Ok(Self {
             definitions,
@@ -152,6 +158,14 @@ impl Scenario {
     /// What fighting comes to: nobody does, unless it says.
     pub fn combat_rules(&self) -> Option<CombatRules> {
         self.definitions.combat_rules.clone()
+    }
+
+    /// The tiers its divisions go through, with what they learn and what they keep of it, through its
+    /// `fn earned(division, deed)` and its `fn reinforced(division)`: nobody learns anything, unless it defines them.
+    pub fn experience(&self) -> Option<(Tiers, ScriptedExperienceRules)> {
+        let tiers = self.definitions.tiers.clone()?;
+        let (earned, reinforced) = self.rule(&EARNED).zip(self.rule(&REINFORCED))?;
+        Some((tiers, ScriptedExperienceRules { earned, reinforced }))
     }
 
     /// What its nations' settlements and leaders are named out of.
@@ -388,7 +402,7 @@ impl Scenario {
 }
 
 /// A hook of a scenario's that a game asks a rule of, long after it was set up.
-struct Rule {
+pub(crate) struct Rule {
     runtime: Rc<Runtime>,
     script: Rc<Script>,
     hook: &'static Hook,
@@ -412,19 +426,23 @@ impl Rule {
         site: Map,
         read: impl FnOnce(&Map) -> Result<T, Box<EvalAltResult>>,
     ) -> Result<T, String> {
-        let terms: Map = self.call(site, "a map")?;
+        let terms: Map = self.call((site,), "a map")?;
         // checked, so that `core`'s asserts never fire
         read(&terms)
             .map_err(|error| self.failure(thrown(&error).unwrap_or_else(|| error.to_string())))
     }
 
-    /// Likewise, for whatever `expected` says it returns.
-    fn call<T: Clone + 'static>(&self, site: Map, expected: &str) -> Result<T, String> {
+    /// Likewise with any number of things to weigh, for whatever `expected` says it returns.
+    pub(crate) fn call<T: Clone + 'static>(
+        &self,
+        args: impl FuncArgs,
+        expected: &str,
+    ) -> Result<T, String> {
         let result = self.runtime.engine.call_fn::<Dynamic>(
             &mut Scope::new(),
             &self.script.functions,
             self.hook.name,
-            (site,),
+            args,
         );
         // a rule has no turn log of its own to print to
         self.runtime.take_printed();
@@ -444,7 +462,7 @@ impl Rule {
         thrown(&error).unwrap_or_else(|| self.runtime.describe(&self.script, *error).to_string())
     }
 
-    fn failure(&self, message: String) -> String {
+    pub(crate) fn failure(&self, message: String) -> String {
         ScriptError::Runtime {
             script: self.script.name.clone(),
             message,
@@ -566,7 +584,7 @@ impl RaiderPace for ScriptedRaiderPace {
         ] {
             site.insert(key.into(), INT::from(figure).into());
         }
-        let strength: INT = self.threat.call(site, "a whole number")?;
+        let strength: INT = self.threat.call((site,), "a whole number")?;
         u32::try_from(strength).map_err(|_| {
             let refused = format!("a lair gathers no strength like {strength}");
             self.threat.failure(refused)

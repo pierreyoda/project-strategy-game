@@ -23,6 +23,7 @@
   import { createConceptChain } from "./concepts/chain.svelte";
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
+  import TierBreakdown from "./concepts/TierBreakdown.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
   import EventWindow from "./events/EventWindow.svelte";
   import GameView from "./GameView.svelte";
@@ -293,7 +294,7 @@
 
   const nations = $derived(game.world?.meta.nations ?? []);
 
-  const events = $derived(journalRows(game.log, game.viewer, nations, game.world?.meta.technologies));
+  const events = $derived(journalRows(game.log, game.viewer, nations, game.world?.meta));
   onMount(() => void game.open());
   onDestroy(() => game.dispose());
 </script>
@@ -738,6 +739,8 @@
   {#snippet extra(concept)}
     {#if concept.id === "population"}
       <PeopleBreakdown people={game.people} />
+    {:else if concept.id === "experience"}
+      <TierBreakdown tiers={game.tiers} />
     {:else if concept.resource}
       <ResourceBreakdown
         resource={concept.resource}

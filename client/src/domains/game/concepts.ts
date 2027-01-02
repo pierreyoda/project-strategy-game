@@ -84,6 +84,7 @@ export type GameConceptId =
   | "victory"
   | "zone-of-control"
   | "dug-in"
+  | "experience"
   | "upkeep"
   | "market"
   | "research"
@@ -260,6 +261,15 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     icon: "defense",
     summary: conceptText(
       "The tiles next to a [[division]] with three companies or more fit to fight. An enemy that enters one goes no further that turn, and no [[supply]] of its [[nation]]'s gets through. A division that has just fallen back holds none.",
+    ),
+  },
+  experience: {
+    id: "experience",
+    title: "Experience",
+    kind: "Mechanic",
+    icon: "experience",
+    summary: conceptText(
+      "What a [[division]] learns from the losses it inflicts and suffers, the enemies it destroys, and the [[settlement|settlements]], [[outpost|outposts]] and lairs it takes. Each tier it reaches gives it better odds in an [[attack]], and more. Chevrons tell its tier on the map, a rival's included. Recruits who replace a company it lost take a little of it away.",
     ),
   },
   "dug-in": {

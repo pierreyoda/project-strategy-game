@@ -27,6 +27,7 @@ use crate::{
 };
 
 use super::{
+    experience::{self, Bonuses, Fighter, bonuses_of},
     ids::{NationId, SimulationID, UnitId},
     military::{Unit, UnitTemplate, damage_unit},
     movement::{self, Obstacles},
@@ -190,6 +191,9 @@ pub enum Factor {
     Armor,
     /// Those that hunt with the attacker.
     Pack,
+    /// What the attacker learned, and what the defender did.
+    Experience,
+    DefenderExperience,
 }
 
 impl Factor {
@@ -206,6 +210,8 @@ impl Factor {
             Self::DugIn => "dug_in",
             Self::Armor => "armor",
             Self::Pack => "pack",
+            Self::Experience => "experience",
+            Self::DefenderExperience => "defender_experience",
         }
     }
 }
@@ -364,6 +370,8 @@ struct Clash<'a> {
     attack: u16,
     defence: u16,
     worn: u8,
+    /// The chance, in percent, that the attacker can attack again once the tile is cleared.
+    overruns: u8,
     /// The companies the defender has, suppressed ones included, and those that fight.
     remaining: u8,
     active: u8,
@@ -398,7 +406,8 @@ impl<'a> Clash<'a> {
         if attacker.has_attacked() {
             return Err(AttackRefusal::AttackedAlready);
         }
-        if attacker.turns_unsupplied() >= rules.shortage.no_attack {
+        let [learned, facing] = [attacker, defender].map(|unit| bonuses_of(theatre, unit));
+        if attacker.turns_unsupplied() >= shortage_for(rules, learned).no_attack {
             return Err(AttackRefusal::OutOfSupply);
         }
         if attacker.strength().active() == 0 {
@@ -418,9 +427,18 @@ impl<'a> Clash<'a> {
         if pack > 0 {
             factors.push((Factor::Pack, pack as i8));
         }
+        if learned.attack > 0 {
+            factors.push((Factor::Experience, learned.attack as i8));
+        }
+        if facing.defence > 0 {
+            factors.push((Factor::DefenderExperience, -(facing.defence as i8)));
+        }
+        let odds = factors.iter().map(|(_, shift)| shift).sum();
+        let overruns = rules.overruns.at(odds).saturating_add(learned.overruns);
         Ok(Self {
             rules,
-            odds: factors.iter().map(|(_, shift)| shift).sum(),
+            odds,
+            overruns: overruns.min(100),
             factors,
             attack,
             defence,
@@ -484,7 +502,7 @@ impl<'a> Clash<'a> {
         self.settle(
             [losing(rules.attacker_loses), losing(rules.defender_loses)],
             self.leaves() >= 5_000,
-            rules.overruns.at(self.odds) >= 50,
+            self.overruns >= 50,
         )
     }
 
@@ -527,6 +545,17 @@ impl Blow {
         if let Some(way_out) = self.fell_back {
             defender.fall_back(way_out);
         }
+    }
+}
+
+/// What a lack of supply does to a unit that learned to do without for a while.
+fn shortage_for(rules: &CombatRules, learned: Bonuses) -> Shortage {
+    let (shortage, later) = (rules.shortage, learned.shortage);
+    Shortage {
+        no_attack: shortage.no_attack.saturating_add(later.no_attack),
+        suppressed: shortage.suppressed.saturating_add(later.suppressed),
+        losing: shortage.losing.saturating_add(later.losing),
+        loses: shortage.loses,
     }
 }
 
@@ -583,7 +612,7 @@ fn shifts(
         shifts.push((Factor::Settlement, cover.settlement));
     }
     shifts.push((Factor::Fort, fort));
-    if defender.is_dug_in() {
+    if experience::is_dug_in(theatre, defender) {
         shifts.push((Factor::DugIn, cover.dug_in));
     }
     let mut shifts: Vec<(Factor, i8)> = shifts
@@ -633,9 +662,7 @@ fn way_out(
 ) -> Option<CubeCoords> {
     let obstacles = Obstacles::facing(theatre, id);
     let shape = theatre.shape();
-    let points = theatre
-        .unit_template(unit.template())
-        .map_or(1, UnitTemplate::movement);
+    let points = experience::movement_of(theatre, unit);
     let spread = movement::spread(
         shape,
         unit.position(),
@@ -709,7 +736,7 @@ pub fn weigh_up(
         defender_loses,
         destroyed: destroyed as u8,
         falls_back: falls_back as u8,
-        overruns: rules.overruns.at(clash.odds),
+        overruns: clash.overruns,
         worn: clash.worn,
         cornered: clash.way_out.is_none(),
         factors: clash.factors,
@@ -790,7 +817,7 @@ pub fn attack(
             rules.defender_loses.at(clash.odds + defender_swing),
         ],
         falling < rules.falls_back.at(clash.pressure() + falling_swing),
-        overrunning < rules.overruns.at(clash.odds),
+        overrunning < clash.overruns,
     );
 
     let index_of = |coords| state.tile_index(coords).unwrap_or_default();
@@ -812,6 +839,8 @@ pub fn attack(
     };
 
     let attacked = defender.template().clone();
+    let fighters = [attacker, defender].map(|unit| Fighter::of(state, unit));
+    let helpers = helpers_against(state, unit, attacker.owner(), defender);
     world.count_attack();
     if let Some(suffering) = world.nation_mut(fight.defender.nation) {
         suffering.attacks_suffered_mut().count(&fight, attacked);
@@ -821,6 +850,7 @@ pub fn attack(
     }
     if let Some(defender) = world.unit_mut(target) {
         blow.shake(defender);
+        defender.attacked_by(unit);
     }
     let tiles = [
         Some(fight.attacker.tile),
@@ -835,14 +865,33 @@ pub fn attack(
     truces::break_off(world, fight.defender.nation, fight.attacker.nation, events);
     damage_unit(world, unit, blow.attacker, events);
     damage_unit(world, target, blow.defender, events);
+    experience::learn_from_fight(world, &fight, fighters, &helpers, events);
     Ok(())
+}
+
+/// The others of an attacker's nation that attacked the defender before it, since the turn began.
+fn helpers_against(
+    world: &World,
+    attacker: UnitId,
+    nation: NationId,
+    defender: &Unit,
+) -> Vec<UnitId> {
+    let others = defender.assailants().iter().copied();
+    others
+        .filter(|&other| other != attacker)
+        // the ID of one that is gone may be another nation's by now
+        .filter(|&other| {
+            let unit = world.units().get(other);
+            unit.is_some_and(|unit| unit.owner() == nation)
+        })
+        .collect()
 }
 
 /// What out of supply does to a nation's units as its turn begins, past what `logistics` makes of it: from a
 /// turn on, no company of theirs fights any longer, and from a later one those next to an enemy lose some.
 pub fn wear_unsupplied(world: &mut WorldMut<'_>, nation: NationId, events: &mut EventBuffer) {
     let state = world.world();
-    let Some(shortage) = state.combat_rules().map(|rules| rules.shortage) else {
+    let Some(rules) = state.combat_rules() else {
         return;
     };
     let enemies: BTreeSet<TileIndex> = state
@@ -855,8 +904,11 @@ pub fn wear_unsupplied(world: &mut WorldMut<'_>, nation: NationId, events: &mut 
         .units()
         .iter()
         .filter(|(_, unit)| unit.owner() == nation)
-        .filter(|(_, unit)| unit.turns_unsupplied() >= shortage.suppressed)
         .filter_map(|(id, unit)| {
+            let shortage = shortage_for(rules, bonuses_of(&Truth(state), unit));
+            if unit.turns_unsupplied() < shortage.suppressed {
+                return None;
+            }
             let tile = state.tile_index(unit.position())?;
             let losing = unit.turns_unsupplied() >= shortage.losing && enemies.contains(&tile);
             let lost = if losing { shortage.loses } else { 0 };

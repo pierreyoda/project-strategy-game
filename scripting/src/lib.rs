@@ -17,6 +17,7 @@
 //! - `api`: what a script sees - coordinates, the view, its orders, its random numbers;
 //! - `controller`: the `NationController` that runs an AI script's `plan`;
 //! - `scenario`: what a new game starts with, as a scenario script says it;
+//! - `experience`: what its divisions learn from what they do;
 //! - `incidents`: when a scenario's events come, and what they say and do;
 //! - `alerts`: what a nation's player is alerted to, as the alerts scripts say.
 //!
@@ -27,6 +28,7 @@ mod alerts;
 mod api;
 mod controller;
 mod engine;
+mod experience;
 mod imports;
 mod incidents;
 mod modules;
@@ -39,6 +41,7 @@ pub use alerts::{
 };
 pub use controller::ScriptedController;
 pub use engine::{ScriptEngine, ScriptError, ScriptKind, ScriptLimits};
+pub use experience::ScriptedExperienceRules;
 pub use incidents::ScriptedIncidentRules;
 pub use scenario::{
     NationSetup, Scenario, ScriptedConquestRules, ScriptedDistrictRules, ScriptedOutpostRules,

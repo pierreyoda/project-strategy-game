@@ -17,6 +17,7 @@ mod common;
 mod coords;
 mod effects;
 mod events;
+mod experience;
 mod memory;
 mod orders;
 mod raiders;
@@ -36,6 +37,7 @@ pub use events::{
     Abouts, Doing, EventDefinition, OptionDefinition, ScriptTiming, Told,
     read_cost as read_event_cost,
 };
+pub use experience::{deed_figures, fighter_figures};
 pub use orders::Orders;
 pub use raiders::LairDefinition;
 pub use rng::ScriptRng;

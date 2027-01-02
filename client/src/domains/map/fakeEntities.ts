@@ -98,6 +98,7 @@ export const createFakeEntities = (map: HexMapData, density = 0.05): MapEntity[]
         ...unitDrawing(type)!,
         tint,
         strength: { companies, suppressed, lost },
+        chevrons: Math.floor(entityRandom(tile, 11) * 4),
         spent: entityRandom(tile, 8) < 0.3,
       });
     }

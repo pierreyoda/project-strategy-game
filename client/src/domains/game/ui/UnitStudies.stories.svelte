@@ -13,7 +13,8 @@
   import type { ReplacementView } from "../state/combat";
   import type { UnitPay } from "../state/divisions";
   import type { UnitSupply } from "../state/outposts";
-  import { COMBAT } from "../state/testWorld";
+  import { experienceOf } from "../state/experience";
+  import { COMBAT, TIERS } from "../state/testWorld";
   import UnitPanel from "./UnitPanel.svelte";
 
   import { unitDrawing, unitTypeName } from "../../map/entities";
@@ -32,6 +33,7 @@
     combat: COMBAT,
     spent: movementLeft === 0,
     replacement: null,
+    experience: experienceOf(TIERS, { tier: TIERS[0], experience: 12 }, null),
     unit: {
       id: 0,
       tile: 12,
@@ -47,6 +49,8 @@
       dugIn: false,
       upkeep: pay.upkeep,
       turnsUnsupplied: supply.turns,
+      tier: TIERS[0],
+      experience: 12,
     },
   });
 
@@ -54,34 +58,41 @@
     refusal: null,
     cost: { credits: 33, small_arms: 480, vehicles: 3 },
     people: 160,
+    experience: 111,
     lacking: [],
   } satisfies ReplacementView;
 
   const roster = [
-    { type: "motorized_division", x: -2, y: 0, attack: 4, defence: 3 },
-    { type: "light_tank_division", x: 2, y: -2, attack: 6, defence: 4 },
-    { type: "infantry_division", x: -3.5, y: 1, attack: 2, defence: 2 },
+    { type: "motorized_division", x: -2, y: 0, experience: 124, attack: 4, defence: 3 },
+    { type: "light_tank_division", x: 2, y: -2, experience: 186, attack: 6, defence: 4 },
+    { type: "infantry_division", x: -3.5, y: 1, experience: 53, attack: 2, defence: 2 },
   ];
   const tileOf = (i: number) => (roster[i].y + 6) * map.columns + Math.floor(roster[i].x + 9);
   function initial(): SelectedUnit[] {
-    return roster.map(({ type, attack, defence }, i) => {
+    return roster.map(({ type, attack, defence, experience }, i) => {
       const u = unit({ turns: i === 1 ? 3 : 0, supplied: i !== 1 }, i === 1 ? 2 : 4, i === 1 ? 2 : 0, {
         ...PAID,
         upkeep: { credits: i === 0 ? 2 : 1 },
         short: i === 1,
       });
+      const tier = TIERS.findLast((t) => t.from <= experience)!;
+      const replacement = i === 0 ? REPLACEMENT : null;
       const id = i + 6,
         tile = tileOf(i);
       return {
         ...u,
         id,
         tile,
-        replacement: i === 0 ? REPLACEMENT : null,
+        replacement,
+        experience: experienceOf(TIERS, { tier, experience }, replacement),
         unit: {
           ...u.unit,
           id,
           tile,
           type,
+          tier,
+          experience,
+          movement: 4 + tier.bonuses.movement,
           attack,
           defence,
           dugIn: i === 0,
@@ -112,6 +123,7 @@
       ...unitDrawing(u.unit.type)!,
       tint: YOU.color,
       strength: u.unit.strength,
+      chevrons: u.unit.tier?.chevrons,
       spent: u.skipped || u.spent,
     })),
   ]);
@@ -123,6 +135,8 @@
     if (locked || !selected.replacement) return;
     for (const [key, cost] of Object.entries(REPLACEMENT.cost)) stocks[key as keyof typeof stocks].quantity -= cost;
     selected.unit.strength.lost--;
+    selected.unit.experience = REPLACEMENT.experience;
+    selected.experience = experienceOf(TIERS, selected.unit, null);
     selected.replacement = null;
   }
   function disband() {
@@ -164,6 +178,7 @@
           {@const pos = roster[u.id - 6]}
           <button
             class="tile"
+            class:ranked={u.unit.tier?.chevrons}
             style:left={pos.x * 122 + "px"}
             style:top={pos.y * 105.6 + "px"}
             aria-label={"Select " + unitTypeName(u.unit.type)}
@@ -222,6 +237,10 @@
     fill: transparent;
     stroke: transparent;
     stroke-width: 4;
+  }
+  /* The game's selection is below the sprites. Leave its shield clear of this story's SVG outline. */
+  .tile.ranked svg {
+    mask-image: radial-gradient(circle at 83% 23%, transparent 12px, black 13px);
   }
   .tile:is(:hover, :focus-visible, [aria-pressed="true"]) svg {
     stroke: var(--color-amber);

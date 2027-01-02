@@ -28,6 +28,7 @@ import type {
   ResourceChanges,
   SettlementPage,
   TechnologyMeta,
+  TierMeta,
   TurnPhase,
   TurnRefusal,
   UnitOrders,
@@ -50,11 +51,13 @@ import {
   type ReplacementView,
   attackViewOf,
   canStillAct,
+  combatFor,
   fightNoteOf,
   mapTargetsOf,
   replacementOf,
   targetOn,
 } from "./combat";
+import { type ExperienceView, experienceOf } from "./experience";
 import { type Capture, type PrizeView, captureNoteOf, captureOf, flaggedTilesOf, prizeOn } from "./conquest";
 import { type GridBuilding, gridBuildingsOf, gridOf } from "./grid";
 import {
@@ -129,12 +132,14 @@ export type SelectedUnit = {
   unit: UnitView;
   supply: UnitSupply;
   pay: UnitPay;
-  /** The rules of combat it goes by, `null` in a scenario without any. */
+  /** The rules of combat as they are for it, `null` in a scenario without any. */
   combat: CombatMeta | null;
   /** Whether it has nothing left to do this turn: nowhere to go, and nobody to attack. */
   spent: boolean;
   /** Replacing one of the companies it lost, `null` when it lost none. */
   replacement: ReplacementView | null;
+  /** How far it is on its way up the tiers, `null` in a scenario without any. */
+  experience: ExperienceView | null;
   /** Set aside for this turn by the player: `nextUnit` passes over it. UI state, nothing more. */
   skipped: boolean;
 };
@@ -228,6 +233,8 @@ export type ActiveGame = {
   readonly grid: GridMeta;
   /** The people of the viewer's settlements, all together. */
   readonly people: NationPeople;
+  /** The tiers units climb as they learn, none in a scenario without experience. */
+  readonly tiers: readonly TierMeta[];
   /** The viewer's buildings that make or draw it, for the grid panel. */
   readonly gridBuildings: readonly GridBuilding[];
   /** What the viewer's outposts change of the next turn, all together. */
@@ -989,6 +996,9 @@ export const createActiveGame = (): ActiveGame => {
     get grid() {
       return gridOf(meta, viewer);
     },
+    get tiers() {
+      return meta?.tiers ?? [];
+    },
     get people() {
       return nationPeopleOf(meta);
     },
@@ -1078,6 +1088,7 @@ export const createActiveGame = (): ActiveGame => {
         return null;
       }
       const unit = world.units.get(selectedUnit);
+      const replacement = replacementOf(meta, currentOrders?.replacement);
       return unit
         ? {
             id: unit.id,
@@ -1085,9 +1096,10 @@ export const createActiveGame = (): ActiveGame => {
             unit,
             supply: unitSupplyOf(world, unit),
             pay: unitPayOf(meta, unit, currentOrders?.returned ?? {}),
-            combat: meta.combat,
+            combat: combatFor(meta.combat, unit),
             spent: !canStillAct(world, unit),
-            replacement: replacementOf(meta, currentOrders?.replacement),
+            replacement,
+            experience: experienceOf(meta.tiers, unit, replacement),
             skipped: skipped.has(unit.id),
           }
         : null;

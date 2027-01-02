@@ -105,7 +105,7 @@ fn appetite(mark, figures) {
 fn chance(mark, force, survey, figures) {
     let holding = figures.walls;
     for guard in mark.guards {
-        holding += threat::defence_of(guard, survey.divisions[guard.template]) * figures.held_by / 100;
+        holding += threat::defence_of(guard, threat::division_of(guard, survey)) * figures.held_by / 100;
     }
     let chance = 100 * force / holding;
     if chance > 100 { 100 } else { chance }

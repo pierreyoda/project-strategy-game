@@ -2,6 +2,7 @@ import type { MapNote, NoteLine } from "../../map/mapNotes";
 import { nationName } from "../nations";
 import type {
   AttackForecast,
+  CombatMeta,
   Fight,
   FightSide,
   ProjectionMeta,
@@ -53,6 +54,15 @@ export const mapTargetsOf = (world: WorldState, orders: UnitOrders | null): MapT
     return forecast && tile !== undefined ? [{ tile, odds: forecast.odds }] : [];
   });
 
+/** The rules of combat as they are for a unit: some learned to do without supply for longer. */
+export const combatFor = (combat: CombatMeta | null, { tier }: Pick<UnitView, "tier">): CombatMeta | null =>
+  combat && {
+    ...combat,
+    noAttack: combat.noAttack + (tier?.bonuses.noAttack ?? 0),
+    suppressed: combat.suppressed + (tier?.bonuses.suppressed ?? 0),
+    losing: combat.losing + (tier?.bonuses.losing ?? 0),
+  };
+
 /**
  * Whether a unit of the viewer's has something left to do this turn: somewhere to go, or an enemy to attack.
  *
@@ -60,7 +70,7 @@ export const mapTargetsOf = (world: WorldState, orders: UnitOrders | null): MapT
  * `combat::AttackRefusal` in the `core` crate, which the simulation goes by.
  */
 export const canStillAct = (world: WorldState, unit: UnitView): boolean => {
-  const { combat } = world.meta;
+  const combat = combatFor(world.meta.combat, unit);
   const { companies, suppressed, lost } = unit.strength;
   if (unit.movementLeft > 0) {
     return true;
@@ -85,6 +95,8 @@ export type ReplacementView =
       refusal: null;
       cost: ResourceAmounts;
       people: number;
+      /** What the unit has learned, as it would be with them. */
+      experience: number;
       /** What the nation's stocks lack to pay for it, nothing when they can. */
       lacking: Shortfall[];
     };
@@ -95,8 +107,8 @@ export const replacementOf = (meta: ProjectionMeta, replacement: Replacement | u
     case "refused":
       return { refusal: replacement.reason };
     case "offered": {
-      const { cost, people } = replacement;
-      return { refusal: null, cost, people, lacking: lackingOf(cost, stocksOf(meta, meta.viewer)) };
+      const { cost, people, experience } = replacement;
+      return { refusal: null, cost, people, experience, lacking: lackingOf(cost, stocksOf(meta, meta.viewer)) };
     }
     default:
       return null;

@@ -12,6 +12,7 @@
   import type { ConceptChain } from "./concepts/chain.svelte";
   import ConceptTerm from "./concepts/ConceptTerm.svelte";
   import ReplaceCompany from "./ReplaceCompany.svelte";
+  import UnitRank from "./UnitRank.svelte";
   import UnitPortrait from "./UnitPortrait.svelte";
   import { unitSupplyText } from "./unitSupplyText";
 </script>
@@ -53,6 +54,9 @@
     `${returned === "" ? "Nothing comes back" : `Only ${returned} come back`}: its people do not return`,
   );
   const strength = $derived(unit.strength);
+  const experience = $derived(selected.experience);
+  /** Whether the pointer or the focus is on replacing a company: the bar shows what that takes away. */
+  let weighing = $state(false);
   const active = $derived(strength.companies - strength.suppressed - strength.lost);
 </script>
 
@@ -79,6 +83,9 @@
       <div class="font-display text-sm text-signal">Designation {unit.id + 1}</div>
     </div>
   </header>
+  {#if experience}
+    <UnitRank {experience} points={unit.experience} {weighing} {chain} />
+  {/if}
   <div class="body">
     <dl class="grid text-sm">
       <dt class="strength"><Icon name="health" />Strength</dt>
@@ -143,7 +150,17 @@
       </p>
     {/if}
     {#if selected.replacement}
-      <ReplaceCompany replacement={selected.replacement} {unavailable} {onReplace} />
+      <div
+        role="group"
+        aria-label="Replacement"
+        onpointerenter={() => (weighing = true)}
+        onpointerleave={() => (weighing = false)}
+        onfocusin={() => (weighing = true)}
+        onfocusout={() => (weighing = false)}
+        {@attach () => () => (weighing = false)}
+      >
+        <ReplaceCompany replacement={selected.replacement} dilution={experience?.dilution} {unavailable} {onReplace} />
+      </div>
     {/if}
   </div>
   <footer>
@@ -238,12 +255,12 @@
     font-size: 16px;
     padding-right: 14px;
   }
-  dd:nth-of-type(even):not(:last-of-type) {
+  dd:nth-child(odd of dd:not(.strength)):not(:last-of-type) {
     border-right: 1px solid var(--color-line);
   }
   dd.strength,
   dd.upkeep,
-  dd:last-of-type:nth-of-type(even) {
+  dd:last-of-type:nth-child(odd of dd:not(.strength)) {
     grid-column: 2/-1;
   }
   .strength {
@@ -259,6 +276,8 @@
     color: var(--color-signal);
   }
   dd.strength {
+    /* the cells are fractions of a pixel wide, which would let a line of the card through between them */
+    box-shadow: -1px 0 #142d40;
     justify-content: flex-start;
     padding-left: 14px;
     gap: 10px;
@@ -293,7 +312,7 @@
     dl {
       grid-template-columns: auto 1fr;
     }
-    dd:nth-of-type(even):not(:last-of-type) {
+    dd:nth-child(odd of dd:not(.strength)):not(:last-of-type) {
       border: 0;
       border-bottom: 1px solid #142d401a;
     }

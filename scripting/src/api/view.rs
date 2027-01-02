@@ -23,6 +23,7 @@ use asterra_core::{
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
         effects::{Effects, Figure, Flow},
+        experience::{Tiers, is_dug_in},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         incidents::Subject,
@@ -57,6 +58,7 @@ use super::{
     common::lots_from,
     coords, entity_id,
     events::waiting::{WaitingEvent, events_of},
+    experience::{tier_figures, tier_id},
     memory::remembered,
     tile_map::{ScriptTileMap, figure, tiles_from},
 };
@@ -120,6 +122,8 @@ struct Knowledge {
     outpost_templates: Vec<TemplateData>,
     outbuilding_templates: Vec<TemplateData>,
     unit_templates: Vec<UnitTemplateData>,
+    /// The tiers units go through.
+    tiers: Tiers,
     /// What becomes of its units out of supply; `None` in a game without combat.
     shortage: Option<Shortage>,
     /// The raids there are against it.
@@ -390,6 +394,9 @@ struct OwnUnit {
     /// In half points, like every cost here: see `movement::POINT`.
     movement_left: u8,
     strength: Strength,
+    experience: u32,
+    /// The ID of its tier.
+    tier: ImmutableString,
     has_attacked: bool,
     dug_in: bool,
     /// Counting the last one that began.
@@ -486,6 +493,8 @@ struct ForeignUnit {
     template: ImmutableString,
     /// What the nation's own units would show: a unit in sight is seen whole.
     strength: Strength,
+    /// The ID of its tier: how close it is to the next is its nation's to know.
+    tier: ImmutableString,
     /// Whether it is a raider.
     is_raider: bool,
 }
@@ -501,6 +510,7 @@ impl ScriptView {
                 owner: seen.owner,
                 template: template_name(&seen.template),
                 strength: seen.strength,
+                tier: tier_id(view.tiers(), seen.experience),
                 is_raider: view.are_raiders(seen.owner),
             },
             turns_ago: INT::from(view.turn()) - INT::from(seen.turn),
@@ -563,6 +573,7 @@ impl ScriptView {
         seen: Option<Seen>,
     ) -> Self {
         let shape = view.shape();
+        let theatre = view.theatre();
         let units: Vec<OwnUnit> = view
             .own_units()
             .map(|(id, unit)| OwnUnit {
@@ -571,8 +582,10 @@ impl ScriptView {
                 template: template_name(unit.template()),
                 movement_left: unit.movement_left(),
                 strength: unit.strength(),
+                experience: unit.experience(),
+                tier: tier_id(view.tiers(), unit.experience()),
                 has_attacked: unit.has_attacked(),
-                dug_in: unit.is_dug_in(),
+                dug_in: is_dug_in(&theatre, unit),
                 turns_unsupplied: unit.turns_unsupplied(),
                 unpaid: unit.unpaid(),
                 replacement: view.replacement_for(id),
@@ -790,6 +803,7 @@ impl ScriptView {
                 })
                 .collect(),
             raiders: Raiders::new(view),
+            tiers: view.tiers().clone(),
             unit_templates: view
                 .unit_templates()
                 .map(|(id, template)| UnitTemplateData {
@@ -1471,6 +1485,12 @@ pub fn register(engine: &mut Engine) {
             let templates = view.0.unit_templates.iter();
             templates.map(UnitTemplateData::to_dynamic).collect()
         })
+        // as the scenario defines them, from the one units start in, with all that each gives; a unit tells its `tier` by
+        // its ID
+        .register_get("tiers", |view: &mut ScriptView| -> Array {
+            let tiers = view.0.tiers.iter().map(tier_figures);
+            tiers.map(Dynamic::from_map).collect()
+        })
         // for how many turns in a row a unit has to be out of supply for it to attack no longer, to be all suppressed,
         // and to be `losing` so many companies a turn next to an enemy; `()` without combat
         .register_get("shortage", |view: &mut ScriptView| -> Dynamic {
@@ -1869,6 +1889,8 @@ impl OwnUnit {
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("movement_left".into(), points(self.movement_left).into());
         unit.insert("strength".into(), strength(self.strength));
+        unit.insert("experience".into(), INT::from(self.experience).into());
+        unit.insert("tier".into(), self.tier.clone().into());
         unit.insert("has_attacked".into(), self.has_attacked.into());
         unit.insert("dug_in".into(), self.dug_in.into());
         unit.insert(
@@ -1881,6 +1903,8 @@ impl OwnUnit {
             replacement.insert("cost".into(), amounts(&terms.cost));
             replacement.insert("people".into(), INT::from(terms.people).into());
             replacement.insert("settlement".into(), id(terms.from).into());
+            // what the unit is left with
+            replacement.insert("experience".into(), INT::from(terms.experience).into());
             Dynamic::from_map(replacement)
         });
         unit.insert("replacement".into(), replacement);
@@ -2172,6 +2196,7 @@ impl ForeignUnit {
             owner: unit.owner(),
             template: template_name(unit.template()),
             strength: unit.strength(),
+            tier: tier_id(view.tiers(), unit.experience()),
             is_raider: view.are_raiders(unit.owner()),
         }
     }
@@ -2187,6 +2212,7 @@ impl ForeignUnit {
         unit.insert("owner".into(), id(self.owner).into());
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("strength".into(), strength(self.strength));
+        unit.insert("tier".into(), self.tier.clone().into());
         unit.insert("raider".into(), self.is_raider.into());
         unit
     }

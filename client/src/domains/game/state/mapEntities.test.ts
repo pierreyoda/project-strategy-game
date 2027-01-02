@@ -14,7 +14,7 @@ import {
   type WorldSnapshotData,
 } from "../session/protocol";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
-import { BANDITS, CAMP, CAMP_IN_SIGHT, worldOf } from "./testWorld";
+import { BANDITS, CAMP, CAMP_IN_SIGHT, TIERS, worldOf } from "./testWorld";
 import { applyProjection } from "./worldState";
 
 const level = (sprite: string): BuildingLevelMeta => ({
@@ -47,6 +47,7 @@ const meta: ProjectionMeta = {
       levels: [level("mine_1"), level("mine_2"), level("mine_2")],
     },
   ],
+  tiers: [],
   unitTemplates: [],
   lairs: [],
   technologies: [],
@@ -97,6 +98,8 @@ const snapshot = (): WorldSnapshotData => ({
     kinds: new Uint8Array(),
     movementLeft: new Uint8Array(),
     turnsUnsupplied: new Uint8Array(),
+    tiers: new Uint8Array(),
+    experience: new Uint32Array(),
     states: new Uint8Array(),
   },
   settlements: { ...none(), stages: new Uint8Array() },
@@ -211,6 +214,8 @@ describe("buildings at work on the map", () => {
           kinds: new Uint8Array([0]),
           movementLeft: new Uint8Array([2]),
           turnsUnsupplied: new Uint8Array([0]),
+          tiers: new Uint8Array([0]),
+          experience: new Uint32Array([0]),
           states: new Uint8Array([0]),
         },
       }),
@@ -278,6 +283,8 @@ describe("units on the map", () => {
       kinds: new Uint8Array([0, 0]),
       movementLeft: new Uint8Array([2, 2]),
       turnsUnsupplied: new Uint8Array([0, 0]),
+      tiers: new Uint8Array([0, 0]),
+      experience: new Uint32Array([0, 0]),
       states: new Uint8Array([0, 0]),
     },
   });
@@ -296,6 +303,18 @@ describe("units on the map", () => {
       { tile: 0, strength: { companies: 4, suppressed: 0, lost: 0 } },
       { tile: 1, strength: { companies: 4, suppressed: 1, lost: 2 } },
     ]);
+  });
+
+  it("carry the chevrons of their tier, a rival's as much as the viewer's", () => {
+    const { meta, units, ...rest } = withUnits();
+    const seasoned = { ...rest, meta: { ...meta, tiers: TIERS }, units: { ...units, tiers: new Uint8Array([0, 2]) } };
+    const chevronsOf = (snapshot: WorldSnapshotData) =>
+      mapEntitiesOf(applyProjection(null, { kind: "full", snapshot }).state)
+        .filter(({ strength }) => strength !== undefined)
+        .map(({ chevrons }) => chevrons);
+    expect(chevronsOf(seasoned)).toStrictEqual([0, 2]);
+    // and none in a scenario without tiers
+    expect(chevronsOf(withUnits())).toStrictEqual([undefined, undefined]);
   });
 
   it("share the tile of a settlement they stand in, and have any other to themselves", () => {

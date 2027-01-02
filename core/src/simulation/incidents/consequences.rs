@@ -21,6 +21,7 @@ use crate::{
     hex_map::coordinates::CubeCoords,
     simulation::{
         effects::{Effects, Figure, Modifier},
+        experience,
         ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         memory::Plain,
         military::{Unit, UnitTemplate, damage_unit},
@@ -482,9 +483,12 @@ pub fn carry_out(
                         ..Damage::default()
                     };
                     damage_unit(world, unit, damage, events);
-                } else if let Some(unit) = world.unit_mut(unit) {
+                } else {
                     for _ in 0..change {
-                        unit.strength_mut().replace();
+                        experience::dilute(world, unit, events);
+                        if let Some(unit) = world.unit_mut(unit) {
+                            unit.strength_mut().replace();
+                        }
                     }
                 }
             }

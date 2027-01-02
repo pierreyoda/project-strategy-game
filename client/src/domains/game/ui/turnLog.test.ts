@@ -36,10 +36,21 @@ describe("the turn log", () => {
     expect(lineOf({ ...completed, nation: RIVAL })).toBeNull();
   });
 
+  it("tells of what the viewer's divisions learned, by the name of their tier", () => {
+    const names = { technologies: [], tiers: [{ id: "veteran", name: "Veteran" }] };
+    const event = { type: "tierReached", nation: VIEWER, unit: 3, tile: 7, tier: "veteran", rose: true } as const;
+    const told = (of: GameEvent) => logLineOf({ kind: "event", event: of }, VIEWER, NATIONS, names);
+    expect(told(event)).toBe("A division is now veteran.");
+    expect(told({ ...event, rose: false })).toBe("With recruits in its ranks, a division is back to veteran.");
+    expect(told({ ...event, nation: RIVAL })).toBeNull();
+  });
+
   it("calls what was discovered by its name", () => {
     const event = { type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" } as const;
     const technologies = [{ id: "deep_drilling", name: "Deep drilling" }];
-    expect(logLineOf({ kind: "event", event }, VIEWER, NATIONS, technologies)).toBe("Deep drilling was discovered.");
+    expect(logLineOf({ kind: "event", event }, VIEWER, NATIONS, { technologies, tiers: [] })).toBe(
+      "Deep drilling was discovered.",
+    );
     expect(lineOf({ ...event, nation: RIVAL })).toBeNull();
   });
 
@@ -173,7 +184,10 @@ it("keeps the last eight visible journal entries, including repeated events", ()
 
 it("calls discoveries by their name in the journal, with icons for research, events and raiders", () => {
   const of = (event: GameEvent) =>
-    journalRows([{ kind: "event", event }], VIEWER, NATIONS, [{ id: "deep_drilling", name: "Deep drilling" }]);
+    journalRows([{ kind: "event", event }], VIEWER, NATIONS, {
+      technologies: [{ id: "deep_drilling", name: "Deep drilling" }],
+      tiers: [],
+    });
   expect(of({ type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" })).toEqual([
     { icon: "research", text: "Deep drilling was discovered." },
   ]);
