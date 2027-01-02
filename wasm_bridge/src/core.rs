@@ -1837,6 +1837,28 @@ mod tests {
         }
         said.sort();
         assert_eq!(said, ["aliens: 3 lairs", "bandits: 2 lairs"]);
+
+        // on its map, the player has those it knows of: none yet, unless it asks for all of it
+        let lairs = |whole_map| {
+            let meta = raided.snapshot(0, whole_map).meta();
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            assert_eq!(meta["nations"][2]["raiders"], "bandits");
+            assert_eq!(meta["nations"][0]["raids"], serde_json::json!([]));
+            meta["lairs"].as_array().unwrap().clone()
+        };
+        assert!(lairs(false).is_empty());
+        let lairs = lairs(true);
+        assert_eq!(lairs.len(), 5);
+        let camps = lairs.iter().filter(|lair| lair["sends"] == 2);
+        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 200);
+        let camp = camps.next().expect("a camp of the first level");
+        assert_eq!(camp["seen"]["risesIn"], 34);
+        let found = |index: usize| &camp["finds"][index];
+        assert_eq!(
+            [&found(0)["resource"], &found(0)["amount"]],
+            [&serde_json::json!("credits"), &serde_json::json!(200)]
+        );
+        assert_eq!(found(1)["resource"], "metals");
     }
 
     #[test]
@@ -3955,7 +3977,7 @@ mod tests {
         );
         assert!(
             meta.contains(
-                r#""id":1,"name":"Nation 2","capital":null,"fallen":null,"resources":[]"#
+                r#""id":1,"name":"Nation 2","raiders":null,"capital":null,"fallen":null,"resources":[]"#
             ),
             "{meta}"
         );

@@ -23,7 +23,6 @@ use std::fmt::Debug;
 
 use crate::{
     game::{
-        GameTurnScalar,
         charge::{Charge, WHOLE_NATION},
         commands::GameCommand,
         events::GameEvent,
@@ -51,7 +50,7 @@ use crate::{
         people::leaders::Leader,
         raiders::{
             self, LairLevel, Side,
-            raids::{self, Bearing, Leave, Mark},
+            raids::{self, Leave, Mark, RaidAhead},
         },
         recruiting::{self, Replacement},
         research::{Research, Technologies, Unlock},
@@ -66,18 +65,6 @@ use crate::{
         theatre::KnownTo,
     },
 };
-
-/// A raid on a nation, as it is told of it: not which lair it comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct RaidAhead {
-    /// Whose it is.
-    pub from: NationId,
-    pub target: CubeCoords,
-    /// Where it comes from, seen from its target.
-    pub side: Bearing,
-    /// The turns left before it sets out: none once it has.
-    pub sets_out_in: GameTurnScalar,
-}
 
 /// What one nation is allowed to know of the world, and what of it is a controller's to command: all of it,
 /// unless it is `for_charge`.
@@ -309,17 +296,13 @@ impl<'a> NationView<'a> {
 
     /// The raids there are against this nation, which it is always told of.
     pub fn raids_on_us(&self) -> impl Iterator<Item = RaidAhead> {
-        let raids = raids::raids_on(self.world, self.nation);
-        raids.filter_map(|(lair, raid)| {
-            let lair = self.world.buildings().get(lair)?;
-            let target = self.world.tile_coords(raid.target)?;
-            Some(RaidAhead {
-                from: lair.owner(),
-                target,
-                side: Bearing::between(self.world, target, lair.position())?,
-                sets_out_in: raid.sets_out.saturating_sub(self.turn()),
-            })
-        })
+        raids::told_to(self.world, self.nation)
+    }
+
+    /// What a nation is called; "" for one there is not.
+    pub fn name_of(&self, nation: NationId) -> &'a str {
+        let nation = self.world.nations().get(nation);
+        nation.map_or("", |nation| nation.name())
     }
 
     /// Whether a nation is a side of raiders, which everyone can tell.

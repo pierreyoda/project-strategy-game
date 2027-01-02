@@ -48,7 +48,11 @@ impl Land {
         land
     }
 
-    fn raid(&mut self, target: (i16, i16), with: &[&str]) -> Result<(), CommandRejection> {
+    pub(super) fn raid(
+        &mut self,
+        target: (i16, i16),
+        with: &[&str],
+    ) -> Result<(), CommandRejection> {
         let order = GameCommand::Raid {
             lair: self.camp,
             target: at(target),

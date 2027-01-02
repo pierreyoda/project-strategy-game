@@ -9,10 +9,7 @@ use rhai::{Array, Dynamic, Engine, FLOAT, INT, ImmutableString, Map};
 
 use asterra_ai::{board::Board, sightings::Sightings, tile_map::TileMap};
 use asterra_core::{
-    game::{
-        ai::{NationView, RaidAhead},
-        state::TileIndex,
-    },
+    game::{ai::NationView, state::TileIndex},
     hex_map::{
         coordinates::{CubeCoords, OffsetCoords},
         shape::RectangularHexMapShape,
@@ -36,7 +33,11 @@ use asterra_core::{
         outposts::OutpostLevel,
         people::rules::{Need, Outlook},
         power::Grid,
-        raiders::{LairLevel, lairs::Lair, raids::Leave},
+        raiders::{
+            LairLevel,
+            lairs::Lair,
+            raids::{Leave, RaidAhead},
+        },
         recruiting::Replacement,
         research::{Research, Technologies, Technology, Unlock},
         resources::{Resource, ResourceQuantity},
@@ -122,7 +123,8 @@ struct Knowledge {
     /// What becomes of its units out of supply; `None` in a game without combat.
     shortage: Option<Shortage>,
     /// The raids there are against it.
-    raids: Vec<RaidAhead>,
+    /// With what the raiders of each are called.
+    raids: Vec<(RaidAhead, String)>,
     /// What it has and knows as a side of raiders; `None` for any other nation.
     raiders: Option<Raiders>,
     /// What it holds, by resource.
@@ -768,7 +770,10 @@ impl ScriptView {
             outpost_templates: templates_of(BuildingTemplate::is_outpost),
             outbuilding_templates: templates_of(|template| template.stands_beside().is_some()),
             shortage: view.shortage(),
-            raids: view.raids_on_us().collect(),
+            raids: view
+                .raids_on_us()
+                .map(|raid| (raid, view.name_of(raid.from).to_string()))
+                .collect(),
             raiders: Raiders::new(view),
             unit_templates: view
                 .unit_templates()
@@ -1029,9 +1034,12 @@ pub fn register(engine: &mut Engine) {
         })
         .register_get("raids", |view: &mut ScriptView| -> Array {
             // those raiders have under way against the nation: what for, which side of it they come from, and the
-            // turns left before they set out, none once they have
+            // turns left before they set out, none once they have; then the lair they come from, () for one on
+            // ground it never explored, and how many they are, () but while it watches them gather there
             let raids = view.0.raids.iter();
-            raids.map(raid_ahead).collect()
+            raids
+                .map(|(raid, raiders)| raid_ahead(raid, raiders))
+                .collect()
         })
         .register_get("side", |view: &mut ScriptView| -> ImmutableString {
             // which side of raiders it is, "bandits" for instance: "" for anyone else
@@ -2038,12 +2046,16 @@ impl ForeignOutpost {
 }
 
 /// A raid on a nation: `#{ from: 2, target: #{ q, r }, side: "north", sets_out_in: 2 }`.
-fn raid_ahead(raid: &RaidAhead) -> Dynamic {
+fn raid_ahead(raid: &RaidAhead, raiders: &str) -> Dynamic {
     let mut told = Map::new();
     told.insert("from".into(), id(raid.from).into());
     told.insert("target".into(), tile(raid.target));
     told.insert("side".into(), raid.side.name().into());
     told.insert("sets_out_in".into(), INT::from(raid.sets_out_in).into());
+    told.insert("lair".into(), raid.lair.map_or(Dynamic::UNIT, tile));
+    told.insert("raiders".into(), raiders.into());
+    let count = raid.count.map(INT::from);
+    told.insert("count".into(), count.map_or(Dynamic::UNIT, Into::into));
     Dynamic::from_map(told)
 }
 

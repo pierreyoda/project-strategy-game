@@ -480,12 +480,21 @@ fn is_site(world: &World, tile: CubeCoords) -> bool {
     })
 }
 
+/// What to make of what raiders stole, telling what is in their lair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Loot {
+    Counted,
+    /// For one that cannot know of it.
+    Left,
+}
+
 /// What a nation would find in a lair, as far as it has room for it.
-pub fn found_in(world: &World, nation: NationId, lair: &Building) -> Vec<Consequence> {
+pub fn found_in(world: &World, nation: NationId, lair: &Building, loot: Loot) -> Vec<Consequence> {
     let reward = level_of(world, lair).map(|level| level.reward.clone());
     let reward = reward.unwrap_or_default();
     let mut goods = reward.goods;
-    for (&resource, &amount) in lair.as_lair().into_iter().flat_map(Lair::loot) {
+    let stolen = lair.as_lair().filter(|_| loot == Loot::Counted);
+    for (&resource, &amount) in stolen.into_iter().flat_map(Lair::loot) {
         let held = goods.entry(resource).or_default();
         *held = held.saturating_add(amount);
     }
@@ -515,7 +524,7 @@ pub fn clear(world: &mut WorldMut<'_>, id: BuildingId, by: UnitId, events: &mut 
     let loot = lair.as_lair().map(|lair| lair.loot.clone());
     let came = match are_raiders(state, nation) {
         true => Vec::new(),
-        false => found_in(state, nation, lair),
+        false => found_in(state, nation, lair, Loot::Counted),
     };
     let scattered: Vec<UnitId> = raiders_of(state, id).map(|(unit, _)| unit).collect();
 

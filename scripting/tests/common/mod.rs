@@ -59,6 +59,7 @@ pub const FILES: &[(&str, &str)] = files!(
     "alerts/default/divisions",
     "alerts/default/electricity",
     "alerts/default/people",
+    "alerts/default/raids",
     "alerts/default/research",
     "alerts/default/settlements",
     "common/map",

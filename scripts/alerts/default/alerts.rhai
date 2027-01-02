@@ -29,10 +29,12 @@
 import "alerts/default/divisions" as divisions;
 import "alerts/default/electricity" as electricity;
 import "alerts/default/people" as people;
+import "alerts/default/raids" as raids;
 import "alerts/default/research" as research;
 import "alerts/default/settlements" as settlements;
 
 fn alerts(view, alerts) {
+    raids::announced(view, alerts);
     settlements::lost(view, alerts);
     divisions::attacked(view, alerts);
     electricity::balance(view, alerts);

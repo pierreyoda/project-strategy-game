@@ -40,6 +40,8 @@ use super::{
 mod lairs_alone;
 /// What comes out of them.
 mod raids;
+/// What nations are shown of them.
+mod shown;
 
 const DIVISION: &str = "division";
 const BAND: &str = "band";

@@ -21,6 +21,7 @@ use crate::{
     hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
         conquest::{PrizeOf, prize_on},
+        fog::TileVisibility,
         ids::{BuildingId, NationId, SettlementId, SimulationID, UnitId},
         logistics,
         military::Unit,
@@ -56,6 +57,22 @@ impl Raid {
     pub fn is_out(&self, turn: GameTurnScalar) -> bool {
         turn >= self.sets_out
     }
+}
+
+/// A raid on a nation, as it is told of it: what for, and about when.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RaidAhead {
+    /// Whose it is.
+    pub from: NationId,
+    pub target: CubeCoords,
+    /// Where it comes from, seen from its target.
+    pub side: Bearing,
+    /// The turns left before it sets out: none once it has.
+    pub sets_out_in: GameTurnScalar,
+    /// The lair it comes from, for a nation that explored the ground it is on.
+    pub lair: Option<CubeCoords>,
+    /// How many raiders it counts, for one that watches them gather there.
+    pub count: Option<u32>,
 }
 
 /// A settlement about to be sacked, as the scenario's rules weigh it.
@@ -149,6 +166,29 @@ pub fn raids_on(world: &World, nation: NationId) -> impl Iterator<Item = (Buildi
     buildings
         .filter_map(|(id, building)| Some((id, building.as_lair()?.raid()?)))
         .filter(move |(_, raid)| raid.on == nation)
+}
+
+/// The raids on a nation, as it is told of them.
+pub fn told_to(world: &World, nation: NationId) -> impl Iterator<Item = RaidAhead> {
+    raids_on(world, nation).filter_map(move |(id, raid)| {
+        let lair = world.buildings().get(id)?;
+        let target = world.tile_coords(raid.target)?;
+        let stands = world.tile_index(lair.position())?;
+        let fog = world.fog_of(nation)?.visibility(stands as usize);
+        let is_gathering = !raid.is_out(world.turn());
+        Some(RaidAhead {
+            from: lair.owner(),
+            target,
+            side: Bearing::between(world, target, lair.position())?,
+            sets_out_in: raid.sets_out.saturating_sub(world.turn()),
+            lair: (fog != TileVisibility::Unexplored).then(|| lair.position()),
+            count: (is_gathering && fog == TileVisibility::Visible).then(|| {
+                let out = raiders_of(world, id).filter(|(_, unit)| unit.is_raiding());
+                // and those that have yet to come out
+                (out.count() + raid.coming.len()) as u32
+            }),
+        })
+    })
 }
 
 /// Whether a raid can be ordered on a nation: it has few enough on its hands, and the last one is not just over.

@@ -4,6 +4,7 @@ mod common;
 
 use asterra_core::{
     game::{
+        ai::NationView,
         commands::GameCommand,
         events::GameEvent,
         journal::TurnChanges,
@@ -30,9 +31,12 @@ use asterra_core::{
         settlements::{Settlement, SettlementStage},
     },
 };
-use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
+use asterra_scripting::{
+    Alert, AlertFigure, AlertLevel, AlertPlace, AlertRow, AlertSubject, ScriptEngine, ScriptError,
+    ScriptKind, ScriptSource,
+};
 
-use common::{default_raiders, raided_scenario, with_modules};
+use common::{default_alerts, default_raiders, raided_scenario, with_modules};
 
 fn named(name: &str) -> SimulationID {
     SimulationID::new_abstract_id(name)
@@ -276,6 +280,16 @@ fn near_a_camp_of(
     raiders: ScriptSource,
     guards: &[(i16, i16)],
 ) -> (GameSession, BuildingId) {
+    near_a_camp_with(level, raiders, guards, &[])
+}
+
+/// With other towns than the first, each on its tile.
+fn near_a_camp_with(
+    level: u8,
+    raiders: ScriptSource,
+    guards: &[(i16, i16)],
+    others: &[(i16, i16)],
+) -> (GameSession, BuildingId) {
     let scripts = with_modules([raiders, raided_scenario()]);
     let engine = ScriptEngine::load(&scripts).expect("they load");
     let scenario = engine.scenario().unwrap();
@@ -313,6 +327,9 @@ fn near_a_camp_of(
     let mut gate = WorldMut::new(&mut world, &mut changes);
     let town = gate.insert_settlement(Settlement::found("Town".to_string(), us, at(5, 4)));
     gate.set_population(town, 800);
+    for &(col, row) in others {
+        gate.insert_settlement(Settlement::found("Other".to_string(), us, at(col, row)));
+    }
     for &(col, row) in guards {
         gate.insert_unit(Unit::recruit(&infantry, us, at(col, row)));
     }
@@ -444,6 +461,61 @@ fn test_raiders_raid_as_their_script_orders_and_their_target_hears_of_it() {
         .iter()
         .filter(|event| matches!(event, GameEvent::CommandRejected { .. }));
     assert_eq!(refused.count(), 1);
+}
+
+/// What the default alerts say of raids to the nation the bandits are near.
+fn raids_told(session: &GameSession) -> Vec<Alert> {
+    let view = NationView::new(session.world(), NationId::from_index(0));
+    let report = ScriptEngine::load(&with_modules([default_alerts()]))
+        .expect("the scripts load")
+        .into_alerts()
+        .raise(&view);
+    assert_eq!(report.log, Vec::<String>::new());
+    let alerts = report.alerts.into_iter();
+    alerts.filter(|alert| alert.icon == "raid").collect()
+}
+
+#[test]
+fn test_the_player_is_alerted_to_a_raid() {
+    let plan = r#"
+        fn plan(view, orders, rng) {
+            if view.side == "bandits" && view.turn == 30 {
+                orders.raid(view.lairs[0].id, view.marks[0].tile, ["bandit_band"]);
+            }
+        }
+    "#;
+    // a division sees the camp from next to it, with a town to supply it there, or nobody ever did
+    let told = |division, others: &[_]| {
+        let (mut session, camp) = near_a_camp_with(1, raiding(plan), &[division], others);
+        play(&mut session, 29);
+        assert_eq!(raids_told(&session), []);
+        play(&mut session, 1);
+        let [alert] = raids_told(&session).try_into().expect("one raid");
+        let lair = session.world().buildings().get(camp).unwrap().position();
+        (session, alert, lair)
+    };
+    let row = |label: &str, note: Option<&str>, value: Option<i64>| AlertRow {
+        subject: AlertSubject::Text(label.to_string()),
+        note: note.map(str::to_string),
+        figure: value.map(|value| AlertFigure::Amount { value, of: None }),
+    };
+    let from = || row("Bandits", Some("from the east"), None);
+
+    let (_, alert, lair) = told((12, 4), &[(10, 4)]);
+    assert_eq!(alert.rows, [from(), row("Raiders", None, Some(1))]);
+    assert_eq!(alert.opens, [at(5, 4), lair].map(AlertPlace::Tile));
+
+    let (mut session, alert, _) = told((5, 5), &[]);
+    assert_eq!(alert.level, AlertLevel::Warning);
+    assert_eq!(alert.title, "Raid on Town");
+    assert_eq!(alert.figure.as_deref(), Some("in 2 turns"));
+    assert_eq!(alert.rows, [from()]);
+    assert_eq!(alert.opens, [AlertPlace::Tile(at(5, 4))]);
+    play(&mut session, 2);
+    let [out] = raids_told(&session).try_into().expect("the same one");
+    assert_eq!(out.level, AlertLevel::Critical);
+    assert_eq!(out.figure.as_deref(), Some("on its way"));
+    assert_eq!(out.id, alert.id, "the one it takes the place of");
 }
 
 /// The turn a raid is announced on, with how many are in it.

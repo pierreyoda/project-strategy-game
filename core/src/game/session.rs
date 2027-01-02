@@ -155,7 +155,13 @@ impl GameSession {
     /// Have the local player look at what a test wrote.
     #[cfg(test)]
     pub(crate) fn look_around(&mut self) {
-        self.recompute_fog_of(self.local_player);
+        self.look_around_for(self.local_player);
+    }
+
+    /// Likewise, another nation.
+    #[cfg(test)]
+    pub(crate) fn look_around_for(&mut self, nation: NationId) {
+        self.recompute_fog_of(nation);
     }
 
     pub fn seed(&self) -> GameSeed {

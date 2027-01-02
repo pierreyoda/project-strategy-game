@@ -17,9 +17,9 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LeaderMeta, NationMeta,
-            OutpostsMeta, PeopleMeta, ResearchMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
-            SettlementLevelMeta, SettlementMeta, SnapshotMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LairMeta, LeaderMeta,
+            NationMeta, OutpostsMeta, PeopleMeta, RaidMeta, ResearchMeta, ResourceMeta, RoadsMeta,
+            SettlementHoldings, SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -1063,6 +1063,8 @@ pub struct MetaWire {
     pub nations: Vec<NationWire>,
     /// Those of the `settlementIds` buffers.
     pub settlements: Vec<SettlementWire>,
+    /// The lairs of raiders' the viewer knows of.
+    pub lairs: Vec<LairWire>,
     /// What the `buildingKinds` buffers index into.
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
@@ -1237,6 +1239,8 @@ pub struct BuildingTemplateWire {
     pub deposit: Option<&'static str>,
     /// The `id` of the outposts it stands beside: `null` for one that goes with none.
     pub beside: Option<String>,
+    /// Whether it is a lair of raiders', which nobody orders.
+    pub lair: bool,
     pub levels: Vec<BuildingLevelWire>,
 }
 
@@ -1288,6 +1292,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
             r#type: value.r#type.clone(),
             deposit: value.deposit.map(Resource::name),
             beside: value.beside.clone(),
+            lair: value.lair,
             levels: value
                 .levels
                 .iter()
@@ -1354,6 +1359,8 @@ pub struct RecruitmentWire {
 pub struct NationWire {
     pub id: u16,
     pub name: String,
+    /// Which side of raiders it is, "bandits" for instance: `null` for a nation that plays to win.
+    pub raiders: Option<String>,
     /// The settlement it rules from: `null` until the viewer knows of it.
     pub capital: Option<u32>,
     /// `null` while it stands.
@@ -1376,6 +1383,83 @@ pub struct NationWire {
     pub waiting: Vec<WaitingWire>,
     /// What events left to move its figures for a while: the viewer's only, likewise.
     pub lasting: Vec<LastingWire>,
+    /// The raids there are against it: the viewer's only, likewise.
+    pub raids: Vec<RaidWire>,
+}
+
+/// A raid on the viewer, like `projection::RaidMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaidWire {
+    /// The raiders it is of.
+    pub from: u16,
+    /// The tile of the settlement or the outpost it is after.
+    pub target: u32,
+    /// Where it comes from, seen from there: see `Bearing` in the `core` crate.
+    pub side: &'static str,
+    /// How many turns it sets out in: none once it has.
+    pub sets_out_in: u32,
+    /// The tile of its lair, `null` unless the viewer knows of one there.
+    pub lair: Option<u32>,
+    /// How many raiders it counts, `null` unless they gather in sight.
+    pub count: Option<u32>,
+}
+
+impl From<&RaidMeta> for RaidWire {
+    fn from(value: &RaidMeta) -> Self {
+        Self {
+            from: value.from,
+            target: value.target,
+            side: value.side.name(),
+            sets_out_in: value.sets_out_in,
+            lair: value.lair,
+            count: value.count,
+        }
+    }
+}
+
+/// A lair of raiders', like `projection::LairMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+pub struct LairWire {
+    /// One of the `buildingIds` buffers.
+    pub building: u32,
+    /// How many raiders it sends at once, at most.
+    pub sends: u8,
+    /// What the viewer would find there.
+    pub finds: Vec<ConsequenceWire>,
+    /// What goes on there: `null` while it is out of sight.
+    pub seen: Option<SeenLairWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenLairWire {
+    pub strength: u32,
+    /// The most strength it keeps.
+    pub keeps: u32,
+    /// The turns before it rises a level: `null` for one that stays at its own.
+    pub rises_in: Option<u16>,
+    /// The raiders that stay around it, by the ID of their template.
+    pub guards: BTreeMap<String, u32>,
+    /// What its raiders stole: already counted in what the viewer `finds`, as far as there is room.
+    pub loot: BTreeMap<&'static str, ResourceQuantity>,
+}
+
+impl From<&LairMeta> for LairWire {
+    fn from(value: &LairMeta) -> Self {
+        Self {
+            building: value.building,
+            sends: value.sends,
+            finds: consequences_of(&value.finds),
+            seen: value.seen.as_ref().map(|seen| SeenLairWire {
+                strength: seen.strength,
+                keeps: seen.keeps,
+                rises_in: seen.rises_in,
+                guards: seen.guards.clone(),
+                loot: named(&seen.loot),
+            }),
+        }
+    }
 }
 
 /// An event that waits for an answer, like `incidents::Waiting` in the `core` crate.
@@ -2110,6 +2194,7 @@ impl MetaWire {
             active_nation: value.active_nation,
             nations: value.nations.iter().map(NationWire::from).collect(),
             settlements: value.settlements.iter().map(SettlementWire::from).collect(),
+            lairs: value.lairs.iter().map(LairWire::from).collect(),
             building_templates: value
                 .building_templates
                 .iter()
@@ -2157,6 +2242,7 @@ impl From<&NationMeta> for NationWire {
         Self {
             id: value.id,
             name: value.name.clone(),
+            raiders: value.raiders.clone(),
             capital: value.capital,
             resources: value.resources.iter().map(ResourceWire::from).collect(),
             fallen: value.fallen.as_ref().map(|fall| FallWire {
@@ -2190,6 +2276,7 @@ impl From<&NationMeta> for NationWire {
                     effects: effects_of(&lasting.effects),
                 })
                 .collect(),
+            raids: value.raids.iter().map(RaidWire::from).collect(),
         }
     }
 }
