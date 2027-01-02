@@ -346,34 +346,43 @@ impl World {
             .name_place(self.names_seed, tile, &taken)
     }
 
-    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, and what does
-    /// all over its nation.
+    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, what events left
+    /// there for a while, and what does all over its nation.
     ///
     /// Effects are gathered here and in `effects_across`, and nowhere else. Whatever comes to have some - one
-    /// of its buildings, an event - is chained here, and every figure below follows.
+    /// of its buildings - is chained here, and every figure below follows.
     pub fn effects_on(&self, settlement: SettlementId) -> Effects {
         let mayor = self.mayor_of(settlement);
         let owner = self.settlements.get(settlement).map(Settlement::owner);
+        let across = owner.map(|owner| self.effects_across(owner));
+        let owner = owner.and_then(|owner| self.nations.get(owner));
+        let lasting = owner.map(|owner| owner.incidents().lasting_on(Some(settlement)));
         mayor
             .into_iter()
             .flat_map(|mayor| mayor.traits())
             .filter_map(|id| self.trait_named(id))
             .map(|had| &had.effects)
-            .chain(owner.and_then(|owner| self.effects_across(owner)))
+            .chain(lasting.into_iter().flatten())
+            .chain(&across)
             .sum()
     }
 
     /// Likewise, of everything a nation has, its outposts and what stands beside them included: what the
-    /// technologies it knows do.
-    pub fn effects_across(&self, nation: NationId) -> Option<&Effects> {
-        let nation = self.nations.get(nation)?;
-        Some(nation.research().effects())
+    /// technologies it knows do, and what events left all over it for a while.
+    pub fn effects_across(&self, nation: NationId) -> Effects {
+        let Some(nation) = self.nations.get(nation) else {
+            return Effects::default();
+        };
+        let lasting = nation.incidents().lasting_on(None);
+        std::iter::once(nation.research().effects())
+            .chain(lasting)
+            .sum()
     }
 
     /// What moves the figures of something of a nation's, in a settlement or in none.
     pub fn effects_over(&self, owner: NationId, settlement: Option<SettlementId>) -> Effects {
         settlement.map_or_else(
-            || self.effects_across(owner).cloned().unwrap_or_default(),
+            || self.effects_across(owner),
             |settlement| self.effects_on(settlement),
         )
     }

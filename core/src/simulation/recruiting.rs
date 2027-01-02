@@ -95,7 +95,7 @@ pub fn run_raising(world: &mut WorldMut<'_>, nation: NationId, events: &mut Even
         };
         let template = state.unit_template(raising.template());
         let climbs = template.is_some_and(UnitTemplate::climbs);
-        let place = room_near(state, seat.position(), climbs);
+        let place = room_near(state, seat.position(), climbs, 1);
         if raising.works().turns_left() == 1 && place.is_none() {
             continue;
         }
@@ -116,23 +116,45 @@ pub fn run_raising(world: &mut WorldMut<'_>, nation: NationId, events: &mut Even
     }
 }
 
-/// Where a unit raised in a settlement comes out: on its tile, else on the first tile next to it that no
-/// unit stands on and that it can walk on, mountains included if it `climbs`. A tile takes one unit.
-fn room_near(world: &World, seat: CubeCoords, climbs: bool) -> Option<CubeCoords> {
+/// Where a unit raised in a settlement comes out: on its tile, else on the nearest it can walk to that no unit
+/// stands on, no more than `reach` tiles away, over mountains if it `climbs`. A tile takes one unit.
+pub(super) fn room_near(
+    world: &World,
+    seat: CubeCoords,
+    climbs: bool,
+    reach: u32,
+) -> Option<CubeCoords> {
     let occupied: BTreeSet<TileIndex> = world
         .units()
         .iter()
         .filter_map(|(_, unit)| world.tile_index(unit.position()))
         .collect();
-    std::iter::once(seat)
-        .chain(world.shape().neighbors(seat))
-        .find(|&coords| {
-            let ground = world.tile(coords).map(|tile| tile.natural());
-            let walked =
-                ground.is_some_and(|ground| movement::is_open_to(climbs, ground.terrain()));
+    let is_walked = |&coords: &CubeCoords| {
+        let ground = world.tile(coords).map(|tile| tile.natural());
+        ground.is_some_and(|ground| movement::is_open_to(climbs, ground.terrain()))
+    };
+    let shape = world.shape();
+    let mut seen: BTreeSet<TileIndex> = world.tile_index(seat).into_iter().collect();
+    let mut ring: Vec<CubeCoords> = Some(seat).filter(is_walked).into_iter().collect();
+    for _ in 0..=reach {
+        let is_free = |&&coords: &&CubeCoords| {
             let index = world.tile_index(coords);
-            walked && index.is_some_and(|index| !occupied.contains(&index))
-        })
+            index.is_some_and(|index| !occupied.contains(&index))
+        };
+        if let Some(&free) = ring.iter().find(is_free) {
+            return Some(free);
+        }
+        let around = ring.iter().flat_map(|&tile| shape.neighbors(tile));
+        ring = around
+            .filter(is_walked)
+            .filter(|&coords| {
+                world
+                    .tile_index(coords)
+                    .is_some_and(|index| seen.insert(index))
+            })
+            .collect();
+    }
+    None
 }
 
 /// What replacing one of a unit's lost companies takes.

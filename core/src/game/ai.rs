@@ -406,8 +406,7 @@ impl<'a> NationView<'a> {
 
     /// Likewise, of everything it has.
     pub fn effects_across(&self) -> Effects {
-        let effects = self.world.effects_across(self.nation);
-        effects.cloned().unwrap_or_default()
+        self.world.effects_across(self.nation)
     }
 
     /// What there is to research: the game's rules, which every nation knows.

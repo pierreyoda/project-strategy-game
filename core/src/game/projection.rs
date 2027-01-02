@@ -1074,10 +1074,11 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
             .filter_map(|(id, building)| Some((id.raw(), building.host()?.raw())))
             .collect(),
         cut_off: forecast.cut_off.iter().map(|id| id.raw()).collect(),
-        building_figures: world
-            .effects_across(nation)
-            .map(|effects| figures_of(world, |template| !template.is_settled(), effects))
-            .unwrap_or_default(),
+        building_figures: figures_of(
+            world,
+            |template| !template.is_settled(),
+            &world.effects_across(nation),
+        ),
     }
 }
 

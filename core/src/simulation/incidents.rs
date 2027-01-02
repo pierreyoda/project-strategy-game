@@ -8,15 +8,21 @@
 
 use std::collections::BTreeMap;
 
-use crate::game::rng::{GameRng, GameSeed, RngPurpose};
+use crate::game::{
+    GameTurnScalar,
+    events::GameEvent,
+    rng::{GameRng, GameSeed, RngPurpose},
+};
 
-use self::clock::Clock;
+use self::{clock::Clock, consequences::Lasting};
 use super::{
+    effects::Effects,
     ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
     memory::Memory,
 };
 
 pub mod clock;
+pub mod consequences;
 
 /// What an event happens to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,8 +40,20 @@ pub struct Incidents {
     clocks: BTreeMap<SimulationID, BTreeMap<Subject, Clock>>,
     /// How many draws were made for each event: see `rng_for`.
     draws: BTreeMap<SimulationID, u32>,
+    /// The events that are to follow others, in the order they were said to.
+    expected: Vec<Expected>,
+    /// What they left to move figures for a while.
+    lasting: Vec<Lasting>,
     /// What its events asked to remember.
     memory: Memory,
+}
+
+/// An event that is to happen on a given turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expected {
+    pub incident: SimulationID,
+    pub subject: Subject,
+    pub turn: GameTurnScalar,
 }
 
 impl Incidents {
@@ -80,7 +98,48 @@ impl Incidents {
             had_any |= clocks.remove(&subject).is_some();
             !clocks.is_empty()
         });
-        had_any
+        let count = self.expected.len() + self.lasting.len();
+        self.expected.retain(|expected| expected.subject != subject);
+        self.lasting.retain(|lasting| {
+            let place = lasting.settlement.map(Subject::Settlement);
+            place != Some(subject)
+        });
+        had_any || count > self.expected.len() + self.lasting.len()
+    }
+
+    /// Have an event happen on a given turn.
+    pub fn expect(&mut self, incident: SimulationID, subject: Subject, turn: GameTurnScalar) {
+        self.expected.push(Expected {
+            incident,
+            subject,
+            turn,
+        });
+    }
+
+    pub fn expected(&self) -> &[Expected] {
+        &self.expected
+    }
+
+    /// What events left for a while, those of everywhere included.
+    pub fn lasting(&self) -> &[Lasting] {
+        &self.lasting
+    }
+
+    /// The effects events left on a settlement alone, or all over the nation for none.
+    pub fn lasting_on(&self, settlement: Option<SettlementId>) -> impl Iterator<Item = &Effects> {
+        self.lasting
+            .iter()
+            .filter(move |lasting| lasting.settlement == settlement)
+            .map(|lasting| &lasting.effects)
+    }
+
+    pub fn add_lasting(&mut self, lasting: Lasting) {
+        self.lasting.push(lasting);
+    }
+
+    /// Let go of what has lasted its time, once `turn` ran its course.
+    pub fn end_lasting(&mut self, turn: GameTurnScalar) {
+        self.lasting.retain(|lasting| lasting.until > turn);
     }
 
     pub fn memory(&self) -> &Memory {
@@ -89,6 +148,15 @@ impl Incidents {
 
     pub fn memory_mut(&mut self) -> &mut Memory {
         &mut self.memory
+    }
+}
+
+/// What went wrong with an event, for whoever writes them: it is told like a controller's errors.
+pub(super) fn complaint(nation: NationId, message: String) -> GameEvent {
+    GameEvent::ControllerLog {
+        nation,
+        controller: "events".to_string(),
+        message,
     }
 }
 

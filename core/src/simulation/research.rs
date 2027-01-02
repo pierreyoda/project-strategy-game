@@ -277,6 +277,14 @@ impl Research {
         self.queue = queue;
     }
 
+    /// The points all in its queue still take.
+    pub fn takes(&self, technologies: &Technologies) -> Figure {
+        let queued = self.queue.iter().filter_map(|id| technologies.get(id));
+        queued
+            .map(|technology| Figure::whole(technology.cost) - self.progress_on(&technology.id))
+            .sum()
+    }
+
     /// Give it the points of a turn. Returns what it completes, in order.
     fn advance(&mut self, technologies: &Technologies, points: Figure) -> Vec<SimulationID> {
         let mut left = points;
@@ -324,6 +332,18 @@ pub fn run_research(
     }
     for technology in completed {
         events.push(GameEvent::TechnologyDiscovered { nation, technology });
+    }
+}
+
+/// Give a nation points that no turn made: those of its last turn that were lost stay told as they are.
+pub fn give(world: &mut WorldMut<'_>, nation: NationId, points: Figure, events: &mut EventBuffer) {
+    let learner = world.world().nations().get(nation);
+    let Some(lost) = learner.map(|learner| learner.research().lost()) else {
+        return;
+    };
+    run_research(world, nation, points, events);
+    if let Some(learner) = world.nation_mut(nation) {
+        learner.research_mut().lost = lost;
     }
 }
 
