@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Fight, FightSide, GameEvent } from "../session/protocol";
-import { logLineOf } from "./turnLog";
+import { journalRows, logLineOf } from "./turnLog";
 
 const VIEWER = 0;
 const RIVAL = 1;
@@ -114,4 +114,20 @@ describe("the turn log", () => {
     const rejection = { kind: "tradeRefused", message: "no trade: there is room for 10 more oil" } as const;
     expect(logLineOf({ kind: "rejected", rejection }, VIEWER, NATIONS)).toBe(rejection.message);
   });
+});
+
+it("keeps the last eight visible journal entries, including repeated events", () => {
+  const turn = (n: number) => ({ kind: "event", event: { type: "turnStarted", turn: n } }) as const;
+  const rows = journalRows(
+    [
+      ...Array.from({ length: 9 }, (_, i) => turn(i)),
+      turn(8),
+      { kind: "event", event: { type: "log", nation: RIVAL, message: "Private" } },
+    ],
+    VIEWER,
+    NATIONS,
+  );
+  expect(rows).toHaveLength(8);
+  expect(rows[0]).toEqual({ icon: "turn", text: "— Turn 2 —" });
+  expect(rows[6]).toEqual(rows[7]);
 });
