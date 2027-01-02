@@ -266,6 +266,19 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "answer",
+            // one of `view.events`, by its number, with one of its `options`, by its ID: it pays its `cost`, and what it
+            // `does` comes about at once
+            |orders: &mut Orders, event: INT, option: ImmutableString| -> ScriptResult<()> {
+                orders.push(GameCommand::AnswerEvent {
+                    event: u32::try_from(event)
+                        .map_err(|_| format!("there is no event {event} to answer"))?,
+                    option: option.to_string(),
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
             "research",
             // `["irrigation", "census"]`: these, one after the other, and nothing else. Each one's needs are known
             // or earlier in the list: `view.research_route` gives them in order

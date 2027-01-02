@@ -51,6 +51,7 @@ use super::{
     board::ScriptBoard,
     common::lots_from,
     coords, entity_id,
+    events::waiting::{WaitingEvent, events_of},
     memory::remembered,
     tile_map::{ScriptTileMap, figure, tiles_from},
 };
@@ -94,6 +95,8 @@ struct Knowledge {
     foreign_outposts: Vec<ForeignOutpost>,
     /// The settlements it lost since its last turn.
     settlements_lost: Vec<LostSettlement>,
+    /// What happened to it that it has yet to answer.
+    events: Vec<WaitingEvent>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
     /// Its own buildings that belong to a settlement, its works under way included.
@@ -690,6 +693,7 @@ impl ScriptView {
             foreign_units,
             fellow_units,
             fellow_settlements,
+            events: events_of(view),
             shown_to,
             memory,
             seen,
@@ -1338,6 +1342,11 @@ pub fn register(engine: &mut Engine) {
         .register_get("storage", |view: &mut ScriptView| -> Dynamic {
             amounts(&view.0.storage)
         })
+        // what happened to it and waits for its answer, the oldest first: see `WaitingEvent` for what each says
+        .register_get("events", |view: &mut ScriptView| -> Array {
+            let events = view.0.events.iter();
+            events.map(WaitingEvent::to_dynamic).collect()
+        })
         // what it learns, or `()` in a game without research: the `points` its next turn gives, the IDs of
         // those in its `queue`, and the points of its last turn that were `lost` with nothing to research
         .register_get("research", |view: &mut ScriptView| -> Dynamic {
@@ -1603,9 +1612,18 @@ fn technology_figures(technology: &Technology, research: &Research) -> Dynamic {
     }
     figures.insert("buildings".into(), buildings.into());
     figures.insert("units".into(), units.into());
+    figures.insert(
+        "effects".into(),
+        effects_figures(&technology.effects).into(),
+    );
+    Dynamic::from_map(figures)
+}
+
+/// Each figure some effects move, and by how much.
+pub(super) fn effects_figures(effects: &Effects) -> Array {
     // `#{ figure: "production", of: "metals", percent: 10, units: 0 }`, `of` being `()` for a figure there is
     // one of
-    let effects = technology.effects.iter().map(|(stat, modifier)| {
+    let effects = effects.iter().map(|(stat, modifier)| {
         let mut effect = Map::new();
         effect.insert("figure".into(), stat.figure().into());
         effect.insert("of".into(), stat.of().map_or(Dynamic::UNIT, Dynamic::from));
@@ -1613,8 +1631,7 @@ fn technology_figures(technology: &Technology, research: &Research) -> Dynamic {
         effect.insert("units".into(), INT::from(modifier.units).into());
         Dynamic::from_map(effect)
     });
-    figures.insert("effects".into(), effects.collect::<Array>().into());
-    Dynamic::from_map(figures)
+    effects.collect()
 }
 
 /// The IDs of definitions, as scripts know them.
@@ -1662,7 +1679,7 @@ fn taken(quote: &Quote) -> Dynamic {
 }
 
 /// Quantities by resource, as scripts read them: `#{credits: 200, metals: 100}`.
-fn amounts(figures: &BTreeMap<Resource, ResourceQuantity>) -> Dynamic {
+pub(super) fn amounts(figures: &BTreeMap<Resource, ResourceQuantity>) -> Dynamic {
     Dynamic::from_map(
         figures
             .iter()

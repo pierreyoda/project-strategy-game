@@ -34,10 +34,12 @@ use asterra_core::simulation::{
     resources::{Resource, ResourceQuantity},
 };
 
+pub mod waiting;
+
 use super::{ScriptResult, common::Fields, effects::read_effects, entity_id, memory::plain_from};
 
 /// The icon of an event that names none.
-const ICON: &str = "alert";
+const ICON: &str = "info";
 
 /// The longest wait there is any point in, in turns.
 const LONGEST_WAIT: INT = 100_000;

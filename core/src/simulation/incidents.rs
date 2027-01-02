@@ -12,9 +12,14 @@ use crate::game::{
     GameTurnScalar,
     events::GameEvent,
     rng::{GameRng, GameSeed, RngPurpose},
+    state::World,
 };
 
-use self::{clock::Clock, consequences::Lasting, table::Scene};
+use self::{
+    clock::Clock,
+    consequences::{Consequence, Lasting},
+    table::Scene,
+};
 use super::{
     effects::Effects,
     ids::{EntityIndex, NationId, SettlementId, SimulationID, UnitId},
@@ -77,6 +82,16 @@ pub struct Waiting {
     /// What it says and lets its nation do, as written down when it happened: asking its script again could tell
     /// another story.
     pub scene: Scene,
+}
+
+impl Waiting {
+    /// What each of its options comes to for its nation as things stand, in the order it has them.
+    pub fn foreseen(&self, world: &World, nation: NationId) -> Vec<Vec<Consequence>> {
+        let choices = self.scene.choices.iter();
+        choices
+            .map(|choice| consequences::foresee(world, nation, &choice.cost, &choice.does))
+            .collect()
+    }
 }
 
 impl Incidents {

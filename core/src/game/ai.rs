@@ -40,6 +40,7 @@ use crate::{
         effects::Effects,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        incidents::{Waiting, consequences::Consequence},
         market::Market,
         memory::Memory,
         military::{Unit, UnitTemplate},
@@ -419,6 +420,18 @@ impl<'a> NationView<'a> {
     pub fn research(&self) -> Option<&Research> {
         let nation = self.world.nations().get(self.nation)?;
         Some(nation.research())
+    }
+
+    /// What happened to this nation and waits for its answer, each with what comes of every option as things stand:
+    /// what its player is shown. Nothing, for whoever plays but a part of it.
+    pub fn waiting_events(&self) -> Vec<(&Waiting, Vec<Vec<Consequence>>)> {
+        let nation = self.world.nations().get(self.nation);
+        let nation = nation.filter(|_| self.charge.runs_the_nation());
+        let waiting = nation.map_or(&[][..], |nation| nation.incidents().waiting());
+        let waiting = waiting.iter();
+        waiting
+            .map(|event| (event, event.foreseen(self.world, self.nation)))
+            .collect()
     }
 
     /// What its events asked to remember. A rival's is not its to know, like all that happens to it.

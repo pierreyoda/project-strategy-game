@@ -6,7 +6,7 @@ mod staged;
 
 use asterra_core::{
     game::{
-        ai::stub_ai_for,
+        ai::{ControllerSlot, stub_ai_for},
         commands::GameCommand,
         events::GameEvent,
         session::{GameSession, TurnRefusal},
@@ -258,19 +258,19 @@ fn test_events_are_read_as_the_scenario_writes_them() {
             ),
             (
                 "fair",
-                "alert",
+                "info",
                 SubjectKind::Nation,
                 Coming::Sharing(named("daily")),
                 None
             ),
             (
                 "refugees",
-                "alert",
+                "info",
                 SubjectKind::Settlement,
                 Coming::After(HappeningKind::SettlementTaken),
                 None
             ),
-            ("riot", "alert", SubjectKind::Nation, Coming::Called, None),
+            ("riot", "info", SubjectKind::Nation, Coming::Called, None),
         ]
     );
 }
@@ -705,4 +705,294 @@ fn test_functions_of_the_scenario_can_be_called_from_an_event() {
     let cost = &played.only().scene.choices[0].cost;
     assert_eq!(*cost, [(Resource::Credits, 60)].into());
     assert!(played.player.index() > 0);
+}
+
+/// What the default AI answers an event of this kind, with the log of the turn it happened on and of the next.
+fn answered_by_the_ai(options: &str) -> (Vec<String>, Vec<String>) {
+    let engine = load(&format!(
+        r#"
+        scenario.define_event(#{{
+            id: "asked", about: "settlement", title: "Asked", text: "What now?", trigger: |view, city| now(),
+            options: [{options}]
+        }});
+        "#
+    ));
+    let engine = engine.expect("the event loads");
+    let (table, rules) = engine.scenario().unwrap().incidents().unwrap();
+    let ours = Side {
+        towns: &[(3, 5, SettlementStage::Town, 2_000)],
+        units: &[("infantry_division", 4, 5)],
+        stock: &[
+            (Resource::Credits, 400),
+            (Resource::Metals, 100),
+            (Resource::Food, 200),
+            (Resource::Water, 200),
+        ],
+        income: WELL_OFF,
+    };
+    // it happens to the player too, whose every option has to make sense
+    let theirs = Side {
+        towns: &[(24, 5, SettlementStage::Town, 800)],
+        units: &[("infantry_division", 23, 5)],
+        ..Side::default()
+    };
+    let mut game = staged_with(&PLAIN, ours, theirs, |world, _| {
+        world.set_incident_rules(table, Box::new(rules), SEED);
+    });
+    let mut logged = Vec::new();
+    for _ in 0..2 {
+        let player = game.session.local_player();
+        let holder = game.session.world().nations().get(player).unwrap();
+        let waiting = holder.incidents().waiting().iter();
+        let waiting: Vec<u32> = waiting.map(|event| event.number).collect();
+        for event in waiting {
+            let option = "nothing".to_string();
+            let answer = GameCommand::AnswerEvent { event, option };
+            game.session.submit(answer).expect("everyone can");
+        }
+        game.session.begin_turn().expect("nothing waits");
+        while !matches!(
+            game.session.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+        let events = game.session.drain_events().into_iter();
+        logged.extend(events.filter_map(|event| match event {
+            GameEvent::ControllerLog { message, .. } => Some(message),
+            GameEvent::CommandRejected { reason, .. } => Some(format!("refused: {reason}")),
+            _ => None,
+        }));
+    }
+    let ordered = game.session.command_log().iter();
+    let answers = ordered.filter_map(|logged| match &logged.command {
+        GameCommand::AnswerEvent { option, .. } if logged.nation == game.ai => Some(option.clone()),
+        _ => None,
+    });
+    (answers.collect(), logged)
+}
+
+#[test]
+fn test_the_default_ai_answers_with_what_is_worth_the_most_to_it() {
+    let nothing = r#"#{ id: "nothing", text: "Do nothing" }"#;
+    let option = |id: &str, more: &str, does: &str| {
+        format!(
+            r#"#{{ id: "{id}", text: "So be it", {more} effect: |view, city, it| {{ {does} }} }}"#
+        )
+    };
+    let cases = [
+        // what it gains, and what it does not lose
+        (
+            "gain",
+            vec![option("gain", "", "it.gain(#{ credits: 20 })")],
+        ),
+        (
+            "nothing",
+            vec![option("lose", "", "it.lose(#{ credits: 20 })")],
+        ),
+        // metals are worth 4 credits each, by the default market
+        (
+            "metals",
+            vec![
+                option("credits", "", "it.gain(#{ credits: 100 })"),
+                option("metals", "", "it.gain(#{ metals: 30 })"),
+            ],
+        ),
+        // what it pays for more than it is worth, or with what it has to live on
+        (
+            "nothing",
+            vec![option(
+                "dear",
+                "cost: #{ credits: 50 },",
+                "it.gain(#{ metals: 5 })",
+            )],
+        ),
+        (
+            "nothing",
+            vec![option(
+                "all",
+                "cost: |view, city| #{ credits: if view.stockpile.credits > 100 { view.stockpile.credits - 5 } else { 9 } },",
+                "it.gain(#{ metals: 300 })",
+            )],
+        ),
+        (
+            "fair",
+            vec![option(
+                "fair",
+                "cost: #{ credits: 50 },",
+                "it.gain(#{ metals: 30 })",
+            )],
+        ),
+        (
+            "nothing",
+            vec![option(
+                "closed",
+                "when: |view, city| \"no\",",
+                "it.gain(#{ metals: 30 })",
+            )],
+        ),
+        // the odds count
+        (
+            "nothing",
+            vec![option(
+                "bet",
+                "",
+                "it.chance(40, |it| it.people(city, 100), |it| it.people(city, -100))",
+            )],
+        ),
+        (
+            "bet",
+            vec![option(
+                "bet",
+                "",
+                "it.chance(60, |it| it.people(city, 100), |it| it.people(city, -100))",
+            )],
+        ),
+        // and for how long
+        (
+            "long",
+            vec![
+                option(
+                    "short",
+                    "",
+                    "it.effects(city, 2, #{ production: #{ metals: percent(20) } })",
+                ),
+                option(
+                    "long",
+                    "",
+                    "it.effects(10, #{ production: #{ metals: percent(20) } })",
+                ),
+            ],
+        ),
+        (
+            "nothing",
+            vec![option(
+                "dearer",
+                "",
+                "it.effects(city, 5, #{ cost: percent(20) })",
+            )],
+        ),
+        // its divisions
+        (
+            "unit",
+            vec![option(
+                "unit",
+                "cost: #{ credits: 150 },",
+                "it.unit(city, \"infantry_division\")",
+            )],
+        ),
+        (
+            "nothing",
+            vec![option("blood", "", "it.companies(view.units[0], -1)")],
+        ),
+    ];
+    for (expected, mut options) in cases {
+        options.push(nothing.to_string());
+        let options = options.join(", ");
+        let (answers, logged) = answered_by_the_ai(&options);
+        assert_eq!(
+            answers.first().map(String::as_str),
+            Some(expected),
+            "{options}: {logged:?}"
+        );
+        assert_eq!(logged, Vec::<String>::new(), "{options}");
+    }
+}
+
+#[test]
+fn test_an_ai_is_told_of_an_event_what_its_player_would_be() {
+    // plays a turn by answering what it is told
+    let ai = ScriptSource::new(
+        "answers",
+        ScriptKind::Ai,
+        r#"
+        fn plan(view, orders, rng) {
+            for event in view.events {
+                let first = event.options[0];
+                print(`${event.event} ${event.id} "${event.title}" ${event.about} ${event.settlement == view.settlements[0].id}`);
+                print(`${first.id} "${first.text}" ${first.cost.credits} ${first.closed}`);
+                for consequence in first.does {
+                    print(consequence.to_json());
+                }
+                print(event.options[1].closed);
+                orders.answer(event.event, first.id);
+            }
+        }
+        "#,
+    );
+    let events = ScriptSource::new(
+        "under_test",
+        ScriptKind::Scenario,
+        format!(
+            r#"
+            scenario.define_event(#{{
+                id: "asked", about: "settlement", title: "Asked", text: "What now?", trigger: |view, city| now(),
+                options: [
+                    #{{ id: "all", text: "All of it", cost: #{{ credits: 5 }}, effect: |view, city, it| {{
+                        it.gain(#{{ credits: 5 }});
+                        it.people(city, percent(-10));
+                        it.effects(3, #{{ taxes: percent(5) }});
+                        it.chance(30, |it| it.research(2), |it| it.unknown(|it| it.lose(#{{ credits: 9 }})));
+                        it.remember("secret", 3);
+                        it.follow("asked", 4);
+                    }} }},
+                    #{{ id: "no", text: "No", when: |view, city| "Not today" }},
+                    #{{ id: "nothing", text: "Nothing" }}
+                ]
+            }});
+            {HOOKS}
+            "#
+        ),
+    );
+    let engine = ScriptEngine::load(&[events, ai]).expect("they load");
+    let (table, rules) = engine.scenario().unwrap().incidents().unwrap();
+    let side = |towns| Side {
+        towns,
+        stock: WELL_OFF,
+        ..Side::default()
+    };
+    let ours = side(&[(3, 5, SettlementStage::Town, 2_000)]);
+    let theirs = side(&[(24, 5, SettlementStage::Town, 800)]);
+    let mut game = staged_with(&PLAIN, ours, theirs, |world, _| {
+        world.set_incident_rules(table, Box::new(rules), SEED);
+    });
+    let controller = engine.controller_for(game.ai, SEED).expect("there is one");
+    let player = game.session.local_player();
+    let slot = ControllerSlot::Ai(Box::new(controller));
+    game.session.set_controller(game.ai, slot);
+    game.session
+        .set_controller(player, stub_ai_for(SEED, player));
+    let mut logged = Vec::new();
+    for _ in 0..2 {
+        game.session.begin_turn().expect("nothing waits");
+        while !matches!(
+            game.session.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+        logged.extend(
+            game.session
+                .drain_events()
+                .into_iter()
+                .filter_map(|event| match event {
+                    GameEvent::ControllerLog {
+                        nation, message, ..
+                    } if nation == game.ai => Some(message),
+                    _ => None,
+                }),
+        );
+    }
+    assert_eq!(
+        logged,
+        [
+            r#"1 asked "Asked" settlement true"#,
+            r#"all "All of it" 5 "#,
+            r#"{"amount":5,"kind":"gain","lost":0,"resource":"credits"}"#,
+            // a share of its people is so many of them by now
+            r#"{"change":-200,"kind":"people","settlement":0}"#,
+            r#"{"effects":[{"figure":"taxes","of":null,"percent":5,"units":0}],"kind":"effects","settlement":null,"turns":3}"#,
+            // there is nothing to learn in this game, and what is unknown stays so
+            r#"{"kind":"chance","otherwise":[{"kind":"unknown"}],"percent":30,"then":[{"kind":"research","lost":2,"points":0}]}"#,
+            // not a word of what is remembered
+            r#"{"kind":"follow","turns":4}"#,
+            "Not today",
+        ]
+    );
 }

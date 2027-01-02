@@ -39,6 +39,7 @@ pub const FILES: &[(&str, &str)] = files!(
     "ai/default/buildings",
     "ai/default/chest",
     "ai/default/economy",
+    "ai/default/events",
     "ai/default/land",
     "ai/default/market",
     "ai/default/means",
