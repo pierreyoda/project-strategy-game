@@ -22,6 +22,7 @@ use crate::{
     simulation::{
         economy,
         effects::Stat,
+        experience,
         ids::{BuildingId, EntityIndex, NationId},
         incidents::{running::run_incidents, table::Happening},
         logistics, market, military,
@@ -34,6 +35,7 @@ use crate::{
         resources::ResourceDataStore,
         roads::{self, works::run_road_works},
         storage,
+        theatre::Truth,
     },
 };
 
@@ -612,11 +614,8 @@ impl GameSession {
             if unit.owner() != nation {
                 continue;
             }
-            let sight = self
-                .world
-                .unit_template(unit.template())
-                .map_or(1, |template| template.sight());
-            watched.extend(self.world.tiles_in_sight(unit.position(), sight as u32));
+            let sight = experience::sight_of(&Truth(&self.world), unit);
+            watched.extend(self.world.tiles_in_sight(unit.position(), sight.into()));
         }
         for (id, settlement) in self.world.settlements().iter() {
             if settlement.owner() != nation {

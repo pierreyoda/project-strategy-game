@@ -544,6 +544,15 @@ pub enum EventWire {
         unit: u32,
         settlement: u32,
     },
+    /// A unit is in another tier of experience: it `rose` to it, or fell back to it.
+    #[serde(rename_all = "camelCase")]
+    TierReached {
+        nation: u16,
+        unit: u32,
+        tile: u32,
+        tier: String,
+        rose: bool,
+    },
     #[serde(rename_all = "camelCase")]
     UnitUnpaid {
         nation: u16,
@@ -799,6 +808,19 @@ impl From<&GameEvent> for EventWire {
                 nation: nation.raw(),
                 unit: unit.raw(),
                 settlement: settlement.raw(),
+            },
+            GameEvent::TierReached {
+                nation,
+                unit,
+                tile,
+                tier,
+                rose,
+            } => Self::TierReached {
+                nation: nation.raw(),
+                unit: unit.raw(),
+                tile: *tile,
+                tier: tier.clone(),
+                rose: *rose,
             },
             GameEvent::UnitUnpaid { nation, unit } => Self::UnitUnpaid {
                 nation: nation.raw(),

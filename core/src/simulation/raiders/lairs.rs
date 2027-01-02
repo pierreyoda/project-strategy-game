@@ -24,6 +24,7 @@ use crate::{
     simulation::{
         buildings::Building,
         effects::Figure,
+        experience::{self, Deed},
         fog::TileVisibility,
         ids::{BuildingId, NationId, SimulationID, UnitId},
         incidents::consequences::{Consequence, foresee},
@@ -570,5 +571,9 @@ pub fn clear(world: &mut WorldMut<'_>, id: BuildingId, by: UnitId, events: &mut 
         level,
         came,
     });
+    let raiders = world.world().nations().get(from);
+    if let Some(raiders) = raiders.map(|raiders| raiders.definition().clone()) {
+        experience::learn(world, by, &Deed::ClearedLair { raiders, level }, events);
+    }
     logistics::resupply_nations(world, &[nation, from], events);
 }

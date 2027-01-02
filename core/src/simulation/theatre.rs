@@ -17,6 +17,7 @@ use crate::{
 
 use super::{
     combat::CombatRules,
+    experience::Tiers,
     fog::TileVisibility,
     ids::{NationId, SimulationID, UnitId},
     military::{Unit, UnitTemplate},
@@ -30,6 +31,9 @@ pub trait Theatre {
 
     /// The scenario's; without any, units neither fight nor hold any ground.
     fn combat_rules(&self) -> Option<&CombatRules>;
+
+    /// What experience makes of units there.
+    fn tiers(&self) -> &Tiers;
 
     fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate>;
 
@@ -94,6 +98,10 @@ impl Theatre for Truth<'_> {
 
     fn combat_rules(&self) -> Option<&CombatRules> {
         self.0.combat_rules()
+    }
+
+    fn tiers(&self) -> &Tiers {
+        self.0.tiers()
     }
 
     fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {
@@ -180,6 +188,10 @@ impl Theatre for KnownTo<'_> {
 
     fn combat_rules(&self) -> Option<&CombatRules> {
         self.world.combat_rules()
+    }
+
+    fn tiers(&self) -> &Tiers {
+        self.world.tiers()
     }
 
     fn unit_template(&self, id: &SimulationID) -> Option<&UnitTemplate> {

@@ -24,6 +24,7 @@ use crate::{
         combat::{Armor, ByOdds, CombatRules, Cover, Shortage},
         districts::District,
         effects::Effects,
+        experience::{Deed, Find, Tiers, tests::Witness},
         ids::{BuildingId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         military::{Unit, UnitTemplate, damage_unit},
         movement::{POINT, reachable},
@@ -98,6 +99,7 @@ struct Front {
     us: NationId,
     them: NationId,
     seat: SettlementId,
+    witness: Witness,
 }
 
 impl Front {
@@ -139,6 +141,8 @@ impl Front {
         }
         world.set_settlement_levels(SettlementLevels::new(vec![level]));
         world.set_combat_rules(fighting(), 23);
+        let witness = Witness::of(Ok(1));
+        world.set_experience(Tiers::default(), Box::new(witness.clone()));
         if let Some(rules) = rules {
             world.set_conquest_rules(Box::new(rules));
         }
@@ -177,6 +181,7 @@ impl Front {
             us,
             them,
             seat: SettlementId::from_index(0),
+            witness,
         };
         front.settle(us, (15, 4), 500);
         front.seat = front.settle(them, SEAT, 1_000);
@@ -696,4 +701,33 @@ fn test_a_nation_alone_from_the_start_has_won_nothing() {
     world.register_nation(nation("other"));
     assert_eq!(world.outcome(), None);
     assert!(!world.nations().get(alone).unwrap().has_fallen());
+}
+
+#[test]
+fn test_a_division_learns_from_what_it_takes() {
+    let mut front = Front::new();
+    let camp = front.build(CAMP, Seat::Alone, (10, 4), 2);
+    let unit = front.place(front.us, (11, 4));
+    let stage = front.seat().stage();
+    // the settlement is in sight from there
+    front.go(unit, &[(10, 4)]).unwrap();
+    let taken = front.world().buildings().get(camp).unwrap();
+    assert_eq!(taken.owner(), front.us);
+    let outpost = Deed::TookOutpost {
+        template: named(CAMP),
+        level: 2,
+    };
+    let found = Deed::Found(Find::Settlement);
+    assert_eq!(front.witness.deeds(), [(0, found), (1, outpost)]);
+
+    let unit = front.place(front.us, (7, 4));
+    front.go(unit, &[SEAT]).unwrap();
+    assert_eq!(front.seat().owner(), front.us);
+    let settlement = Deed::TookSettlement {
+        stage,
+        capital: true,
+    };
+    assert_eq!(front.witness.deeds(), [(0, settlement)], "as it was theirs");
+    let units = front.world().units();
+    assert_eq!(units.get(unit).map(Unit::experience), Some(1));
 }

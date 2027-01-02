@@ -24,6 +24,7 @@ use crate::{
 
 use super::{
     economy::{self, ConstructionCosts, MaintenanceCosts},
+    experience::once_reinforced,
     ids::{NationId, SettlementId, UnitId},
     military::{Recruitment, Unit, UnitTemplate},
     movement,
@@ -164,6 +165,8 @@ pub struct Replacement {
     pub people: u32,
     /// The settlement they leave.
     pub from: SettlementId,
+    /// The experience the unit is left with: see `experience`.
+    pub experience: u32,
 }
 
 /// Why none of a unit's companies can be replaced, its price aside.
@@ -244,6 +247,8 @@ pub fn replacement_for(world: &World, unit: &Unit) -> Result<Replacement, Replac
         cost: whole.cost.iter().map(share).collect(),
         people,
         from,
+        // a rule that fails is told of as the company is replaced, and then costs nothing
+        experience: once_reinforced(world, unit).unwrap_or(unit.experience()),
     })
 }
 

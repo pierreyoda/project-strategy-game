@@ -9,10 +9,12 @@ use crate::{
 use super::{
     combat, conquest,
     economy::{ConstructionCosts, MaintenanceCosts},
+    experience::{bonuses_of, movement_of},
     ids::{BuildingId, HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
     logistics, movement,
     properties::SimulationPropertyStorage,
     strength::{Damage, MAX_UNIT_COMPANIES, Recovery, Strength, StrengthOutcome},
+    theatre::Truth,
 };
 
 /// What raising a unit asks of the settlement that does.
@@ -252,12 +254,18 @@ pub struct Unit {
     replaced: bool,
     /// Whether it moved or attacked since its nation's turn began, or was driven off since.
     acted: bool,
+    /// Whether it attacked since then, even if it can again.
+    fought: bool,
     /// Whether it spent the whole of a turn where it stands, without attacking.
     dug_in: bool,
     /// Whether it was driven off since a turn, anyone's, began.
     fallen_back: bool,
     /// The companies attacks cost it since then, those suppressed included.
     hurt: u8,
+    /// The units that made those attacks, each once.
+    assailants: Vec<UnitId>,
+    /// What it learned so far: see `experience`.
+    experience: u32,
     /// The lair it came out of, for a raider: it is gone with it.
     home: Option<BuildingId>,
     /// Whether it is of the raid its lair has under way, gathering or out: see `raiders::raids`.
@@ -279,9 +287,12 @@ impl Unit {
             replaced: false,
             // it has yet to spend a turn there
             acted: true,
+            fought: false,
             dug_in: false,
             fallen_back: false,
             hurt: 0,
+            assailants: Vec::new(),
+            experience: 0,
             home: None,
             raiding: false,
         }
@@ -354,6 +365,7 @@ impl Unit {
         self.replaced = false;
         self.dug_in = !self.acted;
         self.acted = false;
+        self.fought = false;
     }
 
     /// Whether it has made the attack it has every turn.
@@ -365,7 +377,13 @@ impl Unit {
     pub fn spend_attack(&mut self, again: bool) {
         self.attack_left = again;
         self.movement_left = 0;
+        self.fought = true;
         self.act();
+    }
+
+    /// Whether it attacked since its nation's turn began, even if it can again.
+    pub fn fought(&self) -> bool {
+        self.fought
     }
 
     /// Whether it has had the company it can have replaced every turn.
@@ -378,6 +396,7 @@ impl Unit {
         self.replaced = self.strength.replace();
     }
 
+    /// Whether it dug in over a whole turn. Experience may have a unit do it sooner: see `experience::is_dug_in`.
     pub fn is_dug_in(&self) -> bool {
         self.dug_in
     }
@@ -401,9 +420,29 @@ impl Unit {
         self.hurt = self.hurt.saturating_add(companies);
     }
 
+    /// Those who attacked it since a turn, anyone's, began.
+    pub fn assailants(&self) -> &[UnitId] {
+        &self.assailants
+    }
+
+    pub fn attacked_by(&mut self, unit: UnitId) {
+        if !self.assailants.contains(&unit) {
+            self.assailants.push(unit);
+        }
+    }
+
+    pub fn experience(&self) -> u32 {
+        self.experience
+    }
+
+    pub fn set_experience(&mut self, experience: u32) {
+        self.experience = experience;
+    }
+
     /// Have what attacks did to it this turn weigh on it no longer.
     fn regroup(&mut self) {
         self.hurt = 0;
+        self.assailants.clear();
         self.fallen_back = false;
     }
 
@@ -476,7 +515,9 @@ pub fn begin_turn(world: &mut WorldMut<'_>, nation: NationId, events: &mut Event
 fn regroup(world: &mut WorldMut<'_>) {
     let units = world.world().units().iter();
     let shaken: Vec<UnitId> = units
-        .filter(|(_, unit)| unit.hurt() > 0 || unit.has_fallen_back())
+        .filter(|(_, unit)| {
+            unit.hurt() > 0 || unit.has_fallen_back() || !unit.assailants().is_empty()
+        })
         .map(|(id, _)| id)
         .collect();
     for id in shaken {
@@ -491,9 +532,7 @@ pub fn ready(world: &mut WorldMut<'_>, nation: NationId) {
     let state = world.world();
     let readied: Vec<(UnitId, u8)> = units_of(state, nation)
         .map(|(id, unit)| {
-            let movement = state
-                .unit_template(unit.template())
-                .map_or(1, UnitTemplate::movement);
+            let movement = movement_of(&Truth(state), unit);
             let points = logistics::movement_supplied(movement, unit.turns_unsupplied());
             (id, points.saturating_mul(movement::POINT))
         })
@@ -505,7 +544,7 @@ pub fn ready(world: &mut WorldMut<'_>, nation: NationId) {
     }
 }
 
-/// Bring back the suppressed companies of a nation's units in supply, as their templates say.
+/// Bring back the suppressed companies of a nation's units in supply, as their templates and experience say.
 fn recover_suppression(world: &mut WorldMut<'_>, nation: NationId) {
     for (id, recovery) in recovering_units(world.world(), nation) {
         if let Some(unit) = world.unit_mut(id) {
@@ -524,7 +563,14 @@ fn recovering_units(world: &World, nation: NationId) -> Vec<(UnitId, Recovery)> 
             let template = world.unit_template(unit.template());
             let supplied = world.supplies(nation, unit.position());
             let recovery = template.map(|template| template.recovery_when(supplied));
-            (id, recovery.unwrap_or(Recovery::All))
+            let recovery = match recovery.unwrap_or(Recovery::All) {
+                Recovery::UpTo(companies) => {
+                    let more = bonuses_of(&Truth(world), unit).recovery;
+                    Recovery::UpTo(companies.saturating_add(more))
+                }
+                Recovery::All => Recovery::All,
+            };
+            (id, recovery)
         })
         .collect()
 }

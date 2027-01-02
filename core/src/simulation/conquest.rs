@@ -24,7 +24,9 @@ use crate::{
 };
 
 use super::{
-    combat, handover,
+    combat,
+    experience::{self, Deed},
+    handover,
     ids::{BuildingId, NationId, SettlementId, UnitId},
     logistics, movement,
     raiders::{self, lairs, raids},
@@ -282,10 +284,10 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
     }
     match state.tile_index(position).zip(prize) {
         Some((tile, PrizeOf::Settlement(settlement))) => {
-            take_settlement(world, settlement, nation, tile, events);
+            take_settlement(world, settlement, unit, nation, tile, events);
         }
         Some((tile, PrizeOf::Outpost(outpost))) => {
-            take_outpost(world, outpost, nation, tile, events);
+            take_outpost(world, outpost, unit, nation, tile, events);
         }
         Some((_, PrizeOf::Lair(_))) | None => {}
     }
@@ -294,6 +296,7 @@ pub fn take_ground(world: &mut WorldMut<'_>, unit: UnitId, events: &mut EventBuf
 fn take_outpost(
     world: &mut WorldMut<'_>,
     id: BuildingId,
+    by: UnitId,
     nation: NationId,
     tile: TileIndex,
     events: &mut EventBuffer,
@@ -302,6 +305,10 @@ fn take_outpost(
         return;
     };
     let from = outpost.owner();
+    let deed = Deed::TookOutpost {
+        template: outpost.template().clone(),
+        level: outpost.level(),
+    };
     handover::outpost(world, id, nation);
     events.push(GameEvent::OutpostTaken {
         nation,
@@ -309,12 +316,14 @@ fn take_outpost(
         building: id,
         tile,
     });
+    experience::learn(world, by, &deed, events);
     logistics::resupply_nations(world, &[nation, from], events);
 }
 
 fn take_settlement(
     world: &mut WorldMut<'_>,
     id: SettlementId,
+    by: UnitId,
     nation: NationId,
     tile: TileIndex,
     events: &mut EventBuffer,
@@ -381,6 +390,11 @@ fn take_settlement(
         nation: Some(nation),
         message: format!("{name} was taken.{left}{mayor}"),
     });
+    let deed = Deed::TookSettlement {
+        stage: taken.stage,
+        capital: taken.capital,
+    };
+    experience::learn(world, by, &deed, events);
     let old_nation = world.world().nations().get(from);
     if old_nation.is_some_and(|nation| nation.settlements().is_empty()) {
         let turn = world.world().turn();

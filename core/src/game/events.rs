@@ -67,6 +67,15 @@ pub enum GameEvent {
         unit: UnitId,
         settlement: SettlementId,
     },
+    /// A unit is in another tier, by its ID: it `rose` to it with what it learned, or fell back to it once recruits
+    /// diluted that. See `simulation::experience`.
+    TierReached {
+        nation: NationId,
+        unit: UnitId,
+        tile: TileIndex,
+        tier: String,
+        rose: bool,
+    },
     /// The upkeep of a unit could not be paid: it gets by as one out of supply does. Told the turn it
     /// begins, once.
     UnitUnpaid { nation: NationId, unit: UnitId },
