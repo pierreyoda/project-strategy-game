@@ -1,7 +1,8 @@
 <script lang="ts" module>
-  import { Container, Graphics, GraphicsContext, Sprite, type Texture } from "pixi.js";
+  import { Container, Graphics, GraphicsContext, Sprite, Texture } from "pixi.js";
   import { onMount } from "svelte";
 
+  import { rankShield } from "../../rankShield";
   import type { PixiContext } from "../../../shared/pixi";
   import {
     CHEVRON_LAYOUT,
@@ -37,8 +38,6 @@
   const COMPANY_LAYOUT = USE_NATO_COUNTERS ? COMPANY_LAYOUTS.counter : COMPANY_LAYOUTS.painted;
   /** The design system's tokens a company is drawn with - `--color-ground`, `--color-line-strong`, `--color-warning` - and its light. */
   const COMPANY_COLORS = { disc: 0x090e14, rim: 0x405670, warning: 0xf0b43c, light: 0xf6fbff, glow: 0xbfe9ff };
-
-  const CHEVRON_COLORS = { fill: 0xffca5f, edge: 0x0c1a2c };
 
   /** The dark disc every company sits on, at a radius of 1, rimmed like the HUD's panels. */
   const disc = (shape: GraphicsContext) =>
@@ -97,8 +96,8 @@
     /** Geometry of a company, by state, shared by every counter. */
     companyShapes: Record<CompanyState, GraphicsContext>;
     strips: Map<number, GraphicsContext>;
-    /** Geometry of the chevrons, by how many there are. */
-    chevrons: Map<number, GraphicsContext>;
+    /** One texture per rank, shared across units and wrapped copies. */
+    chevrons: Map<number, Texture>;
   };
 
   /** The token geometry for this side, centered on the origin, built once and reused. */
@@ -164,34 +163,39 @@
     return row;
   };
 
-  /** The chevrons of a unit, in the sprite's frame like its strength row, and with it where it shares its tile. */
-  const chevronStack = (drawn: DrawnEntities, layout: HexLayout, count: number, placement = FITTED): Container => {
-    const { x, y, arm, thickness, pitch, edge } = CHEVRON_LAYOUT;
-    let shape = drawn.chevrons.get(count);
-    if (!shape) {
-      shape = new GraphicsContext();
-      for (const stroke of [
-        { width: thickness + 2 * edge, color: CHEVRON_COLORS.edge, cap: "round", join: "round" } as const,
-        { width: thickness, color: CHEVRON_COLORS.fill, cap: "butt", join: "miter" } as const,
-      ]) {
-        for (let index = 0; index < count; index++) {
-          const tip = -index * pitch;
-          shape
-            .moveTo(-arm.x, tip + arm.y)
-            .lineTo(0, tip)
-            .lineTo(arm.x, tip + arm.y);
-        }
-        shape.stroke(stroke);
-      }
-      drawn.chevrons.set(count, shape);
+  function shieldTexture(count: number): Texture {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 96;
+    const ctx = canvas.getContext("2d")!;
+    ctx.scale(2, 2);
+    const metal = ctx.createLinearGradient(0, 0, 45.6, 16.8);
+    const shield = rankShield(count);
+    for (const [offset, color] of shield.stops) metal.addColorStop(offset, color);
+    for (const { path, fill } of shield.layers) {
+      ctx.fillStyle = fill === "metal" ? metal : fill;
+      ctx.fill(new Path2D(path));
     }
-    const { width, height } = SPRITE_FRAME;
-    const stack = new Container({ scale: { x: layout.width / width, y: (2 * layout.size) / height } });
-    stack.addChild(
-      new Graphics({ context: shape, x: placement.x + placement.scale * x, y: placement.y + placement.scale * y }),
-    );
-    return stack;
-  };
+    return Texture.from(canvas, true);
+  }
+
+  function insignia(drawn: DrawnEntities, layout: HexLayout, count: number, placement = FITTED): Sprite {
+    let texture = drawn.chevrons.get(count);
+    if (!texture) {
+      texture = shieldTexture(count);
+      drawn.chevrons.set(count, texture);
+    }
+    const { x, y, size } = CHEVRON_LAYOUT;
+    const sx = layout.width / SPRITE_FRAME.width,
+      sy = (2 * layout.size) / SPRITE_FRAME.height;
+    const badge = new Sprite({
+      texture,
+      anchor: 0.5,
+      x: (placement.x + placement.scale * x) * sx,
+      y: (placement.y + placement.scale * y) * sy,
+    });
+    badge.setSize(size * sx, size * sy);
+    return badge;
+  }
 
   const drawEntities = (
     pixi: PixiContext,
@@ -255,7 +259,7 @@
           parts.addChild(strengthRow(drawn, layout, entity.strength));
         }
         if (entity.chevrons) {
-          parts.addChild(chevronStack(drawn, layout, entity.chevrons, placement));
+          parts.addChild(insignia(drawn, layout, entity.chevrons, placement));
         }
         if (entity.ghost) {
           parts.alpha = GHOST_ALPHA;
@@ -318,6 +322,7 @@
       layer = null;
       // the textures are shared, cached by PixiJS's `Assets`
       drawn.layer.destroy({ children: true });
+      for (const texture of drawn.chevrons.values()) texture.destroy(true);
       for (const shape of [
         ...drawn.tokenShapes.values(),
         ...drawn.strips.values(),

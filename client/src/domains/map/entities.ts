@@ -355,23 +355,8 @@ export const COMPANY_LAYOUTS: Record<"counter" | "painted", CompanyLayout> = {
   },
 };
 
-/**
- * Where the map draws the chevrons of a seasoned unit, in the pixels of `SPRITE_FRAME`, from the centre of the unit:
- * one over the other, in its upper left corner, which no formation reaches.
- *
- * TODO: placeholders, until they have art of their own.
- */
-export const CHEVRON_LAYOUT = {
-  /** The tip of the lowest. */
-  x: -335,
-  y: -215,
-  /** From its tip to either end, across and down. */
-  arm: { x: 62, y: 44 },
-  thickness: 27,
-  pitch: 47,
-  /** The dark edge that has them read on any ground. */
-  edge: 17,
-};
+/** Shield centre relative to the unit, in sprite pixels. 191 px reads as 21 px at Landfall zoom. */
+export const CHEVRON_LAYOUT = { x: 363, y: -345, size: 191 };
 
 /** How a unit's strength reads in words: "3 of 4 companies, 1 suppressed". */
 export const describeStrength = ({ companies, suppressed, lost }: EntityStrength): string => {
