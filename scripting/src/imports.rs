@@ -4,6 +4,9 @@
 //! forgot an import would do without as long as it is called from a script that has it, and fail from any other. It
 //! is refused as the scripts are loaded instead, wherever it is called from.
 //!
+//! The same goes for the game's own functions: those a script has of the same name come first, for whatever it calls
+//! as well. It is refused too.
+//!
 //! The other way round, a function handed over by its name calls those of whatever script it ends up in, where they
 //! have the same name as its own. A closure does not, so that is what a script is told to hand over.
 
@@ -11,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rhai::{AST, ASTNode, Expr, FnCallExpr, FnPtr, Namespace, Position, ScriptFnMetadata, Stmt};
 
-use crate::{engine::ScriptError, script::Script};
+use crate::{api::FREE_FUNCTIONS, engine::ScriptError, script::Script};
 
 /// What is wrong with the imports of a script, if anything is, and where: one names one of the `modules`.
 pub fn refused(ast: &AST, modules: &BTreeSet<&str>) -> Option<(String, Position)> {
@@ -67,6 +70,16 @@ pub fn check(scripts: &[&Script], modules: &BTreeSet<&str>) -> Result<(), Script
     let mut declared = Declared::new();
     for script in scripts {
         for function in functions(&script.ast) {
+            let (name, params) = (function.name, function.params.len());
+            if FREE_FUNCTIONS.contains(&(name, params)) {
+                return Err(ScriptError::Compile {
+                    script: script.name.clone(),
+                    message: format!(
+                        "`{name}({})` is one of the game's own functions: call this one something else",
+                        function.params.join(", ")
+                    ),
+                });
+            }
             let homes = declared.entry(function.name).or_default();
             homes.push((function.params.len(), &script.name));
         }

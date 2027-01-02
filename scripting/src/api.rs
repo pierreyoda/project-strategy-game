@@ -41,6 +41,22 @@ pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};
 pub use surroundings::Surroundings;
 pub use view::ScriptView;
 
+/// What a script calls by itself, not on something it was handed, by how many parameters it takes: no script has a
+/// function of its own called so.
+pub const FREE_FUNCTIONS: [(&str, usize); 11] = [
+    ("about", 1),
+    ("assign", 3),
+    ("axial", 2),
+    ("chance", 1),
+    ("never", 0),
+    ("now", 0),
+    ("offset", 2),
+    ("percent", 1),
+    ("pick", 4),
+    ("rank", 4),
+    ("weight", 1),
+];
+
 /// Register everything a script may call.
 pub fn register(engine: &mut Engine) {
     alerts::register(engine);

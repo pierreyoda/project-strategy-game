@@ -4,13 +4,16 @@ mod common;
 #[path = "common/staged.rs"]
 mod staged;
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use asterra_core::{
     game::{
         ai::{ControllerSlot, stub_ai_for},
         commands::GameCommand,
         events::GameEvent,
+        journal::TurnChanges,
         session::{GameSession, TurnRefusal},
-        state::World,
+        state::{World, WorldMut},
         turn::{StepBudget, TurnProgress},
     },
     simulation::{
@@ -28,6 +31,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
 
+use common::{default_scenario, with_modules};
 use staged::{PLAIN, SEED, Side, WELL_OFF, staged_with};
 
 /// Hooks that answer something valid: nothing here is about them.
@@ -66,6 +70,11 @@ struct Played {
 impl Played {
     fn new(events: &str) -> Self {
         let engine = load(events).expect("the events load");
+        Self::with(&engine, |_, _| {})
+    }
+
+    /// A game with the events of a scenario, `set_up` given the last word, with the player's nation.
+    fn with(engine: &ScriptEngine, set_up: impl FnOnce(&mut World, NationId)) -> Self {
         let scenario = engine.scenario().expect("there is one");
         let (table, rules) = scenario.incidents().expect("it has events");
         let rival = Side {
@@ -82,13 +91,16 @@ impl Played {
             units: &[("infantry_division", 20, 5)],
             stock: &[
                 (Resource::Credits, 500),
+                (Resource::Metals, 100),
                 (Resource::Food, 200),
                 (Resource::Water, 200),
+                (Resource::SmallArms, 2_500),
             ],
             income: &[(Resource::Credits, 60)],
         };
-        let game = staged_with(&PLAIN, rival, ours, |world, _| {
+        let game = staged_with(&PLAIN, rival, ours, |world, [_, player]| {
             world.set_incident_rules(table, Box::new(rules), SEED);
+            set_up(world, player);
         });
         let mut session = game.session;
         session.set_controller(game.ai, stub_ai_for(SEED, game.ai));
@@ -144,6 +156,24 @@ impl Played {
             _ => None,
         });
         logged.collect()
+    }
+
+    /// Answer every event that waits, with the option of whoever makes no choice.
+    fn answer_all(&mut self) {
+        let answers: Vec<GameCommand> = self
+            .waiting()
+            .iter()
+            .map(|event| GameCommand::AnswerEvent {
+                event: event.number,
+                option: event.scene.default_choice().unwrap().id.clone(),
+            })
+            .collect();
+        for answer in answers {
+            // the one before may have done away with what the next was about
+            let _ = self.session.submit(answer);
+        }
+        assert!(self.waiting().is_empty());
+        self.session.drain_events();
     }
 
     /// Answer the one event that waits, and hand back what came of it.
@@ -995,4 +1025,157 @@ fn test_an_ai_is_told_of_an_event_what_its_player_would_be() {
             "Not today",
         ]
     );
+}
+
+/// The default scenario's events, in a game where settlements have mayors and the player's are poor at paying its
+/// division. One of them is to happen on the first turn.
+fn default_events(expected: Option<(&SimulationID, SubjectKind)>, memory: &str) -> Played {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).expect("it loads");
+    let scenario = engine.scenario().unwrap();
+    Played::with(&engine, |world, player| {
+        world.set_cultures(scenario.cultures().cloned(), SEED);
+        for defined in scenario.traits() {
+            world.register_trait(defined.clone());
+        }
+        world.set_mayor_rules(scenario.mayor_rules().expect("it has mayors"), SEED);
+        let mut towns = world.settlements().iter();
+        let town = towns.find(|(_, town)| town.owner() == player);
+        let town = town.expect("a town").0;
+        drop(towns);
+        let unit = world.units().iter().next().expect("a division").0;
+        let mut changes = TurnChanges::new();
+        let culture = scenario.cultures().next().map(|culture| culture.id.clone());
+        let mut gate = WorldMut::new(world, &mut changes);
+        gate.nation_mut(player).unwrap().set_culture(culture);
+        gate.replace_mayor(town);
+        let incidents = gate.nation_mut(player).unwrap().incidents_mut();
+        let memory = Plain::Text(memory.to_string());
+        let kept = incidents.memory_mut().keep("signal".to_string(), memory);
+        kept.expect("there is room");
+        if let Some((id, about)) = expected {
+            let subject = match about {
+                SubjectKind::Nation => Subject::Nation,
+                SubjectKind::Settlement => Subject::Settlement(town),
+                SubjectKind::Unit => Subject::Unit(unit),
+            };
+            incidents.expect(id.clone(), subject, 1);
+        }
+    })
+}
+
+/// Everything a list of consequences may turn out to be.
+fn outcomes(list: &[Consequence]) -> Vec<Vec<Consequence>> {
+    let mut all = vec![Vec::new()];
+    for consequence in list {
+        let ways = match consequence {
+            Consequence::Chance {
+                then, otherwise, ..
+            } => [outcomes(then), outcomes(otherwise)].concat(),
+            Consequence::Unknown(list) => outcomes(list),
+            plain => vec![vec![plain.clone()]],
+        };
+        all = all
+            .iter()
+            .flat_map(|so_far| {
+                ways.iter()
+                    .map(move |way| [so_far.clone(), way.clone()].concat())
+            })
+            .collect();
+    }
+    all
+}
+
+#[test]
+fn test_every_default_event_does_what_it_shows_whichever_option_is_chosen() {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).unwrap();
+    let (table, _) = engine.scenario().unwrap().incidents().unwrap();
+    assert_eq!(table.iter().count(), 12);
+    for incident in table.iter() {
+        let name = incident.id.name();
+        for memory in ["listened", "dug"] {
+            let mut options = 1;
+            let mut place = 0;
+            while place < options {
+                let mut played = default_events(Some((&incident.id, incident.about)), memory);
+                assert_eq!(played.end_turn(), Vec::<String>::new(), "{name}");
+                let player = played.player;
+                let mut waiting = played.waiting().iter();
+                let event = waiting.find(|event| event.incident == incident.id);
+                let event = event
+                    .unwrap_or_else(|| panic!("{name} did not happen"))
+                    .clone();
+                let scene = &event.scene;
+                assert!(!scene.title.is_empty() && !scene.text.is_empty(), "{name}");
+                options = scene.choices.len();
+                let choice = &scene.choices[place];
+                let what = format!("{name}, {}", choice.id);
+                let foreseen = event.foreseen(played.world(), player).swap_remove(place);
+                let answer = GameCommand::AnswerEvent {
+                    event: event.number,
+                    option: choice.id.clone(),
+                };
+                place += 1;
+                if choice.closed.is_some() {
+                    assert!(played.session.submit(answer).is_err(), "{what}");
+                    continue;
+                }
+                let stock = |played: &Played| {
+                    let holder = played.world().nations().get(player).unwrap();
+                    let held =
+                        Resource::ALL.map(|of| i64::from(holder.resources().quantity_of(of)));
+                    Resource::ALL
+                        .into_iter()
+                        .zip(held)
+                        .collect::<BTreeMap<_, _>>()
+                };
+                let mut expected = stock(&played);
+                let submitted = played.session.submit(answer);
+                submitted.unwrap_or_else(|refusal| panic!("{what}: {refusal}"));
+                let events = played.session.drain_events().into_iter();
+                let mut came = events.filter_map(|event| match event {
+                    GameEvent::IncidentAnswered { came, .. } => Some(came),
+                    _ => None,
+                });
+                let came = came.next().expect("it is told");
+                assert!(
+                    outcomes(&foreseen).contains(&came),
+                    "{what}: {came:?} came of {foreseen:?}"
+                );
+                for (&resource, &amount) in &choice.cost {
+                    *expected.get_mut(&resource).unwrap() -= i64::from(amount);
+                }
+                for consequence in &came {
+                    match *consequence {
+                        Consequence::Gain {
+                            resource, amount, ..
+                        } => *expected.get_mut(&resource).unwrap() += i64::from(amount),
+                        Consequence::Lose { resource, amount } => {
+                            *expected.get_mut(&resource).unwrap() -= i64::from(amount);
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(stock(&played), expected, "{what}");
+                // and the game goes on, with whatever lasts and follows
+                for _ in 0..3 {
+                    played.answer_all();
+                    assert_eq!(played.end_turn(), Vec::<String>::new(), "{what}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn test_default_events_come_by_themselves_and_none_of_their_triggers_fails() {
+    let mut played = default_events(None, "");
+    let mut came = BTreeSet::new();
+    for _ in 0..80 {
+        assert_eq!(played.end_turn(), Vec::<String>::new());
+        let waiting = played.waiting().iter();
+        came.extend(waiting.map(|event| event.incident.name().to_string()));
+        played.answer_all();
+    }
+    // a small nation where little is done: still, something happens
+    assert!(came.len() >= 4, "{came:?}");
 }

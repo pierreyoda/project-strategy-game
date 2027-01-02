@@ -18,6 +18,7 @@ const FILES = import.meta.glob<string>(
     "../../../../scripts/ai/default/*.rhai",
     "../../../../scripts/alerts/default/*.rhai",
     "../../../../scripts/scenarios/default/*.rhai",
+    "../../../../scripts/scenarios/default/events/*.rhai",
   ],
   { query: "?raw", import: "default", eager: true },
 );

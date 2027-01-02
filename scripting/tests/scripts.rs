@@ -19,6 +19,7 @@ fn test_the_tests_have_every_file_the_client_bundles() {
         "alerts/default",
         "common",
         "scenarios/default",
+        "scenarios/default/events",
     ];
     let mut bundled = Vec::new();
     for folder in folders {
