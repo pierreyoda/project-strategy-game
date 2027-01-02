@@ -469,6 +469,7 @@
             <!-- in the place of the unit's panel: it shows the unit too -->
             <AttackSheet
               attack={game.attack}
+              {nations}
               chain={concepts}
               unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onAttack={() => void game.orderAttack()}

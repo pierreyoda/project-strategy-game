@@ -68,6 +68,29 @@ describe("the turn log", () => {
     expect(lineOf({ type: "gameWon", nation: VIEWER })).toBe("Aurelia has won: no other nation is left.");
   });
 
+  it("tells of what raiders do to those they do it to", () => {
+    const bandits = { from: 2, nation: VIEWER } as const;
+    const nations = [...NATIONS, { id: 2, name: "Bandits" }];
+    const told = (event: GameEvent) => {
+      const line = (of: GameEvent) => logLineOf({ kind: "event", event: of }, VIEWER, nations);
+      expect(line({ ...event, nation: RIVAL } as GameEvent), event.type).toBeNull();
+      return line(event);
+    };
+    const founded = { type: "lairFounded", building: 1, ...bandits } as const;
+    expect(told({ ...founded, side: "north-east" })).toBe("Bandits settled close by, to the north-east.");
+    expect(told({ ...founded, side: null })).toBe("Bandits settled close by.");
+    expect(told({ type: "raidGathering", target: 4, side: "east", turns: 3, ...bandits })).toBe(
+      "Bandits gather to the east: a raid sets out in 3 turns.",
+    );
+    expect(told({ type: "raidOver", beaten: true, ...bandits })).toBe("The raid is over: Bandits were beaten.");
+    expect(told({ type: "raidOver", beaten: false, ...bandits })).toBe("The raid is over: Bandits went home.");
+    const sacked = { settlement: 1, tile: 4, stolen: {}, left: 30, razed: [] };
+    expect(told({ type: "settlementSacked", ...sacked, ...bandits })).toBe("Bandits sacked one of our settlements.");
+    const outpost = { building: 1, tile: 4, ...bandits };
+    expect(told({ type: "outpostRazed", ...outpost })).toBe("Bandits razed one of our outposts.");
+    expect(told({ type: "lairCleared", level: 1, came: [], ...outpost })).toBe("We destroyed a lair of Bandits.");
+  });
+
   describe("of a fight", () => {
     const side = (nation: number, overrides: Partial<FightSide>): FightSide => ({
       unit: 0,

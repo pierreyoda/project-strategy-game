@@ -4,6 +4,8 @@ import { TerrainKind } from "../../map/terrain";
 import { BuildingState, type DistrictOffer, type SettlementMeta } from "../session/protocol";
 import { NO_GRID } from "./grid";
 import {
+  BANDITS,
+  CAMP_IN_SIGHT,
   MINE,
   NO_OUTPOSTS,
   PLANT,
@@ -223,6 +225,15 @@ describe("what the nation has yet to learn", () => {
     const offered = slotFiguresOf(state, details, slotOf(details, VIEWER)).outposts ?? [];
     expect(offered.map(({ template, lock }) => [template, lock?.name])).toContainEqual(["node", "Beacons"]);
     expect(offered.some(({ lock }) => lock === undefined)).toBe(true);
+  });
+
+  it("never offers a lair, which is the raiders' alone", () => {
+    const outposts = { ...NO_OUTPOSTS, surcharge: { credits: 10 } };
+    const state = worldOf(1, { outposts, lairs: [CAMP_IN_SIGHT], others: [BANDITS] }, [{ supplied: true }]);
+    expect(state.meta.buildingTemplates.map(({ id }) => id)).toContain("bandit_camp");
+    const details = tileDetailsOf(state, 0);
+    const offered = slotFiguresOf(state, details, slotOf(details, VIEWER)).outposts ?? [];
+    expect(offered.map(({ template }) => template)).toStrictEqual(["post", "node"]);
   });
 });
 

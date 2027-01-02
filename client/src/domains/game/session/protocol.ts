@@ -130,6 +130,7 @@ export type CommandRejection = {
     | "tradeRefused"
     | "researchRefused"
     | "answerRefused"
+    | "raidRefused"
     /** A technology has to be known first. */
     | "locked"
     | "dependedOn"
@@ -218,6 +219,35 @@ export type GameEvent =
   /** `nation` took it from `from`, with all that goes with it. `left` of its people are gone. */
   | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number; left: number }
   | { type: "outpostTaken"; nation: number; from: number; building: number; tile: number }
+  /** The raiders' lair, `from`, is close to the nation: from which side of its capital, `null` without one. */
+  | { type: "lairFounded"; nation: number; from: number; building: number; side: Bearing | null }
+  /** Raiders, `from`, gather to raid something of the nation's: the raid sets out in `turns`. */
+  | { type: "raidGathering"; nation: number; from: number; target: number; side: Bearing; turns: number }
+  /** A raid is over, with nothing sacked: its raiders were `beaten` to the last, or went back. */
+  | { type: "raidOver"; nation: number; from: number; beaten: boolean }
+  /** Raiders sacked a settlement, which its nation keeps. `razed` are the templates of the buildings gone. */
+  | {
+      type: "settlementSacked";
+      nation: number;
+      from: number;
+      settlement: number;
+      tile: number;
+      stolen: ResourceAmounts;
+      left: number;
+      razed: string[];
+    }
+  /** Raiders razed an outpost, with all that went with it. */
+  | { type: "outpostRazed"; nation: number; from: number; building: number; tile: number }
+  /** The nation destroyed a lair of raiders', `from`: `came` is what was there. */
+  | {
+      type: "lairCleared";
+      nation: number;
+      from: number;
+      building: number;
+      tile: number;
+      level: number;
+      came: Consequence[];
+    }
   /** A nation lost its last settlement, to `by`: it is out of the game. */
   | { type: "nationFell"; nation: number; by: number }
   /** Every other nation fell: the game is over. */
@@ -332,6 +362,8 @@ export type ResourceMeta = {
 export type NationMeta = {
   id: number;
   name: string;
+  /** The side of raiders it is, by its name in the scenario: `null` for a nation that plays to win. */
+  raiders: string | null;
   /** The settlement it rules from, by its ID: `null` until the viewer knows of it. */
   capital: number | null;
   /** How it fell, which everyone is told: `null` while it stands. */
@@ -359,6 +391,48 @@ export type NationMeta = {
   waiting: WaitingEvent[];
   /** What events left to move its figures for a while. Only ever filled for the viewer, likewise. */
   lasting: LastingMeta[];
+  /** The raids it was told of, until they are over. Only ever filled for the viewer, likewise. */
+  raids: RaidMeta[];
+};
+
+/** Where something is, seen from somewhere else, like `Bearing` in the `core` crate. */
+export type Bearing = "north" | "north-east" | "east" | "south-east" | "south" | "south-west" | "west" | "north-west";
+
+/** A raid on the viewer, like `RaidWire` in the `wasm_bridge` crate. */
+export type RaidMeta = {
+  /** The raiders it is of. */
+  from: number;
+  /** The tile of the settlement or the outpost it is after, and where it comes from, seen from there. */
+  target: number;
+  side: Bearing;
+  /** How many turns it sets out in: none once it has. */
+  setsOutIn: number;
+  /** The tile of its lair, `null` unless the viewer knows of one there. */
+  lair: number | null;
+  /** How many raiders it counts, `null` unless they gather in sight. */
+  count: number | null;
+};
+
+/** A lair of raiders' the viewer knows of, like `LairWire` in the `wasm_bridge` crate. */
+export type LairMeta = {
+  /** One of `BuildingsBuffers.ids`. */
+  building: number;
+  /** How many raiders it sends at once, at most. */
+  sends: number;
+  /** What destroying it gives the viewer, what its raiders stole included when it is in sight. */
+  finds: Consequence[];
+  /** What goes on there: `null` while it is out of sight. */
+  seen: {
+    strength: number;
+    /** The most strength it keeps. */
+    keeps: number;
+    /** The turns before it rises a level: `null` for one that stays at its own. */
+    risesIn: number | null;
+    /** The raiders that stay around it, by their templates' IDs. */
+    guards: Partial<Record<string, number>>;
+    /** What its raiders stole. */
+    loot: ResourceAmounts;
+  } | null;
 };
 
 /** An event that waits for an answer, like `WaitingWire` in the `wasm_bridge` crate. */
@@ -771,6 +845,8 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** The raiders' lairs the viewer knows of: nothing in a scenario without raiders. */
+  lairs: LairMeta[];
   /** What there is to research, in the order the scenario defines it: nothing in one without research. */
   technologies: TechnologyMeta[];
   /** What the player is told of the rules of combat, `null` in a scenario without any. */
@@ -813,12 +889,15 @@ export type UnitTarget = { unit: number } & (
 );
 
 /**
- * Something of a rival's a unit can take, its settlement or else its outpost, like `PrizeWire`: what would become of
- * it, or why it cannot be.
+ * Something of a rival's a unit can take, its settlement or else its outpost, or a lair it can destroy, like
+ * `PrizeWire`: what would become of it, or why it cannot be.
  */
-export type UnitPrize = { tile: number; settlement: number | null; outpost: number | null } & (
-  { aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string }
-);
+export type UnitPrize = {
+  tile: number;
+  settlement: number | null;
+  outpost: number | null;
+  lair: number | null;
+} & ({ aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string });
 
 /** `leaving` is out of 100 of its people, and `razed` whether its buildings go with it. */
 export type Aftermath = { leaving: number; razed: boolean };
@@ -959,6 +1038,8 @@ export type BuildingTemplateMeta = {
   deposit: Resource | null;
   /** The template of the outposts it stands beside, `null` for one that goes with none. */
   beside: string | null;
+  /** Whether it is a lair of raiders', which nobody builds. */
+  lair: boolean;
   /** Level n is `levels[n - 1]`. */
   levels: BuildingLevelMeta[];
 };

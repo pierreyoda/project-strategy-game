@@ -19,6 +19,7 @@ const building = (id: string, figures: Figures[], art = id): BuildingTemplate =>
   type: id,
   deposit: null,
   beside: null,
+  lair: false,
   levels: figures.map(({ production = {}, housing = 0, stores = {}, supply }, index) => ({
     sprite: `${art}_${index + 1}`,
     cost: {},

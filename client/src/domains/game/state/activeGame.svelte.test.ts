@@ -557,7 +557,7 @@ describe("taking settlements, and the end of the game", () => {
     const aftermath = { leaving: 30, razed: false };
     unitOrders = () => ({
       targets: [],
-      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, aftermath, refusal: null }],
+      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, lair: null, aftermath, refusal: null }],
       replacement: { type: "noneLost" },
       returned: {},
     });

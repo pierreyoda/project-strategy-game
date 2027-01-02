@@ -21,7 +21,15 @@ const world = (tiles = TILES) =>
 const HURT = { leaving: 30, razed: false };
 const REFUSAL = "it takes a division with 3 active companies";
 const prize = (rest: Partial<UnitPrize>) =>
-  ({ tile: NORTHGATE, settlement: null, outpost: null, aftermath: HURT, refusal: null, ...rest }) as UnitPrize;
+  ({
+    tile: NORTHGATE,
+    settlement: null,
+    outpost: null,
+    lair: null,
+    aftermath: HURT,
+    refusal: null,
+    ...rest,
+  }) as UnitPrize;
 const orders = (...prizes: UnitPrize[]): UnitOrders => ({
   targets: [],
   prizes,
