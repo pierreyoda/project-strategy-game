@@ -52,7 +52,7 @@
     await userEvent.click(canvas.getByRole("button", { name: "See the bandit camp" }));
     await expect(args.onLair).toHaveBeenCalledWith(9);
     await userEvent.click(canvas.getByRole("button", { name: "Go to Northgate" }));
-    await expect(args.onSettlement).toHaveBeenCalled();
+    await expect(args.onSettlement).toHaveBeenCalledWith(1);
   }}
 />
 <!-- Nobody ever saw where they came from. -->

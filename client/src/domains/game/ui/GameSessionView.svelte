@@ -692,9 +692,9 @@
             game.showTile(tile);
             framing = { tile, insetLeft: settlement ? dockWidth : 0 };
           }}
-          onSettlement={() => {
+          onSettlement={(id) => {
             game.closeSackReport();
-            void openSettlement(report.settlement);
+            void openSettlement(id);
           }}
           onClose={() => game.closeSackReport()}
         />

@@ -20,7 +20,7 @@
     /** Show the lair they came from on the map. */
     onLair: (tile: number) => void;
     /** Open the settlement. */
-    onSettlement: () => void;
+    onSettlement: (settlement: number) => void;
     onClose: () => void;
   };
   const { report, turn, entities = [], chain, onLair, onSettlement, onClose }: SackReportProps = $props();
@@ -77,7 +77,7 @@
       {:else}
         <span>Nobody knows where they came from.</span>
       {/if}
-      <Button size="sm" variant="primary" onclick={onSettlement}>Go to {report.name}</Button>
+      <Button size="sm" variant="primary" onclick={() => onSettlement(report.settlement)}>Go to {report.name}</Button>
     </footer>
   </div>
 </div>
