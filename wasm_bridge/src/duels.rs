@@ -12,7 +12,7 @@
 //! `EVERY=25`, how each nation stands is told every 25 turns. Of what the scripts say, `LINES` are shown.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     hash::{DefaultHasher, Hash, Hasher},
     path::{Path, PathBuf},
@@ -28,7 +28,7 @@ use asterra_core::{
     },
     simulation::{
         fog::TileVisibility,
-        ids::{EntityIndex, NationId, SimulationID},
+        ids::{EntityIndex, NationId, SimulationID, UnitId},
         nations::Nation,
         raiders::lairs,
         research::Research,
@@ -62,6 +62,8 @@ struct Played {
     lairs: [usize; 2],
     /// The turns all lairs stood for, one after the other, and those each had someone on it.
     watched: [usize; 2],
+    /// How many divisions of the two got to each tier, in order, and no further.
+    seasoned: Vec<usize>,
     /// How the nations stood, when asked for.
     stood: Vec<String>,
     /// The same for two games only if every order was.
@@ -200,6 +202,7 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         quiet: [0; 2],
         lairs: lairs_held(&session),
         watched: [0; 2],
+        seasoned: vec![0; session.world().tiers().iter().count()],
         stood: Vec::new(),
         print: 0,
     };
@@ -215,6 +218,8 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
     }
     // the last turn something happened to each
     let mut last = [session.turn(); 2];
+    // the best tier of each division there is
+    let mut ranks = HashMap::<UnitId, usize>::new();
     // when each first knew of where the other lives
     let mut found = [None; 2];
     while session.turn() <= turns && session.begin_turn().is_ok() {
@@ -255,6 +260,21 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         for (counted, now) in played.watched.iter_mut().zip(lairs_held(&session)) {
             *counted += now;
         }
+        let world = session.world();
+        ranks.retain(|&id, &mut rank| {
+            let still = world.units().get(id).is_some();
+            if !still && let Some(count) = played.seasoned.get_mut(rank) {
+                *count += 1;
+            }
+            still
+        });
+        for (id, unit) in world.units().iter() {
+            if nations.contains(&unit.owner()) {
+                let rank = world.tiers().rank_at(unit.experience());
+                let best = ranks.entry(id).or_default();
+                *best = rank.max(*best);
+            }
+        }
         for (nation, seat) in nations.into_iter().zip([seats[1], seats[0]]) {
             let view = NationView::new(session.world(), nation);
             let left = |research: &Research| {
@@ -286,6 +306,11 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
                     standing(&session, nation)
                 ));
             }
+        }
+    }
+    for rank in ranks.into_values() {
+        if let Some(count) = played.seasoned.get_mut(rank) {
+            *count += 1;
         }
     }
     played.won = session
@@ -437,6 +462,13 @@ fn duels_of_the_default_ai() {
     println!(
         "{held} of {lairs} lairs had someone on them at first, and {watched} turns of {stood}"
     );
+    let tiers = all.iter().map(|game| game.seasoned.len()).max();
+    let reached = (0..tiers.unwrap_or_default()).map(|tier| {
+        let counts = all.iter().flat_map(|game| game.seasoned.iter().skip(tier));
+        counts.sum::<usize>().to_string()
+    });
+    let reached: Vec<String> = reached.collect();
+    println!("divisions that got to each tier: {}", reached.join(", "));
     let ended = all.iter().filter(|game| game.won.is_some()).count();
     let refused: usize = all.iter().map(|game| game.refused.len()).sum();
     println!("{ended} of {duels} games ended, {refused} orders refused");
