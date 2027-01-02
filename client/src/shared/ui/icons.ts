@@ -32,6 +32,7 @@ import Road from "@lucide/svelte/icons/road";
 import Route from "@lucide/svelte/icons/route";
 import Scale from "@lucide/svelte/icons/scale";
 import Settings from "@lucide/svelte/icons/settings";
+import Search from "@lucide/svelte/icons/search";
 import Shield from "@lucide/svelte/icons/shield";
 import Skull from "@lucide/svelte/icons/skull";
 import Swords from "@lucide/svelte/icons/swords";
@@ -102,6 +103,7 @@ export const icons = {
   minus: Minus,
   check: Check,
   info: Info,
+  search: Search,
   warning: TriangleAlert,
   lock: Lock,
   unavailable: Ban,

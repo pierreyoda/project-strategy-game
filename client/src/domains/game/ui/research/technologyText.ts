@@ -7,7 +7,7 @@ import {
   isUnitType,
   unitTypeName,
 } from "../../../map/entities";
-import { RESOURCES, formatChange, formatQuantity } from "../../resources";
+import { RESOURCES, RESOURCE_NAMES, formatChange, formatQuantity, isStored } from "../../resources";
 import type {
   BuildingLevelMeta,
   EffectFigure,
@@ -16,14 +16,14 @@ import type {
   TechnologyMeta,
   Unlock,
 } from "../../session/protocol";
-import type { Lock } from "../../state/research";
+import { type Lock, type ResearchView, isLearned, projectOf } from "../../state/research";
 import { type EffectLine, effectLines } from "../settlement/effectText";
 
 /** What the tree is written from, besides the research itself. */
 export type Templates = Pick<ProjectionMeta, "buildingTemplates" | "unitTemplates">;
 
-/** A figure behind its icon: "5 → 8" of metals. */
-export type GainFigure = { icon: IconName; text: string };
+/** A figure behind its icon, and what it is of: "5 → 8", of "Metals a turn". */
+export type GainFigure = { icon: IconName; name: string; text: string };
 
 /** One thing a technology brings, in words and with its picture. */
 export type Gain = {
@@ -37,8 +37,8 @@ export type Gain = {
   note: string;
   /** Its picture, `null` for what has none: its icon stands for it. */
   sprite: EntitySprite | null;
-  /** Whether it is of a division, whose art fills less of its frame than a building's. */
-  division: boolean;
+  /** A division's art fills less of its frame than a building's, and a bonus has none. */
+  kind: "building" | "division" | "bonus";
   icon: IconName;
   figures: GainFigure[];
 };
@@ -49,18 +49,26 @@ const changeText = (from: number, to: number): string | null =>
 
 /** What a level does better than the one below it, or at all when it is the first. */
 const levelFigures = (level: BuildingLevelMeta, below: BuildingLevelMeta | undefined): GainFigure[] => {
-  const figure = (icon: IconName, of: (level: BuildingLevelMeta) => number): GainFigure[] => {
+  const figure = (icon: IconName, name: string, of: (level: BuildingLevelMeta) => number): GainFigure[] => {
     const text = changeText(below ? of(below) : 0, of(level));
-    return text === null ? [] : [{ icon, text }];
+    return text === null ? [] : [{ icon, name, text }];
   };
-  const made = RESOURCES.flatMap((resource) => figure(resource, ({ production }) => production[resource] ?? 0));
+  const made = RESOURCES.flatMap((resource) =>
+    figure(
+      resource,
+      isStored(resource) ? `${RESOURCE_NAMES[resource]} a turn` : RESOURCE_NAMES[resource],
+      ({ production }) => production[resource] ?? 0,
+    ),
+  );
   const others = [
-    ...figure("population", ({ housing }) => housing),
-    ...figure("supply", ({ outpost }) => outpost?.supply ?? 0),
-    ...figure("visibility", ({ outpost }) => outpost?.sight ?? 0),
+    ...figure("population", "Housing", ({ housing }) => housing),
+    ...figure("supply", "Supply reach", ({ outpost }) => outpost?.supply ?? 0),
+    ...figure("visibility", "Sight", ({ outpost }) => outpost?.sight ?? 0),
   ];
   // the room for what it makes goes without saying
-  const kept = RESOURCES.flatMap((resource) => figure(resource, ({ stores }) => stores[resource] ?? 0));
+  const kept = RESOURCES.flatMap((resource) =>
+    figure(resource, `${RESOURCE_NAMES[resource]} stored`, ({ stores }) => stores[resource] ?? 0),
+  );
   return made.length > 0 ? [...made, ...others] : [...others, ...kept];
 };
 
@@ -75,13 +83,13 @@ const unlockGain = ({ buildingTemplates, unitTemplates }: Templates, unlock: Unl
       name,
       note: "New division",
       sprite: isUnitType(type) ? UNIT_SPRITES[type] : null,
-      division: true,
+      kind: "division",
       icon: "division",
       figures: template
         ? [
-            { icon: "attack", text: formatQuantity(template.attack) },
-            { icon: "defense", text: formatQuantity(template.defence) },
-            { icon: "movement", text: formatQuantity(template.movement) },
+            { icon: "attack", name: "Attack", text: formatQuantity(template.attack) },
+            { icon: "defense", name: "Defense", text: formatQuantity(template.defence) },
+            { icon: "movement", name: "Movement", text: formatQuantity(template.movement) },
           ]
         : [],
     };
@@ -97,7 +105,7 @@ const unlockGain = ({ buildingTemplates, unitTemplates }: Templates, unlock: Unl
     name,
     note: unlock.level === 1 ? "New building" : `Level ${unlock.level}`,
     sprite: (level && buildingDrawing(level.sprite, unlock.level)?.sprite) ?? null,
-    division: false,
+    kind: "building",
     icon: "settlement",
     figures: level ? levelFigures(level, unlock.level > 1 ? levels[unlock.level - 2] : undefined) : [],
   };
@@ -129,16 +137,17 @@ const effectGains = (effects: readonly EffectMeta[]): Gain[] =>
   effectLines(effects).map((line) => {
     const { change, what } = line;
     const about = what.replace(/^(of|for) /, "");
+    const name = about.charAt(0).toUpperCase() + about.slice(1);
     const icon = effectIcon(line);
     return {
       key: `effect ${change} ${what}`,
       short: `${change} ${what}`,
-      name: about.charAt(0).toUpperCase() + about.slice(1),
+      name,
       note: "For the whole nation",
       sprite: null,
-      division: false,
+      kind: "bonus",
       icon,
-      figures: [{ icon, text: change }],
+      figures: [{ icon, name, text: change }],
     };
   });
 
@@ -147,6 +156,35 @@ export const gainsOf = (templates: Templates, { unlocks, effects }: TechnologyMe
   ...unlocks.map((unlock) => unlockGain(templates, unlock)),
   ...effectGains(effects),
 ];
+
+/** A line of what something brings: "Workshop" and "Level 2", or "Credits a turn" and its figure. */
+export type GainLine = { name: string; note: string | null; figures: readonly GainFigure[] };
+
+/** What something a technology brings is, then each of its figures: all of a division's share a line. */
+export const gainLines = ({ kind, name, note, figures }: Gain): GainLine[] => {
+  if (kind === "bonus") {
+    return [{ name: `${name}, ${note.toLowerCase()}`, note: null, figures }];
+  }
+  const lines = kind === "division" && figures.length > 0 ? [figures] : figures.map((figure) => [figure]);
+  return [
+    { name, note, figures: [] },
+    ...lines.map((figures) => ({
+      name: figures.map(({ name }, index) => (index === 0 ? name : name.toLowerCase())).join(" · "),
+      note: null,
+      figures,
+    })),
+  ];
+};
+
+/** What is researched next: "Motorization, 8 turns". */
+export const nextText = (research: ResearchView): string => {
+  const project = projectOf(research);
+  if (project === null) {
+    return isLearned(research) ? "Nothing left to learn" : "Nothing";
+  }
+  // without any points, there is no telling when
+  return project.turns === null ? project.name : `${project.name}, ${turnsText(project.turns)}`;
+};
 
 /** "1 turn", "12 turns", and a dash for what no points are made for. */
 export const turnsText = (turns: number | null): string =>

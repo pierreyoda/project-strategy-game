@@ -27,6 +27,7 @@ import {
   outpostSiteOf,
   outpostTemplateOf,
   outpostsOf,
+  takesOutpost,
 } from "./outposts";
 import { type Inhabited, inhabitedOf } from "./people";
 import { DISTRICT_REACH, districtOffersOf, ringTilesOf, ringsOf } from "./rings";
@@ -148,9 +149,9 @@ export type TileDeposit = {
 /** The tile's building slot, as the panels draw it. */
 export type SlotView =
   | { state: "free" }
-  /** No slot yet, but a settlement can lay a district out on it. */
+  /** No slot yet, but a settlement can lay a district out on it. Two tiles from it, an outpost may stand there too. */
   | { state: "land" }
-  /** Too far from any settlement for a district, but an outpost can stand there, or what goes with one. */
+  /** No settlement can lay a district out on it now, but an outpost can stand there, or what goes with one. */
   | { state: "open" }
   /** The district is being laid out: it takes a building once it is done. */
   | { state: "laying"; turnsLeft: number; turnsTotal: number }
@@ -407,8 +408,8 @@ const noDistrictOn = ({ districtOffer, districtLater }: TileDetails): string | n
  * Presentation only: the simulation judges every order. What is here mirrors its rules - a nation
  * builds on its own land, never on water, one building to a tile; an extractor on its deposit, and
  * anything else on a district laid out, on nobody's land as well, which it claims; but for an outpost, and what
- * goes with one, which stand on empty ground further away - so that the panel only offers what an order would be
- * accepted for.
+ * goes with one, which stand on empty ground two tiles or more away - so that the panel only offers what an order
+ * would be accepted for.
  */
 export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.terrain === null) {
@@ -439,7 +440,7 @@ export const slotOf = (details: TileDetails, viewer: number): SlotView => {
   if (details.districtOffer?.terms) {
     return { state: "land" };
   }
-  if (site && (site.refusal === null || site.beside.some(({ refusal }) => refusal === null))) {
+  if (takesOutpost(site)) {
     return { state: "open" };
   }
   const noDistrict = noDistrictOn(details);
@@ -575,11 +576,12 @@ export const slotFiguresOf = (world: WorldState, details: TileDetails, slot: Slo
           housing: details.districtOffer.housing,
         }
       : undefined;
+  const outposts = () => [...besideOptionsOf(world, details), ...outpostOptionsOf(world, details)];
   if (slot.state === "land") {
-    return { district };
+    return { district, ...(takesOutpost(details.outpostSite) && { outposts: outposts() }) };
   }
   if (slot.state === "open") {
-    return { outposts: [...besideOptionsOf(world, details), ...outpostOptionsOf(world, details)] };
+    return { outposts: outposts() };
   }
   if (slot.state === "settlement") {
     const holdings = world.meta.settlements.find(({ id }) => id === slot.settlement.id)?.holdings;

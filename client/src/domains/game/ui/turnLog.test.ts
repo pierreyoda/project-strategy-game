@@ -177,7 +177,11 @@ it("calls discoveries by their name in the journal, with icons for research, eve
   expect(of({ type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" })).toEqual([
     { icon: "research", text: "Deep drilling was discovered." },
   ]);
-  expect(of({ type: "incidentRaised", nation: VIEWER, number: 1, title: "No room left" })[0].icon).toBe("notifications");
-  expect(of({ type: "raidGathering", nation: VIEWER, from: 2, target: 4, side: "east", turns: 3 })[0].icon).toBe("raid");
+  expect(of({ type: "incidentRaised", nation: VIEWER, number: 1, title: "No room left" })[0].icon).toBe(
+    "notifications",
+  );
+  expect(of({ type: "raidGathering", nation: VIEWER, from: 2, target: 4, side: "east", turns: 3 })[0].icon).toBe(
+    "raid",
+  );
   expect(of({ type: "lairFounded", nation: VIEWER, from: 2, building: 1, side: null })[0].icon).toBe("lair");
 });

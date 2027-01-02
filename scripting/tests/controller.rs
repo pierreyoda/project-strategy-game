@@ -446,7 +446,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             let does = depot.levels[0].outpost;
             print(`${depot.id} ${does.supply} ${does.sight} ${does.opens_land} ${does.stops_rivals}`);
             print(`${view.templates.map(|template| template.id)} ${view.outpost_surcharge}`);
-            // all it supplies, and what a scout sees of it out of both rings around the settlement
+            // all it supplies, and what a scout sees of it but for the tiles next to the settlement
             print(`${view.supply.len()} ${view.outpost_sites.len()}`);
             let near = offset(8, 6);
             let far = offset(2, 2);
@@ -502,7 +502,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
         [
             "depot 2 2 false false",
             "[\"hut\"] #{\"credits\": 0}",
-            "23 4",
+            "23 16",
             "true false 1",
             "true true",
             "true false",

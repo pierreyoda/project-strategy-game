@@ -10,7 +10,7 @@
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { isMarketKey } from "../state/market";
-  import { isResearchKey } from "../state/research";
+  import { isIdle, isResearchKey } from "../state/research";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -31,6 +31,7 @@
   import LensPanel from "./LensPanel.svelte";
   import { giveMarketAccess } from "./market/access";
   import { giveResearchAccess } from "./research/access";
+  import DiscoveryReport from "./research/DiscoveryReport.svelte";
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
@@ -85,7 +86,13 @@
   });
 
   /** Whether the map and its panels are out of reach, something being open over them. */
-  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown || game.sackReport !== null);
+  const covered = $derived(
+    game.marketOpen ||
+      game.researchOpen ||
+      game.eventShown ||
+      game.sackReport !== null ||
+      game.discoveryReport !== null,
+  );
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -210,6 +217,10 @@
    * road tool, the trading desk and the research screen, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-takes-escape]")) {
+      // it has something of its own to close first
+      return;
+    }
     if (event.key === "Escape" && concepts.levels.length === 0) {
       game.escape();
       return;
@@ -547,6 +558,7 @@
       <BottomHud
         {events}
         waiting={game.events}
+        researchIdle={game.research !== null && isIdle(game.research)}
         turn={game.turn}
         running={game.slowTurn}
         over={game.over}
@@ -567,6 +579,7 @@
         onNewGame={startNewGame}
         onEndTurn={() => void game.endTurn()}
         onEvents={() => game.showEvent(true)}
+        onResearch={() => game.toggleResearch()}
         onInterrupt={() => game.cancelTurn()}
         onResult={() => game.showEnding(true)}
       >
@@ -660,6 +673,25 @@
             void openSettlement(id);
           }}
           onClose={() => game.closeSackReport()}
+        />
+      {/key}
+    </div>
+  {/if}
+
+  {#if game.research && game.discoveryReport && game.world}
+    {@const report = game.discoveryReport}
+    <div class="over">
+      <!-- one window for each here too -->
+      {#key report}
+        <DiscoveryReport
+          {report}
+          research={game.research}
+          templates={game.world.meta}
+          turn={game.turn}
+          tint={nationColor(game.viewer)}
+          onTree={(technology) => game.seekTechnology(technology)}
+          onPick={() => game.toggleResearch()}
+          onClose={() => game.closeDiscoveryReport()}
         />
       {/key}
     </div>

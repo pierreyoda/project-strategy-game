@@ -1004,6 +1004,129 @@ describe("the events that wait for an answer", () => {
   });
 });
 
+describe("the technologies discovered", () => {
+  let game: ActiveGame;
+  const discovered = (technology: string, nation = VIEWER): GameEvent => ({
+    type: "technologyDiscovered",
+    nation,
+    technology,
+  });
+  const happens = (...events: GameEvent[]) => listener({ type: "events", events });
+  const points: Consequence = { type: "research", points: 20, lost: 0 };
+  const event = (number: number, does: Consequence[]): WaitingEvent => ({
+    number,
+    icon: "research",
+    settlement: null,
+    unit: null,
+    title: `Event ${number}`,
+    text: "",
+    options: [{ id: "study", text: "Study it", cost: {}, closed: null, does }],
+  });
+  const waiting = (...events: WaitingEvent[]) => {
+    snapshot = snapshotOf(
+      COLUMNS,
+      { settlements: [LANDFALL], waiting: events, research: researchOfNone(), market: marketWith() },
+      ROW,
+    );
+  };
+  const shown = () => ({
+    sacked: game.sackReport !== null,
+    technology: game.discoveryReport?.technology.name ?? null,
+    event: game.eventShown,
+  });
+
+  beforeEach(async () => {
+    waiting();
+    turnRefusal = null;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("are told of one after the other once the turn is over, and no rival's", async () => {
+    happens(discovered("census"), discovered("beacons", 1), discovered("drilling"));
+    expect(game.discoveryReport, "the turn is not over").toBeNull();
+    await game.endTurn();
+    expect(game.discoveryReport).toMatchObject({ technology: { id: "census" }, place: 1, count: 2, next: "Drilling" });
+    game.closeDiscoveryReport();
+    expect(game.discoveryReport).toMatchObject({ technology: { id: "drilling" }, place: 2, count: 2, next: null });
+    game.escape();
+    expect(game.discoveryReport).toBeNull();
+
+    happens(discovered("drafts"));
+    await game.endTurn();
+    expect(game.discoveryReport, "counted anew").toMatchObject({ place: 1, count: 1 });
+  });
+
+  it("are told of in the middle of a turn, as soon as an answer brings one", async () => {
+    waiting(event(1, [points]), event(2, []));
+    await game.endTurn();
+    waiting(event(2, []));
+    happens(discovered("census"));
+    await game.answerEvent("study");
+    expect(shown()).toStrictEqual({ sacked: false, technology: "Census", event: false });
+    game.closeDiscoveryReport();
+    expect(shown(), "the next event waited").toStrictEqual({ sacked: false, technology: null, event: true });
+  });
+
+  it("wait for what came of the answer that brought them, and for a settlement that was sacked", async () => {
+    waiting(event(1, [{ type: "chance", percent: 50, then: [points], otherwise: [{ type: "nothing" }] }]));
+    await game.endTurn();
+    waiting();
+    happens(
+      { type: "incidentAnswered", nation: VIEWER, number: 1, title: "Event 1", option: "Study it", came: [points] },
+      discovered("census"),
+    );
+    await game.answerEvent("study");
+    expect(shown(), "what came of it").toStrictEqual({ sacked: false, technology: null, event: true });
+    game.escape();
+    expect(shown()).toStrictEqual({ sacked: false, technology: "Census", event: false });
+    game.escape();
+
+    happens(discovered("drilling"), {
+      type: "settlementSacked",
+      nation: VIEWER,
+      from: 2,
+      settlement: CAPITAL,
+      tile: CAPITAL,
+      stolen: {},
+      left: 20,
+      razed: [],
+    });
+    await game.endTurn();
+    expect(shown()).toStrictEqual({ sacked: true, technology: null, event: false });
+    game.escape();
+    expect(shown()).toStrictEqual({ sacked: false, technology: "Drilling", event: false });
+  });
+
+  it("are read of once the research screen opens, the next one waiting behind it", async () => {
+    happens(discovered("census"), discovered("drilling"));
+    await game.endTurn();
+    game.seekTechnology("census");
+    expect([game.researchOpen, game.discoveryReport]).toStrictEqual([true, null]);
+    game.closeResearch();
+    expect(game.discoveryReport?.technology.name).toBe("Drilling");
+    game.toggleResearch();
+    game.toggleResearch();
+    expect([game.researchOpen, game.discoveryReport]).toStrictEqual([false, null]);
+  });
+
+  it("come back after the market, which tells nothing of them", async () => {
+    happens(discovered("census"));
+    await game.endTurn();
+    game.toggleMarket();
+    expect(game.discoveryReport).toBeNull();
+    game.escape();
+    expect(game.discoveryReport?.technology.name).toBe("Census");
+  });
+
+  it("are forgotten with the game", async () => {
+    happens(discovered("census"));
+    await game.endTurn();
+    await game.startNewGame();
+    expect(game.discoveryReport).toBeNull();
+  });
+});
+
 describe("the research screen", () => {
   let game: ActiveGame;
 

@@ -2,9 +2,10 @@
 //!
 //! An outpost is a building like the others - levels, works, upkeep, electricity, the off switch -
 //! that belongs to no settlement and lives off its nation's supply instead: out of it, it stops
-//! working and its works wait. It keeps clear of the two rings any settlement grows its districts on.
-//! It holds the tile it stands on for its nation, and one that opens the land also holds the free tiles
-//! next to it, for extractors to stand on.
+//! working and its works wait. It keeps clear of the tiles next to any settlement, which are left to its
+//! districts. Further out, on the second ring, a tile goes to whichever comes first. It holds the tile it
+//! stands on for its nation, and one that opens the land also holds the free tiles next to it, for
+//! extractors to stand on.
 //!
 //! Some buildings stand next to an outpost - a silo by a node that carries supply - one of each kind to an
 //! outpost. They are on the same ground, hold their tile likewise, and work whenever it does.
@@ -21,7 +22,6 @@ use crate::{
 
 use super::{
     buildings::{Building, BuildingTemplate},
-    districts::DISTRICT_REACH,
     economy::ConstructionCosts,
     effects::{Effects, Stat},
     fog::TileVisibility,
@@ -38,6 +38,9 @@ const IDLE_SIGHT: u8 = 1;
 
 /// How far an outpost reaches with what it does to the land: the tiles next to it.
 pub const OUTPOST_REACH: u32 = 1;
+
+/// How far around a settlement, anyone's, no outpost stands: on the tiles next to it.
+pub const SETTLEMENT_CLEARANCE: u32 = 1;
 
 /// What an outpost does while it works at a level.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -350,10 +353,13 @@ pub fn site_refusal(world: &World, nation: NationId, tile: CubeCoords) -> Option
         return Some("the tile is already built on");
     }
     let settled = world.settlements().iter().any(|(_, settlement)| {
-        world.shape().distance(settlement.position(), tile) <= DISTRICT_REACH
+        world.shape().distance(settlement.position(), tile) <= SETTLEMENT_CLEARANCE
     });
     if settled {
-        return Some("a settlement is less than three tiles away");
+        return Some("a settlement is next to the tile");
+    }
+    if artificial.district().is_some() {
+        return Some("a district is laid out on the tile");
     }
     let holds = natural
         .deposits()
@@ -457,6 +463,7 @@ mod tests {
         },
         simulation::{
             buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
+            districts::{self, District},
             economy::{self, ConstructionCosts},
             fog::TileVisibility,
             ids::{BuildingId, EntityRef, NationId, SimulationID, UnitId},
@@ -849,11 +856,11 @@ mod tests {
             field.order(POST, 3, 4),
             refused("the tile is already built on")
         );
-        for (col, row) in [(4, 4), (5, 4), (2, 6), (1, 4)] {
+        for (col, row) in [(4, 4), (2, 4), (3, 5)] {
             assert_eq!(
                 field.order(POST, col, row),
-                refused("a settlement is less than three tiles away"),
-                "({col}, {row}), which its districts may come to"
+                refused("a settlement is next to the tile"),
+                "({col}, {row}), which is left to its districts"
             );
         }
         assert_eq!(
@@ -900,20 +907,89 @@ mod tests {
             refused("a rival's unit is too close")
         );
 
-        // a rival's settlement keeps its two rings to itself too, the second being nobody's land yet
+        // a rival's settlement keeps the tiles next to it to itself too, whosever land they are
         let scout = field.scout;
-        field.set_up(|world| world.unit_mut(scout).unwrap().set_position(at(21, 4)));
+        field.set_up(|world| {
+            world.unit_mut(scout).unwrap().set_position(at(21, 4));
+            let land = world.tile_mut(at(25, 4)).unwrap().artificial_mut();
+            land.set_owner(Some(first));
+        });
         field.play_turn();
+        assert_eq!(
+            field.order(POST, 25, 4),
+            refused("a settlement is next to the tile")
+        );
         assert_eq!(field.owner(24, 4), None);
         assert_eq!(
             field.order(POST, 24, 4),
-            refused("a settlement is less than three tiles away")
-        );
-        assert_eq!(
-            field.order(POST, 23, 4),
             refused("the tile is out of supply"),
             "and no more than that"
         );
+    }
+
+    #[test]
+    fn test_the_second_ring_of_a_settlement_goes_to_an_outpost_or_a_district_whichever_comes_first()
+    {
+        let mut field = Field::new();
+        let first = field.first;
+        let home = field.world().settlements().ids().next().unwrap();
+        assert_eq!(field.owner(5, 4), None, "two tiles from it, nobody's land");
+        assert_eq!(field.order(POST, 5, 4), Ok(()));
+        assert_eq!(field.owner(5, 4), Some(first));
+
+        // all that is next to it has a district, and so does one tile further
+        let next_to_it: Vec<CubeCoords> = field.world().shape().neighbors(at(3, 4)).collect();
+        field.set_up(|world| {
+            for tile in next_to_it.into_iter().chain([at(1, 4)]) {
+                let ground = world.tile_mut(tile).unwrap().artificial_mut();
+                ground.set_owner(Some(first));
+                ground.set_district(Some(District::laid_out(home)));
+            }
+        });
+        assert_eq!(
+            field.order(POST, 1, 4),
+            refused("a district is laid out on the tile")
+        );
+        assert_eq!(
+            districts::site_refusal(field.world(), home, at(5, 4)),
+            Some("the tile is already built on")
+        );
+        let sites = districts::sites_of(field.world(), home);
+        assert_eq!(
+            sites.len(),
+            10,
+            "the twelve of its second ring but those two"
+        );
+        assert!(!sites.contains(&at(5, 4)) && !sites.contains(&at(1, 4)));
+    }
+
+    #[test]
+    fn test_a_node_two_tiles_from_a_settlement_opens_what_is_not_its_land_yet() {
+        let mut field = Field::new();
+        let first = field.first;
+        field.set_up(|world| {
+            let land = world.tile_mut(at(4, 4)).unwrap().artificial_mut();
+            land.set_owner(Some(first));
+        });
+        let node = field.build(NODE, 5, 4);
+        let held_by = |field: &Field, col, row| {
+            let tile = field.world().tile(at(col, row)).unwrap();
+            tile.artificial().held_by()
+        };
+        for (col, row) in [(5, 4), (6, 4), (5, 3), (5, 5)] {
+            assert_eq!(field.owner(col, row), Some(first), "({col}, {row})");
+            assert_eq!(held_by(&field, col, row), Some(node), "({col}, {row})");
+        }
+        assert_eq!(
+            held_by(&field, 4, 4),
+            None,
+            "the settlement's own, next to both"
+        );
+
+        field.demolish(node).expect("nothing stands on its land");
+        assert_eq!(field.owner(4, 4), Some(first));
+        assert_eq!(field.owner(5, 4), None);
+        assert_eq!(field.owner(6, 4), None);
     }
 
     #[test]
@@ -1664,8 +1740,8 @@ mod tests {
             refused("the tile is already built on")
         );
         assert_eq!(
-            field.add(SILO, 5, 4),
-            refused("a settlement is less than three tiles away")
+            field.add(SILO, 4, 4),
+            refused("a settlement is next to the tile")
         );
 
         let held = field.held(Resource::Credits);

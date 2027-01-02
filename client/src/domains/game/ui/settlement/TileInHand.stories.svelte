@@ -13,8 +13,10 @@
     FIGURES,
     HILLS,
     MINE_OPTION,
+    OUTPOST_OPTIONS,
     PLOT,
     RIVAL,
+    SILO_OPTION,
     SPARSE,
     YOU,
     building,
@@ -201,6 +203,35 @@
 <Story
   name="No district, on nobody's land"
   args={{ tile: viewOf({ ...LAND, owner: null, ground: null }, { district: DISTRICT_TERMS }) }}
+  template={docked}
+/>
+
+<!-- On the second ring: an outpost would take the tile for good. -->
+<Story
+  name="A district, or an outpost"
+  args={{
+    tile: viewOf(
+      { ...LAND, owner: null, ground: null, outpostSite: { refusal: null, beside: [] } },
+      { district: DISTRICT_TERMS, outposts: OUTPOST_OPTIONS },
+    ),
+  }}
+  template={docked}
+/>
+
+<!-- No more districts for now, but an outpost, and what goes with the one next to it once that is built. -->
+<Story
+  name="Room for an outpost"
+  args={{
+    tile: viewOf(
+      { ...PLOT, owner: null, ground: null, outpostSite: { refusal: null, beside: [] } },
+      {
+        outposts: [
+          { ...SILO_OPTION, refusal: "the outpost next to the tile is still being built" },
+          ...OUTPOST_OPTIONS,
+        ],
+      },
+    ),
+  }}
   template={docked}
 />
 

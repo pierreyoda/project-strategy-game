@@ -11,26 +11,31 @@
 // for more than two turns.
 //
 // Strength is counted so that a band of bandits is worth 100. Against a city, one infantry division holds off three
-// bands most of the time and four of them seldom; two divisions hold off four, and three of them six.
+// bands most of the time and four of them seldom; two divisions hold off four, and three of them six. Three swarms are
+// too much for a single one: two divisions hold them off more often than not, and three nearly always.
+//
+// How many come matters far more than how they recover: over 48 duels, raids of two aliens took one city out of thirty,
+// those of three one out of four, and those of four more than half.
 // TODO: first figures, from simulated fights, to tune by playing.
 fn define(scenario) {
     // They go on foot or nearly, attack the better the more of them there are around their target (see the `pack` of
-    // `combat.rhai`), and never go short; but only by a lair do they recover. No settlement raises any.
+    // `combat.rhai`), and never go short. By a lair, they recover as their `recovery` says; anywhere else, only as many
+    // companies as `off_the_land` says, for a raid that is fought for long to wear down. No settlement raises any.
     scenario.define_unit_template(#{
         id: "bandit_band", movement: 3, sight: 2,
-        companies: 4, attack: 2, defence: 1, recovery: 2, in_packs: true, off_the_land: true
+        companies: 4, attack: 2, defence: 1, recovery: 2, in_packs: true, off_the_land: 1
     });
     scenario.define_unit_template(#{
         id: "bandit_gun_trucks", movement: 5, sight: 3,
-        companies: 4, attack: 3, defence: 2, recovery: 2, in_packs: true, off_the_land: true
+        companies: 4, attack: 3, defence: 2, recovery: 2, in_packs: true, off_the_land: 1
     });
     scenario.define_unit_template(#{
         id: "alien_swarm", movement: 3, sight: 2, climbs: true,
-        companies: 6, attack: 2, defence: 1, recovery: 3, in_packs: true, off_the_land: true
+        companies: 6, attack: 2, defence: 1, recovery: 3, in_packs: true, off_the_land: 1
     });
     scenario.define_unit_template(#{
         id: "alien_brute", movement: 2, sight: 2, armored: true,
-        companies: 5, attack: 5, defence: 3, recovery: 2, in_packs: true, off_the_land: true
+        companies: 5, attack: 5, defence: 3, recovery: 2, in_packs: true, off_the_land: 1
     });
 
     scenario.define_raiders(#{
@@ -72,7 +77,7 @@ fn define(scenario) {
         returns: #{ after: 30, nearest: 6, farthest: 12 },
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
-               keeps: 200, sends: 2, guards: ["bandit_gun_trucks"], rises_after: 35,
+               keeps: 300, sends: 3, guards: ["bandit_gun_trucks"], rises_after: 35,
                reward: #{ goods: #{ credits: 200, metals: 100 } } },
             #{ supply: 3, sight: 2, stops_rivals: false,
                keeps: 400, sends: 4, guards: ["bandit_gun_trucks", "bandit_band"], rises_after: 45,
@@ -93,10 +98,10 @@ fn define(scenario) {
         midway: 2,
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
-               keeps: 300, sends: 2, guards: ["alien_brute"], rises_after: 45,
+               keeps: 450, sends: 3, guards: ["alien_brute"], rises_after: 45,
                reward: #{ research: 30 } },
             #{ supply: 3, sight: 2, stops_rivals: false,
-               keeps: 450, sends: 3, guards: ["alien_brute", "alien_swarm"], rises_after: 45,
+               keeps: 600, sends: 4, guards: ["alien_brute", "alien_swarm"], rises_after: 45,
                reward: #{ research: 80 } },
             #{ supply: 3, sight: 3, stops_rivals: false, shelters: 1,
                keeps: 750, sends: 5, guards: ["alien_brute", "alien_brute"],
@@ -112,7 +117,7 @@ fn define(scenario) {
 // aliens.
 fn threat(lair) {
     let drawn = if lair.raiders == "bandits" { lair.riches / 300 } else { lair.industry / 6 };
-    6 + lair.turn / 15 + if drawn > 10 { 10 } else { drawn }
+    8 + lair.turn / 15 + if drawn > 10 { 10 } else { drawn }
 }
 
 // What becomes of a settlement raiders enter. `settlement` is as for `captured` in `conquest.rhai`. So much of each

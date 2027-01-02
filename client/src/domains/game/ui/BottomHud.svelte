@@ -8,6 +8,7 @@
   let {
     events,
     waiting = [],
+    researchIdle = false,
     turn,
     running,
     over,
@@ -21,6 +22,7 @@
     onNewGame,
     onEndTurn,
     onEvents,
+    onResearch,
     onInterrupt,
     onResult,
     starting = false,
@@ -30,6 +32,8 @@
     events: readonly { text: string; icon: IconName }[];
     /** The events that wait for an answer: the turn ends once there is none. */
     waiting?: readonly Pick<EventView, "icon" | "title" | "about">[];
+    /** Whether nothing is being researched while something could be: the turn ends once something is. */
+    researchIdle?: boolean;
     turn: number;
     running: boolean;
     over: boolean;
@@ -44,6 +48,8 @@
     onEndTurn: () => void;
     /** Bring the events that wait back. */
     onEvents?: () => void;
+    /** Open the research screen. */
+    onResearch?: () => void;
     onInterrupt: () => void;
     onResult: () => void;
     starting?: boolean;
@@ -52,6 +58,8 @@
   let expanded = $state(true);
   /** What the button says in the place of "End turn" while events keep the turn from ending. */
   const answer = $derived(!over && !running && waiting.length > 0 ? answerText(waiting) : null);
+  /** Likewise for research to pick, once no event waits: one thing at a time. */
+  const pick = $derived(!over && !running && !answer && researchIdle);
 </script>
 
 <div class="hud">
@@ -108,15 +116,19 @@
       class="end"
       class:running={!over && running}
       disabled={!ready && !over && !running}
-      onclick={over ? onResult : running ? onInterrupt : answer ? onEvents : onEndTurn}
+      onclick={over ? onResult : running ? onInterrupt : answer ? onEvents : pick ? onResearch : onEndTurn}
     >
       <div class="seal">
-        <Icon name={over ? "territory" : running ? "close" : answer ? iconOf(waiting[0].icon) : "turn"} />
+        <Icon
+          name={over ? "territory" : running ? "close" : answer ? iconOf(waiting[0].icon) : pick ? "research" : "turn"}
+        />
       </div>
       {#if answer}
         <div class="answer"><small title={answer.name}>{answer.name}</small>{answer.action}</div>
       {:else}
-        <div><small>Turn {turn}</small>{over ? "Result" : running ? "Interrupt" : "End turn"}</div>
+        <div>
+          <small>Turn {turn}</small>{over ? "Result" : running ? "Interrupt" : pick ? "Pick research" : "End turn"}
+        </div>
       {/if}
       <Icon name="chevron-right" size="sm" />
     </button>

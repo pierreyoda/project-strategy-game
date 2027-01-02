@@ -20,6 +20,7 @@
     Error: "Cannot build here. The tile is outside your territory.",
     Resolving: "",
     Event: "",
+    Research: "",
     Victory: "The Tidal League has fallen.",
   };
   type Mode = keyof typeof hints;
@@ -94,6 +95,7 @@
         <BottomHud
           {events}
           waiting={mode === "Event" ? [SHAFT, CROWDED] : []}
+          researchIdle={mode === "Research"}
           {turn}
           {progress}
           {phase}
@@ -106,6 +108,7 @@
           onNewGame={() => preview("New game")}
           onEndTurn={advance}
           onEvents={() => preview("Answer events")}
+          onResearch={() => preview("Pick research")}
           onInterrupt={advance}
           onResult={advance}
         >

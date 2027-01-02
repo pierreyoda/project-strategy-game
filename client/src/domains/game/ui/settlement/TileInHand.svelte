@@ -109,6 +109,8 @@
   });
 
   const choose = ({ order }: Choice) => (order === "district" ? onDistrict() : onBuild(order.template));
+  /** What an outpost takes from the settlement, two tiles away from it. */
+  const TAKES_ROOM = "An outpost belongs to no settlement, and no district can be laid out where one stands.";
 </script>
 
 {#snippet title(text: string)}
@@ -187,18 +189,22 @@
 {#snippet offers(choices: readonly Choice[])}
   <ul class="m-0 flex list-none flex-col p-0">
     {#each choices as choice (choiceKey(choice))}
-      <li class="flex items-center">
-        <BuildingThumb sprite={choice.sprite} {tint} size={48} />
+      {@const does = doesText(choice)}
+      <li class="flex items-center" {@attach previewsSupply(choice.outpost?.supply, onPreview)}>
+        <BuildingThumb sprite={choice.sprite} {tint} size={48} ghost={choice.refusal !== undefined} />
         <div class="flex min-w-0 grow flex-col">
           <div class="flex flex-wrap items-center gap-x-2">
             {@render title(choice.name)}
             {#if choice.favoured}<Badge tone="success" size="sm">{choice.favoured}</Badge>{/if}
           </div>
-          {#if choice.order === "district"}
+          {#if choice.refusal !== undefined}
+            <span class="text-xs leading-4 text-fg-muted">Not here: {choice.refusal}</span>
+          {:else if choice.order === "district"}
             <span class="flex flex-wrap items-center gap-x-2.5 text-xs text-fg-muted">
               Room for any building <PeopleCount count={choice.housing} prefix="houses" />
             </span>
           {:else}
+            {#if does}<span class="text-xs leading-4 text-fg-muted">{does}</span>{/if}
             <span class="figures">
               <span class="contents text-success"><Amounts amounts={choice.output} sign={1} /></span>
               <span class="contents text-success"><PeopleCount count={choice.housing} prefix="houses" /></span>
@@ -206,20 +212,24 @@
               <GridEffectText effect={choice.grid} />
             </span>
           {/if}
-          <span class="figures cost text-[13px]! leading-4!">
-            <Amounts amounts={choice.cost} />
-            <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
-          </span>
+          {#if choice.refusal === undefined}
+            <span class="figures cost text-[13px]! leading-4!">
+              <Amounts amounts={choice.cost} />
+              <span class="text-fg-subtle">{choice.turns} {choice.turns === 1 ? "turn" : "turns"}</span>
+            </span>
+          {/if}
         </div>
-        <OrderButton
-          class="build-order"
-          label={choice.order === "district" ? "Lay out" : "Build"}
-          cost={choice.cost}
-          lock={choice.lock}
-          lacking={choice.lacking}
-          {unavailable}
-          onclick={() => choose(choice)}
-        />
+        {#if choice.refusal === undefined}
+          <OrderButton
+            class="build-order"
+            label={choice.order === "district" ? "Lay out" : "Build"}
+            cost={choice.cost}
+            lock={choice.lock}
+            lacking={choice.lacking}
+            {unavailable}
+            onclick={() => choose(choice)}
+          />
+        {/if}
       </li>
     {:else}
       <li>{@render note("Nothing the nation can build suits this tile.")}</li>
@@ -379,6 +389,15 @@
         onclick={onDistrict}
       />
     {/if}
+    {#if figures.outposts}
+      <div class="mt-2 border-t border-line pt-3">{@render title("Or an outpost")}</div>
+      {@render note(TAKES_ROOM)}
+      {@render offers(choicesOf({ outposts: figures.outposts }))}
+    {/if}
+  {:else if slot.state === "open"}
+    {@render head(details.terrainName, `Room for an outpost · ${at}`, { sprite: null, icon: "outpost" })}
+    {@render note(TAKES_ROOM)}
+    {@render offers(choicesOf(figures))}
   {:else if slot.state === "free"}
     <header class="flex justify-between">
       {@render title(details.district ? "Free district" : depositName(details))}

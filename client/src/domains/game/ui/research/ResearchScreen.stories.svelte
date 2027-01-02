@@ -89,6 +89,28 @@
   }}
 />
 
+<!-- What a search finds stays lit, Enter goes from one to the next, and Escape closes the search alone. -->
+<Story
+  name="Search"
+  play={async ({ args, canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Find a technology" }));
+    const field = canvas.getByRole("textbox", { name: "Find a technology" });
+    await expect(field).toHaveFocus();
+    await userEvent.type(field, "farm tank");
+    await expect(canvas.getByRole("status")).toHaveTextContent("Nothing found");
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.queryByRole("textbox")).toBeNull();
+    await expect(args.onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Control>}f{/Control}");
+    await userEvent.type(canvas.getByRole("textbox"), "tank");
+    await expect(canvas.getByRole("status")).toHaveTextContent("1 of 3");
+    await userEvent.keyboard("{Enter}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("2 of 3");
+    await userEvent.keyboard("{Shift>}{Enter}{Enter}{/Shift}");
+    await expect(canvas.getByRole("status")).toHaveTextContent("3 of 3");
+  }}
+/>
+
 <!-- Full-size cards where the whole tree fits with them. -->
 <Story name="Large screen" asChild>
   <div class="h-[1236px] w-[2400px]">
@@ -112,6 +134,24 @@
   </div>
 </Story>
 
+<!-- The queue makes room for the search, and the tree goes to what it finds. -->
+<Story
+  name="Laptop search"
+  asChild
+  play={async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole("button", { name: "Find a technology" }));
+    await userEvent.type(canvas.getByRole("textbox"), "uranium 3");
+    const card = canvas.getByRole("button", { name: /^Fuel enrichment/ });
+    const board = card.closest(".board")!;
+    await waitFor(() => expect(card.getBoundingClientRect().right).toBeLessThan(board.getBoundingClientRect().right));
+    await expect(canvas.getByText(/queued$/)).toBeVisible();
+  }}
+>
+  <div class="h-[656px] w-[1280px]">
+    <ResearchScreen research={midway} {templates} turn={37} fromPeople={5} onResearch={() => {}} onClose={() => {}} />
+  </div>
+</Story>
+
 <!-- In one that is wide but short, none of it is out of sight above or below. -->
 <Story
   name="Short window"
@@ -130,9 +170,16 @@
 <Story
   name="Small window"
   asChild
-  play={async ({ canvas }) => {
+  play={async ({ canvas, userEvent }) => {
     const current = canvas.getByRole("button", { name: /^Power grid.*Being researched/ });
     await waitFor(() => expect(current.getBoundingClientRect().left).toBeGreaterThan(200));
+    // a search takes the place of the queue, and nothing leaves the window
+    await userEvent.click(canvas.getByRole("button", { name: "Find a technology" }));
+    await expect(canvas.queryByText(/queued$/)).not.toBeVisible();
+    const close = canvas.getByRole("button", { name: "Close" });
+    await expect(close.getBoundingClientRect().right).toBeLessThan(900);
+    await userEvent.keyboard("{Escape}");
+    await expect(canvas.getByText(/queued$/)).toBeVisible();
   }}
 >
   <div class="h-[560px] w-[900px]">

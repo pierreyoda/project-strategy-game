@@ -1866,8 +1866,8 @@ mod tests {
         assert!(lairs(false).is_empty());
         let lairs = lairs(true);
         assert_eq!(lairs.len(), 5);
-        let camps = lairs.iter().filter(|lair| lair["sends"] == 2);
-        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 200);
+        let camps = lairs.iter().filter(|lair| lair["sends"] == 3);
+        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 300);
         let camp = camps.next().expect("a camp of the first level");
         assert_eq!(camp["seen"]["risesIn"], 34);
         let found = |index: usize| &camp["finds"][index];
@@ -2344,7 +2344,7 @@ mod tests {
         assert_eq!(meta["nations"][1]["districtOffers"], serde_json::json!([]));
     }
 
-    /// The offsets of a land tile out of both rings around a nation's capital, and its row-major index: in
+    /// The offsets of a land tile out of the ring next to a nation's capital, and its row-major index: in
     /// supply from the start, and in sight of the units that land there.
     fn beyond_the_capital(session: &GameSession, viewer: u16) -> (serde_json::Value, u32) {
         use asterra_core::{hex_map::coordinates::OffsetCoords, simulation::outposts};
@@ -2358,8 +2358,8 @@ mod tests {
             .into_iter()
             .filter_map(|index| world.tile_coords(index))
             .find(|&coords| outposts::site_refusal(world, nation, coords).is_none())
-            .expect("some free land beyond the capital's districts");
-        assert!(world.shape().distance(seat, site) > 2);
+            .expect("some free land beyond the capital's own");
+        assert!(world.shape().distance(seat, site) >= 2);
         let offset = OffsetCoords::from(site);
         (
             serde_json::json!({ "col": offset.col(), "row": offset.row() }),

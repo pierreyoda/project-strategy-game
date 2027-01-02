@@ -27,6 +27,7 @@ import type {
   ResourceAmounts,
   ResourceChanges,
   SettlementPage,
+  TechnologyMeta,
   TurnPhase,
   TurnRefusal,
   UnitOrders,
@@ -81,7 +82,16 @@ import { type Ending, endingOf } from "./ending";
 import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
 import { type LairView, type SackReport, lairOn, raidRoutesOf, sackOf } from "./raiders";
-import { type ResearchView, researchOf } from "./research";
+import {
+  type Discoveries,
+  type DiscoveryReport,
+  NO_DISCOVERIES,
+  type ResearchView,
+  afterReport,
+  discoveryOf,
+  discoveryReportOf,
+  researchOf,
+} from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
 import { type SettlementView, settlementViewOf } from "./settlement";
@@ -250,6 +260,10 @@ export type ActiveGame = {
   readonly sackReport: SackReport | null;
   /** Put that report away: the next one shows, if another settlement was sacked too. */
   closeSackReport: () => void;
+  /** The technology just discovered, in the middle of a turn as well, until the player has read of it. */
+  readonly discoveryReport: DiscoveryReport | null;
+  /** Put that report away, as opening the research screen does: the next one shows, if another was discovered too. */
+  closeDiscoveryReport: () => void;
   /** Answer the first of the events with one of its options, by its ID. A refusal lands in the turn log. */
   answerEvent: (option: string) => Promise<void>;
   /** The market as the viewer has it, `null` in a scenario without one. */
@@ -463,6 +477,7 @@ type KeptView = {
   eventsAside: boolean;
   eventOutcome: EventOutcome | null;
   sacks: readonly SackReport[];
+  discoveries: Discoveries;
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
@@ -492,6 +507,7 @@ export const createActiveGame = (): ActiveGame => {
     eventsAside,
     eventOutcome,
     sacks,
+    discoveries,
     deal: madeUp,
     lens,
     endingSeen,
@@ -539,6 +555,7 @@ export const createActiveGame = (): ActiveGame => {
   let eventOutcome = $state.raw<EventOutcome | null>(kept?.eventOutcome ?? null);
   /** The settlements sacked, until the player has read of each. */
   let sacks = $state.raw<readonly SackReport[]>(kept?.sacks ?? []);
+  let discoveries = $state.raw<Discoveries>(kept?.discoveries ?? NO_DISCOVERIES);
   /** What came of the last answer, told ahead of the answer being accepted. */
   let came: readonly Consequence[] = [];
   let soughtTechnology = $state<string | null>(null);
@@ -567,8 +584,12 @@ export const createActiveGame = (): ActiveGame => {
   /** Whether there is room over the map for what the turn brought. */
   const uncovered = $derived(over === null && (ending === null || endingSeen));
   const sackReport = $derived(uncovered ? (sacks.at(0) ?? null) : null);
+  const sacksRead = $derived(uncovered && sackReport === null);
+  /** Whether what came of the last answer is on the screen: what was discovered with it is told after. */
+  const outcomeShown = $derived(eventOutcome !== null && !eventsAside && sacksRead);
+  const discoveryReport = $derived(sacksRead && !outcomeShown ? discoveryReportOf(discoveries) : null);
   const eventShown = $derived(
-    (eventOutcome !== null || events.length > 0) && !eventsAside && uncovered && sackReport === null,
+    outcomeShown || (events.length > 0 && !eventsAside && sacksRead && discoveryReport === null),
   );
   const inspectedLair = $derived(inspectedTile !== null && world && meta ? lairOn(world, inspectedTile) : null);
   const raidRoutes = $derived(raidRoutesOf(meta));
@@ -603,6 +624,8 @@ export const createActiveGame = (): ActiveGame => {
   let captures: Capture[] = [];
   /** What was sacked, likewise. */
   let sacked: SackReport[] = [];
+  /** What was discovered, likewise. */
+  let discovered: TechnologyMeta[] = [];
 
   const note = (written: Pick<MapNote, "words" | "trail" | "glow">) => {
     const now = performance.now();
@@ -716,6 +739,10 @@ export const createActiveGame = (): ActiveGame => {
       sacks = [...sacks, ...sacked];
       sacked = [];
     }
+    if (discovered.length > 0) {
+      discoveries = { ...discoveries, technologies: [...discoveries.technologies, ...discovered] };
+      discovered = [];
+    }
     if (meta.outcome) {
       // what has ended is all there is to see
       over = null;
@@ -798,6 +825,10 @@ export const createActiveGame = (): ActiveGame => {
           if (sack) {
             sacked.push(sack);
           }
+          const discovery = meta && discoveryOf(meta, event);
+          if (discovery) {
+            discovered.push(discovery);
+          }
         }
         break;
       case "error":
@@ -805,6 +836,12 @@ export const createActiveGame = (): ActiveGame => {
         break;
     }
   });
+
+  const closeDiscoveryReport = () => {
+    if (discoveryReport) {
+      discoveries = afterReport(discoveries);
+    }
+  };
 
   const forgetPreview = () => {
     previewRequest++;
@@ -851,6 +888,8 @@ export const createActiveGame = (): ActiveGame => {
     captures = [];
     sacked = [];
     sacks = [];
+    discovered = [];
+    discoveries = NO_DISCOVERIES;
     endingSeen = false;
     forgetPreview();
     roadTool.close();
@@ -1001,6 +1040,10 @@ export const createActiveGame = (): ActiveGame => {
       return sackReport;
     },
     closeSackReport: () => (sacks = sacks.slice(1)),
+    get discoveryReport() {
+      return discoveryReport;
+    },
+    closeDiscoveryReport,
     showEvent: (shown: boolean) => {
       eventsAside = !shown;
       eventOutcome = null;
@@ -1392,10 +1435,12 @@ export const createActiveGame = (): ActiveGame => {
     toggleMarket: () => (over = over === "market" || !market ? null : "market"),
     closeMarket: () => (over = null),
     toggleResearch: () => {
+      closeDiscoveryReport();
       over = over === "research" || !research ? null : "research";
       soughtTechnology = null;
     },
     seekTechnology: (technology: string) => {
+      closeDiscoveryReport();
       over = research && "research";
       soughtTechnology = technology;
     },
@@ -1438,6 +1483,8 @@ export const createActiveGame = (): ActiveGame => {
         over = null;
       } else if (sackReport) {
         sacks = sacks.slice(1);
+      } else if (discoveryReport) {
+        closeDiscoveryReport();
       } else if (eventShown) {
         // an outcome was seen: the next event shows, if there is one
         eventsAside = eventOutcome === null;

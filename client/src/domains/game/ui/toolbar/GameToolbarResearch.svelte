@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon from "../../../../shared/ui/Icon.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
-  import { type ResearchView, RESEARCH_HOTKEY, isLearned, projectOf } from "../../state/research";
+  import { type ResearchView, RESEARCH_HOTKEY, isIdle, projectOf } from "../../state/research";
   import { turnsText } from "../research/technologyText";
 
   type GameToolbarResearchProps = {
@@ -13,7 +13,7 @@
   const { research, open, onToggle }: GameToolbarResearchProps = $props();
 
   const project = $derived(projectOf(research));
-  const idle = $derived(!project && !isLearned(research));
+  const idle = $derived(isIdle(research));
   const share = $derived(project ? Math.min(100, (100 * project.done) / project.cost) : 0);
   const doing = $derived(
     project

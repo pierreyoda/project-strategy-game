@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ResearchMeta } from "../session/protocol";
 import {
   type ResearchView,
+  isIdle,
   isLearned,
   isResearchKey,
   leftOf,
@@ -103,6 +104,14 @@ describe("research", () => {
     expect(projectOf(viewOf())).toBeNull();
     expect(isLearned(viewOf())).toBe(false);
     expect(isLearned(viewOf({ known: idsOf(TECHNOLOGIES) }))).toBe(true);
+  });
+
+  it("is idle while nothing is queued and there is something left to learn", () => {
+    expect(isIdle(viewOf())).toBe(true);
+    expect(isIdle(viewOf({ queue: ["census"] }))).toBe(false);
+    const all = idsOf(TECHNOLOGIES);
+    expect(isIdle(viewOf({ known: all.slice(0, -1) }))).toBe(true);
+    expect(isIdle(viewOf({ known: all }))).toBe(false);
   });
 
   it("tells what keeps a level or a division from being ordered", () => {

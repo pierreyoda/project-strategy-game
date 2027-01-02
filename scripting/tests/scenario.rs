@@ -267,7 +267,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         first.cost,
         [(Resource::Credits, 200), (Resource::Metals, 100)].into()
     );
-    assert_eq!(first.production, [(Resource::Metals, 5)].into());
+    assert_eq!(first.production, [(Resource::Metals, 7)].into());
     // every level of an extractor produces what it extracts
     assert!(mine.levels().iter().all(|level| {
         level
@@ -1342,6 +1342,12 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             })"#,
             "unit template `scout` recovers \"all\" its suppressed companies or a number of them \
              from 1 to 3 a turn, not 4",
+        ),
+        (
+            r#"scenario.define_unit_template(#{
+                id: "scout", movement: 2, sight: 1, companies: 3, off_the_land: 4
+            })"#,
+            "unit template `scout` recovers 4 companies a turn `off_the_land`; it has 3",
         ),
         (
             r#"scenario.define_unit_template(#{

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { TechnologyMeta } from "../../session/protocol";
-import { technologies, templates } from "./researchSamples";
-import { costText, gainsOf, pointsText, turnsText } from "./technologyText";
+import { atStart, idle, late, learned, midway, technologies, templates } from "./researchSamples";
+import { costText, gainLines, gainsOf, nextText, pointsText, turnsText } from "./technologyText";
 
 const gains = (name: string) =>
   gainsOf(
@@ -36,6 +36,39 @@ describe("what a technology brings, in words", () => {
     const several: TechnologyMeta = { ...technologies.find(({ name }) => name === "Irrigation")!, effects };
     const short = gainsOf(templates, several).map(({ short }) => short);
     expect(short).toStrictEqual(["Farm 2", "−10% cost of districts"]);
+  });
+
+  it("names each figure on a line of its own, but a division's", () => {
+    const lines = (name: string) =>
+      gains(name)
+        .flatMap(gainLines)
+        .map(({ name, note, figures }) => [name, note, ...figures.map(({ text }) => text)]);
+    expect(lines("Assembly lines")).toStrictEqual([
+      ["Workshop", "Level 2"],
+      ["Credits a turn", null, "12 → 22"],
+    ]);
+    expect(lines("Motorization")).toStrictEqual([
+      ["Motorized division", "New division"],
+      ["Attack · defense · movement", null, "4", "3", "4"],
+    ]);
+    expect(lines("Census")).toStrictEqual([["Taxes, for the whole nation", null, "+5%"]]);
+    const last = (name: string) => lines(name).at(-1);
+    expect(last("Fuel depots")).toStrictEqual(["Oil stored", null, "150 → 300"]);
+    expect(last("Power grid")).toStrictEqual(["Electricity", null, "3 → 5"]);
+    expect(last("High-rises")).toStrictEqual(["Housing", null, "5,000 → 10,000"]);
+    expect(last("Supply corps")).toStrictEqual(["Supply reach", null, "5 → 8"]);
+  });
+
+  it("says what is researched next, and for how long", () => {
+    expect([midway, late, idle, learned, atStart].map(nextText)).toStrictEqual([
+      "Power grid, 2 turns",
+      "Automation, 5 turns",
+      "Nothing",
+      "Nothing left to learn",
+      "Nothing",
+    ]);
+    const without = { ...midway, own: { ...midway.own, points: 0 } };
+    expect(nextText(without), "no points, no telling when").toBe("Power grid");
   });
 
   it("is short on a card", () => {
