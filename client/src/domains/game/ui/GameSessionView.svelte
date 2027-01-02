@@ -1,7 +1,7 @@
 <script lang="ts" module>
-  import { type ComponentProps, type Snippet, onDestroy, onMount, tick } from "svelte";
+  import { type ComponentProps, onDestroy, onMount, tick } from "svelte";
 
-  import Button from "../../../shared/ui/Button.svelte";
+  import BottomHud from "./BottomHud.svelte";
   import type { OffsetCoords } from "../../map/hexMap";
   import { TERRAIN_NAMES, type TerrainKind, isExplored } from "../../map/terrain";
   import { formatQuantity } from "../resources";
@@ -36,11 +36,9 @@
   import SettlementDock from "./settlement/SettlementDock.svelte";
   import { depositSummary } from "./tile/depositSummary";
   import GameToolbar from "./toolbar/GameToolbar.svelte";
-  import { logLineOf } from "./turnLog";
+  import { journalRows } from "./turnLog";
   import UnitPanel from "./UnitPanel.svelte";
 
-  /** How many lines of the turn log are shown at once. */
-  const LOG_SHOWN = 8;
   /** Why a panel's orders wait: the turn is being resolved, and orders are the next turn's. */
   const WHILE_RESOLVING = "Wait for the turn to resolve";
 
@@ -60,12 +58,7 @@
 </script>
 
 <script lang="ts">
-  type GameSessionViewProps = {
-    /** What leads out of the game, in the corner across from the turn's controls. */
-    menu?: Snippet;
-  };
-  const { menu }: GameSessionViewProps = $props();
-
+  const { onMenu }: { onMenu?: () => void } = $props();
   const game = createActiveGame();
   /** The concept cards of the whole view: one chain, whatever opened it. */
   const concepts = createConceptChain();
@@ -252,14 +245,7 @@
 
   const nations = $derived(game.world?.meta.nations ?? []);
 
-  const lines = $derived(
-    game.log
-      .map((entry) => logLineOf(entry, game.viewer, nations))
-      // filtered before it is cut, so that the lines nobody reads do not crowd out the others
-      .filter((line) => line !== null)
-      .slice(-LOG_SHOWN),
-  );
-
+  const events = $derived(journalRows(game.log, game.viewer, nations));
   onMount(() => void game.open());
   onDestroy(() => game.dispose());
 </script>
@@ -421,21 +407,10 @@
     {/if}
 
     <!-- one stack along the bottom: whatever opens under the rest lifts it, rather than covering it -->
-    <div
-      class="bottom"
-      class:docked={settlement !== null}
-      style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}
-    >
+    <div class="bottom" style:left={settlement ? `calc(${dockWidth}px + 0.75rem)` : undefined}>
       <div class="aside">
         {#if debugOpen}
           <DebugPanel wholeMap={game.wholeMap} onWholeMap={() => void game.toggleWholeMap()} />
-        {/if}
-        {#if lines.length > 0}
-          <ul class="log" aria-label="Turn log">
-            {#each lines as line, index (`${index}-${line}`)}
-              <li>{line}</li>
-            {/each}
-          </ul>
         {/if}
         <!-- the lenses in the corner, what is built on the map beside them, then the unit's panel -->
         <div class="corner">
@@ -480,113 +455,97 @@
         </div>
       </div>
 
-      <div class="edge" class:inspecting={inspection !== null || game.roadDraft !== null}>
-        <div class="line">
-          {@render menu?.()}
-          {#if import.meta.env.DEV}
-            <!-- left out of a release build -->
-            <Button size="sm" variant="ghost" aria-pressed={debugOpen} onclick={() => (debugOpen = !debugOpen)}>
-              Debug
-            </Button>
-          {/if}
-          <div class="hint">
-            {#if game.error}
-              <span class="text-danger">{game.error}</span>
-            {:else if game.slowTurn}
-              <span class="text-fg-muted tabular-nums">
-                {game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"} · {game.percent}%
-              </span>
-            {:else if game.roadTool?.on}
-              <span class="text-fg-muted">{roadHint(game.roadTool)}</span>
-            {:else if game.selected && !game.over}
-              <span class="text-fg-muted">
-                Right-click a highlighted tile to move the unit{game.targets.length > 0
-                  ? ", an enemy to attack it"
-                  : ""}{game.prizes.length > 0 ? ", a flag to take what is there" : ""}
-                · Click it again for its tile{settlement || game.inspected ? "" : " · Esc to deselect"}
-              </span>
-            {:else if hovered}
-              <span class="text-fg-muted tabular-nums">
-                ({hovered.coords.col}, {hovered.coords.row}) · {hovered.terrain} · {hovered.elevation} m ·
-                {hovered.visibility}
-                {#if hovered.owner !== NO_NATION}
-                  · {nationName(nations, hovered.owner)}
-                {:else if hovered.sphere !== NO_NATION}
-                  · sphere of {nationName(nations, hovered.sphere)}
-                {/if}
-                {#if hovered.opens}
-                  · Double-click to open it
-                {/if}
-                {#if hovered.deposit}
-                  · <span class="text-fg">{hovered.deposit}</span>
-                {/if}
-              </span>
-            {/if}
-          </div>
+      {#if inspection}
+        {@const { details, slot, figures } = inspection}
+        <div class="inspector">
+          <InspectorBar
+            {details}
+            {slot}
+            {figures}
+            viewer={game.viewer}
+            tint={nationColor(game.viewer)}
+            chain={concepts}
+            unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+            onBuild={(template) => void game.orderBuild(details.index, template)}
+            onDistrict={() => void game.orderDistrict(details.index)}
+            onUpgrade={() => void game.orderUpgrade(details.index)}
+            onSwitch={(on) => switchBuilding(inspection, on)}
+            onDemolish={() => void game.orderDemolish(details.index)}
+            onPreview={(range) => void game.previewSupply(details.index, range)}
+            onOpen={game.inspected ? (id) => void openSettlement(id, details.index) : undefined}
+            onClose={() => {
+              if (game.inspected) game.closeInspection();
+              else dismissed = details.index;
+            }}
+          />
         </div>
+      {/if}
 
-        {#if inspection}
-          {@const { details, slot, figures } = inspection}
-          <div class="inspector">
-            <InspectorBar
-              {details}
-              {slot}
-              {figures}
-              viewer={game.viewer}
-              tint={nationColor(game.viewer)}
-              chain={concepts}
-              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
-              onBuild={(template) => void game.orderBuild(details.index, template)}
-              onDistrict={() => void game.orderDistrict(details.index)}
-              onUpgrade={() => void game.orderUpgrade(details.index)}
-              onSwitch={(on) => switchBuilding(inspection, on)}
-              onDemolish={() => void game.orderDemolish(details.index)}
-              onPreview={(range) => void game.previewSupply(details.index, range)}
-              onOpen={game.inspected ? (id) => void openSettlement(id, details.index) : undefined}
-              onClose={() => {
-                if (game.inspected) game.closeInspection();
-                else dismissed = details.index;
-              }}
-            />
-          </div>
-        {/if}
-
-        {#if game.roadDraft}
-          <div class="inspector">
-            <RoadBar
-              draft={game.roadDraft}
-              chain={concepts}
-              unavailable={game.slowTurn ? WHILE_RESOLVING : null}
-              onLay={() => void game.orderRoad()}
-              onDrop={() => (game.roadTool?.start === null ? game.toggleRoadTool() : game.dropRoad())}
-            />
-          </div>
-        {/if}
-
-        <div class="controls">
-          <!-- one in the place of the other, for the corner to keep its width: the inspector stands against it -->
-          {#if game.over}
-            <Button size="sm" onclick={() => game.showEnding(true)}>Result</Button>
-          {:else}
-            <div class="turn">
-              <Button
-                variant="primary"
-                size="lg"
-                icon="turn"
-                class={{ invisible: game.slowTurn }}
-                disabled={!game.world}
-                onclick={() => void game.endTurn()}
-              >
-                End turn
-              </Button>
-              <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>
-                Interrupt
-              </Button>
-            </div>
-          {/if}
-          <Button size="sm" disabled={game.starting || game.slowTurn} onclick={startNewGame}>New game</Button>
+      {#if game.roadDraft}
+        <div class="inspector">
+          <RoadBar
+            draft={game.roadDraft}
+            chain={concepts}
+            unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+            onLay={() => void game.orderRoad()}
+            onDrop={() => (game.roadTool?.start === null ? game.toggleRoadTool() : game.dropRoad())}
+          />
         </div>
-      </div>
+      {/if}
+
+      <BottomHud
+        {events}
+        turn={game.turn}
+        running={game.slowTurn}
+        over={game.over}
+        phase={game.phase ? TURN_PHASE_NAMES[game.phase] : "Resolving"}
+        progress={game.percent}
+        error={game.error}
+        starting={game.starting}
+        ready={!!game.world}
+        bind:debug={debugOpen}
+        hintIcon={game.roadTool?.on
+          ? "road"
+          : game.selected && !game.over
+            ? "movement"
+            : hovered
+              ? "locate"
+              : undefined}
+        {onMenu}
+        onNewGame={startNewGame}
+        onEndTurn={() => void game.endTurn()}
+        onInterrupt={() => game.cancelTurn()}
+        onResult={() => game.showEnding(true)}
+      >
+        {#snippet hint()}
+          {#if game.roadTool?.on}
+            <span>{roadHint(game.roadTool)}</span>
+          {:else if game.selected && !game.over}
+            <span>
+              Right-click a highlighted tile to move the unit{game.targets.length > 0
+                ? ", an enemy to attack it"
+                : ""}{game.prizes.length > 0 ? ", a flag to take what is there" : ""}
+              · Click it again for its tile{settlement || game.inspected ? "" : " · Esc to deselect"}
+            </span>
+          {:else if hovered}
+            <span class="tabular-nums">
+              ({hovered.coords.col}, {hovered.coords.row}) · {hovered.terrain} · {hovered.elevation} m ·
+              {hovered.visibility}
+              {#if hovered.owner !== NO_NATION}
+                · {nationName(nations, hovered.owner)}
+              {:else if hovered.sphere !== NO_NATION}
+                · sphere of {nationName(nations, hovered.sphere)}
+              {/if}
+              {#if hovered.opens}
+                · Double-click to open it
+              {/if}
+              {#if hovered.deposit}
+                · <span class="text-fg">{hovered.deposit}</span>
+              {/if}
+            </span>
+          {/if}
+        {/snippet}
+      </BottomHud>
     </div>
   </div>
 
@@ -647,66 +606,20 @@
     container-type: inline-size;
   }
   .corner > :global(:not(.tools)),
-  .log,
-  .inspector,
-  .line > :global(button),
-  .controls {
+  .inspector {
     @apply pointer-events-auto;
   }
 
   .aside {
     @apply flex flex-wrap items-end gap-3;
   }
-  .log {
-    @apply flex max-w-96 min-w-0 flex-col gap-0.5 text-fg-muted;
-    li {
-      @apply bg-surface/70 px-2 py-0.5 backdrop-blur-sm;
-    }
-  }
-  /* beside the dock, or on a short window with a tile inspected, the older lines make room for the map */
-  .bottom.docked .log li:nth-last-child(n + 4) {
-    @apply hidden;
-  }
-  @media (height < 48rem) {
-    .bottom:has(.inspecting) .log li:nth-last-child(n + 4) {
-      @apply hidden;
-    }
-  }
   .corner {
     @apply ml-auto flex flex-wrap items-end justify-end gap-3;
   }
-  .edge {
-    @apply grid items-end gap-x-3 gap-y-2;
-    grid-template: "line controls" auto / minmax(0, 1fr) auto;
-  }
-  .edge.inspecting {
-    grid-template:
-      "inspector inspector" auto
-      "line controls" auto / minmax(0, 1fr) auto;
-  }
-  .line {
-    @apply flex items-center gap-3 self-center;
-    grid-area: line;
-  }
-  /* over whatever the map shows there */
-  .line > :global(button:not(:hover, [aria-pressed="true"])) {
-    @apply bg-surface/70 backdrop-blur-sm;
-  }
-  .hint {
-    @apply ml-auto bg-surface/70 px-2 py-0.5 text-right backdrop-blur-sm empty:hidden;
-  }
   .inspector {
     @apply flex min-w-0 items-start justify-center;
-    grid-area: inspector;
     max-height: 44vh;
     overflow: auto;
-  }
-  .controls {
-    @apply flex flex-wrap items-center justify-end gap-3;
-    grid-area: controls;
-  }
-  .turn {
-    @apply grid *:[grid-area:1/1];
   }
   /* one over the other, off the middle of the map: that is where the unit just clicked often is */
   @container (width < 60rem) {
@@ -714,17 +627,6 @@
       @apply flex-col;
     }
   }
-  /* what the dock leaves of a small window: everything one under the other, and only the last line of the log */
-  @container (width < 36rem) {
-    .edge,
-    .edge.inspecting {
-      grid-template: "inspector" auto "line" auto "controls" auto / minmax(0, 1fr);
-    }
-    .bottom.docked .log li:nth-last-child(n + 2) {
-      @apply hidden;
-    }
-  }
-
   .dock {
     @apply absolute inset-y-4 left-0 z-5 max-w-full pl-4;
   }
