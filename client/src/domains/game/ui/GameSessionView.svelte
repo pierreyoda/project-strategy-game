@@ -10,6 +10,7 @@
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { isMarketKey } from "../state/market";
+  import { isResearchKey } from "../state/research";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -28,6 +29,7 @@
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
   import { giveMarketAccess } from "./market/access";
+  import { giveResearchAccess } from "./research/access";
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
@@ -78,6 +80,16 @@
     },
     trade: (deal) => game.orderTrade(deal),
   });
+  giveResearchAccess({
+    get research() {
+      return game.research;
+    },
+    order: (queue) => game.orderResearch(queue),
+    show: (technology) => game.seekTechnology(technology),
+  });
+
+  /** Whether the map and its panels are out of reach, something being open over them. */
+  const covered = $derived(game.marketOpen || game.researchOpen);
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -165,7 +177,7 @@
 
   /** What is open of what alerts lead to: a click on one goes to the next. */
   const openPlaces = $derived<OpenPlaces>({
-    panels: game.gridOpen ? ["electricity"] : [],
+    panels: [...(game.gridOpen ? ["electricity" as const] : []), ...(game.researchOpen ? ["research" as const] : [])],
     settlement: settlement?.id ?? null,
     page: game.settlementPage,
     unit: game.selected?.id ?? null,
@@ -176,7 +188,11 @@
   const follow = (place: AlertPlaceView) => {
     switch (place.type) {
       case "panel":
-        game.toggleGrid();
+        if (place.panel === "research") {
+          game.toggleResearch();
+        } else {
+          game.toggleGrid();
+        }
         break;
       case "settlement":
         void openSettlement(place.settlement, undefined, place.page);
@@ -194,7 +210,7 @@
   /**
    * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
    * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so have the
-   * road tool and the trading desk, behind which the others have nothing to show.
+   * road tool, the trading desk and the research screen, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -209,11 +225,16 @@
       game.toggleMarket();
       return;
     }
-    const lens = game.marketOpen ? null : lensForKey(event);
+    if (isResearchKey(event)) {
+      event.preventDefault();
+      game.toggleResearch();
+      return;
+    }
+    const lens = covered ? null : lensForKey(event);
     if (lens) {
       event.preventDefault();
       game.toggleLens(lens);
-    } else if (isRoadKey(event) && !game.marketOpen) {
+    } else if (isRoadKey(event) && !covered) {
       event.preventDefault();
       game.toggleRoadTool();
     }
@@ -254,7 +275,7 @@
 
   const lines = $derived(
     game.log
-      .map((entry) => logLineOf(entry, game.viewer, nations))
+      .map((entry) => logLineOf(entry, game.viewer, nations, game.world?.meta.technologies))
       // filtered before it is cut, so that the lines nobody reads do not crowd out the others
       .filter((line) => line !== null)
       .slice(-LOG_SHOWN),
@@ -284,11 +305,14 @@
       {concepts}
       onGrid={() => game.toggleGrid()}
       market={game.market ? { open: game.marketOpen, onToggle: () => game.toggleMarket() } : undefined}
+      research={game.research
+        ? { research: game.research, open: game.researchOpen, onToggle: () => game.toggleResearch() }
+        : undefined}
     />
   {/if}
 
-  <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
-  <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
+  <!-- out of reach, keyboard included, while the trading desk, the research screen or the end of the game is over it -->
+  <div class="relative min-h-0 flex-1" inert={covered || game.endingShown}>
     {#if game.map && game.world}
       <div class="absolute inset-x-0 -top-toolbar bottom-0">
         <GameView
@@ -317,8 +341,8 @@
           viewer={game.viewer}
           lens={game.lens}
           onTileHover={(tile) => {
-            // the map follows the pointer over whatever is on it, the trading desk included
-            hoveredTile = game.marketOpen ? null : tile;
+            // the map follows the pointer over whatever is on it, what covers it included
+            hoveredTile = covered ? null : tile;
             game.hoverTile(hoveredTile);
           }}
           onTileClick={(tile, shift) => {
@@ -605,6 +629,26 @@
         onDeal={() => void game.makeDeal()}
         onClose={() => game.closeMarket()}
       />
+    </div>
+  {/if}
+
+  {#if game.research && game.researchOpen && game.world}
+    {@const { research } = game}
+    <div class="over">
+      <!-- the tree and what lays it out come with the screen, the first time it opens -->
+      {#await import("./research/ResearchScreen.svelte") then { default: ResearchScreen }}
+        <ResearchScreen
+          {research}
+          templates={game.world.meta}
+          turn={game.turn}
+          fromPeople={game.people.changes.research ?? 0}
+          tint={nationColor(game.viewer)}
+          sought={game.soughtTechnology}
+          unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+          onResearch={(queue) => void game.orderResearch(queue)}
+          onClose={() => game.closeResearch()}
+        />
+      {/await}
     </div>
   {/if}
 

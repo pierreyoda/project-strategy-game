@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { SettlementStage } from "../../map/entities";
 import type { SettlementHoldings } from "../session/protocol";
 import { divisionsOf, payrollOf, unitPayOf } from "./divisions";
-import { COLONY, FOOTHOLD, VIEWER, holdingsOf, worldOf } from "./testWorld";
+import { COLONY, FOOTHOLD, VIEWER, holdingsOf, researchOfNone, worldOf } from "./testWorld";
 
 const HOME = 0;
 
@@ -54,6 +54,16 @@ describe("the divisions of a settlement", () => {
     const unitTemplates = [taking("tanks", 7), infantry, taking("motorized", 6)];
     const templates = divisionsOf({ ...meta, unitTemplates }, HOME)?.choices.map(({ template }) => template);
     expect(templates).toStrictEqual(["infantry", "motorized", "tanks"]);
+  });
+
+  it("say what the nation has to learn for one", () => {
+    const settlements = [{ id: HOME, name: "Landfall", holdings: holdingsOf({ level: COLONY, recruits: 1200 }) }];
+    const locked = (known: string[]) => {
+      const { meta } = worldOf(1, { settlements, research: researchOfNone({ known }) }, [{ settlement: true }]);
+      return divisionsOf(meta, HOME)?.choices[0].lock?.name;
+    };
+    expect(locked([])).toBe("Drafts");
+    expect(locked(["census", "drilling", "drafts"])).toBeUndefined();
   });
 
   it("wait for the level that raises some", () => {

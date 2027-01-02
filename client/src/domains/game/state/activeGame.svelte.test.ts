@@ -14,7 +14,16 @@ import {
   type WorldSnapshotData,
 } from "../session/protocol";
 import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
-import { NO_OUTPOSTS, RIVAL, type TestTile, VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
+import {
+  NO_OUTPOSTS,
+  RIVAL,
+  type TestTile,
+  VIEWER,
+  holdingsOf,
+  marketWith,
+  researchOfNone,
+  snapshotOf,
+} from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
@@ -833,6 +842,59 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the research screen", () => {
+  let game: ActiveGame;
+
+  beforeEach(async () => {
+    const view = { settlements: [LANDFALL], research: researchOfNone(), market: marketWith() };
+    snapshot = snapshotOf(COLUMNS, view, ROW);
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("orders what to learn, one after the other", async () => {
+    game.toggleResearch();
+    await game.orderResearch(["drilling", "census"]);
+    expect(submitted).toStrictEqual([{ type: "research", queue: ["drilling", "census"] }]);
+    expect(game.researchOpen, "for another").toBe(true);
+  });
+
+  it("takes the place of the trading desk, and makes way for it", () => {
+    game.toggleMarket();
+    game.toggleResearch();
+    expect([game.marketOpen, game.researchOpen]).toStrictEqual([false, true]);
+    game.toggleMarket();
+    expect([game.marketOpen, game.researchOpen]).toStrictEqual([true, false]);
+  });
+
+  it("closes first on Escape, over the grid panel, and makes way for it", () => {
+    game.toggleGrid();
+    game.toggleResearch();
+    game.escape();
+    expect([game.researchOpen, game.gridOpen]).toStrictEqual([false, true]);
+    game.toggleResearch();
+    game.toggleGrid();
+    expect([game.researchOpen, game.gridOpen]).toStrictEqual([false, true]);
+  });
+
+  it("opens on what an order needs, and on nothing in particular the next time", () => {
+    game.seekTechnology("drilling");
+    expect([game.researchOpen, game.soughtTechnology]).toStrictEqual([true, "drilling"]);
+    game.toggleResearch();
+    game.toggleResearch();
+    expect([game.researchOpen, game.soughtTechnology]).toStrictEqual([true, null]);
+  });
+
+  it("is nowhere in a scenario without research", async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    await game.startNewGame();
+    game.toggleResearch();
+    game.seekTechnology("drilling");
+    expect([game.research, game.researchOpen]).toStrictEqual([null, false]);
   });
 });
 

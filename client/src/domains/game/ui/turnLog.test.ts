@@ -36,6 +36,13 @@ describe("the turn log", () => {
     expect(lineOf({ ...completed, nation: RIVAL })).toBeNull();
   });
 
+  it("calls what was discovered by its name", () => {
+    const event = { type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" } as const;
+    const technologies = [{ id: "deep_drilling", name: "Deep drilling" }];
+    expect(logLineOf({ kind: "event", event }, VIEWER, NATIONS, technologies)).toBe("Deep drilling was discovered.");
+    expect(lineOf({ ...event, nation: RIVAL })).toBeNull();
+  });
+
   it("tells of what is taken to those it is about, and of nations falling to everyone", () => {
     const taken = { type: "settlementTaken", settlement: 1, tile: 4, left: 300 } as const;
     // the simulation's own line names the settlement

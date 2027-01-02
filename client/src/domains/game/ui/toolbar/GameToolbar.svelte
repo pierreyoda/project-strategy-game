@@ -1,13 +1,16 @@
 <script lang="ts">
+  import type { ComponentProps } from "svelte";
+
   import Icon from "../../../../shared/ui/Icon.svelte";
   import TurnPlanet from "./TurnPlanet.svelte";
   import Tooltip from "../../../../shared/ui/Tooltip.svelte";
-  import { EQUIPMENT, RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
+  import { EQUIPMENT, HELD_RESOURCES, type ResourceStock, type StoredResource } from "../../resources";
   import type { GridMeta } from "../../session/protocol";
   import { MARKET_HOTKEY } from "../../state/market";
   import type { NationPeople } from "../../state/people";
   import type { ConceptChain } from "../concepts/chain.svelte";
   import GameToolbarGrid from "./GameToolbarGrid.svelte";
+  import GameToolbarResearch from "./GameToolbarResearch.svelte";
   import GameToolbarPeople from "./GameToolbarPeople.svelte";
   import GameToolbarResource from "./GameToolbarResource.svelte";
 
@@ -23,8 +26,10 @@
     onGrid?: () => void;
     /** Whether the trading desk is open, and what opens it or closes it. Without one, there is no market. */
     market?: { open: boolean; onToggle: () => void };
+    /** What the nation learns, and likewise what opens its screen. Without one, there is no research. */
+    research?: ComponentProps<typeof GameToolbarResearch>;
   };
-  const { turn, resources, grid, people, concepts, onGrid, market }: GameToolbarProps = $props();
+  const { turn, resources, grid, people, concepts, onGrid, market, research }: GameToolbarProps = $props();
 </script>
 
 <header>
@@ -34,7 +39,7 @@
   </div>
   <ul aria-label="People and resources">
     <li class="start"><GameToolbarPeople {people} {concepts} /></li>
-    {#each RESOURCES as resource (resource)}
+    {#each HELD_RESOURCES as resource (resource)}
       <li class:start={resource === "water" || resource === "metals" || resource === EQUIPMENT[0]}>
         {#if resource === "electricity"}
           <GameToolbarGrid {grid} {concepts} onclick={onGrid} />
@@ -45,6 +50,7 @@
     {/each}
   </ul>
 
+  {#if research}<GameToolbarResearch {...research} />{/if}
   {#if market}
     <Tooltip
       title="Market"

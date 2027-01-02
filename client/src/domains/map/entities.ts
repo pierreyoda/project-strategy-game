@@ -146,6 +146,7 @@ export const BUILDING_TYPE_NAMES: Record<string, string> = {
   recycling_plant: "Recycling plant",
   farm: "Farm",
   habitat: "Habitat",
+  research_lab: "Research lab",
   extraction_node: "Extraction node",
   logistics_node: "Logistics node",
   observation_post: "Observation post",

@@ -257,7 +257,7 @@ fn replace_industry(view, orders, templates, template, settlement, what) {
         if worth::gives(view, industry, level, building.tile, what) > 0 {
             continue;
         }
-        let earned = means::amount(level.production, "credits") - means::amount(level.maintenance, "credits");
+        let earned = worth::earned(level);
         if worst == () || building.level < worst_level
             || (building.level == worst_level && earned < worst_earned) {
             worst = building;

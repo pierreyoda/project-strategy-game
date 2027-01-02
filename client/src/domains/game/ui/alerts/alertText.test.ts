@@ -17,6 +17,7 @@ describe("the words of an alert that are the interface's", () => {
     expect(clickText([], closed)).toBeNull();
     expect(clickText([grid], closed)).toBe("Click for the electricity panel");
     expect(clickText([grid], { ...closed, panels: ["electricity"] })).toBe("Click to close the electricity panel");
+    expect(clickText([{ type: "panel", panel: "research" }], closed)).toBe("Click for the research screen");
     expect(clickText([at("Landfall")], closed)).toBe("Click for Landfall's people");
     expect(clickText([at("Landfall"), at("Northgate")], closed)).toBe(
       "Click for Landfall's people, again for Northgate's",

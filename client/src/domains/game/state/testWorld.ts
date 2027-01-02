@@ -15,12 +15,14 @@ import {
   type PayrollMeta,
   type ProjectionMeta,
   type PeopleMeta,
+  type ResearchMeta,
   type ResourceAmounts,
   type RoadsMeta,
   type SettlementHoldings,
   type SettlementLevelMeta,
   type SettlementMeta,
   SettlementStage,
+  type TechnologyMeta,
   TileFlags,
   TileVisibility,
   type WorldSnapshotData,
@@ -101,8 +103,57 @@ export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
   },
 ];
 
+/** What there is to research, for the worlds that have some: a second level and a division, each behind its own. */
+export const TECHNOLOGIES: TechnologyMeta[] = [
+  {
+    id: "drilling",
+    name: "Drilling",
+    tier: 1,
+    needs: [],
+    cost: 10,
+    unlocks: [{ type: "building", template: "mine", level: 2 }],
+    effects: [],
+  },
+  { id: "census", name: "Census", tier: 1, needs: [], cost: 10, unlocks: [], effects: [] },
+  {
+    id: "drafts",
+    name: "Drafts",
+    tier: 2,
+    needs: ["census", "drilling"],
+    cost: 30,
+    unlocks: [{ type: "unit", template: "infantry" }],
+    effects: [],
+  },
+  {
+    id: "beacons",
+    name: "Beacons",
+    tier: 3,
+    needs: ["drafts"],
+    cost: 60,
+    unlocks: [{ type: "building", template: "node", level: 1 }],
+    effects: [{ figure: "sight", of: null, percent: 0, units: 1 }],
+  },
+];
+
+/** A nation that knows nothing and learns nothing yet, on 2.5 points a turn. */
+export const researchOfNone = (overrides: Partial<ResearchMeta> = {}): ResearchMeta => ({
+  points: 2.5,
+  known: [],
+  progress: {},
+  queue: [],
+  lost: 0,
+  ...overrides,
+});
+
 /** A nation with no outpost yet, whose next one costs its template's price. */
-export const NO_OUTPOSTS: OutpostsMeta = { surcharge: {}, refusal: null, buildings: [], hosts: {}, cutOff: [] };
+export const NO_OUTPOSTS: OutpostsMeta = {
+  surcharge: {},
+  refusal: null,
+  buildings: [],
+  hosts: {},
+  cutOff: [],
+  buildingFigures: {},
+};
 
 /** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
 const meta: ProjectionMeta = {
@@ -158,6 +209,7 @@ const meta: ProjectionMeta = {
       recruitment: null,
     },
   ],
+  technologies: [],
   alerts: [],
   alertsLog: [],
   combat: COMBAT,
@@ -306,6 +358,8 @@ export type TestViewer = {
   roads?: RoadsMeta;
   /** Given, the scenario has a market. */
   market?: MarketMeta;
+  /** Given, the scenario has the technologies of `TECHNOLOGIES`. */
+  research?: ResearchMeta;
   alerts?: AlertMeta[];
   alertsLog?: string[];
   /** Whether the whole map is shown, as the debug menu asks for. */
@@ -329,6 +383,7 @@ export const snapshotOf = (
     resources = PLENTY,
     roads,
     market,
+    research,
     alerts = [],
     alertsLog = [],
     wholeMap = false,
@@ -355,10 +410,12 @@ export const snapshotOf = (
           payroll,
           roads: roads ?? null,
           market: market ?? null,
+          research: research ?? null,
         },
       ],
       settlements,
       buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
+      technologies: research ? TECHNOLOGIES : [],
       alerts,
       alertsLog,
       wholeMap,

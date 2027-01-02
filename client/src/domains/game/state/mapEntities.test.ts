@@ -46,6 +46,7 @@ const meta: ProjectionMeta = {
     },
   ],
   unitTemplates: [],
+  technologies: [],
   alerts: [],
   alertsLog: [],
   combat: null,

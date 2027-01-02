@@ -1,6 +1,6 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, what their people live by, who runs them and what they are called, what laying roads asks, and what fighting
-//! comes to.
+//! settlements, what their people live by, who runs them and what they are called, what there is to research,
+//! what laying roads asks, and what fighting comes to.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -14,6 +14,7 @@ use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
     combat::{Armor, BEST_ODDS, ByOdds, CombatRules, Cover, Shortage, WORST_ODDS},
     economy::{ConstructionCosts, MaintenanceCosts},
+    effects::Effects,
     ids::SimulationID,
     market::{Good, MarketRules, Rate},
     military::{Recruitment, UnitTemplate},
@@ -24,6 +25,7 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
+    research::{Technologies, Technology, Unlock},
     resources::Resource,
     roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
@@ -310,7 +312,7 @@ fn read_outpost_level(
     Ok(BuildingLevel {
         cost: fields.stocks("cost")?,
         turns: read_turns(&what, &fields)?,
-        maintenance: fields.quantities("maintenance")?,
+        maintenance: fields.running("maintenance")?,
         production: BuildingProduction::new(),
         housing: 0,
         stores: Storage::new(),
@@ -363,7 +365,7 @@ fn read_level(
     let level = BuildingLevel {
         cost: fields.stocks("cost")?,
         turns,
-        maintenance: fields.quantities("maintenance")?,
+        maintenance: fields.running("maintenance")?,
         production,
         housing: if settled {
             fields.optional_number("housing")?.unwrap_or(0)
@@ -488,6 +490,7 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
             "per_food",
             "per_water",
             "per_credit",
+            "per_research",
             "growth",
             "leaving",
             "fewest",
@@ -506,6 +509,7 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
         per_food: figure("per_food")?,
         per_water: figure("per_water")?,
         per_credit: figure("per_credit")?,
+        per_research: figure("per_research")?,
         growth: percent("growth")?,
         leaving: percent("leaving")?,
         fewest: figure("fewest")?,
@@ -692,6 +696,91 @@ fn read_market(definition: &Map) -> ScriptResult<MarketRules> {
     Ok(rules)
 }
 
+/// What a technology costs unless it says: `#{ costs: [15, 50] }`, one figure a tier from the first.
+fn read_research(definition: &Map) -> ScriptResult<Vec<u32>> {
+    let what = "the research";
+    let fields = Fields::new(what, definition, &["costs"])?;
+    let costs: Vec<INT> = fields.list("costs", "numbers", "number")?;
+    costs
+        .into_iter()
+        .map(|cost| {
+            u32::try_from(cost)
+                .map_err(|_| format!("{what}'s `costs` holds {cost}, which is out of range").into())
+        })
+        .collect()
+}
+
+/// A technology, as a scenario defines it.
+#[derive(Clone, Debug)]
+pub struct TechnologyDefinition {
+    /// Its cost is still to be found when it gives none.
+    technology: Technology,
+    cost: Option<u32>,
+}
+
+/// `#{ id: "irrigation", name: "Irrigation", tier: 1, needs: [], unlocks: #{ buildings: #{ farm: 2 } } }`: a
+/// technology of a `tier` costs what the tier does, unless it has a `cost` of its own.
+fn read_technology(definition: &Map) -> ScriptResult<TechnologyDefinition> {
+    let keys = ["id", "name", "tier", "needs", "cost", "unlocks", "effects"];
+    let fields = Fields::new("a technology", definition, &keys)?;
+    let id = fields.text("id")?;
+    let what = format!("technology `{id}`");
+    let fields = Fields::new(&what, definition, &keys)?;
+    let tier = fields.number("tier")?;
+    if tier == 0 {
+        return Err(format!("{what} is of tier 0; the first is 1").into());
+    }
+    let named = |id: &String| SimulationID::new_abstract_id(id);
+    let effects = fields.optional_map("effects")?.unwrap_or_default();
+    let technology = Technology {
+        id: named(&id),
+        name: fields.text("name")?,
+        tier,
+        needs: fields.optional_texts("needs")?.iter().map(named).collect(),
+        cost: 0,
+        unlocks: match fields.optional_map("unlocks")? {
+            Some(unlocks) => read_unlocks(&what, &unlocks)?,
+            None => Vec::new(),
+        },
+        effects: read_effects(&what, &effects)?,
+    };
+    if technology.unlocks.is_empty() && technology.effects == Effects::default() {
+        return Err(format!("{what} does nothing; give it `unlocks` or `effects`").into());
+    }
+    Ok(TechnologyDefinition {
+        technology,
+        cost: fields.optional_number("cost")?,
+    })
+}
+
+/// What a technology lets a nation have: `#{ buildings: #{ mine: 2, farm: [2, 3] }, units: ["scout"] }`, the
+/// levels of its buildings, those of outposts included, and the units it can raise.
+fn read_unlocks(what: &str, unlocks: &Map) -> ScriptResult<Vec<Unlock>> {
+    let what = format!("{what}'s `unlocks`");
+    let fields = Fields::new(&what, unlocks, &["buildings", "units"])?;
+    let mut read = Vec::new();
+    for (id, levels) in fields.optional_map("buildings")?.unwrap_or_default() {
+        let levels = levels
+            .clone()
+            .try_cast::<Array>()
+            .unwrap_or_else(|| vec![levels]);
+        for level in levels {
+            let number = level.as_int().ok();
+            let number = number.and_then(|level| u8::try_from(level).ok());
+            read.push(Unlock::Building {
+                template: SimulationID::new_abstract_id(&id),
+                level: number
+                    .ok_or_else(|| format!("{what} gives `{id}` level {level}, which is none"))?,
+            });
+        }
+    }
+    let units = fields.optional_texts("units")?;
+    read.extend(units.iter().map(|id| Unlock::Unit {
+        template: SimulationID::new_abstract_id(id),
+    }));
+    Ok(read)
+}
+
 /// How often a trait comes up unless it says, against the others it is drawn among.
 const TRAIT_WEIGHT: u16 = 10;
 
@@ -789,6 +878,9 @@ pub struct Definitions {
     pub storage: Option<Storage>,
     /// What it makes of the market; none, and nothing is traded.
     pub market_rules: Option<MarketRules>,
+    /// What a technology of each tier costs, from the first.
+    pub research: Option<Vec<u32>>,
+    pub technologies: Vec<TechnologyDefinition>,
     /// What fighting comes to; none, and nobody does.
     pub combat_rules: Option<CombatRules>,
     /// What its nations' settlements and leaders are named out of.
@@ -861,7 +953,57 @@ impl Definitions {
                 .into());
             }
         }
-        Ok(())
+        self.technologies().map(|_| ())
+    }
+
+    /// What there is to research, each technology at its cost, if it holds together: it unlocks what the
+    /// scenario defines, and can be reached.
+    pub fn technologies(&self) -> ScriptResult<Technologies> {
+        let costs = self.research.as_deref().unwrap_or_default();
+        let technologies = self.technologies.iter().map(|defined| {
+            let mut technology = defined.technology.clone();
+            let (id, tier) = (technology.id.name(), technology.tier);
+            for unlock in &technology.unlocks {
+                self.check_unlock(id, unlock)?;
+            }
+            let usual = costs.get(usize::from(tier) - 1).copied();
+            technology.cost = defined.cost.or(usual).ok_or_else(|| {
+                format!(
+                    "technology `{id}` has no `cost`, and `define_research` gives tier {tier} none"
+                )
+            })?;
+            Ok(technology)
+        });
+        let technologies = technologies.collect::<ScriptResult<_>>()?;
+        Ok(Technologies::new(technologies)?)
+    }
+
+    fn check_unlock(&self, technology: &str, unlock: &Unlock) -> ScriptResult<()> {
+        let missing = match unlock {
+            Unlock::Building { template, level } => {
+                let mut known = self.buildings.iter();
+                let known = known.find(|known| known.id == template.name());
+                match known.map(|known| known.levels.len()) {
+                    Some(levels) if (1..=levels).contains(&usize::from(*level)) => return Ok(()),
+                    Some(levels) => format!(
+                        "level {level} of `{}`, which goes from 1 to {levels}",
+                        template.name()
+                    ),
+                    None => format!(
+                        "`{}`, which is no building or outpost template the scenario defines",
+                        template.name()
+                    ),
+                }
+            }
+            Unlock::Unit { template } => {
+                if self.units.iter().any(|known| known.id == template.name()) {
+                    return Ok(());
+                }
+                let template = template.name();
+                format!("`{template}`, which is no unit template the scenario defines")
+            }
+        };
+        Err(format!("technology `{technology}` unlocks {missing}").into())
     }
 }
 
@@ -962,6 +1104,26 @@ pub fn register(engine: &mut Engine) {
                     return Err("the market is defined twice".into());
                 }
                 definitions.market_rules = Some(rules);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_research",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let costs = read_research(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.research.is_some() {
+                    return Err("the research is defined twice".into());
+                }
+                definitions.research = Some(costs);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_technology",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let defined = read_technology(&definition)?;
+                scenario.0.borrow_mut().technologies.push(defined);
                 Ok(())
             },
         )

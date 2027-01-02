@@ -1,5 +1,5 @@
 import type { IconName } from "../../shared/ui/icons";
-import { type Resource, RESOURCE_NAMES } from "./resources";
+import { type HeldResource, RESOURCE_NAMES } from "./resources";
 
 /**
  * What the game can explain about itself, one card at a time.
@@ -63,12 +63,12 @@ export type GameConceptKind = "Resource" | "Building" | "Mechanic" | "People" | 
 export type GameConcept = Concept & {
   kind: GameConceptKind;
   /** The resource this concept is, for a card to show the figures of. */
-  resource?: Resource;
+  resource?: HeldResource;
 };
 
 /** Every resource is a concept too: the toolbar's figures each open their own card. */
 export type GameConceptId =
-  | Resource
+  | HeldResource
   | "population"
   | "housing"
   | "mayor"
@@ -93,7 +93,7 @@ export type GameConceptId =
   | "fog-of-war"
   | "nation";
 
-const resource = (id: Resource, summary: string): GameConcept => ({
+const resource = (id: HeldResource, summary: string): GameConcept => ({
   id,
   title: RESOURCE_NAMES[id],
   kind: "Resource",
@@ -291,7 +291,9 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Research",
     kind: "Mechanic",
     icon: "research",
-    summary: conceptText("Turns [[electricity]] and people into new buildings and units, one project at a time."),
+    summary: conceptText(
+      "What a [[nation]] learns, one technology after the other: better buildings, new [[division|divisions]], and more out of what it has. Its [[population|people]] make a few points a turn, laboratories many more. With nothing to research, they are lost.",
+    ),
   },
   settlement: {
     id: "settlement",

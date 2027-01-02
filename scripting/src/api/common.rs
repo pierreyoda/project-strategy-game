@@ -193,6 +193,17 @@ impl<'a> Fields<'a> {
         }
     }
 
+    /// Quantities of resources that a nation runs on, every turn: any but research, which nothing takes and
+    /// nobody is given. None when the key is left out.
+    pub fn running(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {
+        let quantities = self.quantities(key)?;
+        if quantities.contains_key(&Resource::Research) {
+            let what = self.what;
+            return Err(format!("{what}'s `{key}` holds research, which is only ever made").into());
+        }
+        Ok(quantities)
+    }
+
     /// Quantities of resources, `#{credits: 60, metals: 15}`; none when the key is left out.
     pub fn quantities(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {
         let Some(value) = self.map.get(key) else {

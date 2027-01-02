@@ -63,11 +63,11 @@ export const icons = {
   uranium: Radiation,
   small_arms: Rifle,
   vehicles: ArmoredCarrier,
+  research: FlaskConical,
   // game
   population: Users,
   settlement: Building,
   mayor: Landmark,
-  research: FlaskConical,
   attack: Swords,
   defense: Shield,
   target: Target,

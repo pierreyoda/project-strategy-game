@@ -47,6 +47,7 @@ use crate::{
         outposts,
         people::leaders::Leader,
         recruiting::{self, Replacement},
+        research::{Research, Technologies, Unlock},
         resources::{ResourceDataStorage, ResourceDeposit},
         roads::{
             Exits,
@@ -401,6 +402,35 @@ impl<'a> NationView<'a> {
             return Effects::default();
         }
         self.world.effects_on(settlement)
+    }
+
+    /// Likewise, of everything it has.
+    pub fn effects_across(&self) -> Effects {
+        let effects = self.world.effects_across(self.nation);
+        effects.cloned().unwrap_or_default()
+    }
+
+    /// What there is to research: the game's rules, which every nation knows.
+    pub fn technologies(&self) -> &Technologies {
+        self.world.technologies()
+    }
+
+    /// What this nation knows and learns. A rival's is not its to know.
+    pub fn research(&self) -> Option<&Research> {
+        let nation = self.world.nations().get(self.nation)?;
+        Some(nation.research())
+    }
+
+    /// The highest level this nation can raise a building of `template` to: 0 for one it cannot build at all.
+    pub fn unlocked_level(&self, template: &BuildingTemplate) -> u8 {
+        self.world.unlocked_level(self.nation, template)
+    }
+
+    /// Whether no technology is missing for it to raise units of a template.
+    pub fn unlocks_unit(&self, template: &SimulationID) -> bool {
+        let template = template.clone();
+        let unlock = Unlock::Unit { template };
+        self.world.locked_behind(self.nation, &unlock).is_none()
     }
 
     fn owns(&self, id: SettlementId) -> bool {

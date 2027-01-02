@@ -122,6 +122,19 @@ fn define(scenario) {
                maintenance: #{ credits: 9, electricity: 4 }, production: #{ metals: 8 } }
         ]
     });
+    // It makes research points, as many as thousands of people do: what a nation learns with is up to `research.rhai`.
+    // TODO: drawn as a workshop until it has its own art
+    scenario.define_building_template(#{
+        id: "research_lab",
+        levels: [
+            #{ cost: #{ credits: 300, metals: 150 }, turns: 4, sprite: "workshop_1",
+               maintenance: #{ credits: 4, electricity: 2 }, production: #{ research: 5 } },
+            #{ cost: #{ credits: 450, metals: 225 }, turns: 5, sprite: "workshop_2",
+               maintenance: #{ credits: 6, electricity: 3 }, production: #{ research: 10 } },
+            #{ cost: #{ credits: 675, metals: 350 }, turns: 6, sprite: "workshop_3",
+               maintenance: #{ credits: 9, electricity: 4 }, production: #{ research: 16 } }
+        ]
+    });
     // It grows food out of water. It needs no deposit, but takes a district a workshop or a plant could.
     scenario.define_building_template(#{
         id: "farm",

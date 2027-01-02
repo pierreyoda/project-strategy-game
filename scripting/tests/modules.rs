@@ -223,6 +223,100 @@ fn test_a_module_hands_functions_to_the_game_that_go_on_calling_its_own() {
     );
 }
 
+/// Two modules and a scenario that each have a `score` and a `best` of their own, a nation of the scenario being named
+/// with what `named` comes to.
+fn namesakes(named: &str) -> Result<ScriptEngine, ScriptError> {
+    let own = |bonus: u32| format!("fn score(x) {{ x + {bonus} }}\nfn best(x) {{ score(x) }}\n");
+    let module = |name, bonus| {
+        let calls = "fn each(xs) { xs.map(|x| score(x)) }\nfn named(xs) { xs.map(best) }\n\
+                     fn over(f) { f.call(score(0)) }\nfn given() { |x| best(x) }";
+        module(name, &(own(bonus) + calls))
+    };
+    ScriptEngine::load(&[
+        module("common/first", 1),
+        module("common/second", 100),
+        scenario(&format!(
+            "import \"common/first\" as first;\nimport \"common/second\" as second;\n{}\
+             fn starting_units(slot, view, rng) {{ [] }}\n\
+             fn nation(slot) {{ #{{ definition: \"nation\", name: {named} }} }}",
+            own(10_000)
+        )),
+    ])
+}
+
+#[test]
+fn test_a_script_calls_its_own_functions_whatever_others_have_of_the_same_name() {
+    for (named, expected) in [
+        (
+            "`${first::best(0)} ${second::best(0)} ${best(0)}`",
+            "1 100 10000",
+        ),
+        // Rhai remembers what a name was found to be from the second call on
+        (
+            "`${first::best(0)} ${first::best(0)} ${second::best(0)} ${second::best(0)}`",
+            "1 1 100 100",
+        ),
+        (
+            "`${second::best(0)} ${second::best(0)} ${first::best(0)} ${best(0)}`",
+            "100 100 1 10000",
+        ),
+        (
+            "`${best(0)} ${best(0)} ${first::best(0)} ${best(0)} ${second::best(0)}`",
+            "10000 10000 1 10000 100",
+        ),
+        // called back by the engine
+        (
+            "`${first::each([0, 0])} ${second::each([0, 0])} ${[0, 0].map(|x| best(x))}`",
+            "[1, 1] [100, 100] [10000, 10000]",
+        ),
+        (
+            "`${first::named([0, 0])} ${second::named([0, 0])} ${[0, 0].map(best)}`",
+            "[1, 1] [100, 100] [10000, 10000]",
+        ),
+        // a closure handed to a module, or by one, is of the script it is written in
+        (
+            "`${first::over(|x| best(x))} ${first::over(|x| best(x))} ${second::over(|x| best(x))}`",
+            "10001 10001 10100",
+        ),
+        (
+            "`${first::given().call(0)} ${second::over(first::given())} ${best(0)}`",
+            "1 101 10000",
+        ),
+    ] {
+        let engine = namesakes(named).unwrap_or_else(|error| panic!("{named}: {error}"));
+        assert_eq!(name_of(&engine, 0).unwrap(), expected, "{named}");
+    }
+}
+
+#[test]
+fn test_a_function_handed_over_by_its_name_is_refused_at_load() {
+    // it would call the functions of the script it ends up in
+    let best = "`best` is handed over by its name, and would call the functions of the script it ends up in: hand \
+                over `|x| best(x)`";
+    let by_name = "`Fn` leaves the function to be found by its name in whatever script calls it: hand over a \
+                   closure, like `|x| f(x)`";
+    for (named, expected) in [
+        ("first::over(best)", best),
+        ("{ let f = best; first::over(f) }", best),
+        ("{ let kept = #{ f: best }; first::over(kept.f) }", best),
+        ("[0].map(|x| first::over(best))[0]", best),
+        ("first::over(best.curry())", best),
+        ("first::over(#{ f: best })", best),
+        ("first::over(Fn(\"best\"))", by_name),
+        ("{ let name = \"best\"; first::over(Fn(name)) }", by_name),
+    ] {
+        let Some(ScriptError::Compile { script, message }) = namesakes(named).err() else {
+            panic!("{named} must be refused");
+        };
+        assert_eq!(script, "under_test");
+        let place = " (under_test.rhai, line 6, ";
+        assert!(
+            message.starts_with(&format!("{expected}{place}")),
+            "{named}: {message}"
+        );
+    }
+}
+
 #[test]
 fn test_an_import_of_nothing_is_refused_at_load() {
     for (source, expected) in [
@@ -265,7 +359,7 @@ fn test_what_goes_wrong_in_a_module_is_told_with_its_file() {
     let error = error.expect("refused").to_string();
     assert!(
         error.starts_with("script `common/names` does not compile: ")
-            && error.ends_with("(common/names.rhai, line 3, position 1)"),
+            && error.ends_with("(common/names.rhai, line 2, position 8)"),
         "{error}"
     );
     // as it is run

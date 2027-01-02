@@ -77,6 +77,7 @@ import {
 import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
 import { type NationPeople, nationPeopleOf } from "./people";
+import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
 import { type SettlementView, settlementViewOf } from "./settlement";
@@ -230,7 +231,7 @@ export type ActiveGame = {
    * one that is going wrong now: it stays.
    */
   putAway: (alert: string) => void;
-  /** Open the grid panel or close it: the trading desk, which would hide it, makes way for it. */
+  /** Open the grid panel or close it: what is over the map, and would hide it, makes way for it. */
   toggleGrid: () => void;
   closeGrid: () => void;
   /** The market as the viewer has it, `null` in a scenario without one. */
@@ -239,6 +240,18 @@ export type ActiveGame = {
   readonly marketOpen: boolean;
   toggleMarket: () => void;
   closeMarket: () => void;
+  /** What the viewer knows and learns, `null` in a scenario without research. */
+  readonly research: ResearchView | null;
+  /** Whether the research screen is open, over the map. The trading desk and it take each other's place. */
+  readonly researchOpen: boolean;
+  /** The technology it was last opened on, if any. */
+  readonly soughtTechnology: string | null;
+  toggleResearch: () => void;
+  /** Open the research screen on a technology. */
+  seekTechnology: (technology: string) => void;
+  closeResearch: () => void;
+  /** Research these technologies one after the other, and nothing else. A refusal lands in the turn log. */
+  orderResearch: (queue: readonly string[]) => Promise<void>;
   /** The deal being made up at the desk, no more of it than can be bought and sold now. Closing the desk keeps it. */
   readonly deal: Deal;
   /** Have so many lots of a good in that deal, or as many as can be: bought above zero, sold below. */
@@ -404,6 +417,9 @@ export type ActiveGame = {
 /** Where the camera is over the map: the middle of the view, in the map's own units, and how close it is. */
 export type CameraPlace = { x: number; y: number; zoom: number };
 
+/** What can be open over the map, one in the place of the other. */
+type OverMap = "market" | "research";
+
 /** How the player was looking at the game, for a hot reload to leave it as it was. */
 type KeptView = {
   viewer: number;
@@ -419,7 +435,7 @@ type KeptView = {
   putAway: readonly PutAwayEntry[];
   alertsLog: readonly string[];
   gridOpen: boolean;
-  marketOpen: boolean;
+  over: OverMap | null;
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
@@ -445,7 +461,7 @@ export const createActiveGame = (): ActiveGame => {
     putAway: putAwayEntries(putAway),
     alertsLog,
     gridOpen,
-    marketOpen,
+    over,
     deal: madeUp,
     lens,
     endingSeen,
@@ -488,7 +504,8 @@ export const createActiveGame = (): ActiveGame => {
   /** What the alerts scripts said last: they run on every projection, and say the same thing for a while. */
   let alertsLog: readonly string[] = kept?.alertsLog ?? [];
   let gridOpen = $state(kept?.gridOpen ?? false);
-  let marketOpen = $state(kept?.marketOpen ?? false);
+  let over = $state<OverMap | null>(kept?.over ?? null);
+  let soughtTechnology = $state<string | null>(null);
   /** The deal as it was made up: a turn may leave less to sell since, or less room. */
   let madeUp = $state.raw<Deal>(kept?.deal ?? {});
   let focusTile = $state<number | null>(null);
@@ -511,6 +528,7 @@ export const createActiveGame = (): ActiveGame => {
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
   const ending = $derived(endingOf(meta));
   const market = $derived(marketOf(meta));
+  const research = $derived(researchOf(meta));
   const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
   const roadTool = createRoadTool({
     ground: () => session.roadGround(viewer),
@@ -646,7 +664,7 @@ export const createActiveGame = (): ActiveGame => {
     captures = [];
     if (meta.outcome) {
       // what has ended is all there is to see
-      marketOpen = false;
+      over = null;
     }
     // settlements are sparse: rebuilding the list costs less than tracking which ones moved
     entities = mapEntitiesOf(applied.state);
@@ -786,7 +804,7 @@ export const createActiveGame = (): ActiveGame => {
     putAway = NOTHING_PUT_AWAY;
     alertsLog = [];
     gridOpen = false;
-    marketOpen = false;
+    over = null;
     madeUp = {};
     lens = NO_LENS;
     try {
@@ -898,7 +916,16 @@ export const createActiveGame = (): ActiveGame => {
       return market;
     },
     get marketOpen() {
-      return marketOpen && market !== null;
+      return over === "market" && market !== null;
+    },
+    get research() {
+      return research;
+    },
+    get researchOpen() {
+      return over === "research" && research !== null;
+    },
+    get soughtTechnology() {
+      return soughtTechnology;
     },
     get deal() {
       return deal;
@@ -1045,7 +1072,7 @@ export const createActiveGame = (): ActiveGame => {
           record([{ kind: "turnRefused", refusal: outcome.refusal }]);
           if (outcome.refusal.kind === "gridShort") {
             gridOpen = true;
-            marketOpen = false;
+            over = null;
           }
           return;
         }
@@ -1247,13 +1274,27 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
     toggleGrid: () => {
-      // open behind the desk, it could not be seen
-      gridOpen = marketOpen || !gridOpen;
-      marketOpen = false;
+      // open behind what is over the map, it could not be seen
+      gridOpen = over !== null || !gridOpen;
+      over = null;
     },
     closeGrid: () => (gridOpen = false),
-    toggleMarket: () => (marketOpen = !marketOpen && market !== null),
-    closeMarket: () => (marketOpen = false),
+    toggleMarket: () => (over = over === "market" || !market ? null : "market"),
+    closeMarket: () => (over = null),
+    toggleResearch: () => {
+      over = over === "research" || !research ? null : "research";
+      soughtTechnology = null;
+    },
+    seekTechnology: (technology: string) => {
+      over = research && "research";
+      soughtTechnology = technology;
+    },
+    closeResearch: () => (over = null),
+    orderResearch: async (queue: readonly string[]) => {
+      if (!resolving) {
+        await order({ type: "research", queue });
+      }
+    },
     putInDeal: (resource: StoredResource, lots: number) => {
       const good = market?.goods.find((traded) => traded.resource === resource);
       if (good) {
@@ -1283,8 +1324,8 @@ export const createActiveGame = (): ActiveGame => {
     escape: () => {
       if (ending && !endingSeen) {
         endingSeen = true;
-      } else if (marketOpen) {
-        marketOpen = false;
+      } else if (over) {
+        over = null;
       } else if (gridOpen) {
         gridOpen = false;
       } else if (roadTool.on) {

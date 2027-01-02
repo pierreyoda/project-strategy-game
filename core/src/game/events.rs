@@ -12,7 +12,7 @@ use crate::{
     simulation::{
         buildings::HaltCause,
         combat::Fight,
-        ids::{BuildingId, DepositId, NationId, SettlementId, UnitId},
+        ids::{BuildingId, DepositId, NationId, SettlementId, SimulationID, UnitId},
         resources::Resource,
         settlements::SettlementStage,
     },
@@ -133,6 +133,11 @@ pub enum GameEvent {
     NationFell { nation: NationId, by: NationId },
     /// Every other nation fell: the game is over.
     GameWon { nation: NationId },
+    /// A nation learned a technology: it has what it unlocks, and what it changes, from now on.
+    TechnologyDiscovered {
+        nation: NationId,
+        technology: SimulationID,
+    },
     /// A building was demolished: it is gone from the world.
     BuildingDemolished {
         nation: NationId,

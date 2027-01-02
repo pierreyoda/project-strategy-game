@@ -10,7 +10,7 @@ fn raise_plant(view, orders, upkeep, templates, pressing) {
     let most = 0;
     for building in view.buildings {
         let template = seats::template_of(templates, building);
-        if !means::is_plant(template) || building.halted || building.level >= template.levels.len() {
+        if !means::is_plant(template) || building.halted || building.level >= template.unlocked {
             continue;
         }
         let current = template.levels[building.level - 1];
@@ -33,7 +33,7 @@ fn raise_plant(view, orders, upkeep, templates, pressing) {
 fn can_raise_plant(view, templates) {
     for building in view.buildings {
         let template = seats::template_of(templates, building);
-        if means::is_plant(template) && building.level > 0 && building.level < template.levels.len()
+        if means::is_plant(template) && building.level > 0 && building.level < template.unlocked
             && means::unfed(view, template.levels[building.level - 1], template.levels[building.level]) == () {
             return true;
         }
@@ -53,7 +53,7 @@ fn plant_to_pay_for(view, templates) {
         if building.works != () {
             return ();
         }
-        if building.halted || building.cut_off || building.level >= template.levels.len() {
+        if building.halted || building.cut_off || building.level >= template.unlocked {
             continue;
         }
         let next = template.levels[building.level];
@@ -70,7 +70,7 @@ fn plant_to_build(view, upkeep, pressing, settlements) {
     let best = ();
     let most = 0;
     for settlement in settlements {
-        for template in view.templates_of(settlement.id) {
+        for template in seats::offered_in(view, settlement.id) {
             if template.deposit != () || !means::is_plant(template) {
                 continue;
             }

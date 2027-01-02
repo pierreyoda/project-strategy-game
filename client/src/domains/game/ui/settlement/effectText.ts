@@ -14,6 +14,9 @@ export const TRAIT_KIND_NAMES: Record<TraitKind, string> = {
 
 /** What effects of the same size do: "+20%" of "metals from its buildings". */
 export type EffectLine = {
+  /** What they move, and of what: the same figure of each. */
+  figure: EffectFigure;
+  of: readonly EffectMeta["of"][];
   change: string;
   what: string;
   /** Whether the settlement is better off for it. */
@@ -26,7 +29,7 @@ const WORKS: Record<WorksOf, string> = { buildings: "buildings", districts: "dis
 
 type Of = EffectMeta["of"];
 
-/** "metals", "food and water", "everything but electricity". */
+/** "metals", "food and water", "everything but electricity and research". */
 const resourcesText = (of: readonly Of[]): string => {
   const named = RESOURCES.filter((resource) => of.includes(resource));
   const others = RESOURCES.filter((resource) => !of.includes(resource));
@@ -34,7 +37,8 @@ const resourcesText = (of: readonly Of[]): string => {
   if (others.length === 0) {
     return "everything";
   }
-  return others.length === 1 ? `everything but ${name(others[0])}` : listed.format(named.map(name));
+  // what is left out is the shorter to say
+  return others.length < 3 ? `everything but ${listed.format(others.map(name))}` : listed.format(named.map(name));
 };
 
 /** "buildings and its next level", "all works". */
@@ -106,6 +110,8 @@ export const effectLines = (effects: readonly EffectMeta[]): EffectLine[] => {
     const { what, more, unit } = WORDINGS[figure];
     const units = unit ? ` ${unit[Math.abs(amount) === 1 ? 0 : 1]}` : "";
     return {
+      figure,
+      of,
       change: `${formatChange(amount)}${by === "percent" ? "%" : units}`,
       what: what(of, by),
       good: amount > 0 === (more === "good"),

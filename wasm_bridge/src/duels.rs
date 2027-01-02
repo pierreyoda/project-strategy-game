@@ -28,6 +28,7 @@ use asterra_core::{
     simulation::{
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID},
+        research::Research,
         resources::{Resource, ResourceDataStore},
     },
 };
@@ -48,7 +49,7 @@ struct Played {
     won: Option<(NationId, u32)>,
     /// The orders each nation gave, by kind.
     orders: [BTreeMap<String, usize>; 2],
-    /// The orders that were refused, and what the scripts had to say: neither is expected.
+    /// The orders that were refused, and what the scripts had to say or left undone: neither is expected.
     refused: Vec<String>,
     said: Vec<String>,
     /// How the nations stood, when asked for.
@@ -92,7 +93,7 @@ fn engine(folder: &Path) -> ScriptEngine {
     ScriptEngine::load(&sources).unwrap_or_else(|error| panic!("{}: {error}", folder.display()))
 }
 
-/// How a nation stands: what it holds, what it makes a turn, and all it has.
+/// How a nation stands: what it holds, what it makes a turn, all it has, and what it knows.
 fn standing(session: &CoreSession, nation: NationId) -> String {
     let world = session.world();
     let view = NationView::new(world, nation);
@@ -124,8 +125,13 @@ fn standing(session: &CoreSession, nation: NationId) -> String {
         let people = people.map_or(0, |told| told.people);
         format!("{} of {people}", seat.stage().name())
     });
+    let research = view.research().map_or_else(String::new, |research| {
+        let known = research.known().count();
+        let points = forecast.research.hundredths() as f64 / 100.0;
+        format!(" | knows {known}, {points} points a turn")
+    });
     format!(
-        "{} | {} | {} | {}",
+        "{} | {} | {} | {}{research}",
         stocks.join(" "),
         settlements.collect::<Vec<_>>().join(", "),
         count(view.own_buildings().map(|(_, it)| it.template()).collect()),
@@ -195,6 +201,17 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         }
         for (nation, seat) in nations.into_iter().zip([seats[1], seats[0]]) {
             let view = NationView::new(session.world(), nation);
+            let left = |research: &Research| {
+                let mut technologies = view.technologies().iter();
+                technologies.any(|technology| !research.knows(&technology.id))
+            };
+            let idle = |research: &&Research| research.queue().is_empty() && left(research);
+            if view.research().filter(idle).is_some() {
+                let (turn, nation) = (session.turn(), nation.index() + 1);
+                played
+                    .said
+                    .push(format!("{turn}, {nation}: researches nothing"));
+            }
             let known =
                 seat.is_some_and(|seat| view.visibility(seat) != TileVisibility::Unexplored);
             if known && found[nation.index()].is_none() {

@@ -215,6 +215,7 @@
           class="build-order"
           label={choice.order === "district" ? "Lay out" : "Build"}
           cost={choice.cost}
+          lock={choice.lock}
           lacking={choice.lacking}
           {unavailable}
           onclick={() => choose(choice)}
@@ -299,6 +300,7 @@
           class="cost-order"
           wide
           cost={next.cost}
+          lock={next.lock}
           lacking={next.lacking}
           turns={next.turns}
           {unavailable}

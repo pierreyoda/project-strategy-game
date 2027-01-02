@@ -2,198 +2,23 @@
 //! the figures of the default scenario.
 
 mod common;
+#[path = "common/staged.rs"]
+mod staged;
 
 use asterra_core::{
     game::{
-        ai::ControllerSlot,
         commands::GameCommand,
-        events::GameEvent,
         journal::TurnChanges,
-        rng::GameSeed,
-        session::GameSession,
         state::{World, WorldMut},
-        turn::{StepBudget, TurnProgress},
     },
-    hex_map::{
-        HexMap, HexMapStorage,
-        coordinates::{CubeCoords, OffsetCoords},
-        shape::RectangularHexMapShape,
-        terrain::TerrainKind,
-        tile::HexMapTile,
-        vegetation::Vegetation,
-    },
+    hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
-        fog::TileVisibility,
-        ids::{NationId, SimulationID},
-        military::Unit,
-        nations::Nation,
-        resources::{Resource, ResourceDataStore, ResourceQuantity},
-        settlements::{Settlement, SettlementStage},
+        fog::TileVisibility, ids::NationId, resources::Resource, settlements::SettlementStage,
         strength::Damage,
     },
 };
-use asterra_scripting::ScriptEngine;
 
-use common::{default_ai, default_scenario, with_modules};
-
-const SEED: GameSeed = 20_261_229;
-
-fn at(col: i16, row: i16) -> CubeCoords {
-    OffsetCoords::new(col, row).into()
-}
-
-/// What a nation starts a stage with.
-#[derive(Default)]
-struct Side<'a> {
-    /// The first is its capital: where, its stage and its people.
-    towns: &'a [(i16, i16, SettlementStage, u32)],
-    units: &'a [(&'a str, i16, i16)],
-    stock: &'a [(Resource, ResourceQuantity)],
-    income: &'a [(Resource, ResourceQuantity)],
-}
-
-struct Game {
-    session: GameSession,
-    /// Played by the default AI. The other nation is the player's, who does nothing.
-    ai: NationId,
-}
-
-/// A game on a map drawn with a character a tile: `~` water, `^` mountains, `n` hills, `f` forest, any other flat.
-fn staged(rows: &[&str], ours: Side<'_>, theirs: Side<'_>) -> Game {
-    staged_with(rows, ours, theirs, |_, _| {})
-}
-
-/// `staged`, with `set_up` given the last word.
-fn staged_with(
-    rows: &[&str],
-    ours: Side<'_>,
-    theirs: Side<'_>,
-    set_up: impl FnOnce(&mut World, [NationId; 2]),
-) -> Game {
-    let scripts = with_modules([default_scenario(), default_ai()]);
-    let engine = ScriptEngine::load(&scripts).expect("the default scripts load");
-    let scenario = engine.scenario().expect("there is one");
-
-    let shape = RectangularHexMapShape::new(rows[0].len() as i16, rows.len() as i16);
-    let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
-    for coords in shape.coords() {
-        tiles.insert(coords, HexMapTile::from_properties(120));
-    }
-    let mut world = World::new(shape, HexMap::from_tiles(tiles));
-    let drawn = rows.concat();
-    let kinds = drawn.chars().map(|drawn| match drawn {
-        '~' => TerrainKind::ShallowWater,
-        '^' => TerrainKind::Mountains,
-        'n' => TerrainKind::Hills,
-        _ => TerrainKind::Flat,
-    });
-    world.paint_terrain(&kinds.collect::<Vec<_>>());
-    let grown = drawn.chars().map(|drawn| match drawn {
-        'f' => Vegetation::Forest,
-        _ => Vegetation::None,
-    });
-    world.paint_vegetation(&grown.collect::<Vec<_>>());
-
-    let templates: Vec<_> = scenario.unit_templates().collect();
-    for template in &templates {
-        world.register_unit_template(template.clone());
-    }
-    for template in scenario.building_templates() {
-        world.register_building_template(template);
-    }
-    world.set_settlement_levels(scenario.settlement_levels());
-    world.set_people_rules(scenario.people_rules());
-    world.set_storage(scenario.storage());
-    world.set_road_rules(scenario.road_rules().expect("it has roads"));
-    world.set_market_rules(scenario.market_rules().expect("it has a market"));
-    world.set_combat_rules(scenario.combat_rules().expect("it has combat"), SEED);
-    world.set_district_rules(Box::new(
-        scenario.district_rules().expect("it has districts"),
-    ));
-    world.set_outpost_rules(Box::new(scenario.outpost_rules().expect("it has outposts")));
-    world.set_conquest_rules(Box::new(scenario.conquest_rules().expect("it has capture")));
-
-    let sides = [ours, theirs];
-    let nations = ["ours", "theirs"].map(|name| {
-        let mut nation = Nation::new(SimulationID::new_abstract_id(name), name.to_string());
-        nation.set_power_supply(8);
-        world.register_nation(nation)
-    });
-    let mut changes = TurnChanges::new();
-    let mut gate = WorldMut::new(&mut world, &mut changes);
-    for (nation, side) in nations.into_iter().zip(&sides) {
-        for (index, &(col, row, stage, people)) in side.towns.iter().enumerate() {
-            let mut town = Settlement::found(format!("Town {index}"), nation, at(col, row));
-            while town.stage() != stage {
-                town.start_upgrade(1);
-                town.advance_works();
-            }
-            let town = gate.insert_settlement(town);
-            gate.set_population(town, people);
-            let around = gate.world().tiles_within(at(col, row), 1);
-            for tile in around {
-                let tile = gate.world().tile_coords(tile).unwrap();
-                let ground = gate.tile_mut(tile).unwrap().artificial_mut();
-                ground.set_owner(Some(nation));
-            }
-        }
-        for &(id, col, row) in side.units {
-            let template = templates.iter().find(|template| template.r#type() == id);
-            let unit = Unit::recruit(template.expect(id), nation, at(col, row));
-            gate.insert_unit(unit);
-        }
-        let held = gate.nation_mut(nation).unwrap().resources_mut();
-        for &(resource, amount) in side.stock {
-            held.replenish(resource, amount);
-        }
-        for &(resource, amount) in side.income {
-            // what a nation has none of has no income either
-            held.replenish(resource, 20);
-            held.set_income(resource, amount);
-        }
-    }
-    set_up(&mut world, nations);
-    let [ai, player] = nations;
-    let mut session = GameSession::new(world, SEED, player);
-    let controller = engine.controller_for(ai, SEED).expect("there is an AI");
-    session.set_controller(ai, ControllerSlot::Ai(Box::new(controller)));
-    session.drain_events();
-    Game { session, ai }
-}
-
-/// Resolve so many turns, and hand back what the AI ordered on the way, each with its turn: no order of its may be
-/// refused, nor its script fail.
-fn orders_over(game: &mut Game, turns: u32) -> Vec<(u32, GameCommand)> {
-    let before = game.session.command_log().len();
-    for _ in 0..turns {
-        game.session.begin_turn().expect("nobody has won yet");
-        while !matches!(
-            game.session.step(StepBudget::default()),
-            TurnProgress::Done { .. }
-        ) {}
-        for event in game.session.drain_events() {
-            let failed = matches!(
-                &event,
-                GameEvent::CommandRejected { .. } | GameEvent::ControllerLog { .. }
-            );
-            assert!(!failed, "turn {}: {event:?}", game.session.turn());
-        }
-    }
-    let ordered = game.session.command_log().iter().skip(before);
-    ordered
-        .filter(|logged| logged.nation == game.ai)
-        .map(|logged| (logged.turn, logged.command.clone()))
-        .collect()
-}
-
-/// The divisions it ordered, with the turn of each.
-fn raised(orders: &[(u32, GameCommand)]) -> Vec<(u32, String)> {
-    let raised = orders.iter().filter_map(|(turn, order)| match order {
-        GameCommand::RaiseUnit { template, .. } => Some((*turn, template.name().to_string())),
-        _ => None,
-    });
-    raised.collect()
-}
+use staged::{Game, PLAIN, Side, WELL_OFF, at, orders_over, raised, staged, staged_with};
 
 /// How many times it bought arms.
 fn arms_bought(orders: &[(u32, GameCommand)]) -> usize {
@@ -211,17 +36,6 @@ fn explore(world: &mut World, nation: NationId) {
     let fog = gate.fog_mut(nation).expect("every nation has its fog");
     (0..tiles).for_each(|tile| fog.reveal(tile));
 }
-
-/// Open ground, the sea on both sides of it.
-const PLAIN: [&str; 11] = ["~..........................~"; 11];
-
-/// Enough of all a settlement and its people take not to be in want of anything.
-const WELL_OFF: &[(Resource, ResourceQuantity)] = &[
-    (Resource::Credits, 60),
-    (Resource::Metals, 10),
-    (Resource::Food, 30),
-    (Resource::Water, 30),
-];
 
 #[test]
 fn test_it_raises_a_division_once_it_has_the_people_and_the_arms() {

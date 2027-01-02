@@ -173,6 +173,7 @@
           icon="upgrade"
           variant="primary"
           cost={figures.upgrade.cost}
+          lock={figures.upgrade.lock}
           lacking={figures.upgrade.lacking}
           turns={figures.upgrade.turns}
           {unavailable}
@@ -238,6 +239,7 @@
         icon="plus"
         variant="primary"
         cost={only.cost}
+        lock={only.lock}
         lacking={only.lacking}
         turns={only.turns}
         {unavailable}

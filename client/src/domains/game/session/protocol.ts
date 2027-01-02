@@ -90,7 +90,9 @@ export type GameCommand =
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean }
   /** At once: so many lots of each good, bought above zero and sold below. All of it or, if it cannot be, none. */
-  | { type: "trade"; lots: Deal };
+  | { type: "trade"; lots: Deal }
+  /** These technologies, one after the other, and nothing else: each after those it needs. */
+  | { type: "research"; queue: readonly string[] };
 
 /** So many lots of each good, bought above zero and sold below, like `Lots` in the `core` crate. */
 export type Deal = Partial<Record<StoredResource, number>>;
@@ -123,6 +125,9 @@ export type CommandRejection = {
     | "attackRefused"
     | "replacementRefused"
     | "tradeRefused"
+    | "researchRefused"
+    /** A technology has to be known first. */
+    | "locked"
     | "dependedOn"
     | "notImplemented";
   message: string;
@@ -220,6 +225,8 @@ export type GameEvent =
   | { type: "settlementDark"; nation: number; settlement: number }
   /** Its people went unfed: some leave every turn until there is enough for the rest. Told as it begins, once. */
   | { type: "famineStarted"; nation: number; settlement: number }
+  /** Never a rival's: what it learns is its own to know. */
+  | { type: "technologyDiscovered"; nation: number; technology: string }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }
@@ -327,7 +334,39 @@ export type NationMeta = {
   roads: RoadsMeta | null;
   /** The market as it has it: `null` in a scenario without one. Only ever there for the viewer, likewise. */
   market: MarketMeta | null;
+  /** What it knows and learns: `null` in a scenario without research. Only ever there for the viewer, likewise. */
+  research: ResearchMeta | null;
 };
+
+/** What a nation knows and learns, like `ResearchWire` in the `wasm_bridge` crate. Technologies go by their IDs. */
+export type ResearchMeta = {
+  /** The points its next turn gives, to the hundredth. */
+  points: number;
+  known: string[];
+  /** The points it already put into those it does not know. */
+  progress: Record<string, number>;
+  /** Those it researches, one after the other. */
+  queue: string[];
+  /** The points of its last turn that went to nothing. */
+  lost: number;
+};
+
+/** Something to research, like `TechnologyWire` in the `wasm_bridge` crate. */
+export type TechnologyMeta = {
+  id: string;
+  name: string;
+  /** How far down the tree it is, from 1: after everything it needs. */
+  tier: number;
+  /** By their IDs. */
+  needs: string[];
+  /** In points. */
+  cost: number;
+  unlocks: Unlock[];
+  effects: EffectMeta[];
+};
+
+/** What a technology lets a nation have, by the ID of its template: a level of a building, or a division. */
+export type Unlock = { type: "building"; template: string; level: number } | { type: "unit"; template: string };
 
 /** How a nation fell, like `FallWire` in the `wasm_bridge` crate: `seat` was its last settlement, and `by` took it. */
 export type FallMeta = { turn: number; seat: string; by: number };
@@ -435,6 +474,11 @@ export type OutpostsMeta = {
   hosts: Record<number, number>;
   /** Those out of supply, and the buildings beside them or on land they opened that stop with them. */
   cutOff: number[];
+  /**
+   * What each level of the outposts, and of what stands beside them, comes to for the nation: like
+   * `SettlementHoldings.buildingFigures`, which has the others.
+   */
+  buildingFigures: Record<string, BuildingFigures[]>;
 };
 
 /** A building's part in its nation's next turn, like `BuildingShareWire` in the `wasm_bridge` crate. */
@@ -474,7 +518,10 @@ export type DistrictOffer = {
   housing: number;
 };
 
-/** What a building or a settlement changes of each resource next turn: made less taken, zeros left out. */
+/**
+ * What a building or a settlement changes of each resource next turn: made less taken, zeros left out. Whole units, but
+ * for research, which goes to the hundredth.
+ */
 export type ResourceChanges = Partial<Record<Resource, number>>;
 
 /** A settlement the viewer knows of, like `SettlementWire` in the `wasm_bridge` crate. */
@@ -555,7 +602,7 @@ export type TraitKind = "physical" | "personality" | "lifestyle" | "ability" | "
 
 /**
  * How something moves a figure of a settlement, like `EffectWire` in the `wasm_bridge` crate: by a share of
- * itself, then by so many units. A trait's for now; whatever else moves figures will say it the same way.
+ * itself, then by so many units. A trait's and a technology's; whatever else moves figures will say it the same way.
  */
 export type EffectMeta = {
   figure: EffectFigure;
@@ -643,6 +690,8 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** What there is to research, in the order the scenario defines it: nothing in one without research. */
+  technologies: TechnologyMeta[];
   /** What the player is told of the rules of combat, `null` in a scenario without any. */
   combat: CombatMeta | null;
   /** `null` while the game goes on. */
@@ -771,7 +820,7 @@ export type AlertPlace =
   | { type: "tile"; col: number; row: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
-export type AlertPanel = "electricity";
+export type AlertPanel = "electricity" | "research";
 
 /** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
 export type SettlementPage = "districts" | "balance" | "people" | "divisions" | "mayor";
@@ -799,10 +848,13 @@ export type BuildingLevelMeta = {
 };
 
 /**
- * The figures of a building's level that a settlement may have otherwise than the scenario defines them. What is
- * made and taken each turn may be a fraction then: 5.5 are 5, then 6.
+ * The figures of a building's level that a settlement or a whole nation may have otherwise than the scenario defines
+ * them. What is made and taken each turn may be a fraction then: 5.5 are 5, then 6.
  */
-export type BuildingFigures = Pick<BuildingLevelMeta, "cost" | "turns" | "maintenance" | "production" | "housing">;
+export type BuildingFigures = Pick<BuildingLevelMeta, "cost" | "turns" | "maintenance" | "production" | "housing"> & {
+  /** Only there for an outpost. */
+  outpost?: OutpostLevelMeta;
+};
 
 /** What an outpost does, like `OutpostLevelWire` in the `wasm_bridge` crate. */
 export type OutpostLevelMeta = {

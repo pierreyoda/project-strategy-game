@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { type Resource, type ResourceStock, type StoredResource, netIncome } from "../../resources";
+  import { type HeldResource, type ResourceStock, type StoredResource, netIncome } from "../../resources";
   import type { GridMeta, ResourceAmounts, ResourceChanges } from "../../session/protocol";
   import GridBreakdown from "../grid/GridBreakdown.svelte";
   import FigureBreakdown from "./FigureBreakdown.svelte";
 
   type ResourceBreakdownProps = {
-    resource: Resource;
+    resource: HeldResource;
     stocks: Record<StoredResource, ResourceStock>;
     /** What stands for a stock of electricity, which has none. */
     grid: GridMeta;

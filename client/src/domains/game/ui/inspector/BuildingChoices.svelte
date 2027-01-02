@@ -97,7 +97,7 @@
     {:else}
       <!-- a greyed button hears nothing of the pointer: what is around it still shows how far a node would reach -->
       <div class={["flex", PLACE]} {@attach previewsSupply(choice.outpost?.supply, onPreview)}>
-        <OrderTooltip class="grow" {unavailable} lacking={choice.lacking} cost={choice.cost}>
+        <OrderTooltip class="grow" {unavailable} lock={choice.lock} lacking={choice.lacking} cost={choice.cost}>
           {#snippet children(greyed)}{@render chip(choice, greyed)}{/snippet}
         </OrderTooltip>
       </div>

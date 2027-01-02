@@ -61,7 +61,7 @@ fn wanted(view, pressed) {
     for template in view.unit_templates {
         let upkeep = template.upkeep.credits ?? 0;
         paid += upkeep * view.units.filter(|unit| unit.template == template.id).len();
-        if template.raised != () && (least == () || upkeep < least) {
+        if template.raised != () && template.unlocked && (least == () || upkeep < least) {
             least = upkeep;
         }
     }
@@ -106,9 +106,14 @@ fn power(template) {
     template.companies * (template.attack + template.defence)
 }
 
-// The division that does the most for what it costs, its upkeep and the equipment it has none of included.
+// Of the divisions it knows how to raise, the one that does the most for what it costs.
 fn best_division(view) {
-    let raisable = view.unit_templates.filter(|template| template.raised != ());
+    best_of(view, view.unit_templates.filter(|template| template.unlocked))
+}
+
+// The one of some divisions that does the most for what it costs, its upkeep and the equipment it has none of included.
+fn best_of(view, templates) {
+    let raisable = templates.filter(|template| template.raised != ());
     let best = pick(raisable, (), 0, |template| {
         let price = worth(view, lacking(view, template.raised.cost))
             + (template.raised.cost.credits ?? 0)
@@ -160,7 +165,8 @@ fn is_sold(view, resource, amount) {
 fn is_made(view, resource) {
     for maker in view.outbuilding_templates {
         let level = maker.levels[0];
-        if (level.production[resource] ?? 0) > 0 && (has(view.outbuildings, maker.id) || works::can_run(view, level)) {
+        let could = maker.unlocked > 0 && works::can_run(view, level);
+        if (level.production[resource] ?? 0) > 0 && (has(view.outbuildings, maker.id) || could) {
             return true;
         }
     }
@@ -225,7 +231,7 @@ fn factory_for(view, division, missing) {
             // one to go beside, if it has none
             let fort = view.outpost_templates.find(|template| template.id == maker.beside);
             let forts = view.outposts.filter(|outpost| outpost.template == maker.beside);
-            if fort == () || !works::can_run(view, level) {
+            if fort == () || maker.unlocked == 0 || !works::can_run(view, level) {
                 continue;
             }
             let turns = division.raised.cost[resource] * missing / made;
@@ -241,6 +247,9 @@ fn factory_for(view, division, missing) {
                 continue;
             }
             if forts.is_empty() {
+                if fort.unlocked == 0 {
+                    continue;
+                }
                 return outpost_wish(view, fort, fort_site(view));
             }
             let sites = view.outbuilding_sites(maker.id);
@@ -264,7 +273,7 @@ fn to_feed(view) {
     for resource in best.raised.cost.keys() {
         for maker in view.outbuilding_templates {
             if (maker.levels[0].production[resource] ?? 0) > 0 {
-                return if has(view.outbuildings, maker.id) { () } else { works::lacks(view, maker.levels[0]) };
+                return if has(view.outbuildings, maker.id) || maker.unlocked == 0 { () } else { works::lacks(view, maker.levels[0]) };
             }
         }
     }
