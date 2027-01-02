@@ -85,6 +85,16 @@ pub struct Waiting {
 }
 
 impl Waiting {
+    /// It, as its nation is told of it: what its options do is what they come to as things stand.
+    pub fn told(&self, world: &World, nation: NationId) -> Self {
+        let mut told = self.clone();
+        let foreseen = self.foreseen(world, nation);
+        for (choice, foreseen) in told.scene.choices.iter_mut().zip(foreseen) {
+            choice.does = consequences::told(&foreseen);
+        }
+        told
+    }
+
     /// What each of its options comes to for its nation as things stand, in the order it has them.
     pub fn foreseen(&self, world: &World, nation: NationId) -> Vec<Vec<Consequence>> {
         let choices = self.scene.choices.iter();

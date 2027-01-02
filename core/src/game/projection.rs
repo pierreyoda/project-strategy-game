@@ -24,6 +24,7 @@ use crate::{
         effects::{Effects, Figure},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        incidents::{Waiting, consequences::Lasting},
         market::Market,
         military::{Recruitment, Unit},
         people::{
@@ -169,7 +170,7 @@ pub struct ResourceMeta {
     pub limit: Option<ResourceQuantity>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NationMeta {
     pub id: u16,
     pub name: String,
@@ -194,6 +195,12 @@ pub struct NationMeta {
     pub market: Option<Market>,
     /// What it knows and learns: none in a scenario without research. Only for the viewer, likewise.
     pub research: Option<ResearchMeta>,
+    /// The events that wait for its answer, the oldest first: what each option does is what it comes to as things
+    /// stand, and nothing nobody is to know. Only for the viewer, likewise.
+    pub waiting: Vec<Waiting>,
+    /// What events left to move its figures for a while, by the turns each still counts for. Only for the viewer,
+    /// likewise.
+    pub lasting: Vec<(GameTurnScalar, Lasting)>,
 }
 
 /// What a nation's units take of its next turn, all together.
@@ -392,7 +399,7 @@ impl BuildingShare {
 }
 
 /// The small, irregular part of a projection, which travels as JSON rather than as a buffer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SnapshotMeta {
     pub version: StateVersion,
     pub turn: GameTurnScalar,
@@ -1333,6 +1340,8 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     roads: None,
                     market: None,
                     research: None,
+                    waiting: Vec::new(),
+                    lasting: Vec::new(),
                 };
                 if id == viewer.nation {
                     let limits = storage::limits_of(world, id);
@@ -1363,6 +1372,14 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     meta.roads = roads_of(world, id);
                     meta.market = Market::of(world, id);
                     meta.research = research_of(world, id, &forecast);
+                    let waiting = nation.incidents().waiting().iter();
+                    meta.waiting = waiting.map(|it| it.told(world, id)).collect();
+                    let lasting = nation.incidents().lasting().iter();
+                    meta.lasting = lasting
+                        // the last turn it counts for is one of them
+                        .map(|it| ((it.until + 1).saturating_sub(world.turn()), it.clone()))
+                        .filter(|&(turns, _)| turns > 0)
+                        .collect();
                 }
                 meta
             })

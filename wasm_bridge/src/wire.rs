@@ -30,6 +30,10 @@ use asterra_core::{
         conquest::{BuildingsFate, Prize, PrizeOf},
         effects::{Effects, Figure, Flow},
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        incidents::{
+            Subject, Waiting,
+            consequences::{self, Consequence},
+        },
         market::{Lots, Market, Rate},
         outposts::OutpostLevel,
         people::{rules::Need, traits::Trait},
@@ -274,6 +278,9 @@ pub enum CommandWire {
     /// These, one after the other, and nothing else.
     #[serde(rename_all = "camelCase")]
     Research { queue: Vec<String> },
+    /// The option is one's ID.
+    #[serde(rename_all = "camelCase")]
+    AnswerEvent { event: u32, option: String },
 }
 
 /// Lots by the names the client knows the resources by.
@@ -349,6 +356,7 @@ impl From<CommandWire> for GameCommand {
                 on,
             },
             CommandWire::Trade { lots } => Self::Trade { lots },
+            CommandWire::AnswerEvent { event, option } => Self::AnswerEvent { event, option },
             CommandWire::Research { queue } => Self::Research {
                 queue: queue
                     .iter()
@@ -622,6 +630,8 @@ pub enum EventWire {
         number: u32,
         title: String,
         option: String,
+        /// What came of it, of each chance what was drawn.
+        came: Vec<ConsequenceWire>,
     },
     GameWon {
         nation: u16,
@@ -846,12 +856,13 @@ impl From<&GameEvent> for EventWire {
                 number,
                 title,
                 option,
-                ..
+                came,
             } => Self::IncidentAnswered {
                 nation: nation.raw(),
                 number: *number,
                 title: title.clone(),
                 option: option.clone(),
+                came: consequences_of(&consequences::told(came)),
             },
             GameEvent::GameWon { nation } => Self::GameWon {
                 nation: nation.raw(),
@@ -1235,6 +1246,106 @@ pub struct NationWire {
     pub market: Option<MarketWire>,
     /// The viewer's only, likewise, and `null` in a scenario without any.
     pub research: Option<ResearchWire>,
+    /// The events that wait for its answer, the oldest first: the viewer's only, likewise.
+    pub waiting: Vec<WaitingWire>,
+    /// What events left to move its figures for a while: the viewer's only, likewise.
+    pub lasting: Vec<LastingWire>,
+}
+
+/// An event that waits for an answer, like `incidents::Waiting` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWire {
+    pub number: u32,
+    /// One of the client's icons, by name.
+    pub icon: String,
+    /// What it is about: one of them at most, and neither for the nation as a whole.
+    pub settlement: Option<u32>,
+    pub unit: Option<u32>,
+    pub title: String,
+    pub text: String,
+    pub options: Vec<OptionWire>,
+}
+
+/// What can be made of an event, like `table::Choice` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionWire {
+    pub id: String,
+    pub text: String,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
+    /// Why it cannot be chosen, whatever its cost; `null` when it can.
+    pub closed: Option<String>,
+    /// What it comes to as things stand: what answering with it does.
+    pub does: Vec<ConsequenceWire>,
+}
+
+/// Something an event does, like `consequences::Consequence` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ConsequenceWire {
+    /// `lost` is what there is no room for.
+    Gain {
+        resource: &'static str,
+        amount: ResourceQuantity,
+        lost: ResourceQuantity,
+    },
+    Lose {
+        resource: &'static str,
+        amount: ResourceQuantity,
+    },
+    People {
+        settlement: u32,
+        change: i32,
+    },
+    Lasting {
+        /// `null` for all its nation has.
+        settlement: Option<u32>,
+        turns: u16,
+        effects: Vec<EffectWire>,
+    },
+    Unit {
+        template: String,
+        settlement: u32,
+    },
+    Companies {
+        unit: u32,
+        change: i8,
+    },
+    ReplaceMayor {
+        settlement: u32,
+    },
+    /// `lost` is what the nation has nothing to put into.
+    Research {
+        points: u32,
+        lost: u32,
+    },
+    /// One or the other, the first so many times out of 100.
+    Chance {
+        percent: u8,
+        then: Vec<ConsequenceWire>,
+        otherwise: Vec<ConsequenceWire>,
+    },
+    /// There is something nobody knows.
+    Unknown,
+    Nothing,
+    /// Another event, so many turns later: which one is not told.
+    Follow {
+        turns: u16,
+    },
+}
+
+/// What moves figures for a while, like `consequences::Lasting` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastingWire {
+    /// The event it comes of.
+    pub title: String,
+    /// `null` for all its nation has.
+    pub settlement: Option<u32>,
+    /// How many turns it still counts for, this one included.
+    pub turns: u32,
+    pub effects: Vec<EffectWire>,
 }
 
 /// What a nation knows and learns, like `projection::ResearchMeta` in the `core` crate. Points go to the
@@ -1939,8 +2050,109 @@ impl From<&NationMeta> for NationWire {
             roads: value.roads.as_ref().map(RoadsWire::from),
             market: value.market.as_ref().map(MarketWire::from),
             research: value.research.as_ref().map(ResearchWire::from),
+            waiting: value.waiting.iter().map(WaitingWire::from).collect(),
+            lasting: value
+                .lasting
+                .iter()
+                .map(|(turns, lasting)| LastingWire {
+                    title: lasting.title.clone(),
+                    settlement: lasting.settlement.map(|settlement| settlement.raw()),
+                    turns: *turns,
+                    effects: effects_of(&lasting.effects),
+                })
+                .collect(),
         }
     }
+}
+
+impl From<&Waiting> for WaitingWire {
+    fn from(value: &Waiting) -> Self {
+        let (settlement, unit) = match value.subject {
+            Subject::Nation => (None, None),
+            Subject::Settlement(settlement) => (Some(settlement.raw()), None),
+            Subject::Unit(unit) => (None, Some(unit.raw())),
+        };
+        let options = value.scene.choices.iter().map(|choice| OptionWire {
+            id: choice.id.clone(),
+            text: choice.text.clone(),
+            cost: named(&choice.cost),
+            closed: choice.closed.clone(),
+            does: consequences_of(&choice.does),
+        });
+        Self {
+            number: value.number,
+            icon: value.icon.clone(),
+            settlement,
+            unit,
+            title: value.scene.title.clone(),
+            text: value.scene.text.clone(),
+            options: options.collect(),
+        }
+    }
+}
+
+/// What is to be told of a list, which `consequences::told` went through.
+fn consequences_of(told: &[Consequence]) -> Vec<ConsequenceWire> {
+    let told = told.iter().filter_map(|consequence| {
+        Some(match consequence {
+            &Consequence::Gain {
+                resource,
+                amount,
+                lost,
+            } => ConsequenceWire::Gain {
+                resource: resource.name(),
+                amount,
+                lost,
+            },
+            &Consequence::Lose { resource, amount } => ConsequenceWire::Lose {
+                resource: resource.name(),
+                amount,
+            },
+            // foreseen, it is no longer a share
+            &Consequence::People { settlement, change } => ConsequenceWire::People {
+                settlement: settlement.raw(),
+                change: change.units,
+            },
+            Consequence::Lasting {
+                settlement,
+                turns,
+                effects,
+            } => ConsequenceWire::Lasting {
+                settlement: settlement.map(|settlement| settlement.raw()),
+                turns: *turns,
+                effects: effects_of(effects),
+            },
+            Consequence::Unit {
+                template,
+                settlement,
+            } => ConsequenceWire::Unit {
+                template: template.name().to_string(),
+                settlement: settlement.raw(),
+            },
+            &Consequence::Companies { unit, change } => ConsequenceWire::Companies {
+                unit: unit.raw(),
+                change,
+            },
+            &Consequence::ReplaceMayor { settlement } => ConsequenceWire::ReplaceMayor {
+                settlement: settlement.raw(),
+            },
+            &Consequence::Research { points, lost } => ConsequenceWire::Research { points, lost },
+            Consequence::Chance {
+                percent,
+                then,
+                otherwise,
+            } => ConsequenceWire::Chance {
+                percent: *percent,
+                then: consequences_of(then),
+                otherwise: consequences_of(otherwise),
+            },
+            Consequence::Unknown(_) => ConsequenceWire::Unknown,
+            Consequence::Nothing => ConsequenceWire::Nothing,
+            Consequence::Follow { turns, .. } => ConsequenceWire::Follow { turns: *turns },
+            Consequence::Remember { .. } => return None,
+        })
+    });
+    told.collect()
 }
 
 impl From<&ResearchMeta> for ResearchWire {

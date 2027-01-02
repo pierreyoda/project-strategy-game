@@ -352,6 +352,30 @@ fn place_of(
     recruiting::room_near(world, seat, climbs, UNIT_REACH)
 }
 
+/// What a nation is told of a list: nothing of what is kept for the events to come, and of what nobody knows, only
+/// that there is some. A list with nothing else to tell says that nothing happens.
+pub fn told(list: &[Consequence]) -> Vec<Consequence> {
+    let mut told: Vec<Consequence> = Vec::with_capacity(list.len().max(1));
+    told.extend(list.iter().filter_map(|consequence| match consequence {
+        Consequence::Remember { .. } => None,
+        Consequence::Unknown(_) => Some(Consequence::Unknown(Vec::new())),
+        Consequence::Chance {
+            percent,
+            then,
+            otherwise,
+        } => Some(Consequence::Chance {
+            percent: *percent,
+            then: self::told(then),
+            otherwise: self::told(otherwise),
+        }),
+        other => Some(other.clone()),
+    }));
+    if told.is_empty() {
+        told.push(Consequence::Nothing);
+    }
+    told
+}
+
 /// Do what was foreseen, in order, `title` being what the event is called. Returns what came of it: of each chance
 /// what was drawn, and what nobody was told of.
 ///

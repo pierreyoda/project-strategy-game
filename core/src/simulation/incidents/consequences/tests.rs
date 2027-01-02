@@ -1,4 +1,4 @@
-use super::{Consequence, carry_out, check, foresee};
+use super::{Consequence, carry_out, check, foresee, told};
 use crate::{
     game::{
         events::{EventBuffer, GameEvent},
@@ -349,6 +349,36 @@ fn test_a_chance_is_shown_whole_and_comes_to_one_side_of_it() {
     }
     assert!((260..340).contains(&lost), "{lost} out of 1,000");
     assert_eq!(realm.held(Resource::Water), 1_000 - lost);
+}
+
+#[test]
+fn test_what_is_told_keeps_the_secrets_and_leaves_nothing_unsaid() {
+    let secret = Consequence::Remember {
+        name: "dug".to_string(),
+        value: Plain::Flag(true),
+    };
+    let lose = Consequence::Lose {
+        resource: Resource::Credits,
+        amount: 5,
+    };
+    let chance = |then, otherwise| Consequence::Chance {
+        percent: 40,
+        then,
+        otherwise,
+    };
+    let list = [
+        secret.clone(),
+        chance(vec![lose.clone(), secret.clone()], vec![secret.clone()]),
+        Consequence::Unknown(vec![lose.clone()]),
+    ];
+    assert_eq!(
+        told(&list),
+        [
+            chance(vec![lose], vec![Consequence::Nothing]),
+            Consequence::Unknown(Vec::new())
+        ]
+    );
+    assert_eq!(told(&[secret]), [Consequence::Nothing]);
 }
 
 #[test]
