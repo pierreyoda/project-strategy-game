@@ -14,11 +14,11 @@ use asterra_core::{
         rng::GameRng,
         turn::StepBudget,
     },
-    simulation::ids::NationId,
+    simulation::{ids::NationId, memory::Memory},
 };
 
 use crate::{
-    api::{Memory, Orders, ScriptRng, ScriptView},
+    api::{Orders, ScriptRng, ScriptView},
     engine::{PLAN, Runtime},
     script::Script,
 };

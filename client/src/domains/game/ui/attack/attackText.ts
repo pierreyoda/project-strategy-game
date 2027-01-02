@@ -10,6 +10,7 @@ const FACTOR_NAMES: Record<Exclude<CombatFactor, "strength" | "armor">, string> 
   settlement: "Settlement",
   fort: "Fort",
   dug_in: "Dug in",
+  pack: "Pack",
 };
 
 /** What moves the odds, in a word or two. */
@@ -54,6 +55,9 @@ export const remarksOf = ({ worn, cornered, overruns }: AttackForecast, movement
   ...(overruns > 0 ? [`${overruns}% chance that the division can attack again, from where it stands.`] : []),
   ...(movementLeft > 0 ? ["It moves no more this turn once it has attacked."] : []),
 ];
+
+/** What attacking raiders who were paid to leave us alone comes to. */
+export const truceText = (raiders: string): string => `Ends the truce with the ${raiders.toLowerCase()}.`;
 
 /** Why an attack cannot be made, as a sentence of its own. */
 export const refusalText = (refusal: string): string => `${refusal.charAt(0).toUpperCase()}${refusal.slice(1)}.`;

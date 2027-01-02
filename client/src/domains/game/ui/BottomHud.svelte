@@ -2,8 +2,12 @@
   import type { Snippet } from "svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
   import type { IconName } from "../../../shared/ui/icons";
+  import type { EventView } from "../state/events";
+  import { iconOf } from "./alerts/alertText";
+  import { answerText } from "./events/eventText";
   let {
     events,
+    waiting = [],
     turn,
     running,
     over,
@@ -16,12 +20,16 @@
     onMenu,
     onNewGame,
     onEndTurn,
+    onEvents,
     onInterrupt,
     onResult,
     starting = false,
     ready = true,
   }: {
+    /** The lines of the turn log. */
     events: readonly { text: string; icon: IconName }[];
+    /** The events that wait for an answer: the turn ends once there is none. */
+    waiting?: readonly Pick<EventView, "icon" | "title" | "about">[];
     turn: number;
     running: boolean;
     over: boolean;
@@ -34,12 +42,16 @@
     onMenu?: () => void;
     onNewGame: () => void;
     onEndTurn: () => void;
+    /** Bring the events that wait back. */
+    onEvents?: () => void;
     onInterrupt: () => void;
     onResult: () => void;
     starting?: boolean;
     ready?: boolean;
   } = $props();
   let expanded = $state(true);
+  /** What the button says in the place of "End turn" while events keep the turn from ending. */
+  const answer = $derived(!over && !running && waiting.length > 0 ? answerText(waiting) : null);
 </script>
 
 <div class="hud">
@@ -96,10 +108,16 @@
       class="end"
       class:running={!over && running}
       disabled={!ready && !over && !running}
-      onclick={over ? onResult : running ? onInterrupt : onEndTurn}
+      onclick={over ? onResult : running ? onInterrupt : answer ? onEvents : onEndTurn}
     >
-      <div class="seal"><Icon name={over ? "territory" : running ? "close" : "turn"} /></div>
-      <div><small>Turn {turn}</small>{over ? "Result" : running ? "Interrupt" : "End turn"}</div>
+      <div class="seal">
+        <Icon name={over ? "territory" : running ? "close" : answer ? iconOf(waiting[0].icon) : "turn"} />
+      </div>
+      {#if answer}
+        <div class="answer"><small title={answer.name}>{answer.name}</small>{answer.action}</div>
+      {:else}
+        <div><small>Turn {turn}</small>{over ? "Result" : running ? "Interrupt" : "End turn"}</div>
+      {/if}
       <Icon name="chevron-right" size="sm" />
     </button>
   </div>
@@ -282,7 +300,18 @@
     font: 700 12px/1.3 var(--font-display);
     letter-spacing: 1.6px;
   }
+  .answer {
+    min-width: 0;
+    max-width: 13rem;
+  }
+  .answer small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    letter-spacing: 0.4px;
+    text-transform: none;
+  }
   .seal {
+    flex: none;
     justify-content: center;
     background: #163748;
     color: #ffd483;
@@ -389,7 +418,7 @@
   li[data-icon="settlement"] :global(svg) {
     color: #906021;
   }
-  li:is([data-icon="division"], [data-icon="attack"], [data-icon="warning"]) :global(svg) {
+  li:is([data-icon="division"], [data-icon="attack"], [data-icon="raid"], [data-icon="warning"]) :global(svg) {
     color: #a4412d;
   }
   ul {

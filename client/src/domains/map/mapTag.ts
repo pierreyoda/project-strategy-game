@@ -23,6 +23,9 @@ const ICON_PATHS: Record<TagIcon, readonly string[]> = {
 /** In CSS pixels: a tag is as large on screen whatever the zoom. */
 const TAG = { height: 26, padding: 10, gap: 6, cut: 6, font: 14, icon: 14 };
 
+/** How tall a tag is, for one to be put elsewhere than over a point. */
+export const TAG_HEIGHT = TAG.height;
+
 /** The faces the tags are written in, to be loaded before any is drawn: a canvas does not load them itself. */
 export const TAG_FONT = `600 ${TAG.font}px Rajdhani`;
 

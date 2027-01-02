@@ -36,8 +36,10 @@ use asterra_core::{
         people::{
             mayors::MayorRules,
             names::{Culture, LeaderNames},
+            rules::PeopleRules,
             traits::{Trait, TraitKind},
         },
+        research::{Technologies, Technology, Unlock},
         resources::{Resource, ResourceDataStore},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels},
@@ -455,6 +457,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             }
             if view.outposts.is_empty() {
                 orders.build_outpost("depot", near);
+                print(`${orders.builds_on(near)} ${orders.builds_on(far)}`);
                 orders.build_outpost("depot", far);
             }
         }
@@ -502,6 +505,7 @@ fn test_a_script_reads_its_supply_and_builds_outposts_within_it() {
             "23 4",
             "true false 1",
             "true true",
+            "true false",
         ]
     );
     assert_eq!(
@@ -987,6 +991,112 @@ fn test_a_script_reads_the_market_and_trades_at_it() {
 }
 
 #[test]
+fn test_a_script_reads_what_there_is_to_research_and_orders_it() {
+    let script = r#"
+        fn plan(view, orders, rng) {
+            print(`${view.research}`);
+            for technology in view.technologies { print(`${technology}`); }
+            let hut = view.outpost_templates[0];
+            print(`${hut.unlocked}|${hut.levels[0].outpost.sight}|${view.unit_templates[0].unlocked}`);
+            print(`${view.research_route("steel")}`);
+            if view.turn == 1 { orders.research(view.research_route("steel")); }
+        }
+    "#;
+    let Game {
+        mut session, ai, ..
+    } = game_with(script, ScriptLimits::default(), |world, _, scouts| {
+        let named = SimulationID::new_abstract_id;
+        let post = free(
+            "post",
+            Some(OutpostLevel {
+                sight: 1,
+                ..OutpostLevel::default()
+            }),
+            Storage::new(),
+        );
+        let level = post.first_level().clone();
+        let levels = vec![level.clone(), level];
+        world.register_building_template(BuildingTemplate::new(
+            named("post"),
+            "post".to_string(),
+            None,
+            levels,
+        ));
+        let ai = world.units().get(scouts[0]).unwrap().owner();
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        let town = Settlement::found("Town".to_string(), ai, at(8, 6));
+        let town = gate.insert_settlement(town);
+        gate.set_population(town, 2_500);
+        world.set_people_rules(PeopleRules {
+            per_research: 1_000,
+            ..PeopleRules::default()
+        });
+        let technologies = vec![
+            Technology {
+                id: named("optics"),
+                name: "Optics".to_string(),
+                tier: 1,
+                needs: vec![],
+                cost: 2,
+                unlocks: vec![Unlock::Unit {
+                    template: named("scout"),
+                }],
+                effects: [(Stat::Sight, Modifier::units(1))].into_iter().collect(),
+            },
+            Technology {
+                id: named("steel"),
+                name: "Steel".to_string(),
+                tier: 2,
+                needs: vec![named("optics")],
+                cost: 40,
+                unlocks: vec![Unlock::Building {
+                    template: named("post"),
+                    level: 2,
+                }],
+                effects: [(Stat::Production(Resource::Metals), Modifier::percent(10))]
+                    .into_iter()
+                    .collect(),
+            },
+        ];
+        world.set_technologies(Technologies::new(technologies).unwrap());
+    });
+    let first = logged_by(ai, &end_turn(&mut session));
+    let second = logged_by(ai, &end_turn(&mut session));
+
+    let optics = |known: &str, left: &str| {
+        format!(
+            r#"#{{"buildings": [], "cost": 2, "effects": [#{{"figure": "sight", "of": (), "percent": 0, "units": 1}}], "id": "optics", "known": {known}, "left": {left}, "name": "Optics", "needs": [], "tier": 1, "units": ["scout"]}}"#
+        )
+    };
+    let steel = |left: &str| {
+        format!(
+            r#"#{{"buildings": [#{{"level": 2, "template": "post"}}], "cost": 40, "effects": [#{{"figure": "production", "of": "metals", "percent": 10, "units": 0}}], "id": "steel", "known": false, "left": {left}, "name": "Steel", "needs": ["optics"], "tier": 2, "units": []}}"#
+        )
+    };
+    assert_eq!(
+        first,
+        [
+            r#"#{"lost": 0.0, "points": 2.5, "queue": []}"#.to_string(),
+            optics("false", "2.0"),
+            steel("40.0"),
+            "1|1|false".to_string(),
+            r#"["optics", "steel"]"#.to_string(),
+        ]
+    );
+    assert_eq!(
+        second,
+        [
+            r#"#{"lost": 0.0, "points": 2.5, "queue": ["steel"]}"#.to_string(),
+            optics("true", "0.0"),
+            steel("39.5"),
+            "1|2|true".to_string(),
+            r#"["steel"]"#.to_string(),
+        ]
+    );
+}
+
+#[test]
 fn test_a_script_finds_a_way_around_mountains_for_a_unit_and_over_them_for_supply() {
     let script = r#"
         fn plan(view, orders, rng) {
@@ -1076,6 +1186,7 @@ fn test_a_script_weighs_an_attack_makes_it_and_replaces_what_was_lost() {
                 overruns: ByOdds::default(),
                 cover: Cover::default(),
                 armor: Armor::default(),
+                pack: 0,
                 zone_companies: 3,
                 shortage: Shortage {
                     no_attack: 9,
@@ -1450,6 +1561,7 @@ fn test_a_script_plays_a_turn_out_before_it_orders_it() {
                 overruns: ByOdds::default(),
                 cover: Cover::default(),
                 armor: Armor::default(),
+                pack: 0,
                 zone_companies: 3,
                 shortage: Shortage {
                     no_attack: 9,

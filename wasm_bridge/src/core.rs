@@ -16,6 +16,7 @@ use wasm_bindgen::prelude::{JsError, wasm_bindgen};
 use asterra_core::{
     game::{
         ai::{ControllerSlot, NationView, stub_ai_for},
+        events::GameEvent,
         genesis::{Homeland, WorldGenesis},
         journal::TurnChanges,
         projection::{Projection, Viewer, WorldDelta, WorldSnapshot},
@@ -31,12 +32,16 @@ use asterra_core::{
         conquest,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
+        incidents::table::IncidentTable,
         logistics,
         market::MarketRules,
         military::{Unit, UnitTemplate},
         movement::{self, Reachable},
+        nations::Nation,
         people::{mayors::MayorRules, names::Culture, rules::PeopleRules, traits::Trait},
+        raiders::{self, RaiderRules},
         recruiting,
+        research::Technologies,
         resources::{ResourceDataStorage, ResourceDataStore, ResourceDeposit},
         roads::planning::{GroundRefusal, RoadGround, RoadRules, RoadSurvey},
         settlements::{Settlement, SettlementLevels},
@@ -47,12 +52,14 @@ use asterra_procgen::{
     deposits::{self, DepositKind, DepositsGeneratorSettings, GeneratedDeposits},
     duel::{self, DuelSettings},
     forests::Forests,
+    lairs::{self, GeneratedLair},
     map::{MAX_SEED, MapGenerator, MapGeneratorSettings},
     nations::{GeneratedNations, NationsGeneratorSettings, PlanetSurface},
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedOutpostRules, StartingUnit,
+    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, ScriptedRaiderPace,
+    StartingUnit,
 };
 
 use crate::wire::{
@@ -208,7 +215,8 @@ impl GameSession {
             deposit_settings,
         } = GeneratedWorld::generate(&settings);
         let terrain: Vec<u8> = surface.terrain().iter().map(|&kind| kind as u8).collect();
-        let vegetation = Forests::grow(&surface).vegetation();
+        let forests = Forests::grow(&surface);
+        let vegetation = forests.vegetation();
 
         let mut world = World::new(shape, map);
         // the simulation reads the ground for its rules; the client gets the same kinds from `terrain`
@@ -216,9 +224,14 @@ impl GameSession {
         world.paint_vegetation(&vegetation);
         lay_deposits(&mut world, &deposits, &deposit_settings);
         let seed: GameSeed = settings.seed.into();
+        let rules = content.raiders.as_ref().map(|(rules, _)| rules);
+        let lairs =
+            rules.map(|rules| lairs::place(&surface, &forests, &nations, &deposits, rules, seed));
         let capitals = set_up_world(&mut world, &nations, content, seed);
         place_starting_units(&mut world, &scripts, &capitals, seed)
             .map_err(|error| JsError::new(&error))?;
+        // after them: a nation's units are numbered alike with raiders and without
+        found_lairs(&mut world, &lairs.unwrap_or_default());
 
         let local_player = NationId::from_index(0);
         let mut inner = CoreSession::new(world, settings.seed as u64, local_player);
@@ -229,6 +242,15 @@ impl GameSession {
                 None => stub_ai_for(inner.seed(), nation),
             };
             inner.set_controller(nation, controller);
+        }
+        let nations = inner.world().nations().iter();
+        let raiders = nations.filter(|(_, nation)| nation.is_raiders());
+        for raiders in raiders.map(|(id, _)| id).collect::<Vec<_>>() {
+            let controller = match scripts.raiders_for(raiders, inner.seed()) {
+                Some(scripted) => ControllerSlot::Ai(Box::new(scripted)),
+                None => stub_ai_for(inner.seed(), raiders),
+            };
+            inner.set_controller(raiders, controller);
         }
 
         Ok(Self {
@@ -296,12 +318,22 @@ impl GameSession {
     /// Everything buffered since the last drain, as a JSON array of `EventWire`.
     #[wasm_bindgen(js_name = drainEvents)]
     pub fn drain_events(&mut self) -> Result<String, JsError> {
-        let events: Vec<EventWire> = self
-            .inner
-            .drain_events()
-            .iter()
-            .map(EventWire::from)
-            .collect();
+        let viewer = self.inner.local_player();
+        // what a rival learns, and what happens to it, is its own to know: not even the client is told
+        let is_told = |event: &&GameEvent| match event {
+            GameEvent::TechnologyDiscovered { nation, .. }
+            | GameEvent::IncidentRaised { nation, .. }
+            | GameEvent::IncidentAnswered { nation, .. }
+            | GameEvent::LairFounded { nation, .. }
+            | GameEvent::LairCleared { nation, .. }
+            | GameEvent::RaidGathering { nation, .. }
+            | GameEvent::RaidOver { nation, .. }
+            | GameEvent::SettlementSacked { nation, .. }
+            | GameEvent::OutpostRazed { nation, .. } => *nation == viewer,
+            _ => true,
+        };
+        let events = self.inner.drain_events();
+        let events: Vec<EventWire> = events.iter().filter(is_told).map(EventWire::from).collect();
         serde_json::to_string(&events).map_err(to_js_error)
     }
 
@@ -1100,6 +1132,8 @@ struct StartingContent {
     outpost_rules: Option<ScriptedOutpostRules>,
     /// What becomes of a settlement that is taken; none, and nothing ever is.
     conquest_rules: Option<ScriptedConquestRules>,
+    /// What happens to nations by itself, and what it says of it; none, and nothing does.
+    incidents: Option<(IncidentTable, ScriptedIncidentRules)>,
     /// What each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// What people pay, eat and house themselves in.
@@ -1110,6 +1144,8 @@ struct StartingContent {
     storage: Storage,
     /// What the market trades; none, and there is no market.
     market_rules: Option<MarketRules>,
+    /// What there is to research; none, and there is no research.
+    technologies: Technologies,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
     /// What the nations' settlements and leaders are named out of.
@@ -1119,6 +1155,10 @@ struct StartingContent {
     mayor_rules: Option<MayorRules>,
     /// One per nation, in `NationId` order.
     nations: Vec<NationSetup>,
+    /// What it makes of raiders; none, and there are none.
+    raiders: Option<(RaiderRules, ScriptedRaiderPace)>,
+    /// The nations their sides are, which come after the others.
+    raider_nations: Vec<Nation>,
 }
 
 impl StartingContent {
@@ -1134,11 +1174,13 @@ impl StartingContent {
             district_rules: scenario.district_rules(),
             outpost_rules: scenario.outpost_rules(),
             conquest_rules: scenario.conquest_rules(),
+            incidents: scenario.incidents(),
             settlement_levels: scenario.settlement_levels(),
             people_rules: scenario.people_rules(),
             road_rules: scenario.road_rules(),
             storage: scenario.storage(),
             market_rules: scenario.market_rules(),
+            technologies: scenario.technologies(),
             combat_rules: scenario.combat_rules(),
             cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
@@ -1146,6 +1188,8 @@ impl StartingContent {
             nations: (0..nations as usize)
                 .map(|slot| scenario.nation(slot).map_err(|error| error.to_string()))
                 .collect::<Result<_, _>>()?,
+            raiders: scenario.raiders(),
+            raider_nations: scenario.raider_nations(),
         })
     }
 }
@@ -1174,6 +1218,9 @@ fn set_up_world(
     if let Some(rules) = content.conquest_rules {
         world.set_conquest_rules(Box::new(rules));
     }
+    if let Some((table, rules)) = content.incidents {
+        world.set_incident_rules(table, Box::new(rules), seed);
+    }
     world.set_settlement_levels(content.settlement_levels);
     world.set_people_rules(content.people_rules);
     if let Some(rules) = content.road_rules {
@@ -1183,6 +1230,7 @@ fn set_up_world(
     if let Some(rules) = content.market_rules {
         world.set_market_rules(rules);
     }
+    world.set_technologies(content.technologies);
     world.set_cultures(content.cultures, seed);
     for defined in content.traits {
         world.register_trait(defined);
@@ -1192,6 +1240,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
+    }
+    if let Some((rules, pace)) = content.raiders {
+        world.set_raider_rules(rules, Box::new(pace), seed);
     }
 
     // where each nation was meant to grow, kept for the political map and the AI
@@ -1237,7 +1288,32 @@ fn set_up_world(
         }
         capitals.push((nation, start.capital()));
     }
+    for raiders in content.raider_nations {
+        world.register_nation(raiders);
+    }
     capitals
+}
+
+/// Found the lairs there are as a game starts, each side's for the nation it is.
+fn found_lairs(world: &mut World, lairs: &[GeneratedLair]) {
+    // like the capitals: nothing has a version to catch up from yet
+    let mut changes = TurnChanges::new();
+    for lair in lairs {
+        let nations = world.nations().iter();
+        let mut sides = nations.filter(|(_, nation)| *nation.definition() == lair.side);
+        let side = sides.next().map(|(nation, _)| nation);
+        drop(sides);
+        if let Some(nation) = side
+            && let Some(tile) = world.tile_coords(lair.tile)
+        {
+            raiders::lairs::found(
+                &mut WorldMut::new(world, &mut changes),
+                nation,
+                tile,
+                lair.level,
+            );
+        }
+    }
 }
 
 /// Place the units each nation starts with, where the scenario has them, once every capital stands: no unit
@@ -1409,6 +1485,7 @@ mod tests {
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
+            raiders::lairs,
             resources::{Resource, ResourceDataStore},
             settlements::Settlement,
             strength::Recovery,
@@ -1430,6 +1507,12 @@ mod tests {
     /// A script, as the client sends it.
     fn script(name: &str, kind: &str, source: &str) -> serde_json::Value {
         serde_json::json!({ "name": name, "kind": kind, "source": source })
+    }
+
+    /// The nations that play to win, which raiders do not.
+    fn contenders(world: &World) -> impl Iterator<Item = (NationId, &Nation)> {
+        let nations = world.nations().iter();
+        nations.filter(|(_, nation)| !nation.is_raiders())
     }
 
     /// Some scripts of a game's, along with the modules there are to import, as the client sends them.
@@ -1699,6 +1782,103 @@ mod tests {
     }
 
     #[test]
+    fn test_raiders_and_their_lairs_come_after_the_nations() {
+        use asterra_core::{
+            game::{
+                events::GameEvent,
+                turn::{StepBudget, TurnProgress},
+            },
+            simulation::ids::{EntityIndex, NationId},
+        };
+
+        let plan = r#"fn plan(view, orders, rng) {
+            if view.turn == 1 { print(`${view.side}: ${view.lairs.len()} lairs`); }
+        }"#;
+        let with = |scenario: serde_json::Value| {
+            let raiders = script("ai/raiders/plan", "raiders", plan);
+            let settings = settings(serde_json::json!({
+                "layout": "duel",
+                "columns": 46,
+                "rows": 32,
+                "scripts": with_modules([scenario, raiders]),
+            }));
+            GameSession::new_game(&settings).expect("the settings are valid")
+        };
+        let raided = with(default_scenario());
+        let world = raided.inner.world();
+        let nations = world.nations().iter();
+        let raiders: Vec<bool> = nations.map(|(_, nation)| nation.is_raiders()).collect();
+        assert_eq!(raiders, [false, false, true, true]);
+        let buildings = world.buildings().iter();
+        let camps = buildings.filter(|(_, building)| building.as_lair().is_some());
+        let camps: Vec<_> = camps.collect();
+        assert_eq!(camps.len(), 5, "two by each nation, and one between them");
+        // on each, someone no scout gets past
+        for &(id, camp) in &camps {
+            let mut raiders = lairs::raiders_of(world, id);
+            let on_it = raiders.find(|(_, unit)| unit.position() == camp.position());
+            let guard = on_it.map(|(_, unit)| unit.template().name().to_string());
+            let guard = guard.expect("someone guards it from the start");
+            assert!(["bandit_gun_trucks", "alien_brute"].contains(&&guard[..]));
+        }
+
+        // the rest of the map is as it is without them
+        let without = default_scripts::scenario_without_raiders();
+        let without = with(script(&without.name, "scenario", &without.source));
+        let spared = without.inner.world();
+        assert_eq!(spared.nations().iter().count(), 2);
+        assert_eq!(
+            spared.deposits().iter().count(),
+            world.deposits().iter().count()
+        );
+        for index in 0..2 {
+            let capital = |world: &World| {
+                let nation = world.nations().get(NationId::from_index(index))?;
+                let capital = world.settlements().get(nation.capital()?)?;
+                Some((capital.position(), capital.name().to_string()))
+            };
+            assert_eq!(capital(spared), capital(world));
+        }
+
+        let mut raided = raided;
+        let mut said = Vec::new();
+        raided.inner.begin_turn().unwrap();
+        while !matches!(
+            raided.inner.step(StepBudget::default()),
+            TurnProgress::Done { .. }
+        ) {}
+        for event in raided.inner.drain_events() {
+            if let GameEvent::ControllerLog { message, .. } = event {
+                said.push(message);
+            }
+        }
+        said.sort();
+        assert_eq!(said, ["aliens: 3 lairs", "bandits: 2 lairs"]);
+
+        // on its map, the player has those it knows of: none yet, unless it asks for all of it
+        let lairs = |whole_map| {
+            let meta = raided.snapshot(0, whole_map).meta();
+            let meta: serde_json::Value = serde_json::from_str(&meta).unwrap();
+            assert_eq!(meta["nations"][2]["raiders"], "bandits");
+            assert_eq!(meta["nations"][0]["raids"], serde_json::json!([]));
+            meta["lairs"].as_array().unwrap().clone()
+        };
+        assert!(lairs(false).is_empty());
+        let lairs = lairs(true);
+        assert_eq!(lairs.len(), 5);
+        let camps = lairs.iter().filter(|lair| lair["sends"] == 2);
+        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 200);
+        let camp = camps.next().expect("a camp of the first level");
+        assert_eq!(camp["seen"]["risesIn"], 34);
+        let found = |index: usize| &camp["finds"][index];
+        assert_eq!(
+            [&found(0)["resource"], &found(0)["amount"]],
+            [&serde_json::json!("credits"), &serde_json::json!(200)]
+        );
+        assert_eq!(found(1)["resource"], "metals");
+    }
+
+    #[test]
     fn test_a_game_sent_an_ai_script_has_its_nations_played_by_it() {
         use asterra_core::{
             game::commands::GameCommand,
@@ -1736,7 +1916,7 @@ mod tests {
         let genesis = world.genesis();
         assert_eq!(genesis.tiles_count(), world.tiles_count());
         assert_eq!(genesis.homelands().len(), 2);
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let homeland = genesis.homeland(id).expect("a homeland");
             let capital = world
                 .settlements()
@@ -1782,9 +1962,9 @@ mod tests {
     fn test_a_new_game_starts_each_nation_with_a_capital_on_its_own_land() {
         let session = start_game();
         let world = session.inner.world();
-        assert_eq!(world.nations().len(), 2);
+        assert_eq!(contenders(world).count(), 2);
         assert_eq!(world.settlements().len(), 2, "one capital each");
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let capital = nation.capital().expect("a capital");
             let settlement = world
                 .settlements()
@@ -2071,8 +2251,9 @@ mod tests {
                 let kind = kind(unit.position());
                 assert!(movement::is_open_to(false, kind), "seed {seed}: {kind:?}");
             }
+            let nations = world.units().iter().filter(|(_, it)| it.home().is_none());
             let both = 2 * default_roster().len();
-            assert_eq!(world.units().len(), both, "seed {seed}: room for all");
+            assert_eq!(nations.count(), both, "seed {seed}: room for all");
         }
         assert!(beside_mountains > 0, "or it checked nothing");
     }
@@ -2195,7 +2376,17 @@ mod tests {
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
-                .map(|nation| nation["outposts"].clone())
+                .filter(|nation| nation["raiders"].is_null())
+                .map(|nation| {
+                    let mut shown = nation["outposts"].clone();
+                    if let Some(shown) = shown.as_object_mut() {
+                        let figures = shown
+                            .remove("buildingFigures")
+                            .expect("each comes to something");
+                        assert_eq!(figures["fort"][0]["outpost"]["stopsRivals"], true);
+                    }
+                    shown
+                })
                 .collect()
         };
         assert_eq!(
@@ -2394,6 +2585,107 @@ mod tests {
         let refusal = session.submit(&too_much).ok().flatten().expect("refused");
         let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
         assert_eq!(refusal["kind"], "tradeRefused");
+    }
+
+    /// A game with a lab and two technologies, on 800 people a capital.
+    fn start_learned_game() -> GameSession {
+        let source = r#"
+            scenario.define_population(#{ per_research: 1000 });
+            scenario.define_building_template(#{ id: "lab", levels: [
+                #{ turns: 1, production: #{ research: 5 } },
+                #{ turns: 1, production: #{ research: 10 } }
+            ] });
+            scenario.define_outpost_template(#{ id: "post", levels: [#{ turns: 1, sight: 1, supply: 2 }] });
+            scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 1,
+                effects: #{ sight: 1, production: #{ research: percent(10) } }
+            });
+            scenario.define_technology(#{
+                id: "review", name: "Peer review", tier: 2, cost: 20, needs: ["drill"],
+                unlocks: #{ buildings: #{ lab: 2 } }
+            });
+            fn district(settlement) { #{ turns: 1 } }
+            fn nation(slot) {
+                #{ definition: `nation_${slot}`, name: `Nation ${slot}`, population: 800 }
+            }
+            fn starting_units(slot, view, rng) { [] }
+        "#;
+        let rival = r#"
+            fn plan(view, orders, rng) {
+                if view.turn == 1 { orders.research(view.research_route("review")); }
+            }
+        "#;
+        GameSession::new_game(&settings(serde_json::json!({
+            "scripts": [script("learned", "scenario", source), script("rival", "ai", rival)],
+        })))
+        .expect("the settings are valid")
+    }
+
+    #[test]
+    fn test_a_viewer_is_shown_its_own_research_and_no_other() {
+        let mut session = start_learned_game();
+        let shown = |session: &GameSession, viewer: u16| -> serde_json::Value {
+            meta_of(&session.snapshot(viewer, false).meta())
+        };
+        let meta = shown(&session, 0);
+        assert_eq!(
+            meta["technologies"],
+            serde_json::json!([
+                {
+                    "id": "drill", "name": "Drill", "tier": 1, "needs": [], "cost": 1, "unlocks": [],
+                    "effects": [
+                        { "figure": "production", "of": "research", "percent": 10, "units": 0 },
+                        { "figure": "sight", "of": null, "percent": 0, "units": 1 }
+                    ]
+                },
+                {
+                    "id": "review", "name": "Peer review", "tier": 2, "needs": ["drill"], "cost": 20,
+                    "unlocks": [{ "type": "building", "template": "lab", "level": 2 }], "effects": []
+                }
+            ])
+        );
+        let research =
+            |meta: &serde_json::Value, of: usize| meta["nations"][of]["research"].clone();
+        assert_eq!(
+            research(&meta, 0),
+            serde_json::json!({ "points": 0.8, "known": [], "progress": {}, "queue": [], "lost": 0.0 })
+        );
+        let people = &meta["settlements"][0]["holdings"]["people"];
+        assert_eq!(people["changes"]["research"], 0.8);
+        let sight = |meta: &serde_json::Value| {
+            let figures = &meta["nations"][0]["outposts"]["buildingFigures"]["post"][0];
+            figures["outpost"]["sight"].clone()
+        };
+        assert_eq!(sight(&meta), 1);
+
+        // what a rival learns is not told: neither what it knows, nor that it did
+        let queue = serde_json::json!({ "type": "research", "queue": ["drill", "review"] });
+        order(&mut session, queue);
+        for _ in 0..2 {
+            resolve_turn(&mut session);
+        }
+        let events = session.drain_events().expect("they are written");
+        let told = events.matches("technologyDiscovered").count();
+        assert_eq!(told, 1, "its own alone: {events}");
+        for viewer in 0..2 {
+            let meta = shown(&session, viewer);
+            let (own, other) = (usize::from(viewer), usize::from(1 - viewer));
+            assert!(research(&meta, other).is_null(), "{viewer}");
+            let own = research(&meta, own);
+            assert_eq!(own["known"], serde_json::json!(["drill"]));
+            assert_eq!(own["queue"], serde_json::json!(["review"]));
+            // two turns of 0.8, one of which the first took
+            assert_eq!(own["progress"], serde_json::json!({ "review": 0.6 }));
+        }
+        let meta = shown(&session, 0);
+        assert_eq!(sight(&meta), 2, "its outposts see further");
+        let labs = &meta["settlements"][0]["holdings"]["buildingFigures"]["lab"];
+        assert_eq!(labs[0]["production"]["research"], 5.5);
+
+        // what cannot be researched is refused, and says so
+        let refused = serde_json::json!({ "type": "research", "queue": ["drill"] }).to_string();
+        let refusal = session.submit(&refused).ok().flatten().expect("refused");
+        assert_eq!(meta_of(&refusal)["kind"], "researchRefused");
     }
 
     #[test]
@@ -2933,6 +3225,117 @@ mod tests {
     }
 
     #[test]
+    fn test_an_event_reaches_the_client_as_it_will_be_answered_and_keeps_its_secrets() {
+        let source = r#"
+            scenario.define_event(#{
+                id: "knock", about: "settlement", icon: "elevation", title: "A knock",
+                text: |view, city| `Under ${city.name}.`,
+                trigger: |view, city| now(),
+                options: [
+                    #{ id: "dig", text: "Dig", cost: #{ credits: 30 }, effect: |view, city, it| {
+                        it.remember("dug", true);
+                        it.effects(city, 2, #{ taxes: percent(-25) });
+                        it.chance(100, |it| it.gain(#{ credits: 5 }));
+                        it.follow("answer", 4);
+                    } },
+                    #{ id: "ask", text: "Ask", when: |view, city| "Nobody to ask" },
+                    #{ id: "wait", text: "Wait",
+                       effect: |view, city, it| it.unknown(|it| it.lose(#{ credits: 50 })) }
+                ]
+            });
+            scenario.define_event(#{
+                id: "answer", about: "settlement", title: "An answer", text: "Nothing.",
+                options: [#{ id: "fine", text: "Fine" }]
+            });
+            fn nation(slot) {
+                #{ definition: `nation_${slot}`, name: `Nation ${slot}`, stockpile: #{ credits: 100 } }
+            }
+            fn starting_units(slot, view, rng) { [] }
+        "#;
+        let settings = settings(serde_json::json!({
+            "scripts": [script("knocking", "scenario", source)],
+        }));
+        let mut session = GameSession::new_game(&settings).expect("the settings are valid");
+        resolve_turn(&mut session);
+
+        let meta = meta_of(&session.snapshot(0, false).meta());
+        let capital = meta["nations"][0]["capital"].clone();
+        let waiting = &meta["nations"][0]["waiting"];
+        let taxes = serde_json::json!([
+            { "figure": "taxes", "of": null, "percent": -25, "units": 0 }
+        ]);
+        let does = serde_json::json!([
+            { "type": "lasting", "settlement": capital, "turns": 2, "effects": taxes },
+            {
+                "type": "chance", "percent": 100,
+                "then": [{ "type": "gain", "resource": "credits", "amount": 5, "lost": 0 }],
+                "otherwise": [{ "type": "nothing" }],
+            },
+            { "type": "follow", "turns": 4 },
+        ]);
+        let nothing = serde_json::json!([{ "type": "nothing" }]);
+        let name = meta["settlements"][0]["name"].as_str().unwrap();
+        assert_eq!(
+            waiting,
+            &serde_json::json!([{
+                "number": 1, "icon": "elevation", "settlement": capital, "unit": null,
+                "title": "A knock", "text": format!("Under {name}."),
+                "options": [
+                    { "id": "dig", "text": "Dig", "cost": { "credits": 30 }, "closed": null, "does": does },
+                    { "id": "ask", "text": "Ask", "cost": {}, "closed": "Nobody to ask", "does": nothing },
+                    { "id": "wait", "text": "Wait", "cost": {}, "closed": null, "does": [{ "type": "unknown" }] },
+                ],
+            }])
+        );
+        assert_eq!(
+            meta["nations"][1]["waiting"],
+            serde_json::json!([]),
+            "a rival's are its own to know"
+        );
+        let refusal = session.begin_turn().ok().flatten().expect("refused");
+        let refusal: serde_json::Value = serde_json::from_str(&refusal).unwrap();
+        assert_eq!(
+            (&refusal["kind"], &refusal["events"]),
+            (&"eventsWaiting".into(), &serde_json::json!([1]))
+        );
+
+        let drained = |session: &mut GameSession| -> Vec<serde_json::Value> {
+            serde_json::from_str(&session.drain_events().ok().unwrap()).unwrap()
+        };
+        let raised = drained(&mut session).into_iter();
+        let raised: Vec<_> = raised.filter(|it| it["type"] == "incidentRaised").collect();
+        assert_eq!(raised.len(), 1, "nor is the client told of a rival's");
+        order(
+            &mut session,
+            serde_json::json!({ "type": "answerEvent", "event": 1, "option": "dig" }),
+        );
+        let gained =
+            serde_json::json!({ "type": "gain", "resource": "credits", "amount": 5, "lost": 0 });
+        assert_eq!(
+            drained(&mut session),
+            [serde_json::json!({
+                "type": "incidentAnswered", "nation": 0, "number": 1, "title": "A knock", "option": "Dig",
+                "came": [does[0], gained, does[2]],
+            })]
+        );
+
+        let lasting = |session: &GameSession| {
+            let meta = meta_of(&session.snapshot(0, false).meta());
+            meta["nations"][0]["lasting"].clone()
+        };
+        let left = |turns: u32| {
+            serde_json::json!([
+                { "title": "A knock", "settlement": capital, "turns": turns, "effects": taxes }
+            ])
+        };
+        assert_eq!(lasting(&session), left(2));
+        resolve_turn(&mut session);
+        assert_eq!(lasting(&session), left(1));
+        resolve_turn(&mut session);
+        assert_eq!(lasting(&session), serde_json::json!([]));
+    }
+
+    #[test]
     fn test_the_client_lays_a_district_out_next_to_its_capital() {
         use asterra_core::{
             game::projection::tile_flags,
@@ -2993,6 +3396,10 @@ mod tests {
         assert_eq!(
             types,
             [
+                "alien_brute",
+                "alien_swarm",
+                "bandit_band",
+                "bandit_gun_trucks",
                 "heavy_tank_division",
                 "infantry_division",
                 "light_tank_division",
@@ -3196,7 +3603,7 @@ mod tests {
         assert_eq!(meta["outcome"]["winner"], 0);
         assert_eq!(meta["outcome"]["turn"], meta["turn"]);
         let prize = serde_json::json!({
-            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null,
+            "tile": 4 * 12 + 8, "settlement": 1, "outpost": null, "lair": null,
             "aftermath": { "leaving": 30, "razed": false }, "refusal": null,
         });
         assert_eq!(offered.concat(), [prize]);
@@ -3593,7 +4000,7 @@ mod tests {
         );
         assert!(
             meta.contains(
-                r#""id":1,"name":"Nation 2","capital":null,"fallen":null,"resources":[]"#
+                r#""id":1,"name":"Nation 2","raiders":null,"capital":null,"fallen":null,"resources":[]"#
             ),
             "{meta}"
         );

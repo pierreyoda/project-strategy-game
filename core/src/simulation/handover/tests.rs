@@ -16,6 +16,7 @@ use crate::{
         buildings::{Building, BuildingLevel, BuildingTemplate, Seat},
         districts::District,
         ids::{BuildingId, NationId, SettlementId, SimulationID},
+        incidents::Subject,
         nations::Nation,
         outposts::{self, OutpostLevel},
         settlements::Settlement,
@@ -266,6 +267,25 @@ fn test_an_extractor_goes_with_the_land_of_an_outpost_whose_new_nation_has_no_se
     outpost(&mut country.gate(), camp, second);
     assert_eq!(country.holds(mine), None, "it has nowhere to belong to");
     assert_eq!(country.owner((11, 4)), Some(second));
+}
+
+#[test]
+fn test_what_was_to_happen_in_a_settlement_does_not_go_with_it() {
+    let mut country = Country::new();
+    let (first, second) = (country.first, country.second);
+    let [lost, kept] = [(4, 4), (12, 4)].map(|seat| country.settle(first, seat, 100));
+    let mut gate = country.gate();
+    let incidents = gate.nation_mut(first).unwrap().incidents_mut();
+    for id in [lost, kept] {
+        incidents.clock((7, first), &named("riot"), Subject::Settlement(id));
+    }
+    settlement(&mut gate, lost, second);
+    let forget = |nation, id| {
+        let incidents = country.world.nations().get(nation).unwrap().incidents();
+        incidents.clone().forget(Subject::Settlement(id))
+    };
+    assert!(!forget(first, lost) && !forget(second, lost));
+    assert!(forget(first, kept), "nothing changed for the other");
 }
 
 #[test]

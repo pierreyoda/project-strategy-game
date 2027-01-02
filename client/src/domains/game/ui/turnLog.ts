@@ -1,8 +1,11 @@
 import type { IconName } from "../../../shared/ui/icons";
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
 import { nationName, type NationNames } from "../nations";
-import type { Fight, FightSide, GameEvent } from "../session/protocol";
+import type { Bearing, Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
 import type { GameLogEntry } from "../state/activeGame.svelte";
+
+/** What technologies are called, by their IDs. */
+export type TechnologyNames = readonly Pick<TechnologyMeta, "id" | "name">[];
 
 /** "lost 1 company, had 2 suppressed and fell back": what a fight did to one side, `null` for nothing to tell. */
 const tollText = (
@@ -38,11 +41,19 @@ const fightText = ({ attacker, defender, fellBack, cornered }: Fight, viewer: nu
   ].join("");
 };
 
+/** "to the north-east". */
+export const sideText = (side: Bearing): string => `to the ${side}`;
+
 /**
  * What an event reads like in the turn log, or `null` for the ones not worth a line - or not the
  * viewer's to read.
  */
-const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): string | null => {
+const describeEvent = (
+  event: GameEvent,
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames,
+): string | null => {
   switch (event.type) {
     case "turnStarted":
       return `— Turn ${event.turn} —`;
@@ -88,6 +99,28 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
         return `An outpost of ${nationName(nations, event.from)} was taken.`;
       }
       return event.from === viewer ? `An outpost was lost to ${nationName(nations, event.nation)}.` : null;
+    // what raiders do is told to whom they do it to
+    case "lairFounded":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `${nationName(nations, event.from)} settled close by${event.side ? `, ${sideText(event.side)}` : ""}.`;
+    case "raidGathering":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `${nationName(nations, event.from)} gather ${sideText(event.side)}: a raid sets out in ${event.turns} turns.`;
+    case "raidOver":
+      if (event.nation !== viewer) {
+        return null;
+      }
+      return `The raid is over: ${nationName(nations, event.from)} ${event.beaten ? "were beaten" : "went home"}.`;
+    case "settlementSacked":
+      return event.nation === viewer ? `${nationName(nations, event.from)} sacked one of our settlements.` : null;
+    case "outpostRazed":
+      return event.nation === viewer ? `${nationName(nations, event.from)} razed one of our outposts.` : null;
+    case "lairCleared":
+      return event.nation === viewer ? `We destroyed a lair of ${nationName(nations, event.from)}.` : null;
     case "nationFell":
       return `${nationName(nations, event.nation)} has fallen: it lost its last settlement.`;
     case "gameWon":
@@ -106,6 +139,14 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
       return event.nation === viewer ? "A settlement went dark: its works wait." : null;
     case "famineStarted":
       return event.nation === viewer ? "Famine: people leave a settlement that cannot feed them all." : null;
+    case "technologyDiscovered": {
+      const name = technologies.find(({ id }) => id === event.technology)?.name ?? event.technology;
+      return event.nation === viewer ? `${name} was discovered.` : null;
+    }
+    case "incidentRaised":
+      return event.nation === viewer ? `${event.title}: an event waits for an answer.` : null;
+    case "incidentAnswered":
+      return event.nation === viewer ? `${event.title}: “${event.option}”` : null;
     case "depositExhausted":
       return event.nation === viewer ? "A deposit ran dry." : null;
     case "resourceShortage":
@@ -147,10 +188,15 @@ const describeEvent = (event: GameEvent, viewer: number, nations: NationNames): 
 };
 
 /** An entry of the turn log, in words: `null` for one that has none for the viewer. Every word of it is decided here. */
-export const logLineOf = (entry: GameLogEntry, viewer: number, nations: NationNames): string | null => {
+export const logLineOf = (
+  entry: GameLogEntry,
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames = [],
+): string | null => {
   switch (entry.kind) {
     case "event":
-      return describeEvent(entry.event, viewer, nations);
+      return describeEvent(entry.event, viewer, nations, technologies);
     case "rejected":
       return entry.rejection.message;
     case "turnRefused":
@@ -189,6 +235,20 @@ function journalIcon(entry: GameLogEntry): IconName {
       return "territory";
     case "outpostResupplied":
       return "supply";
+    case "technologyDiscovered":
+      return "research";
+    case "incidentRaised":
+    case "incidentAnswered":
+      return "notifications";
+    case "raidGathering":
+    case "settlementSacked":
+    case "outpostRazed":
+      return "raid";
+    case "raidOver":
+      return "defense";
+    case "lairFounded":
+    case "lairCleared":
+      return "lair";
     case "controllerLog":
     case "log":
       return "info";
@@ -197,11 +257,16 @@ function journalIcon(entry: GameLogEntry): IconName {
   }
 }
 
-export function journalRows(entries: readonly GameLogEntry[], viewer: number, nations: NationNames) {
+export function journalRows(
+  entries: readonly GameLogEntry[],
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames = [],
+) {
   // Filter first so hidden events neither count toward the badge nor displace visible ones.
   return entries
     .flatMap((entry) => {
-      const text = logLineOf(entry, viewer, nations);
+      const text = logLineOf(entry, viewer, nations, technologies);
       return text === null ? [] : [{ text, icon: journalIcon(entry) }];
     })
     .slice(-8);

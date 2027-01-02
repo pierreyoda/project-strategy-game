@@ -23,6 +23,7 @@ use super::{
     buildings::{Building, BuildingTemplate},
     districts::DISTRICT_REACH,
     economy::ConstructionCosts,
+    effects::{Effects, Stat},
     fog::TileVisibility,
     ids::{BuildingId, NationId, SimulationID, WithSimulationID},
     military::Unit,
@@ -51,6 +52,21 @@ pub struct OutpostLevel {
     pub stops_rivals: bool,
     /// How much harder it makes attacking a unit of its nation's that stands on it: see `combat`.
     pub shelters: u8,
+}
+
+impl OutpostLevel {
+    /// What it comes to for a nation under `effects`.
+    pub fn under(&self, effects: &Effects) -> Self {
+        let moved = |stat, figure: u8| {
+            let moved = effects.moved(stat, figure);
+            u8::try_from(moved).unwrap_or(u8::MAX)
+        };
+        Self {
+            supply: self.supply.map(|range| moved(Stat::Supply, range)),
+            sight: moved(Stat::Sight, self.sight),
+            ..*self
+        }
+    }
 }
 
 impl Default for OutpostLevel {
@@ -111,7 +127,10 @@ pub fn able_to_work<'a>(world: &'a World, building: &Building) -> Option<&'a Out
 
 /// How far an outpost watches around itself, whatever becomes of it.
 pub fn sight_of(world: &World, building: &Building) -> u8 {
-    at_work(world, building).map_or(IDLE_SIGHT, |level| level.sight.max(IDLE_SIGHT))
+    let effects = world.effects_across(building.owner());
+    let level = at_work(world, building);
+    let sight = level.map(|level| level.under(&effects).sight);
+    sight.unwrap_or(IDLE_SIGHT).max(IDLE_SIGHT)
 }
 
 /// The buildings of a nation that are cut off, in ID order: its outposts out of supply, what stands next to
@@ -205,18 +224,20 @@ pub fn hosted_by(world: &World, host: BuildingId) -> impl Iterator<Item = (Build
 /// Whether a building works with this outpost, or stands on land it alone opens: it cannot go before that
 /// building does.
 pub fn is_depended_on(world: &World, id: BuildingId, outpost: &Building) -> bool {
-    if hosted_by(world, id).next().is_some() {
-        return true;
-    }
-    held_by(world, id, outpost.position())
+    !falling_with(world, id, outpost).is_empty()
+}
+
+/// The buildings that cannot be without an outpost, in ID order: those that work with it, and those on land it
+/// alone opens.
+pub fn falling_with(world: &World, id: BuildingId, outpost: &Building) -> BTreeSet<BuildingId> {
+    let opened = held_by(world, id, outpost.position())
         .into_iter()
         .filter(|&tile| tile != outpost.position())
-        .any(|tile| {
-            let built_on = world
-                .tile(tile)
-                .is_some_and(|ground| !ground.artificial().buildings().is_empty());
-            built_on && heir(world, outpost.owner(), tile, id).is_none()
-        })
+        .filter(|&tile| heir(world, outpost.owner(), tile, id).is_none())
+        .filter_map(|tile| world.tile(tile))
+        .flat_map(|ground| ground.artificial().buildings().iter().copied());
+    let beside = hosted_by(world, id).map(|(annex, _)| annex);
+    beside.chain(opened).collect()
 }
 
 /// Have an outpost hold a tile for its nation, if the tile is nobody's.

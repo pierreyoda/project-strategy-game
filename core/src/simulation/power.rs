@@ -142,7 +142,7 @@ pub fn coming(world: &World, nation: NationId) -> i64 {
             let template = world.building_template(building.template())?;
             // level 0, a building still being built, neither makes nor draws anything
             let net = |level| {
-                let level = world.building_figures(template, level, building.settlement());
+                let level = world.building_figures(template, level, nation, building.settlement());
                 level.map_or(0, |level| {
                     i64::from(level.power_supply()) - i64::from(level.power_demand())
                 })

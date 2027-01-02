@@ -2,7 +2,7 @@
 import "ai/default/means" as means;
 
 // Never, in turns: further than it looks.
-fn never() {
+fn endless() {
     1000
 }
 
@@ -13,10 +13,10 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
     let goal = settlement.next_level;
     let turns = 0;
     let people = settlement.people;
-    while people < goal.people && turns < never() {
+    while people < goal.people && turns < endless() {
         people += people * settlement.change / settlement.people;
         // a hundred turns ahead is as good as never, and so is a settlement that does not grow
-        turns = if settlement.change <= 0 || turns == 100 { never() } else { turns + 1 };
+        turns = if settlement.change <= 0 || turns == 100 { endless() } else { turns + 1 };
     }
     for resource in goal.cost.keys() {
         let missing = goal.cost[resource] + means::amount(cost, resource)
@@ -25,7 +25,7 @@ fn turns_to_raise(view, settlement, upkeep, cost, current, next) {
             + means::amount(next.production, resource) - means::amount(current.production, resource)
             - means::amount(next.maintenance, resource) + means::amount(current.maintenance, resource);
         if missing > 0 {
-            let wait = if income <= 0 { never() } else { (missing + income - 1) / income };
+            let wait = if income <= 0 { endless() } else { (missing + income - 1) / income };
             if wait > turns {
                 turns = wait;
             }
@@ -50,6 +50,12 @@ fn turns_with(view, upkeep, level) {
 // level: what it costs is no longer there for that, what it makes is.
 fn is_worth_it(view, upkeep, current, next) {
     delays_by_at_most(view, upkeep, current, next, 0)
+}
+
+// Whether an industry is worth taking from `current` to `next`: likewise, but for what a laboratory may delay.
+fn is_industry_worth_it(view, upkeep, template, current, next) {
+    let turns = if is_laboratory(template) { means::laboratory_delay() } else { 0 };
+    delays_by_at_most(view, upkeep, current, next, turns)
 }
 
 // Whether no settlement waits more than `turns` longer for its next level, for the same.
@@ -112,6 +118,28 @@ fn is_homely(template) {
 // Whether a building is an industry: what a district takes for its nation's sake, but for a plant.
 fn is_industry(template) {
     template.deposit == () && !means::is_plant(template) && !is_homely(template)
+}
+
+// Whether a building is there to learn: what it makes is points for `research`.
+fn is_laboratory(template) {
+    means::amount(template.levels[0].production, "research") > 0
+}
+
+// Whether what a building makes is of any use: a laboratory is of none once there is nothing left to learn.
+fn is_of_use(view, template) {
+    // it picks what to learn ahead of time
+    !is_laboratory(template) || (view.research != () && !view.research.queue.is_empty())
+}
+
+// What a point of research counts for, in credits.
+fn point() {
+    3
+}
+
+// What an industry's `level` earns a turn, in credits.
+fn earned(level) {
+    means::amount(level.production, "credits") + point() * means::amount(level.production, "research")
+        - means::amount(level.maintenance, "credits")
 }
 
 // Whether an outpost is there to hold the ground.

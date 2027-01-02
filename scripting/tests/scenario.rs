@@ -26,6 +26,7 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
+    research::{Research, Technology, Unlock},
     resources::{Resource, ResourceDataStore, ResourceQuantity},
     roads::planning::RoadRules,
     settlements::{SettlementLevels, SettlementStage},
@@ -129,21 +130,27 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             "recon_division 5 4 4 UpTo(2) 2/3",
             "motorized_division 4 3 5 UpTo(2) 4/3",
             "light_tank_division 3 2 5 UpTo(2) 5/3 armored",
-            "heavy_tank_division 2 2 5 UpTo(2) 6/4 armored"
+            "heavy_tank_division 2 2 5 UpTo(2) 6/4 armored",
+            // the raiders', which nobody raises
+            "bandit_band 3 2 4 UpTo(2) 2/1",
+            "bandit_gun_trucks 5 3 4 UpTo(2) 3/2",
+            "alien_swarm 3 2 6 UpTo(3) 2/1 climbs",
+            "alien_brute 2 2 5 UpTo(2) 5/3 armored",
         ]
     );
     // what each takes every turn, and what raising one asks
     let bill = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
     let paid: Vec<_> = scenario
         .unit_templates()
-        .map(|template| {
-            let raised = template.recruitment().expect("settlements raise it");
-            (
+        .filter_map(|template| {
+            // none for the raiders'
+            let raised = template.recruitment()?;
+            Some((
                 bill(template.upkeep()),
                 bill(&raised.cost),
                 raised.people,
                 raised.turns,
-            )
+            ))
         })
         .collect();
     let (arms, vehicles) = (Resource::SmallArms, Resource::Vehicles);
@@ -189,8 +196,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
         ]
     );
+    // the raiders' are nobody's to raise
+    let raisable = || {
+        let templates = scenario.unit_templates();
+        templates.filter(|template| template.recruitment().is_some())
+    };
     // a company is replaced for a whole share of all that
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let companies = u32::from(template.companies());
         let raised = template.recruitment().unwrap();
         for amount in raised.cost.values().copied().chain([raised.people]) {
@@ -198,13 +210,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         }
     }
     // small arms go by the people who carry them, three each
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let raised = template.recruitment().unwrap();
         let taken = raised.cost[&arms];
         assert_eq!(taken, 3 * raised.people, "{}", template.r#type());
     }
     // disbanded, each gives back half of its equipment, and nothing else
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let mut equipment = template.recruitment().unwrap().cost.clone();
         equipment.retain(|resource, amount| {
             *amount /= 2;
@@ -215,7 +227,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     let recruits =
         SettlementStage::LEVELS.map(|stage| scenario.settlement_levels().of(stage).recruits_above);
     assert_eq!(recruits, [None, Some(1_000), Some(1_000), Some(1_000)]);
-    let buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
+    let mut buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
+    let lairs = buildings.split_off(buildings.len() - 2);
+    let lairs: Vec<&str> = lairs.iter().map(BuildingTemplate::r#type).collect();
+    assert_eq!(lairs, ["bandit_camp", "alien_nest"], "the raiders'");
     let [
         mine,
         water_pump,
@@ -226,6 +241,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         fission_reactor,
         workshop,
         recycling_plant,
+        research_lab,
         farm,
         habitat,
         outposts @ ..,
@@ -234,8 +250,14 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         vehicle_factory,
     ] = buildings.as_slice()
     else {
-        panic!("eleven buildings, the outposts and what goes with them, got {buildings:?}");
+        panic!("twelve buildings, the outposts and what goes with them, got {buildings:?}");
     };
+
+    let points = research_lab.levels().iter();
+    let points: Vec<_> = points
+        .map(|level| level.production[&Resource::Research])
+        .collect();
+    assert_eq!(points, [5, 10, 16]);
 
     assert_eq!(mine.r#type(), "mine");
     assert_eq!(mine.deposit(), Some(Resource::Metals), "it extracts");
@@ -321,6 +343,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             per_food: 1_000,
             per_water: 2_000,
             per_credit: 400,
+            per_research: 1_000,
             growth: 4,
             leaving: 5,
             fewest: 10,
@@ -566,7 +589,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .all(|level| level.production.is_empty() && level.power_demand() > 0)
     );
     assert!(
-        buildings[..10]
+        buildings[..11]
             .iter()
             .flat_map(|template| template.levels())
             .all(|level| level.housing == 0)
@@ -582,11 +605,77 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .map(|level| level.sprite.as_str())
             .collect();
         let expected: Vec<String> = (1..=template.max_level())
-            .map(|n| format!("{}_{n}", template.r#type()))
+            .map(|n| match template.r#type() {
+                // TODO: until it has its own art
+                "research_lab" => format!("workshop_{n}"),
+                own => format!("{own}_{n}"),
+            })
             .collect();
         assert_eq!(sprites, expected, "the client's naming, by default");
         assert!(template.levels().iter().all(|level| level.turns >= 1));
     }
+}
+
+#[test]
+fn test_the_default_scenario_has_all_but_the_basics_learned() {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).expect("loads");
+    let scenario = engine.scenario().unwrap();
+    let technologies = scenario.technologies();
+    let named = SimulationID::new_abstract_id;
+    // what raiders have is theirs alone, and nothing to learn
+    let (raiders, _) = scenario.raiders().unwrap();
+    let sides = || raiders.sides.values();
+
+    // every second and third level of what is built, by one technology each, and of the first ones the lab's alone
+    let mut free = Vec::new();
+    let mut levels = 0;
+    let built = scenario
+        .building_templates()
+        .filter(|template| sides().all(|side| side.lair != *template.id()));
+    for template in built {
+        for level in 1..=template.max_level() {
+            let unlock = Unlock::Building {
+                template: template.id().clone(),
+                level,
+            };
+            match technologies.unlocking(&unlock) {
+                Some(_) => levels += 1,
+                None => free.push((template.r#type().to_string(), level)),
+            }
+        }
+    }
+    assert!(free.iter().all(|&(_, level)| level == 1), "{free:?}");
+    assert!(!free.contains(&("research_lab".to_string(), 1)));
+    let raised = scenario
+        .unit_templates()
+        .filter(|template| sides().all(|side| !side.units.contains_key(template.id())));
+    let units = raised.filter(|template| {
+        let template = template.id().clone();
+        technologies.unlocking(&Unlock::Unit { template }).is_none()
+    });
+    let units: Vec<String> = units.map(|it| it.r#type().to_string()).collect();
+    assert_eq!(units, ["infantry_division", "recon_division"]);
+
+    // each does a single thing, and nothing is unlocked that there is none of
+    let unlocks: Vec<&Unlock> = technologies.iter().flat_map(|it| &it.unlocks).collect();
+    assert_eq!(unlocks.len(), levels + 4);
+    for technology in technologies.iter() {
+        let brought = technology.unlocks.len() + technology.effects.iter().count();
+        assert_eq!(brought, 1, "{}", technology.name);
+    }
+
+    // a nation of a few hundred people learns to build a lab in a dozen turns
+    let lab = technologies.get(&named("scientific_method")).unwrap();
+    assert_eq!((lab.tier, lab.cost), (1, 10));
+    let points = scenario.people_rules().research(800);
+    assert_eq!(points.hundredths(), 80);
+    // the furthest there is takes close to half of the others, and all of them take a while
+    let nobody = Research::default();
+    let last = technologies.route_to(&nobody, &named("total_mobilization"));
+    assert_eq!(last.last(), Some(&named("total_mobilization")));
+    assert_eq!(last.len(), 20);
+    let costs: u32 = technologies.iter().map(|technology| technology.cost).sum();
+    assert_eq!((technologies.iter().count(), costs), (46, 11_240));
 }
 
 #[test]
@@ -1179,6 +1268,7 @@ fn test_the_default_scenario_says_what_fighting_comes_to() {
                 dug_in: 1,
             },
             armor: Armor { open: 2, rough: 1 },
+            pack: 2,
             zone_companies: 3,
             shortage: Shortage {
                 no_attack: 2,
@@ -1417,6 +1507,78 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
             "the market is defined twice",
         ),
         (
+            "scenario.define_research(#{ costs: [15, -1] })",
+            "the research's `costs` holds -1, which is out of range",
+        ),
+        (
+            "scenario.define_research(#{ costs: [] }); scenario.define_research(#{ costs: [] })",
+            "the research is defined twice",
+        ),
+        (
+            r#"scenario.define_technology(#{ id: "drill", name: "Drill", tier: 0, cost: 5 })"#,
+            "technology `drill` is of tier 0; the first is 1",
+        ),
+        (
+            r#"scenario.define_technology(#{ id: "drill", name: "Drill", tier: 1, cost: 5 })"#,
+            "technology `drill` does nothing; give it `unlocks` or `effects`",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ roads: 1 }
+            })"#,
+            "technology `drill`'s `unlocks` has no `roads`; it takes buildings, units",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, effects: #{ speed: 1 }
+            })"#,
+            "technology `drill` moves `speed`, which is no figure of a settlement",
+        ),
+        (
+            r#"scenario.define_research(#{ costs: [15] });
+               scenario.define_technology(#{
+                   id: "drill", name: "Drill", tier: 2, effects: #{ taxes: 1 }
+               })"#,
+            "technology `drill` has no `cost`, and `define_research` gives tier 2 none",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ units: ["mole"] }
+            })"#,
+            "technology `drill` unlocks `mole`, which is no unit template the scenario defines",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: 2 } }
+            })"#,
+            "technology `drill` unlocks `mine`, which is no building or outpost template the scenario defines",
+        ),
+        (
+            r#"scenario.define_building_template(#{ id: "mine", levels: [#{ turns: 1 }] });
+               scenario.define_technology(#{
+                   id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: [1, 2] } }
+               })"#,
+            "technology `drill` unlocks level 2 of `mine`, which goes from 1 to 1",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, unlocks: #{ buildings: #{ mine: "all" } }
+            })"#,
+            "technology `drill`'s `unlocks` gives `mine` level all, which is none",
+        ),
+        (
+            r#"scenario.define_technology(#{
+                id: "drill", name: "Drill", tier: 1, cost: 5, needs: ["steel"], effects: #{ taxes: 1 }
+            })"#,
+            "technology `drill` needs `steel`, which is none the scenario defines",
+        ),
+        (
+            r#"scenario.define_building_template(#{
+                id: "lab", levels: [#{ turns: 1, maintenance: #{ research: 1 } }]
+            })"#,
+            "level 1 of `lab`'s `maintenance` holds research, which is only ever made",
+        ),
+        (
             "scenario.define_storage(#{ credits: 100 })",
             "the storage limits credits, which take no room",
         ),
@@ -1521,8 +1683,8 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         ),
         (
             "scenario.define_population(#{ per_foods: 1000 })",
-            "the population has no `per_foods`; it takes per_food, per_water, per_credit, growth, \
-             leaving, fewest, district_housing, founders",
+            "the population has no `per_foods`; it takes per_food, per_water, per_credit, \
+             per_research, growth, leaving, fewest, district_housing, founders",
         ),
         (
             "scenario.define_population(#{ growth: 101 })",
@@ -1555,7 +1717,7 @@ fn test_a_template_defined_wrong_is_refused_at_load() {
         (
             "scenario.define_combat(#{ morale: 3 })",
             "combat has no `morale`; it takes swing, attacker_loses, defender_loses, \
-             defender_suppressed, falls_back, overruns, cover, armor, zone_companies, shortage",
+             defender_suppressed, falls_back, overruns, cover, armor, pack, zone_companies, shortage",
         ),
         ("scenario.define_combat(#{})", "combat needs `cover`"),
         (
@@ -1663,6 +1825,62 @@ fn test_a_nation_answered_wrong_is_refused_for_its_slot() {
         let message = failure(answer);
         assert!(message.contains(expected), "{hooks}: {message}");
     }
+}
+
+#[test]
+fn test_a_scenario_defines_what_there_is_to_research() {
+    let source = format!(
+        r#"
+        scenario.define_unit_template(#{{ id: "mole", movement: 4, sight: 2, companies: 3 }});
+        scenario.define_building_template(#{{
+            id: "mine", levels: [#{{ turns: 1 }}, #{{ turns: 1 }}, #{{ turns: 1 }}]
+        }});
+        // in any order: what a technology needs may come after it
+        scenario.define_technology(#{{
+            id: "steel", name: "Steel", tier: 2, needs: ["drill"], cost: 40,
+            unlocks: #{{ buildings: #{{ mine: [2, 3] }} }}
+        }});
+        scenario.define_technology(#{{
+            id: "drill", name: "Drill", tier: 1,
+            unlocks: #{{ units: ["mole"] }}, effects: #{{ taxes: percent(5) }}
+        }});
+        scenario.define_research(#{{ costs: [15, 50] }});
+        {HOOKS}
+        "#
+    );
+    let engine = load(&source).expect("it loads");
+    let technologies = engine.scenario().unwrap().technologies();
+    let named = SimulationID::new_abstract_id;
+    let level = |level| Unlock::Building {
+        template: named("mine"),
+        level,
+    };
+    let expected = [
+        Technology {
+            id: named("steel"),
+            name: "Steel".to_string(),
+            tier: 2,
+            needs: vec![named("drill")],
+            cost: 40,
+            unlocks: vec![level(2), level(3)],
+            effects: Effects::default(),
+        },
+        Technology {
+            id: named("drill"),
+            name: "Drill".to_string(),
+            tier: 1,
+            needs: vec![],
+            cost: 15,
+            unlocks: vec![Unlock::Unit {
+                template: named("mole"),
+            }],
+            effects: [(Stat::Taxes, Modifier::percent(5))].into_iter().collect(),
+        },
+    ];
+    assert_eq!(technologies.iter().cloned().collect::<Vec<_>>(), expected);
+
+    let none = load(HOOKS).expect("a scenario needs no research");
+    assert!(none.scenario().unwrap().technologies().is_empty());
 }
 
 #[test]

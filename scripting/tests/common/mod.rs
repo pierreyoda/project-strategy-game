@@ -8,9 +8,10 @@
 
 use asterra_scripting::{ScriptKind, ScriptSource};
 
-/// The three a game calls by themselves: every other file is a module.
+/// Those a game calls by themselves: every other file is a module.
 pub const DEFAULT_SCENARIO: &str = "scenarios/default/scenario";
 pub const DEFAULT_AI: &str = "ai/default/plan";
+pub const DEFAULT_RAIDERS: &str = "ai/raiders/plan";
 pub const DEFAULT_ALERTS: &str = "alerts/default/alerts";
 
 macro_rules! files {
@@ -39,19 +40,27 @@ pub const FILES: &[(&str, &str)] = files!(
     "ai/default/buildings",
     "ai/default/chest",
     "ai/default/economy",
+    "ai/default/events",
     "ai/default/land",
     "ai/default/market",
     "ai/default/means",
     "ai/default/needs",
     "ai/default/plan",
     "ai/default/power",
+    "ai/default/research",
     "ai/default/roads",
     "ai/default/seats",
     "ai/default/worth",
+    "ai/raiders/marches",
+    "ai/raiders/plan",
+    "ai/raiders/raids",
+    "ai/raiders/weights",
     "alerts/default/alerts",
     "alerts/default/divisions",
     "alerts/default/electricity",
     "alerts/default/people",
+    "alerts/default/raids",
+    "alerts/default/research",
     "alerts/default/settlements",
     "common/map",
     "scenarios/default/buildings",
@@ -59,10 +68,19 @@ pub const FILES: &[(&str, &str)] = files!(
     "scenarios/default/conquest",
     "scenarios/default/cultures",
     "scenarios/default/divisions",
+    "scenarios/default/events/conquest",
+    "scenarios/default/events/daily_life",
+    "scenarios/default/events/divisions",
+    "scenarios/default/events/events",
+    "scenarios/default/events/raiders",
+    "scenarios/default/events/settlements",
+    "scenarios/default/events/signal",
     "scenarios/default/leaders",
     "scenarios/default/market",
     "scenarios/default/outposts",
     "scenarios/default/people",
+    "scenarios/default/raiders",
+    "scenarios/default/research",
     "scenarios/default/roads",
     "scenarios/default/scenario",
     "scenarios/default/settlements",
@@ -76,7 +94,12 @@ pub fn source_of(name: &str) -> &'static str {
 
 /// Every module there is to import.
 pub fn modules() -> Vec<ScriptSource> {
-    let called = [DEFAULT_SCENARIO, DEFAULT_AI, DEFAULT_ALERTS];
+    let called = [
+        DEFAULT_SCENARIO,
+        DEFAULT_AI,
+        DEFAULT_RAIDERS,
+        DEFAULT_ALERTS,
+    ];
     let modules = FILES.iter().filter(|(name, _)| !called.contains(name));
     modules
         .map(|&(name, source)| ScriptSource::new(name, ScriptKind::Module, source))
@@ -97,7 +120,21 @@ pub fn default_ai() -> ScriptSource {
     ScriptSource::new(DEFAULT_AI, ScriptKind::Ai, source_of(DEFAULT_AI))
 }
 
+pub fn default_raiders() -> ScriptSource {
+    let source = source_of(DEFAULT_RAIDERS);
+    ScriptSource::new(DEFAULT_RAIDERS, ScriptKind::Raiders, source)
+}
+
 pub fn default_alerts() -> ScriptSource {
     let source = source_of(DEFAULT_ALERTS);
     ScriptSource::new(DEFAULT_ALERTS, ScriptKind::Alerts, source)
+}
+
+/// The default scenario without its raiders, for what is staged to be left alone.
+pub fn scenario_without_raiders() -> ScriptSource {
+    let mut scenario = default_scenario();
+    let defined = "raiders::define(scenario);";
+    assert!(scenario.source.contains(defined));
+    scenario.source = scenario.source.replace(defined, "");
+    scenario
 }

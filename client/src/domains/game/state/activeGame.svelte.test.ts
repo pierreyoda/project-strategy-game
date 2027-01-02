@@ -4,17 +4,29 @@ import type { GameSessionHandle, GameSessionListener } from "../session/gameSess
 import {
   type AlertMeta,
   type CommandRejection,
+  type Consequence,
   type GameCommand,
+  type GameEvent,
   type ProjectionMeta,
   RoadGround,
   type RoadRoute,
   type SettlementMeta,
   type TurnRefusal,
   type UnitOrders,
+  type WaitingEvent,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { type ActiveGame, SLOW_TURN, createActiveGame } from "./activeGame.svelte";
-import { NO_OUTPOSTS, RIVAL, type TestTile, VIEWER, holdingsOf, marketWith, snapshotOf } from "./testWorld";
+import {
+  NO_OUTPOSTS,
+  RIVAL,
+  type TestTile,
+  VIEWER,
+  holdingsOf,
+  marketWith,
+  researchOfNone,
+  snapshotOf,
+} from "./testWorld";
 
 /** The world the session answers with, in place of a simulation in a worker. */
 let snapshot: WorldSnapshotData;
@@ -546,7 +558,7 @@ describe("taking settlements, and the end of the game", () => {
     const aftermath = { leaving: 30, razed: false };
     unitOrders = () => ({
       targets: [],
-      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, aftermath, refusal: null }],
+      prizes: [{ tile: NORTHGATE, settlement: 1, outpost: null, lair: null, aftermath, refusal: null }],
       replacement: { type: "noneLost" },
       returned: {},
     });
@@ -833,6 +845,215 @@ describe("the trading desk", () => {
     await game.startNewGame();
     game.toggleMarket();
     expect([game.market, game.marketOpen, game.deal]).toStrictEqual([null, false, {}]);
+  });
+});
+
+describe("the settlements raiders sacked", () => {
+  let game: ActiveGame;
+  const sack = (left: number): GameEvent => ({
+    type: "settlementSacked",
+    nation: VIEWER,
+    from: 2,
+    settlement: CAPITAL,
+    tile: CAPITAL,
+    stolen: { credits: 164 },
+    left,
+    razed: [],
+  });
+  const event: WaitingEvent = {
+    number: 1,
+    icon: "population",
+    settlement: null,
+    unit: null,
+    title: "Event",
+    text: "",
+    options: [],
+  };
+  const waiting = (...events: WaitingEvent[]) => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], waiting: events, market: marketWith() }, ROW);
+  };
+
+  beforeEach(async () => {
+    waiting();
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("are told of one after the other once the turn is over, before any event", async () => {
+    waiting(event);
+    listener({ type: "events", events: [sack(600), sack(20), { ...sack(5), nation: 1 } as GameEvent] });
+    expect(game.sackReport, "the turn is not over").toBeNull();
+    await game.endTurn();
+    expect(game.sackReport).toMatchObject({ name: LANDFALL.name, left: 600, stolen: { credits: 164 } });
+    expect(game.eventShown).toBe(false);
+    game.closeSackReport();
+    expect([game.sackReport?.left, game.eventShown]).toStrictEqual([20, false]);
+    game.escape();
+    expect([game.sackReport, game.eventShown]).toStrictEqual([null, true]);
+  });
+
+  it("are forgotten with the game", async () => {
+    listener({ type: "events", events: [sack(600)] });
+    await game.endTurn();
+    expect(game.sackReport).not.toBeNull();
+    await game.startNewGame();
+    expect(game.sackReport).toBeNull();
+  });
+});
+
+describe("the events that wait for an answer", () => {
+  let game: ActiveGame;
+  const event = (number: number, does: Consequence[]): WaitingEvent => ({
+    number,
+    icon: "population",
+    settlement: CAPITAL,
+    unit: null,
+    title: `Event ${number}`,
+    text: "",
+    options: [
+      { id: "fine", text: "Fine", cost: {}, closed: null, does: [{ type: "nothing" }] },
+      { id: "risk", text: "Risk it", cost: {}, closed: null, does },
+    ],
+  });
+  const loss: Consequence = { type: "people", settlement: CAPITAL, change: -5 };
+  const risk: Consequence = { type: "chance", percent: 40, then: [loss], otherwise: [{ type: "nothing" }] };
+  const waiting = (...events: WaitingEvent[]) => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL], waiting: events, market: marketWith() }, ROW);
+  };
+
+  beforeEach(async () => {
+    waiting();
+    submitted.length = 0;
+    turnRefusal = null;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("show as they come, one after the other, until they are all answered", async () => {
+    expect([game.events.length, game.eventShown]).toStrictEqual([0, false]);
+    waiting(event(1, []), event(2, []));
+    await game.endTurn();
+    expect([game.events.length, game.eventShown]).toStrictEqual([2, true]);
+
+    waiting(event(2, []));
+    await game.answerEvent("fine");
+    expect(submitted).toStrictEqual([{ type: "answerEvent", event: 1, option: "fine" }]);
+    expect([game.events[0].title, game.eventShown], "nothing was left to chance").toStrictEqual(["Event 2", true]);
+
+    waiting();
+    await game.answerEvent("fine");
+    expect(game.eventShown).toBe(false);
+    await game.answerEvent("fine");
+    expect(submitted, "there is none to answer").toHaveLength(2);
+  });
+
+  it("tell what came of a chance before the next one shows", async () => {
+    waiting(event(1, [risk]), event(2, []));
+    await game.endTurn();
+    waiting(event(2, []));
+    listener({
+      type: "events",
+      events: [
+        { type: "incidentAnswered", nation: VIEWER, number: 1, title: "Event 1", option: "Risk it", came: [loss] },
+      ],
+    });
+    await game.answerEvent("risk");
+    expect(game.eventOutcome).toStrictEqual({
+      icon: "population",
+      title: "Event 1",
+      about: "Landfall",
+      tile: CAPITAL,
+      chosen: "Risk it",
+      came: [{ type: "people", settlement: null, change: -5 }],
+    });
+    game.escape();
+    expect([game.eventOutcome, game.events[0].title, game.eventShown]).toStrictEqual([null, "Event 2", true]);
+  });
+
+  it("stay put aside until they are asked for, or a turn is refused for them", async () => {
+    waiting(event(1, []));
+    await game.endTurn();
+    game.escape();
+    expect([game.eventShown, game.events.length]).toStrictEqual([false, 1]);
+    game.showEvent(true);
+    expect(game.eventShown).toBe(true);
+    game.showEvent(false);
+    turnRefusal = { kind: "eventsWaiting", events: [1], message: "an event waits for an answer" };
+    await game.endTurn();
+    expect(game.eventShown).toBe(true);
+  });
+
+  it("make way for the market, to buy what an option asks, and for the grid panel", async () => {
+    waiting(event(1, []));
+    await game.endTurn();
+    game.toggleMarket();
+    expect([game.marketOpen, game.eventShown]).toStrictEqual([true, false]);
+    game.escape();
+    expect([game.marketOpen, game.eventShown], "back where the player was").toStrictEqual([false, true]);
+    game.toggleGrid();
+    expect([game.gridOpen, game.eventShown]).toStrictEqual([true, false]);
+  });
+
+  it("keep an answer that is refused from doing anything", async () => {
+    waiting(event(1, [risk]));
+    await game.endTurn();
+    rejection = { kind: "insufficientResources", message: "not enough credits" };
+    await game.answerEvent("risk");
+    rejection = null;
+    expect([game.eventOutcome, game.eventShown]).toStrictEqual([null, true]);
+  });
+});
+
+describe("the research screen", () => {
+  let game: ActiveGame;
+
+  beforeEach(async () => {
+    const view = { settlements: [LANDFALL], research: researchOfNone(), market: marketWith() };
+    snapshot = snapshotOf(COLUMNS, view, ROW);
+    submitted.length = 0;
+    game = createActiveGame();
+    await game.startNewGame();
+  });
+
+  it("orders what to learn, one after the other", async () => {
+    game.toggleResearch();
+    await game.orderResearch(["drilling", "census"]);
+    expect(submitted).toStrictEqual([{ type: "research", queue: ["drilling", "census"] }]);
+    expect(game.researchOpen, "for another").toBe(true);
+  });
+
+  it("takes the place of the trading desk, and makes way for it", () => {
+    game.toggleMarket();
+    game.toggleResearch();
+    expect([game.marketOpen, game.researchOpen]).toStrictEqual([false, true]);
+    game.toggleMarket();
+    expect([game.marketOpen, game.researchOpen]).toStrictEqual([true, false]);
+  });
+
+  it("closes first on Escape, over the grid panel, and makes way for it", () => {
+    game.toggleGrid();
+    game.toggleResearch();
+    game.escape();
+    expect([game.researchOpen, game.gridOpen]).toStrictEqual([false, true]);
+    game.toggleResearch();
+    game.toggleGrid();
+    expect([game.researchOpen, game.gridOpen]).toStrictEqual([false, true]);
+  });
+
+  it("opens on what an order needs, and on nothing in particular the next time", () => {
+    game.seekTechnology("drilling");
+    expect([game.researchOpen, game.soughtTechnology]).toStrictEqual([true, "drilling"]);
+    game.toggleResearch();
+    game.toggleResearch();
+    expect([game.researchOpen, game.soughtTechnology]).toStrictEqual([true, null]);
+  });
+
+  it("is nowhere in a scenario without research", async () => {
+    snapshot = snapshotOf(COLUMNS, { settlements: [LANDFALL] }, ROW);
+    await game.startNewGame();
+    game.toggleResearch();
+    game.seekTechnology("drilling");
+    expect([game.research, game.researchOpen]).toStrictEqual([null, false]);
   });
 });
 

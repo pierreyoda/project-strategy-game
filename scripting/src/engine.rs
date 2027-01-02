@@ -72,6 +72,19 @@ pub const CAPTURED: Hook = Hook {
     signature: "captured(settlement)",
 };
 
+/// The strength a lair of raiders gathers in a turn. A scenario without raiders needs none.
+pub const THREAT: Hook = Hook {
+    name: "threat",
+    params: 1,
+    signature: "threat(lair)",
+};
+/// What becomes of a settlement raiders enter. Likewise.
+pub const SACKED: Hook = Hook {
+    name: "sacked",
+    params: 1,
+    signature: "sacked(settlement)",
+};
+
 /// What a script is for, which decides the hooks it has to declare.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ScriptKind {
@@ -79,6 +92,8 @@ pub enum ScriptKind {
     /// human nation can hand some of it over - the part of one in its charge, for automation or a
     /// disloyal general for instance.
     Ai,
+    /// Likewise, for each side of raiders: bandits, aliens. A game without raiders needs none.
+    Raiders,
     /// Says what a new game starts with: the templates, through the `scenario` handle its top level
     /// is run with, then who lives in each slot, what they start with and where their units stand,
     /// through `fn nation(slot)` and `fn starting_units(slot, view, rng)`. Its rules for the rest of the game go in
@@ -98,6 +113,7 @@ impl fmt::Display for ScriptKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Ai => f.write_str("AI"),
+            Self::Raiders => f.write_str("raiders"),
             Self::Scenario => f.write_str("scenario"),
             Self::Alerts => f.write_str("alerts"),
             Self::Module => f.write_str("module"),
@@ -210,10 +226,12 @@ impl Runtime {
         engine
             .set_max_operations(limits.runaway_operations)
             .set_max_call_levels(32)
-            .set_max_expr_depths(64, 32)
+            // an event is a single expression, down to what comes of an option that fails
+            .set_max_expr_depths(64, 64)
             .set_max_string_size(64 * 1024)
             .set_max_array_size(4096)
-            .set_max_map_size(1024);
+            // all that is nested in a map counts: the buildings an AI can have come to 260 for each settlement
+            .set_max_map_size(16 * 1024);
         let sink = Rc::clone(&printed);
         engine.on_print(move |text| sink.borrow_mut().push(text.to_string()));
         let sink = Rc::clone(&printed);
@@ -288,6 +306,7 @@ impl Runtime {
 pub struct ScriptEngine {
     runtime: Rc<Runtime>,
     ai: Option<Rc<Script>>,
+    raiders: Option<Rc<Script>>,
     scenario: Option<Scenario>,
     alerts: AlertScripts,
 }
@@ -321,10 +340,12 @@ impl ScriptEngine {
         imports::check(&scripts, &known)?;
         runtime.run_modules()?;
 
-        let (mut ai, mut scenario, mut alerts) = (None, None, Vec::<AlertScript>::new());
+        let (mut ai, mut raiders, mut scenario) = (None, None, None);
+        let mut alerts = Vec::<AlertScript>::new();
         for (kind, script) in called {
             let taken = match kind {
                 ScriptKind::Ai => ai.is_some(),
+                ScriptKind::Raiders => raiders.is_some(),
                 ScriptKind::Scenario => scenario.is_some(),
                 // told apart by their names, which their alerts go by
                 ScriptKind::Alerts => alerts.iter().any(|other| other.script.name == script.name),
@@ -340,6 +361,10 @@ impl ScriptEngine {
                 ScriptKind::Ai => {
                     script.require(&PLAN)?;
                     ai = Some(Rc::new(script));
+                }
+                ScriptKind::Raiders => {
+                    script.require(&PLAN)?;
+                    raiders = Some(Rc::new(script));
                 }
                 ScriptKind::Scenario => {
                     script.require(&NATION)?;
@@ -357,6 +382,7 @@ impl ScriptEngine {
             alerts: AlertScripts::new(Rc::clone(&runtime), alerts),
             runtime,
             ai,
+            raiders,
             scenario,
         })
     }
@@ -378,13 +404,28 @@ impl ScriptEngine {
     /// nation played by several controllers - its AI and a general, say - will need one stream per
     /// controller, or adding a general would shift every draw the nation's AI makes after it.
     pub fn controller_for(&self, nation: NationId, seed: GameSeed) -> Option<ScriptedController> {
-        let ai = self.ai.as_ref()?;
-        Some(ScriptedController::new(
+        let script = self.ai.as_ref()?;
+        Some(self.controller(script, nation, seed))
+    }
+
+    /// Likewise, playing a side of raiders with the script they have of their own.
+    pub fn raiders_for(&self, nation: NationId, seed: GameSeed) -> Option<ScriptedController> {
+        let script = self.raiders.as_ref()?;
+        Some(self.controller(script, nation, seed))
+    }
+
+    fn controller(
+        &self,
+        script: &Rc<Script>,
+        nation: NationId,
+        seed: GameSeed,
+    ) -> ScriptedController {
+        ScriptedController::new(
             Rc::clone(&self.runtime),
-            Rc::clone(ai),
+            Rc::clone(script),
             nation,
             GameRng::new(seed, RngPurpose::Ai(nation)),
-        ))
+        )
     }
 }
 

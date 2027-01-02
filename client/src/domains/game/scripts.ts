@@ -16,19 +16,22 @@ const FILES = import.meta.glob<string>(
     "../../../../scripts/common/*.rhai",
     "../../../../scripts/ai/common/*.rhai",
     "../../../../scripts/ai/default/*.rhai",
+    "../../../../scripts/ai/raiders/*.rhai",
     "../../../../scripts/alerts/default/*.rhai",
     "../../../../scripts/scenarios/default/*.rhai",
+    "../../../../scripts/scenarios/default/events/*.rhai",
   ],
   { query: "?raw", import: "default", eager: true },
 );
 
 /**
  * The scripts the game itself calls: the default scenario, the default AI playing every nation but the player's - an
- * economy, and an army - and what the player is alerted to. The others are the modules they import.
+ * economy, and an army - the one playing the raiders, and what the player is alerted to. The others are the modules they import.
  */
 const CALLED: Partial<Record<string, ScriptSource["kind"]>> = {
   "scenarios/default/scenario": "scenario",
   "ai/default/plan": "ai",
+  "ai/raiders/plan": "raiders",
   "alerts/default/alerts": "alerts",
 };
 

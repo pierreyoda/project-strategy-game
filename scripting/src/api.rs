@@ -3,8 +3,8 @@
 //! Rust types never leak to the script side - the rule `properties.rs` already states. Coordinates
 //! are object maps `#{q, r}` (axial), IDs are plain integers, terrain and visibility are strings.
 //!
-//! The custom types a script is handed - `View`, `Orders`, `Alerts`, `Rng`, `Board`, `TileMap` - are shared handles: Rhai
-//! clones every value it passes to a function, and a copy of a handle still points at the same orders
+//! The custom types a script is handed - `View`, `Orders`, `Alerts`, `Doing`, `Rng`, `Board`, `TileMap` - are shared
+//! handles: Rhai clones every value it passes to a function, and a copy of a handle still points at the same orders
 //! and the same random stream.
 //!
 //! **NB** Every number a script hands back is checked before it reaches `core`, whose constructors
@@ -16,8 +16,10 @@ mod choice;
 mod common;
 mod coords;
 mod effects;
+mod events;
 mod memory;
 mod orders;
+mod raiders;
 mod rng;
 mod scenario;
 mod surroundings;
@@ -30,12 +32,32 @@ use asterra_core::simulation::ids::EntityIndex;
 
 pub use alerts::Alerts;
 pub use common::Fields;
-pub use memory::Memory;
+pub use events::{
+    Abouts, Doing, EventDefinition, OptionDefinition, ScriptTiming, Told,
+    read_cost as read_event_cost,
+};
 pub use orders::Orders;
+pub use raiders::LairDefinition;
 pub use rng::ScriptRng;
 pub use scenario::{Definitions, ScenarioHandle, UnitDefinition};
 pub use surroundings::Surroundings;
 pub use view::ScriptView;
+
+/// What a script calls by itself, not on something it was handed, by how many parameters it takes: no script has a
+/// function of its own called so.
+pub const FREE_FUNCTIONS: [(&str, usize); 11] = [
+    ("about", 1),
+    ("assign", 3),
+    ("axial", 2),
+    ("chance", 1),
+    ("never", 0),
+    ("now", 0),
+    ("offset", 2),
+    ("percent", 1),
+    ("pick", 4),
+    ("rank", 4),
+    ("weight", 1),
+];
 
 /// Register everything a script may call.
 pub fn register(engine: &mut Engine) {
@@ -44,6 +66,7 @@ pub fn register(engine: &mut Engine) {
     choice::register(engine);
     coords::register(engine);
     effects::register(engine);
+    events::register(engine);
     orders::register(engine);
     rng::register(engine);
     scenario::register(engine);

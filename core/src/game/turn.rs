@@ -25,6 +25,8 @@ pub enum TurnPhase {
     Logistics,
     Military,
     Population,
+    /// Scripted events happen to every nation, for it to answer in its next turn.
+    Events,
     /// Recompute every nation's field of view.
     Fog,
     /// Bump the turn counter and refill what a new turn refills.
@@ -40,6 +42,7 @@ impl TurnPhase {
             Self::Logistics => "logistics",
             Self::Military => "military",
             Self::Population => "population",
+            Self::Events => "events",
             Self::Fog => "fog",
             Self::Finalize => "finalize",
         }
@@ -90,7 +93,7 @@ pub enum TurnProgress {
 
 /// The ordered skeleton of a turn. `AiPlanning` is expanded into one entry per AI nation when the
 /// turn starts, which is why it is not in here.
-const PHASE_SKELETON: usize = 8;
+const PHASE_SKELETON: usize = 9;
 
 /// The resolution in progress.
 #[derive(Debug)]
@@ -115,6 +118,7 @@ impl TurnState {
         remaining.push_back(TurnPhase::Logistics);
         remaining.push_back(TurnPhase::Military);
         remaining.push_back(TurnPhase::Population);
+        remaining.push_back(TurnPhase::Events);
         remaining.push_back(TurnPhase::Fog);
         remaining.push_back(TurnPhase::Finalize);
         let total_phases = remaining.len();

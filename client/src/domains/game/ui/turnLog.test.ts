@@ -36,6 +36,22 @@ describe("the turn log", () => {
     expect(lineOf({ ...completed, nation: RIVAL })).toBeNull();
   });
 
+  it("calls what was discovered by its name", () => {
+    const event = { type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" } as const;
+    const technologies = [{ id: "deep_drilling", name: "Deep drilling" }];
+    expect(logLineOf({ kind: "event", event }, VIEWER, NATIONS, technologies)).toBe("Deep drilling was discovered.");
+    expect(lineOf({ ...event, nation: RIVAL })).toBeNull();
+  });
+
+  it("tells of the viewer's events, and of what was made of them", () => {
+    const raised = { type: "incidentRaised", nation: VIEWER, number: 3, title: "No room left" } as const;
+    expect(lineOf(raised)).toBe("No room left: an event waits for an answer.");
+    expect(lineOf({ ...raised, nation: RIVAL })).toBeNull();
+    const answered = { ...raised, type: "incidentAnswered", option: "They will manage", came: [] } as const;
+    expect(lineOf({ ...answered, came: [] })).toBe("No room left: “They will manage”");
+    expect(lineOf({ ...answered, came: [], nation: RIVAL })).toBeNull();
+  });
+
   it("tells of what is taken to those it is about, and of nations falling to everyone", () => {
     const taken = { type: "settlementTaken", settlement: 1, tile: 4, left: 300 } as const;
     // the simulation's own line names the settlement
@@ -50,6 +66,29 @@ describe("the turn log", () => {
       "The Tidal League has fallen: it lost its last settlement.",
     );
     expect(lineOf({ type: "gameWon", nation: VIEWER })).toBe("Aurelia has won: no other nation is left.");
+  });
+
+  it("tells of what raiders do to those they do it to", () => {
+    const bandits = { from: 2, nation: VIEWER } as const;
+    const nations = [...NATIONS, { id: 2, name: "Bandits" }];
+    const told = (event: GameEvent) => {
+      const line = (of: GameEvent) => logLineOf({ kind: "event", event: of }, VIEWER, nations);
+      expect(line({ ...event, nation: RIVAL } as GameEvent), event.type).toBeNull();
+      return line(event);
+    };
+    const founded = { type: "lairFounded", building: 1, ...bandits } as const;
+    expect(told({ ...founded, side: "north-east" })).toBe("Bandits settled close by, to the north-east.");
+    expect(told({ ...founded, side: null })).toBe("Bandits settled close by.");
+    expect(told({ type: "raidGathering", target: 4, side: "east", turns: 3, ...bandits })).toBe(
+      "Bandits gather to the east: a raid sets out in 3 turns.",
+    );
+    expect(told({ type: "raidOver", beaten: true, ...bandits })).toBe("The raid is over: Bandits were beaten.");
+    expect(told({ type: "raidOver", beaten: false, ...bandits })).toBe("The raid is over: Bandits went home.");
+    const sacked = { settlement: 1, tile: 4, stolen: {}, left: 30, razed: [] };
+    expect(told({ type: "settlementSacked", ...sacked, ...bandits })).toBe("Bandits sacked one of our settlements.");
+    const outpost = { building: 1, tile: 4, ...bandits };
+    expect(told({ type: "outpostRazed", ...outpost })).toBe("Bandits razed one of our outposts.");
+    expect(told({ type: "lairCleared", level: 1, came: [], ...outpost })).toBe("We destroyed a lair of Bandits.");
   });
 
   describe("of a fight", () => {
@@ -130,4 +169,15 @@ it("keeps the last eight visible journal entries, including repeated events", ()
   expect(rows).toHaveLength(8);
   expect(rows[0]).toEqual({ icon: "turn", text: "— Turn 2 —" });
   expect(rows[6]).toEqual(rows[7]);
+});
+
+it("calls discoveries by their name in the journal, with icons for research, events and raiders", () => {
+  const of = (event: GameEvent) =>
+    journalRows([{ kind: "event", event }], VIEWER, NATIONS, [{ id: "deep_drilling", name: "Deep drilling" }]);
+  expect(of({ type: "technologyDiscovered", nation: VIEWER, technology: "deep_drilling" })).toEqual([
+    { icon: "research", text: "Deep drilling was discovered." },
+  ]);
+  expect(of({ type: "incidentRaised", nation: VIEWER, number: 1, title: "No room left" })[0].icon).toBe("notifications");
+  expect(of({ type: "raidGathering", nation: VIEWER, from: 2, target: 4, side: "east", turns: 3 })[0].icon).toBe("raid");
+  expect(of({ type: "lairFounded", nation: VIEWER, from: 2, building: 1, side: null })[0].icon).toBe("lair");
 });

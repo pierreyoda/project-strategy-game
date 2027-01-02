@@ -1,5 +1,6 @@
 import type { SettlementStage } from "../../map/entities";
 import type { PayrollMeta, ProjectionMeta, ResourceAmounts, UnitTemplateMeta } from "../session/protocol";
+import { type Lock, lockOn } from "./research";
 import { type Shortfall, fittingOf, lackingOf, stocksOf } from "./stocks";
 import type { TileWorks } from "./tileDetails";
 import type { UnitView } from "./worldState";
@@ -52,6 +53,8 @@ export type DivisionChoice = Pick<
   missing: number;
   /** What the nation's stocks lack to pay for it, nothing when they can. */
   lacking: Shortfall[];
+  /** What the nation has to learn first, left out when there is nothing. */
+  lock?: Lock;
 };
 
 /** The divisions of a settlement of the viewer's: the one it raises, and those it could. */
@@ -74,6 +77,10 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
   }
   const { level, nextLevel, raising, recruits } = holdings;
   const stocks = stocksOf(meta, meta.viewer);
+  const lockFor = (template: string): { lock?: Lock } => {
+    const lock = lockOn(meta, { type: "unit", template });
+    return lock ? { lock } : {};
+  };
   return {
     raising: raising && {
       type: meta.unitTemplates[raising.kind]?.type ?? null,
@@ -98,6 +105,7 @@ export const divisionsOf = (meta: ProjectionMeta, settlement: number): Settlemen
                 ...recruitment,
                 missing: Math.max(recruitment.people - (recruits ?? 0), 0),
                 lacking: lackingOf(recruitment.cost, stocks),
+                ...lockFor(id),
               },
             ]
           : [],

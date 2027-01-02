@@ -20,7 +20,7 @@ rand = { version = "0.10.5", default-features = false }
 #   wasm32-unknown-unknown without a `getrandom` backend. Seeded at compile time instead;
 # - `internals`: to tell the imports of a script from the rest of it (`Script::compile`), and what it uses of the
 #   others without any (`imports`).
-rhai = { version = "1.27.0", default-features = false, features = [
+rhai = { version = "1.28.0", default-features = false, features = [
     "std",
     "no_time",
     "internals",

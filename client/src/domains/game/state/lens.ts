@@ -67,7 +67,7 @@ export const filteredDeposits = (deposits: readonly MapDeposit[], filter: Resour
 
 /**
  * The nations the political lens names in its legend: the viewer's own first, then every nation
- * holding a tile the viewer has explored or reaching into view with its sphere, by id.
+ * holding a tile the viewer has explored or reaching into view with its sphere, by id. Raiders hold no land.
  *
  * Nobody is listed the viewer has seen nothing of: the legend would give rivals away before the map does.
  */
@@ -84,6 +84,6 @@ export const knownNations = (world: WorldState, viewer: number): NationMeta[] =>
     }
   }
   return world.meta.nations
-    .filter(({ id }) => known.has(id))
+    .filter(({ id, raiders }) => known.has(id) && raiders === null)
     .sort((a, b) => (a.id === viewer ? -1 : b.id === viewer ? 1 : a.id - b.id));
 };

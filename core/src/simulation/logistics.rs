@@ -17,8 +17,10 @@ use crate::{
         combat,
         fog::{TileBitSet, TileVisibility},
         ids::{BuildingId, EntityIndex, NationId, UnitId},
+        military::UnitTemplate,
         movement::{IMPASSABLE, POINT, crossing_cost},
         outposts,
+        raiders::lairs::lairs_of,
         roads::{self, EDGES},
     },
 };
@@ -93,6 +95,13 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
     );
     let relays = relays_of(world, nation);
     let mut spread = Spread::new(world, &blocked, &relays);
+    // raiders have no settlement: it starts from their lairs
+    for (_, lair) in lairs_of(world, nation) {
+        let range = outposts::level_of(world, lair).and_then(|level| level.supply);
+        if let Some((index, range)) = world.tile_index(lair.position()).zip(range) {
+            spread.start(index, range);
+        }
+    }
     for (id, settlement) in world.settlements().iter() {
         if settlement.owner() == nation
             && let Some(range) = world.settlement_level(id).and_then(|level| level.supply)
@@ -113,12 +122,14 @@ pub fn supply_area(world: &World, nation: NationId) -> TileBitSet {
 /// The nodes of a nation that carry supply on, and how far each does. Not those in supply, which is
 /// what is being worked out: those that would work, were they reached.
 fn relays_of(world: &World, nation: NationId) -> BTreeMap<TileIndex, u8> {
+    let effects = world.effects_across(nation);
     world
         .buildings()
         .iter()
         .filter(|(_, building)| building.owner() == nation && building.is_outpost())
         .filter_map(|(_, building)| {
-            let range = outposts::able_to_work(world, building)?.supply?;
+            let level = outposts::able_to_work(world, building)?;
+            let range = level.under(&effects).supply?;
             Some((world.tile_index(building.position())?, range))
         })
         .collect()
@@ -309,7 +320,7 @@ pub fn resupply_nations(world: &mut WorldMut<'_>, nations: &[NationId], events: 
 }
 
 /// Count the turns each of a nation's units has gone without supply, by where it begins this one. One that
-/// went unpaid gets none, wherever it is.
+/// went unpaid gets none, wherever it is, and one that lives off the land wants for nothing.
 pub fn count_turns_unsupplied(world: &mut WorldMut<'_>, nation: NationId) {
     let counts: Vec<(UnitId, u8)> = world
         .world()
@@ -317,7 +328,10 @@ pub fn count_turns_unsupplied(world: &mut WorldMut<'_>, nation: NationId) {
         .iter()
         .filter(|(_, unit)| unit.owner() == nation)
         .filter_map(|(id, unit)| {
-            let supplied = world.world().supplies(unit.owner(), unit.position());
+            let state = world.world();
+            let template = state.unit_template(unit.template());
+            let supplied = template.is_some_and(UnitTemplate::lives_off_the_land)
+                || state.supplies(unit.owner(), unit.position());
             let count = if supplied && !unit.unpaid() {
                 0
             } else {

@@ -20,7 +20,7 @@
 // it is on - the client names them - or about whatever its `label` says. It may have a `note` after its name, and ends in a `value`, with or without the most it
 // can be, `of`; or in a `change`, more or less of something.
 //
-// A place to open is a panel, #{ panel: "electricity" }, a unit, #{ unit: 7 }, a `tile` of the map,
+// A place to open is a panel, #{ panel: "electricity" } or "research", a unit, #{ unit: 7 }, a `tile` of the map,
 // #{ tile: offset(4, 2) }, or a side of a settlement, #{ settlement: 3, page: "people" } - or "districts",
 // "balance", "divisions" or "mayor". An alert with several shows how many.
 //
@@ -29,11 +29,16 @@
 import "alerts/default/divisions" as divisions;
 import "alerts/default/electricity" as electricity;
 import "alerts/default/people" as people;
+import "alerts/default/raids" as raids;
+import "alerts/default/research" as research;
 import "alerts/default/settlements" as settlements;
 
 fn alerts(view, alerts) {
+    raids::announced(view, alerts);
+    raids::truces_ending(view, alerts);
     settlements::lost(view, alerts);
     divisions::attacked(view, alerts);
     electricity::balance(view, alerts);
     people::housing(view, alerts);
+    research::idle(view, alerts);
 }

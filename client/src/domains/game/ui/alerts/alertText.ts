@@ -16,7 +16,10 @@ export const figureText = (figure: AlertFigure): string => {
   return figure.of === null ? value : `${value} of ${formatQuantity(figure.of)}`;
 };
 
-const PANEL_NAMES: Record<AlertPanel, string> = { electricity: "the electricity panel" };
+const PANEL_NAMES: Record<AlertPanel, string> = {
+  electricity: "the electricity panel",
+  research: "the research screen",
+};
 const PAGE_NAMES: Record<SettlementPage, string> = {
   districts: "districts",
   balance: "balance",

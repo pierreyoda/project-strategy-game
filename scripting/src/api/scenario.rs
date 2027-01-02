@@ -1,6 +1,6 @@
 //! What a scenario defines: the templates every nation builds from, the levels of its
-//! settlements, what their people live by, who runs them and what they are called, what laying roads asks, and what fighting
-//! comes to.
+//! settlements, what their people live by, who runs them and what they are called, what there is to research,
+//! what laying roads asks, what fighting comes to, and what happens to them.
 //!
 //! A scenario defines them at its top level, through the `scenario` handle it is run with. That is
 //! the one place the handle exists: an AI script is never given one, so it cannot define anything,
@@ -14,7 +14,9 @@ use asterra_core::simulation::{
     buildings::{BuildingLevel, BuildingProduction, BuildingTemplate, MAX_BUILDING_LEVELS},
     combat::{Armor, BEST_ODDS, ByOdds, CombatRules, Cover, Shortage, WORST_ODDS},
     economy::{ConstructionCosts, MaintenanceCosts},
+    effects::Effects,
     ids::SimulationID,
+    incidents::table::{IncidentPace, IncidentTable, SharedClock},
     market::{Good, MarketRules, Rate},
     military::{Recruitment, UnitTemplate},
     outposts::OutpostLevel,
@@ -24,6 +26,8 @@ use asterra_core::simulation::{
         rules::PeopleRules,
         traits::{Trait, TraitKind},
     },
+    raiders::RaiderRules,
+    research::{Technologies, Technology, Unlock},
     resources::Resource,
     roads::planning::RoadRules,
     settlements::{DistrictCap, SettlementLevel, SettlementLevels, SettlementStage},
@@ -33,7 +37,11 @@ use asterra_core::simulation::{
 
 use crate::api::{common::Fields, effects::read_effects};
 
-use super::ScriptResult;
+use super::{
+    ScriptResult,
+    events::{EventDefinition, read_clock, read_pace},
+    raiders::{LairDefinition, known_in_level, read_raiders, rules_of},
+};
 
 /// A unit template, as a scenario defines it: checked, so that `core`'s asserts never fire.
 #[derive(Clone, Debug)]
@@ -51,6 +59,10 @@ pub struct UnitDefinition {
     upkeep: MaintenanceCosts,
     raised: Option<Recruitment>,
     disbanded: ConstructionCosts,
+    /// It attacks the better for the others of its side next to its target.
+    in_packs: bool,
+    /// It never goes short, and recovers only where its side supplies it.
+    off_the_land: bool,
 }
 
 impl UnitDefinition {
@@ -73,6 +85,16 @@ impl UnitDefinition {
         };
         let template = if self.climbs {
             template.climbing()
+        } else {
+            template
+        };
+        let template = if self.in_packs {
+            template.hunting_in_packs()
+        } else {
+            template
+        };
+        let template = if self.off_the_land {
+            template.living_off_the_land()
         } else {
             template
         };
@@ -100,6 +122,8 @@ impl UnitDefinition {
                 "upkeep",
                 "raised",
                 "disbanded",
+                "in_packs",
+                "off_the_land",
             ],
         )?;
         let id = fields.text("id")?;
@@ -145,6 +169,8 @@ impl UnitDefinition {
                 .map(|raised| read_recruitment(&id, &raised))
                 .transpose()?,
             disbanded: fields.stocks("disbanded")?,
+            in_packs: fields.optional_flag("in_packs")?.unwrap_or(false),
+            off_the_land: fields.optional_flag("off_the_land")?.unwrap_or(false),
             id,
         })
     }
@@ -245,6 +271,50 @@ impl BuildingDefinition {
     }
 }
 
+impl BuildingDefinition {
+    /// The lair of raiders, out of what defines it: an outpost at each of its levels, which is there at once and for
+    /// nothing. The rest of it is for `raiders` to read.
+    pub fn read_lair(definition: &Map) -> ScriptResult<Self> {
+        let fields = Fields::unchecked("a lair", definition);
+        let id = fields.text("id")?;
+        let kind = fields.optional_text("type")?.unwrap_or_else(|| id.clone());
+        let levels = read_levels("lair", &id, &fields, |number, level| {
+            let what = format!("level {number} of `{id}`");
+            let fields = Fields::new(&what, level, &known_in_level())?;
+            Ok(BuildingLevel {
+                cost: ConstructionCosts::new(),
+                turns: 1,
+                maintenance: MaintenanceCosts::new(),
+                production: BuildingProduction::new(),
+                housing: 0,
+                stores: Storage::new(),
+                outpost: Some(read_outpost_figures(&fields)?),
+                sprite: read_sprite(&kind, number, &fields)?,
+            })
+        })?;
+        Ok(Self {
+            id,
+            kind,
+            deposit: None,
+            beside: None,
+            levels,
+        })
+    }
+}
+
+/// What an outpost is to the land around it, at a level.
+fn read_outpost_figures(fields: &Fields<'_>) -> ScriptResult<OutpostLevel> {
+    Ok(OutpostLevel {
+        supply: fields.optional_number("supply")?,
+        sight: fields
+            .optional_number("sight")?
+            .unwrap_or(OutpostLevel::default().sight),
+        opens: false,
+        stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
+        shelters: fields.optional_number("shelters")?.unwrap_or(0),
+    })
+}
+
 /// The levels of the `what` template `id`, each read by `read` with its number, from 1.
 fn read_levels(
     what: &str,
@@ -306,20 +376,16 @@ fn read_outpost_level(
             "sprite",
         ],
     )?;
-    let watching = OutpostLevel::default();
     Ok(BuildingLevel {
         cost: fields.stocks("cost")?,
         turns: read_turns(&what, &fields)?,
-        maintenance: fields.quantities("maintenance")?,
+        maintenance: fields.running("maintenance")?,
         production: BuildingProduction::new(),
         housing: 0,
         stores: Storage::new(),
         outpost: Some(OutpostLevel {
-            supply: fields.optional_number("supply")?,
-            sight: fields.optional_number("sight")?.unwrap_or(watching.sight),
             opens: fields.optional_flag("opens_land")?.unwrap_or(false),
-            stops_rivals: fields.optional_flag("stops_rivals")?.unwrap_or(false),
-            shelters: fields.optional_number("shelters")?.unwrap_or(0),
+            ..read_outpost_figures(&fields)?
         }),
         sprite: read_sprite(kind, number, &fields)?,
     })
@@ -363,7 +429,7 @@ fn read_level(
     let level = BuildingLevel {
         cost: fields.stocks("cost")?,
         turns,
-        maintenance: fields.quantities("maintenance")?,
+        maintenance: fields.running("maintenance")?,
         production,
         housing: if settled {
             fields.optional_number("housing")?.unwrap_or(0)
@@ -488,6 +554,7 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
             "per_food",
             "per_water",
             "per_credit",
+            "per_research",
             "growth",
             "leaving",
             "fewest",
@@ -506,6 +573,7 @@ fn read_people_rules(definition: &Map) -> ScriptResult<PeopleRules> {
         per_food: figure("per_food")?,
         per_water: figure("per_water")?,
         per_credit: figure("per_credit")?,
+        per_research: figure("per_research")?,
         growth: percent("growth")?,
         leaving: percent("leaving")?,
         fewest: figure("fewest")?,
@@ -547,6 +615,7 @@ fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
             "overruns",
             "cover",
             "armor",
+            "pack",
             "zone_companies",
             "shortage",
         ],
@@ -596,6 +665,8 @@ fn read_combat_rules(definition: &Map) -> ScriptResult<CombatRules> {
             open: armor.number("open")?,
             rough: armor.number("rough")?,
         },
+        // none to those who hunt in packs, in a scenario that has none of them
+        pack: fields.optional_number("pack")?.unwrap_or(0),
         zone_companies: fields.number("zone_companies")?,
         shortage: Shortage {
             no_attack: shortage.number("no_attack")?,
@@ -690,6 +761,91 @@ fn read_market(definition: &Map) -> ScriptResult<MarketRules> {
     };
     rules.check()?;
     Ok(rules)
+}
+
+/// What a technology costs unless it says: `#{ costs: [15, 50] }`, one figure a tier from the first.
+fn read_research(definition: &Map) -> ScriptResult<Vec<u32>> {
+    let what = "the research";
+    let fields = Fields::new(what, definition, &["costs"])?;
+    let costs: Vec<INT> = fields.list("costs", "numbers", "number")?;
+    costs
+        .into_iter()
+        .map(|cost| {
+            u32::try_from(cost)
+                .map_err(|_| format!("{what}'s `costs` holds {cost}, which is out of range").into())
+        })
+        .collect()
+}
+
+/// A technology, as a scenario defines it.
+#[derive(Clone, Debug)]
+pub struct TechnologyDefinition {
+    /// Its cost is still to be found when it gives none.
+    technology: Technology,
+    cost: Option<u32>,
+}
+
+/// `#{ id: "irrigation", name: "Irrigation", tier: 1, needs: [], unlocks: #{ buildings: #{ farm: 2 } } }`: a
+/// technology of a `tier` costs what the tier does, unless it has a `cost` of its own.
+fn read_technology(definition: &Map) -> ScriptResult<TechnologyDefinition> {
+    let keys = ["id", "name", "tier", "needs", "cost", "unlocks", "effects"];
+    let fields = Fields::new("a technology", definition, &keys)?;
+    let id = fields.text("id")?;
+    let what = format!("technology `{id}`");
+    let fields = Fields::new(&what, definition, &keys)?;
+    let tier = fields.number("tier")?;
+    if tier == 0 {
+        return Err(format!("{what} is of tier 0; the first is 1").into());
+    }
+    let named = |id: &String| SimulationID::new_abstract_id(id);
+    let effects = fields.optional_map("effects")?.unwrap_or_default();
+    let technology = Technology {
+        id: named(&id),
+        name: fields.text("name")?,
+        tier,
+        needs: fields.optional_texts("needs")?.iter().map(named).collect(),
+        cost: 0,
+        unlocks: match fields.optional_map("unlocks")? {
+            Some(unlocks) => read_unlocks(&what, &unlocks)?,
+            None => Vec::new(),
+        },
+        effects: read_effects(&what, &effects)?,
+    };
+    if technology.unlocks.is_empty() && technology.effects == Effects::default() {
+        return Err(format!("{what} does nothing; give it `unlocks` or `effects`").into());
+    }
+    Ok(TechnologyDefinition {
+        technology,
+        cost: fields.optional_number("cost")?,
+    })
+}
+
+/// What a technology lets a nation have: `#{ buildings: #{ mine: 2, farm: [2, 3] }, units: ["scout"] }`, the
+/// levels of its buildings, those of outposts included, and the units it can raise.
+fn read_unlocks(what: &str, unlocks: &Map) -> ScriptResult<Vec<Unlock>> {
+    let what = format!("{what}'s `unlocks`");
+    let fields = Fields::new(&what, unlocks, &["buildings", "units"])?;
+    let mut read = Vec::new();
+    for (id, levels) in fields.optional_map("buildings")?.unwrap_or_default() {
+        let levels = levels
+            .clone()
+            .try_cast::<Array>()
+            .unwrap_or_else(|| vec![levels]);
+        for level in levels {
+            let number = level.as_int().ok();
+            let number = number.and_then(|level| u8::try_from(level).ok());
+            read.push(Unlock::Building {
+                template: SimulationID::new_abstract_id(&id),
+                level: number
+                    .ok_or_else(|| format!("{what} gives `{id}` level {level}, which is none"))?,
+            });
+        }
+    }
+    let units = fields.optional_texts("units")?;
+    read.extend(units.iter().map(|id| Unlock::Unit {
+        template: SimulationID::new_abstract_id(id),
+    }));
+    Ok(read)
 }
 
 /// How often a trait comes up unless it says, against the others it is drawn among.
@@ -789,6 +945,9 @@ pub struct Definitions {
     pub storage: Option<Storage>,
     /// What it makes of the market; none, and nothing is traded.
     pub market_rules: Option<MarketRules>,
+    /// What a technology of each tier costs, from the first.
+    pub research: Option<Vec<u32>>,
+    pub technologies: Vec<TechnologyDefinition>,
     /// What fighting comes to; none, and nobody does.
     pub combat_rules: Option<CombatRules>,
     /// What its nations' settlements and leaders are named out of.
@@ -796,6 +955,13 @@ pub struct Definitions {
     pub traits: Vec<Trait>,
     /// What its mayors are made out of; none, and settlements run themselves.
     pub mayor_rules: Option<MayorRules>,
+    pub events: Vec<EventDefinition>,
+    pub event_clocks: Vec<SharedClock>,
+    /// How many events come, and how often.
+    pub event_pace: Option<IncidentPace>,
+    /// What every side of raiders goes by, and the lairs of each; none, and there are no raiders.
+    pub raiders: Option<RaiderRules>,
+    pub lairs: Vec<LairDefinition>,
 }
 
 impl Definitions {
@@ -861,7 +1027,78 @@ impl Definitions {
                 .into());
             }
         }
-        Ok(())
+        self.incident_table()?;
+        self.raider_rules()?;
+        self.technologies().map(|_| ())
+    }
+
+    /// What it makes of raiders, if it holds together: they live and fight with what it defines.
+    pub fn raider_rules(&self) -> ScriptResult<Option<RaiderRules>> {
+        let levels_of = |id: &SimulationID| {
+            let mut outposts = self.buildings.iter().filter(|known| known.is_outpost());
+            let outpost = outposts.find(|known| known.id == id.name());
+            outpost.map(|known| known.levels.len())
+        };
+        let is_unit = |id: &SimulationID| self.units.iter().any(|known| known.id == id.name());
+        rules_of(self.raiders.as_ref(), &self.lairs, levels_of, is_unit)
+    }
+
+    /// Its events and how they come, if they hold together.
+    pub fn incident_table(&self) -> ScriptResult<IncidentTable> {
+        let all = self.events.iter().map(|event| event.incident.clone());
+        let pace = self.event_pace.unwrap_or_default();
+        let table = IncidentTable::new(all.collect(), self.event_clocks.clone(), pace);
+        Ok(table?)
+    }
+
+    /// What there is to research, each technology at its cost, if it holds together: it unlocks what the
+    /// scenario defines, and can be reached.
+    pub fn technologies(&self) -> ScriptResult<Technologies> {
+        let costs = self.research.as_deref().unwrap_or_default();
+        let technologies = self.technologies.iter().map(|defined| {
+            let mut technology = defined.technology.clone();
+            let (id, tier) = (technology.id.name(), technology.tier);
+            for unlock in &technology.unlocks {
+                self.check_unlock(id, unlock)?;
+            }
+            let usual = costs.get(usize::from(tier) - 1).copied();
+            technology.cost = defined.cost.or(usual).ok_or_else(|| {
+                format!(
+                    "technology `{id}` has no `cost`, and `define_research` gives tier {tier} none"
+                )
+            })?;
+            Ok(technology)
+        });
+        let technologies = technologies.collect::<ScriptResult<_>>()?;
+        Ok(Technologies::new(technologies)?)
+    }
+
+    fn check_unlock(&self, technology: &str, unlock: &Unlock) -> ScriptResult<()> {
+        let missing = match unlock {
+            Unlock::Building { template, level } => {
+                let mut known = self.buildings.iter();
+                let known = known.find(|known| known.id == template.name());
+                match known.map(|known| known.levels.len()) {
+                    Some(levels) if (1..=levels).contains(&usize::from(*level)) => return Ok(()),
+                    Some(levels) => format!(
+                        "level {level} of `{}`, which goes from 1 to {levels}",
+                        template.name()
+                    ),
+                    None => format!(
+                        "`{}`, which is no building or outpost template the scenario defines",
+                        template.name()
+                    ),
+                }
+            }
+            Unlock::Unit { template } => {
+                if self.units.iter().any(|known| known.id == template.name()) {
+                    return Ok(());
+                }
+                let template = template.name();
+                format!("`{template}`, which is no unit template the scenario defines")
+            }
+        };
+        Err(format!("technology `{technology}` unlocks {missing}").into())
     }
 }
 
@@ -966,6 +1203,26 @@ pub fn register(engine: &mut Engine) {
             },
         )
         .register_fn(
+            "define_research",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let costs = read_research(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.research.is_some() {
+                    return Err("the research is defined twice".into());
+                }
+                definitions.research = Some(costs);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_technology",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let defined = read_technology(&definition)?;
+                scenario.0.borrow_mut().technologies.push(defined);
+                Ok(())
+            },
+        )
+        .register_fn(
             "define_combat",
             |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
                 let rules = read_combat_rules(&definition)?;
@@ -1015,6 +1272,59 @@ pub fn register(engine: &mut Engine) {
                     return Err("the mayors are defined twice".into());
                 }
                 definitions.mayor_rules = Some(rules);
+                Ok(())
+            },
+        )
+        // what every side of raiders goes by: see `raiders`
+        .register_fn(
+            "define_raiders",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let rules = read_raiders(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.raiders.is_some() {
+                    return Err("the raiders are defined twice".into());
+                }
+                definitions.raiders = Some(rules);
+                Ok(())
+            },
+        )
+        // a side of them, by where it lives
+        .register_fn(
+            "define_lair",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let lair = LairDefinition::read(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                definitions.add_building(lair.building.clone())?;
+                definitions.lairs.push(lair);
+                Ok(())
+            },
+        )
+        // something that happens to a nation, for it to answer: see `events`
+        .register_fn(
+            "define_event",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let event = EventDefinition::read(&definition)?;
+                scenario.0.borrow_mut().events.push(event);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_event_clock",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let clock = read_clock(&definition)?;
+                scenario.0.borrow_mut().event_clocks.push(clock);
+                Ok(())
+            },
+        )
+        .register_fn(
+            "define_event_pace",
+            |scenario: &mut ScenarioHandle, definition: Map| -> ScriptResult<()> {
+                let pace = read_pace(&definition)?;
+                let mut definitions = scenario.0.borrow_mut();
+                if definitions.event_pace.is_some() {
+                    return Err("the pace of events is defined twice".into());
+                }
+                definitions.event_pace = Some(pace);
                 Ok(())
             },
         );

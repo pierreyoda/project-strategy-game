@@ -3,12 +3,18 @@
 //! Rhai does not see to it. A function finds those of whatever script called it, and that one's imports: one that
 //! forgot an import would do without as long as it is called from a script that has it, and fail from any other. It
 //! is refused as the scripts are loaded instead, wherever it is called from.
+//!
+//! The same goes for the game's own functions: those a script has of the same name come first, for whatever it calls
+//! as well. It is refused too.
+//!
+//! The other way round, a function handed over by its name calls those of whatever script it ends up in, where they
+//! have the same name as its own. A closure does not, so that is what a script is told to hand over.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rhai::{AST, ASTNode, Expr, FnCallExpr, Namespace, Position, ScriptFnMetadata, Stmt};
+use rhai::{AST, ASTNode, Expr, FnCallExpr, FnPtr, Namespace, Position, ScriptFnMetadata, Stmt};
 
-use crate::{engine::ScriptError, script::Script};
+use crate::{api::FREE_FUNCTIONS, engine::ScriptError, script::Script};
 
 /// What is wrong with the imports of a script, if anything is, and where: one names one of the `modules`.
 pub fn refused(ast: &AST, modules: &BTreeSet<&str>) -> Option<(String, Position)> {
@@ -57,13 +63,23 @@ fn file(path: &str) -> &str {
 }
 
 /// Refuse a game's `scripts` if one uses a function of another without saying where it has it from, or a module it
-/// does not import itself.
+/// does not import itself, or hands over one of its own by its name.
 ///
 /// But for a function called as a method: what `orders.trade(deal)` is depends on what `orders` is.
 pub fn check(scripts: &[&Script], modules: &BTreeSet<&str>) -> Result<(), ScriptError> {
     let mut declared = Declared::new();
     for script in scripts {
         for function in functions(&script.ast) {
+            let (name, params) = (function.name, function.params.len());
+            if FREE_FUNCTIONS.contains(&(name, params)) {
+                return Err(ScriptError::Compile {
+                    script: script.name.clone(),
+                    message: format!(
+                        "`{name}({})` is one of the game's own functions: call this one something else",
+                        function.params.join(", ")
+                    ),
+                });
+            }
             let homes = declared.entry(function.name).or_default();
             homes.push((function.params.len(), &script.name));
         }
@@ -87,7 +103,8 @@ fn functions(ast: &AST) -> impl Iterator<Item = ScriptFnMetadata<'_>> {
     ast.iter_functions().filter(|f| !f.name.contains('$'))
 }
 
-/// The first thing a script uses of another without importing it, if there is any, and where.
+/// The first thing a script uses of another without importing it, or hands over by its name, if there is any, and
+/// where.
 fn borrowed(
     script: &Script,
     declared: &Declared<'_>,
@@ -112,8 +129,11 @@ fn borrowed(
         (!homes.is_empty() && !homes.contains(&script.name.as_str()))
             .then(|| not_its_own(name, &homes, modules))
     };
+    let own = |name: &str| functions(&script.ast).find(|function| function.name == name);
     let of_call = |call: &FnCallExpr| {
-        if call.is_qualified() {
+        if call.name == "Fn" {
+            Some(BY_NAME.to_string())
+        } else if call.is_qualified() {
             unknown(&call.namespace)
         } else {
             others(&call.name, Some(call.args.len()))
@@ -136,10 +156,21 @@ fn borrowed(
                     } else if far.is_some() || near.is_some() || params.contains(&name.as_str()) {
                         // a variable of its own
                         None
+                    } else if let Some(function) = own(name) {
+                        // the game's functions and Rhai's call it back from this script, and no other
+                        let to_the_game = handed_to(nodes)
+                            .is_some_and(|call| !call.is_qualified() && own(&call.name).is_none());
+                        (!to_the_game).then(|| handed_over(&function))
                     } else {
                         others(name, None)
                     };
                     message.map(|message| (message, *position))
+                }
+                // `Fn("name")`, but for what a closure is compiled to
+                Some(ASTNode::Expr(Expr::DynamicConstant(value, position))) => {
+                    let function = value.read_lock::<FnPtr>();
+                    let named = function.is_some_and(|function| !function.is_anonymous());
+                    named.then(|| (BY_NAME.to_string(), *position))
                 }
                 _ => None,
             };
@@ -152,12 +183,36 @@ fn borrowed(
     look(&script.ast.clone_statements_only(), &[]);
     for function in script.ast.iter_functions() {
         let (name, params) = (function.name, function.params.len());
-        // `clone_functions_only_filtered` would do, but for Rhai 1.27 leaving them all in
-        let mut alone = script.ast.clone_functions_only();
-        alone.retain_functions(|_, _, other, takes| other == name && takes == params);
+        let ast = &script.ast;
+        let alone = ast.clone_functions_only_filtered(|_, _, _, other, takes| {
+            other == name && takes == params
+        });
         look(&alone, &function.params);
     }
     refused
+}
+
+/// The call the last of `nodes` is handed to, on its own or in a map or an array written there, if it is.
+fn handed_to<'a>(nodes: &[ASTNode<'a>]) -> Option<&'a FnCallExpr> {
+    let mut around = nodes.iter().rev().skip(1);
+    let holder =
+        around.find(|node| !matches!(node, ASTNode::Expr(Expr::Map(..) | Expr::Array(..))));
+    match holder? {
+        ASTNode::Stmt(Stmt::FnCall(call, _))
+        | ASTNode::Expr(Expr::FnCall(call, _) | Expr::MethodCall(call, _)) => Some(call),
+        _ => None,
+    }
+}
+
+const BY_NAME: &str = "`Fn` leaves the function to be found by its name in whatever script calls it: hand over a \
+                       closure, like `|x| f(x)`";
+
+fn handed_over(function: &ScriptFnMetadata<'_>) -> String {
+    let (name, params) = (function.name, function.params.join(", "));
+    format!(
+        "`{name}` is handed over by its name, and would call the functions of the script it ends up in: hand over \
+         `|{params}| {name}({params})`"
+    )
 }
 
 fn not_imported(name: &str, modules: &BTreeSet<&str>) -> String {

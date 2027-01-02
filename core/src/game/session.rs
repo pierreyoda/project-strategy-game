@@ -23,11 +23,14 @@ use crate::{
         economy,
         effects::Stat,
         ids::{BuildingId, EntityIndex, NationId},
+        incidents::{running::run_incidents, table::Happening},
         logistics, market, military,
         nations::Nation,
         outposts,
         people::rules::Outlook,
+        raiders::lairs,
         recruiting,
+        research::run_research,
         resources::ResourceDataStore,
         roads::{self, works::run_road_works},
         storage,
@@ -54,6 +57,8 @@ pub struct GameSession {
     /// What becomes of everyone's people in the turn being resolved, as its economy phase was
     /// forecast right before it ran: its population phase does as it says.
     outlooks: Vec<Outlook>,
+    /// What happened since the last turn that may set scripted events off, while its events phase runs.
+    happened: Vec<Happening>,
 }
 
 /// Why a turn cannot be ended as things stand.
@@ -64,6 +69,8 @@ pub enum TurnRefusal {
     /// The player left more switched on than there is electricity for: these buildings would go
     /// without. Which ones to switch off instead is theirs to choose.
     GridShort { buildings: Vec<BuildingId> },
+    /// Events happened that the player has yet to answer, by their numbers.
+    EventsWaiting { events: Vec<u32> },
 }
 
 impl fmt::Display for TurnRefusal {
@@ -79,6 +86,12 @@ impl fmt::Display for TurnRefusal {
                     "{} buildings would go without electricity",
                     buildings.len()
                 )
+            }
+            Self::EventsWaiting { events } if events.len() == 1 => {
+                write!(f, "an event waits for an answer")
+            }
+            Self::EventsWaiting { events } => {
+                write!(f, "{} events wait for an answer", events.len())
             }
         }
     }
@@ -104,6 +117,7 @@ impl GameSession {
             command_log: Vec::new(),
             turn_state: None,
             outlooks: Vec::new(),
+            happened: Vec::new(),
         };
         session
             .controllers
@@ -141,7 +155,13 @@ impl GameSession {
     /// Have the local player look at what a test wrote.
     #[cfg(test)]
     pub(crate) fn look_around(&mut self) {
-        self.recompute_fog_of(self.local_player);
+        self.look_around_for(self.local_player);
+    }
+
+    /// Likewise, another nation.
+    #[cfg(test)]
+    pub(crate) fn look_around_for(&mut self, nation: NationId) {
+        self.recompute_fog_of(nation);
     }
 
     pub fn seed(&self) -> GameSeed {
@@ -212,7 +232,8 @@ impl GameSession {
     /// is already being resolved: that is how an interrupted turn is resumed, whatever was ordered
     /// meanwhile - what goes without electricity then halts, like an AI's.
     ///
-    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`. A game that is over has
+    /// Switching off the buildings a refusal names always lifts it: see `Grid::short`. So does answering the events
+    /// it names, each of which has an option anyone can choose, whatever they have. A game that is over has
     /// no next turn, whatever is done.
     pub fn begin_turn(&mut self) -> Result<(), TurnRefusal> {
         if self.turn_state.is_some() {
@@ -227,6 +248,11 @@ impl GameSession {
             .get(&self.local_player)
             .is_some_and(ControllerSlot::is_ai);
         if played {
+            // first: an answer may well change what there is electricity for
+            let events = self.events_waiting_for(self.local_player);
+            if !events.is_empty() {
+                return Err(TurnRefusal::EventsWaiting { events });
+            }
             let buildings = economy::forecast(&self.world, self.local_player).grid.short;
             if !buildings.is_empty() {
                 return Err(TurnRefusal::GridShort { buildings });
@@ -274,6 +300,7 @@ impl GameSession {
                     }
                     state.advance_cursor(1);
                     if self.step_ai(nation, state.cursor() as u32, budget) {
+                        self.answer_the_rest(nation);
                         state.finish_phase();
                     }
                 }
@@ -295,6 +322,11 @@ impl GameSession {
                     let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
                     economy::move_people(&mut world, &outlooks);
                     state.finish_phase();
+                }
+                TurnPhase::Events => {
+                    if self.step_events(&mut state) {
+                        state.finish_phase();
+                    }
                 }
                 TurnPhase::Fog => {
                     self.recompute_all_fog();
@@ -420,6 +452,73 @@ impl GameSession {
         false
     }
 
+    fn events_waiting_for(&self, nation: NationId) -> Vec<u32> {
+        let holder = self.world.nations().get(nation);
+        let waiting = holder.map_or(&[][..], |holder| holder.incidents().waiting());
+        waiting.iter().map(|waiting| waiting.number).collect()
+    }
+
+    /// Answer the events a controller did not, once it is done: by the first option anyone can choose, and an order
+    /// like any other, for the game to replay.
+    fn answer_the_rest(&mut self, nation: NationId) {
+        for event in self.events_waiting_for(nation) {
+            // what came of the one before may have done away with it, or with the nation
+            let holder = self
+                .world
+                .nations()
+                .get(nation)
+                .filter(|_| !self.is_out(nation));
+            let left = holder.and_then(|holder| holder.incidents().waiting_for(event));
+            let left = left.and_then(|left| left.scene.default_choice().zip(Some(left)));
+            let Some((choice, left)) = left else {
+                continue;
+            };
+            let message = format!(
+                "event `{}` was left without an answer: `{}` it is",
+                left.incident.name(),
+                choice.id
+            );
+            let command = GameCommand::AnswerEvent {
+                event,
+                option: choice.id.clone(),
+            };
+            let controller = match self.controllers.get(&nation) {
+                Some(ControllerSlot::Ai(controller)) => controller.name().to_string(),
+                _ => String::new(),
+            };
+            self.events.push(GameEvent::ControllerLog {
+                nation,
+                controller,
+                message,
+            });
+            if self.apply_command(&command, nation).is_ok() {
+                self.command_log.push(LoggedCommand {
+                    turn: self.world.turn(),
+                    nation,
+                    command,
+                });
+            }
+        }
+    }
+
+    /// Have events happen to a nation a step, as their scripts take a while. Returns whether all are done.
+    fn step_events(&mut self, state: &mut TurnState) -> bool {
+        if state.cursor() == 0 {
+            self.happened = self.events.take_happened();
+        }
+        let nations = self.world.contenders();
+        let nations: Vec<NationId> = nations.map(|(id, _)| id).collect();
+        let Some(&nation) = nations.get(state.cursor()) else {
+            return true;
+        };
+        state.advance_cursor(1);
+        if !self.is_out(nation) {
+            let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+            run_incidents(&mut world, nation, &self.happened, &mut self.events);
+        }
+        state.cursor() >= nations.len()
+    }
+
     /// Whether a nation has nothing left to play for.
     fn is_out(&self, nation: NationId) -> bool {
         let fallen = self.world.nations().get(nation);
@@ -428,9 +527,10 @@ impl GameSession {
 
     /// Tick every nation's economy, a few per step. Returns whether all of them are done.
     fn step_economy(&mut self, state: &mut TurnState, budget: StepBudget) -> bool {
-        // one that fell has nothing left to run
-        let nations = self.world.nations().iter();
-        let nations: Vec<NationId> = nations
+        // one that fell has nothing left to run, and raiders never had anything
+        let nations: Vec<NationId> = self
+            .world
+            .contenders()
             .filter(|(_, nation)| !nation.has_fallen())
             .map(|(id, _)| id)
             .collect();
@@ -457,16 +557,19 @@ impl GameSession {
             economy::run_settlement_works(&mut world, nation, &mut self.events);
             recruiting::run_raising(&mut world, nation, &mut self.events);
             run_road_works(&mut world, nation, &mut self.events);
+            // last: what a technology changes is for the next turn
+            run_research(&mut world, nation, forecast.research, &mut self.events);
         }
         state.advance_cursor(end - start.min(end));
         end >= nations.len()
     }
 
     /// Open the turn of a nation an AI plays: its supply is worked out again, for the others have moved since
-    /// the last time, and its units are readied.
+    /// the last time, the lairs of raiders grow, and its units are readied.
     fn begin_turn_of(&mut self, nation: NationId) {
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
         logistics::resupply_nations(&mut world, &[nation], &mut self.events);
+        lairs::begin_turn(&mut world, nation, &mut self.events);
         military::begin_turn(&mut world, nation, &mut self.events);
     }
 
@@ -482,11 +585,13 @@ impl GameSession {
             })
             .collect();
         let mut world = WorldMut::new(&mut self.world, self.journal.pending_mut());
+        market::end_turn(&mut world);
+        // the turn they begin is the next one
+        let turn = world.advance_turn();
         for nation in next {
+            lairs::begin_turn(&mut world, nation, &mut self.events);
             military::begin_turn(&mut world, nation, &mut self.events);
         }
-        market::end_turn(&mut world);
-        let turn = world.advance_turn();
         world.set_active_nation(self.local_player);
         self.events.push(GameEvent::TurnStarted { turn });
     }
@@ -991,6 +1096,9 @@ mod tests {
                 "logistics",
                 "military",
                 "population",
+                // one nation at a time
+                "events",
+                "events",
                 "fog",
                 "finalize",
             ]
@@ -3867,6 +3975,7 @@ mod tests {
         let share = |id: BuildingId, changes: &[(Resource, i64)]| BuildingShare {
             id: id.raw(),
             changes: changes.iter().copied().collect(),
+            research: Default::default(),
         };
         let electricity = |change| (Resource::Electricity, change);
 
@@ -4065,6 +4174,7 @@ mod tests {
             per_food: 100,
             per_water: 200,
             per_credit: 50,
+            per_research: 0,
             growth: 10,
             leaving: 20,
             fewest: 5,

@@ -16,13 +16,15 @@ use crate::{
         state::{Outcome, TileIndex, World},
     },
     simulation::{
-        buildings::{Building, BuildingFigures, BuildingLevel, HaltCause},
+        buildings::{Building, BuildingFigures, BuildingLevel, BuildingTemplate, HaltCause},
         combat::CombatRules,
         conquest::Fall,
         districts::{self, DistrictTerms},
-        economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast},
+        economy::{self, ConstructionCosts, MaintenanceCosts, NationForecast, Share},
+        effects::{Effects, Figure},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        incidents::{Waiting, consequences::Lasting},
         market::Market,
         military::{Recruitment, Unit},
         people::{
@@ -32,6 +34,7 @@ use crate::{
         },
         power::{Consumer, Grid},
         recruiting,
+        research::Technology,
         resources::{Resource, ResourceData, ResourceDataStore, ResourceDeposit, ResourceQuantity},
         roads::planning::{self, RoadRules},
         settlements::{Settlement, SettlementLevel, SettlementStage},
@@ -39,6 +42,10 @@ use crate::{
     },
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+mod raiders;
+
+pub use raiders::{LairMeta, RaidMeta, SeenLair};
 
 /// The "no nation" value of the owner buffers: the sentinel `NationId` reserves (see `EntityIndex`).
 pub const NO_NATION: u16 = u16::MAX;
@@ -120,6 +127,8 @@ pub struct BuildingTemplateMeta {
     pub deposit: Option<Resource>,
     /// The ID of the outposts it stands beside, for one that does.
     pub beside: Option<String>,
+    /// Whether it is a lair of raiders', which nobody orders.
+    pub lair: bool,
     pub levels: Vec<BuildingLevel>,
 }
 
@@ -167,10 +176,12 @@ pub struct ResourceMeta {
     pub limit: Option<ResourceQuantity>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct NationMeta {
     pub id: u16,
     pub name: String,
+    /// Which side of raiders it is, "bandits" for instance; `None` for a nation that plays to win.
+    pub raiders: Option<String>,
     /// Its capital, once the viewer knows where it stands.
     pub capital: Option<u32>,
     /// How it fell, which everyone is told; `None` while it stands.
@@ -190,6 +201,19 @@ pub struct NationMeta {
     pub roads: Option<RoadsMeta>,
     /// The market as it has it: none in a scenario without one. Only for the viewer, likewise.
     pub market: Option<Market>,
+    /// What it knows and learns: none in a scenario without research. Only for the viewer, likewise.
+    pub research: Option<ResearchMeta>,
+    /// The events that wait for its answer, the oldest first: what each option does is what it comes to as things
+    /// stand, and nothing nobody is to know. Only for the viewer, likewise.
+    pub waiting: Vec<Waiting>,
+    /// What events left to move its figures for a while, by the turns each still counts for. Only for the viewer,
+    /// likewise.
+    pub lasting: Vec<(GameTurnScalar, Lasting)>,
+    /// The raids there are against it. Only for the viewer, likewise.
+    pub raids: Vec<RaidMeta>,
+    /// The raiders that leave it alone, each for how many turns still, this one included. Only for the viewer,
+    /// likewise.
+    pub truces: BTreeMap<u16, GameTurnScalar>,
 }
 
 /// What a nation's units take of its next turn, all together.
@@ -234,6 +258,24 @@ pub struct OutpostsMeta {
     /// Those cut off, and the buildings on land they opened that stop with them (see
     /// `outposts::cut_off`).
     pub cut_off: Vec<u32>,
+    /// What each level of the outposts, and of what stands beside them, comes to for the nation: like
+    /// `SettlementHoldings::building_figures`, which has the others.
+    pub building_figures: BTreeMap<String, Vec<BuildingFigures>>,
+}
+
+/// What a nation knows and learns.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ResearchMeta {
+    /// The points its next turn gives.
+    pub points: Figure,
+    /// Technologies by their IDs, as in `SnapshotMeta::technologies`.
+    pub known: Vec<String>,
+    /// What it already put into those it does not know yet.
+    pub progress: BTreeMap<String, Figure>,
+    /// Those it researches, one after the other.
+    pub queue: Vec<String>,
+    /// The points of its last turn that went to nothing.
+    pub lost: Figure,
 }
 
 /// What one settlement's next district costs and takes, by the scenario's rules - or why it cannot
@@ -346,16 +388,31 @@ pub struct PeopleMeta {
     pub meals: BTreeMap<Resource, ResourceQuantity>,
     /// What they change of the turn: their taxes, less what they do eat and drink.
     pub changes: BTreeMap<Resource, i64>,
+    /// The points of research they make.
+    pub research: Figure,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingShare {
     pub id: u32,
     pub changes: BTreeMap<Resource, i64>,
+    /// The points of research it makes.
+    pub research: Figure,
+}
+
+impl BuildingShare {
+    fn of(id: BuildingId, forecast: &NationForecast) -> Self {
+        let share = forecast.share_of(Consumer::Building(id));
+        Self {
+            id: id.raw(),
+            changes: share.changes,
+            research: share.research,
+        }
+    }
 }
 
 /// The small, irregular part of a projection, which travels as JSON rather than as a buffer.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SnapshotMeta {
     pub version: StateVersion,
     pub turn: GameTurnScalar,
@@ -366,6 +423,8 @@ pub struct SnapshotMeta {
     pub nations: Vec<NationMeta>,
     /// The settlements on explored tiles, in ID order: those of the `settlement_ids` buffers.
     pub settlements: Vec<SettlementMeta>,
+    /// The lairs of raiders' on explored tiles, in ID order.
+    pub lairs: Vec<LairMeta>,
     /// The registered building templates, in the fixed order the `building_kinds` buffers index
     /// into. Templates are script-defined, so the list is the game's rather than a hardcoded enum;
     /// it is small and never changes during a playthrough.
@@ -373,6 +432,8 @@ pub struct SnapshotMeta {
     /// The registered unit templates, in the fixed order the `unit_kinds` buffers index into. Same
     /// reasoning as `building_templates`.
     pub unit_templates: Vec<UnitTemplateMeta>,
+    /// What there is to research, in the order the scenario defines it: likewise.
+    pub technologies: Vec<Technology>,
     /// The scenario's figures for combat, the game's rules likewise; `None` when it has none.
     pub combat: Option<CombatRules>,
     /// How the game ended; `None` while it goes on.
@@ -1026,10 +1087,7 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
             .buildings()
             .iter()
             .filter(|(_, building)| building.owner() == nation && building.settlement().is_none())
-            .map(|(id, _)| BuildingShare {
-                id: id.raw(),
-                changes: forecast.changes_of(Consumer::Building(id)),
-            })
+            .map(|(id, _)| BuildingShare::of(id, forecast))
             .collect(),
         hosts: world
             .buildings()
@@ -1038,7 +1096,51 @@ fn outposts_of(world: &World, nation: NationId, forecast: &NationForecast) -> Ou
             .filter_map(|(id, building)| Some((id.raw(), building.host()?.raw())))
             .collect(),
         cut_off: forecast.cut_off.iter().map(|id| id.raw()).collect(),
+        building_figures: figures_of(
+            world,
+            |template| !template.is_settled(),
+            &world.effects_across(nation),
+        ),
     }
+}
+
+/// What each level of the building templates `which` tells comes to under some effects, by the template's name.
+fn figures_of(
+    world: &World,
+    which: fn(&BuildingTemplate) -> bool,
+    effects: &Effects,
+) -> BTreeMap<String, Vec<BuildingFigures>> {
+    let templates = world.building_templates();
+    templates
+        .filter(|(_, template)| which(template))
+        .map(|(id, template)| {
+            let levels = template.levels().iter();
+            let figures = levels.map(|level| level.under(effects)).collect();
+            (id.name().to_string(), figures)
+        })
+        .collect()
+}
+
+/// What a nation knows and learns, `forecast` being its own: `None` in a scenario without research.
+fn research_of(world: &World, id: NationId, forecast: &NationForecast) -> Option<ResearchMeta> {
+    let technologies = world.technologies();
+    if technologies.is_empty() {
+        return None;
+    }
+    let research = world.nations().get(id)?.research();
+    let named = |id: &SimulationID| id.name().to_string();
+    let unknown = technologies.iter().map(|technology| &technology.id);
+    let unknown = unknown.filter(|id| !research.knows(id));
+    Some(ResearchMeta {
+        points: forecast.research,
+        known: research.known().map(named).collect(),
+        progress: unknown
+            .map(|id| (named(id), research.progress_on(id)))
+            .filter(|&(_, points)| points > Figure::default())
+            .collect(),
+        queue: research.queue().iter().map(named).collect(),
+        lost: research.lost(),
+    })
 }
 
 /// What a nation's units take, `forecast` being its own.
@@ -1104,10 +1206,9 @@ fn holdings_of(
 ) -> SettlementHoldings {
     let effects = world.effects_on(id);
     // a settlement's share is its people's, but for its electricity
-    let (own, changes) = forecast
-        .changes_of(Consumer::Settlement(id))
-        .into_iter()
-        .partition(|&(resource, _)| resource == Resource::Electricity);
+    let mut share = forecast.share_of(Consumer::Settlement(id));
+    let own = share.changes.remove(&Resource::Electricity);
+    let own = own.map(|power| (Resource::Electricity, power));
     let works = settlement.works();
     let level = world
         .settlement_levels()
@@ -1125,15 +1226,7 @@ fn holdings_of(
             .next_settlement_level(id)
             .map(|(stage, rules)| SettlementLevelMeta { stage, rules }),
         mayor: world.mayor_of(id).map(|mayor| leader(world, mayor)),
-        building_figures: world
-            .building_templates()
-            .filter(|(_, template)| template.is_settled())
-            .map(|(template, defined)| {
-                let levels = defined.levels().iter();
-                let figures = levels.map(|level| level.under(&effects)).collect();
-                (template.name().to_string(), figures)
-            })
-            .collect(),
+        building_figures: figures_of(world, BuildingTemplate::is_settled, &effects),
         turns_left: works.map_or(0, |works| works.turns_left()),
         turns_total: works.map_or(0, |works| works.turns_total()),
         raising: settlement.raising().map(|raising| RaisingMeta {
@@ -1145,7 +1238,7 @@ fn holdings_of(
             turns_total: raising.works().turns_total(),
         }),
         recruits: recruiting::recruits_in(world, id),
-        people: people_of(world, id, forecast, changes),
+        people: people_of(world, id, forecast, share),
         districts: world
             .districts_of(id)
             .into_iter()
@@ -1158,15 +1251,12 @@ fn holdings_of(
                 })
             })
             .collect(),
-        own,
+        own: own.into_iter().collect(),
         buildings: world
             .buildings()
             .iter()
             .filter(|(_, building)| building.settlement() == Some(id))
-            .map(|(id, _)| BuildingShare {
-                id: id.raw(),
-                changes: forecast.changes_of(Consumer::Building(id)),
-            })
+            .map(|(id, _)| BuildingShare::of(id, forecast))
             .collect(),
     }
 }
@@ -1186,12 +1276,12 @@ fn leader(world: &World, leader: &Leader) -> LeaderMeta {
     }
 }
 
-/// The people of a settlement, `changes` being their share of its nation's turn.
+/// The people of a settlement, `share` being theirs of its nation's turn.
 fn people_of(
     world: &World,
     id: SettlementId,
     forecast: &NationForecast,
-    changes: BTreeMap<Resource, i64>,
+    share: Share,
 ) -> PeopleMeta {
     let Some(outlook) = forecast
         .people
@@ -1211,7 +1301,8 @@ fn people_of(
         housed_by_districts: without_buildings - by_level,
         housed_by_buildings: outlook.housing.saturating_sub(without_buildings),
         meals: outlook.meals.clone(),
-        changes,
+        changes: share.changes,
+        research: share.research,
     }
 }
 
@@ -1251,6 +1342,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 let mut meta = NationMeta {
                     id: id.raw(),
                     name: nation.name().to_string(),
+                    raiders: raiders::side_of(world, id),
                     capital: nation
                         .capital()
                         .map(|capital| capital.raw())
@@ -1263,6 +1355,11 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     payroll: None,
                     roads: None,
                     market: None,
+                    research: None,
+                    waiting: Vec::new(),
+                    lasting: Vec::new(),
+                    raids: Vec::new(),
+                    truces: BTreeMap::new(),
                 };
                 if id == viewer.nation {
                     let limits = storage::limits_of(world, id);
@@ -1292,11 +1389,23 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                     meta.payroll = Some(payroll_of(world, id, &forecast));
                     meta.roads = roads_of(world, id);
                     meta.market = Market::of(world, id);
+                    meta.research = research_of(world, id, &forecast);
+                    let waiting = nation.incidents().waiting().iter();
+                    meta.waiting = waiting.map(|it| it.told(world, id)).collect();
+                    let lasting = nation.incidents().lasting().iter();
+                    meta.lasting = lasting
+                        // the last turn it counts for is one of them
+                        .map(|it| ((it.until + 1).saturating_sub(world.turn()), it.clone()))
+                        .filter(|&(turns, _)| turns > 0)
+                        .collect();
+                    meta.raids = raiders::raids_on(world, viewer);
+                    meta.truces = raiders::truces_of(world, viewer);
                 }
                 meta
             })
             .collect(),
         settlements,
+        lairs: raiders::lairs_known_to(world, viewer),
         building_templates: world
             .building_templates()
             .map(|(id, template)| BuildingTemplateMeta {
@@ -1304,6 +1413,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 r#type: template.r#type().to_string(),
                 deposit: template.deposit(),
                 beside: template.stands_beside().map(|id| id.name().to_string()),
+                lair: world.raider_rules().is_some_and(|rules| rules.is_lair(id)),
                 levels: template.levels().to_vec(),
             })
             .collect(),
@@ -1323,6 +1433,7 @@ fn meta(world: &World, viewer: Viewer, version: StateVersion) -> SnapshotMeta {
                 recruitment: template.recruitment().cloned(),
             })
             .collect(),
+        technologies: world.technologies().iter().cloned().collect(),
         combat: world.combat_rules().cloned(),
         outcome: world.outcome(),
     }

@@ -55,7 +55,7 @@ export type OutpostSite = {
  */
 export const outpostSiteOf = (world: WorldState, index: number): OutpostSite | null => {
   const offer = outpostsOf(world.meta);
-  if (!offer || !world.meta.buildingTemplates.some(({ levels: [first] }) => first?.outpost)) {
+  if (!offer || !world.meta.buildingTemplates.some(({ lair, levels: [first] }) => !lair && first?.outpost)) {
     return null;
   }
   const refusal = refusalOf(world, index);

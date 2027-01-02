@@ -100,6 +100,7 @@ struct Household {
     effects: Effects,
     taxes: ResourceQuantity,
     meals: BTreeMap<Resource, ResourceQuantity>,
+    research: Figure,
 }
 
 impl Household {
@@ -136,6 +137,7 @@ fn household_of(world: &World, id: SettlementId) -> Household {
         people,
         taxes: rules.taxes(people, &effects),
         meals: rules.meals(people, &effects),
+        research: rules.research(people),
         effects,
     }
 }
@@ -273,6 +275,8 @@ pub struct NationForecast {
     /// What each of its settlements and operating buildings has to do with it, in the order they
     /// are settled in. The nation's own income, depletion and electricity are nobody's share.
     pub shares: Vec<Share>,
+    /// The points its research gets.
+    pub research: Figure,
     /// What becomes of the people of each of its settlements, in ID order.
     pub people: Vec<Outlook>,
     /// Its buildings that are cut off, those still being built included, in ID order.
@@ -283,12 +287,9 @@ pub struct NationForecast {
 
 impl NationForecast {
     /// What a settlement or a building has to do with it: nothing for one without a share.
-    pub fn changes_of(&self, consumer: Consumer) -> BTreeMap<Resource, i64> {
-        self.shares
-            .iter()
-            .find(|share| share.consumer == consumer)
-            .map(|share| share.changes.clone())
-            .unwrap_or_default()
+    pub fn share_of(&self, consumer: Consumer) -> Share {
+        let share = self.shares.iter().find(|share| share.consumer == consumer);
+        share.cloned().unwrap_or_else(|| Share::of(consumer))
     }
 }
 
@@ -301,6 +302,8 @@ pub struct Share {
     /// they eat and drink when there is enough of it. Its electricity is there too, what it asks for
     /// being counted served or not, as in `Grid::demand`.
     pub changes: BTreeMap<Resource, i64>,
+    /// The points of research it makes, to the hundredth: they are no stock, and none is rounded away.
+    pub research: Figure,
 }
 
 impl Share {
@@ -308,6 +311,7 @@ impl Share {
         Self {
             consumer,
             changes: BTreeMap::new(),
+            research: Figure::default(),
         }
     }
 
@@ -329,7 +333,8 @@ impl Share {
 /// not, makes nothing - and last its units' upkeep. Played rather than summed, so that the figure the player is shown is the
 /// change the turn makes, shortfalls and all.
 ///
-/// Who comes and who leaves is read from it too, and the turn does as it says: see `move_people`.
+/// Who comes and who leaves is read from it too, and so is what research gets: the turn does as it says. See
+/// `move_people` and `research::run_research`.
 pub fn forecast(world: &World, nation: NationId) -> NationForecast {
     let Some(payer) = world.nations().get(nation) else {
         return NationForecast::default();
@@ -380,6 +385,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
                             share.add(resource, -i64::from(amount));
                         }
                     }
+                    share.research = household.research;
                 }
                 let demand = demand_of(world, id);
                 grid.settlements += u64::from(demand);
@@ -419,6 +425,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
         {
             *housing = housing.saturating_add(shift.housing);
         }
+        share.research = shift.research;
         let made = output(
             &shift,
             |resource| shift.room_for(&limits, &stockpile, resource),
@@ -497,6 +504,7 @@ pub fn forecast(world: &World, nation: NationId) -> NationForecast {
     NationForecast {
         stocks: forecast,
         grid,
+        research: shares.iter().map(|share| share.research).sum(),
         shares,
         people,
         cut_off: cut_off.into_iter().collect(),
@@ -512,6 +520,8 @@ struct Shift {
     production: BuildingProduction,
     power_supply: ResourceQuantity,
     power_demand: ResourceQuantity,
+    /// The points of research it makes.
+    research: Figure,
     /// The people of its settlement it houses.
     housing: u32,
     /// The resource it extracts, and the deposit of it on its tile.
@@ -564,6 +574,7 @@ impl Shift {
     fn with_room_in(mut self, limits: &Storage, stockpile: &ResourceDataStorage) -> Self {
         let mut goods = self.production.iter().filter(|(_, made)| **made > 0);
         let full = self.power_supply == 0
+            && self.research == Figure::default()
             && self.housing == 0
             && goods.clone().next().is_some()
             && goods.all(|(&resource, _)| self.room_for(limits, stockpile, resource) == 0);
@@ -593,7 +604,12 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         return None;
     }
     let template = state.building_template(building.template())?;
-    let level = state.building_figures(template, building.level(), building.settlement())?;
+    let level = state.building_figures(
+        template,
+        building.level(),
+        building.owner(),
+        building.settlement(),
+    )?;
     let extracted = template.deposit().map(|resource| {
         let deposit = state.tile(building.position()).and_then(|tile| {
             tile.natural().deposits().iter().copied().find(|&deposit| {
@@ -605,6 +621,7 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         });
         (resource, deposit)
     });
+    let made = |resource| level.production.get(&resource).copied().unwrap_or_default();
     let stored = |flow: &Flow| {
         flow.iter()
             .filter(|(resource, _)| resource.is_stored())
@@ -616,6 +633,7 @@ fn shift_of(state: &World, id: BuildingId, cut_off: &BTreeSet<BuildingId>) -> Op
         production: stored(&level.production),
         power_supply: level.power_supply(),
         power_demand: level.power_demand(),
+        research: made(Resource::Research),
         housing: level.housing,
         pace: template
             .deposit()

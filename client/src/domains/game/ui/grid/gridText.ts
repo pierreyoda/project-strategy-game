@@ -1,4 +1,10 @@
-import { type Resource, type ResourceStock, type StoredResource, formatChange, formatQuantity } from "../../resources";
+import {
+  type HeldResource,
+  type ResourceStock,
+  type StoredResource,
+  formatChange,
+  formatQuantity,
+} from "../../resources";
 import type { GridMeta } from "../../session/protocol";
 import { type GridEffect, balanceOf } from "../../state/grid";
 
@@ -15,7 +21,11 @@ export const balanceText = (grid: GridMeta): string => {
 export const effectText = ({ from, to }: GridEffect): string => `${formatChange(from)} → ${formatChange(to)}`;
 
 /** What a nation has of a resource, beside the title of its card: a stock, or electricity's balance. */
-export const heldText = (resource: Resource, stocks: Record<StoredResource, ResourceStock>, grid: GridMeta): string => {
+export const heldText = (
+  resource: HeldResource,
+  stocks: Record<StoredResource, ResourceStock>,
+  grid: GridMeta,
+): string => {
   if (resource === "electricity") {
     return balanceText(grid);
   }

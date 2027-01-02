@@ -9,6 +9,7 @@ export const RESOURCES = [
   "uranium",
   "small_arms",
   "vehicles",
+  "research",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 
@@ -16,11 +17,20 @@ export type Resource = (typeof RESOURCES)[number];
 export const EQUIPMENT: readonly Resource[] = ["small_arms", "vehicles"];
 
 /**
- * The resources a nation piles up, like `Resource::is_stored` in the `core` crate: all but electricity,
- * which is a balance struck every turn (see `state/grid.ts`).
+ * The resources a nation piles up, like `Resource::is_stored` in the `core` crate: all but electricity, which is a
+ * balance struck every turn (see `state/grid.ts`), and research, which goes into technologies as it is made
+ * (see `state/research.ts`).
  */
-export type StoredResource = Exclude<Resource, "electricity">;
-export const isStored = (resource: Resource): resource is StoredResource => resource !== "electricity";
+export type StoredResource = Exclude<Resource, "electricity" | "research">;
+export const isStored = (resource: Resource): resource is StoredResource =>
+  resource !== "electricity" && resource !== "research";
+
+/**
+ * What a nation has so much of, a stock or a balance: all but research, which its technologies take in and which has a
+ * screen of its own.
+ */
+export type HeldResource = Exclude<Resource, "research">;
+export const HELD_RESOURCES = RESOURCES.filter((resource): resource is HeldResource => resource !== "research");
 
 export const RESOURCE_NAMES: Record<Resource, string> = {
   credits: "Credits",
@@ -32,6 +42,7 @@ export const RESOURCE_NAMES: Record<Resource, string> = {
   uranium: "Uranium",
   small_arms: "Small arms",
   vehicles: "Vehicles",
+  research: "Research",
 };
 
 /** Stock of a resource, mirroring `ResourceMeta` in the `core` crate's projection. */

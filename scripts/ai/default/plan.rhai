@@ -1,6 +1,7 @@
 // The default AI: it grows its people, keeps an economy going, arms itself, and scouts with every unit it has.
 //
 // Each turn, in this order:
+// - what happened to it: `events` answers it, before anything else counts on what it holds.
 // - its settlements: it raises one as soon as enough people live there, it can pay for it and there is
 //   electricity for it. When its income will soon bring what that costs, it saves up; when it will not,
 //   it goes for what is missing.
@@ -24,6 +25,8 @@
 // - its army: `arming` says what it is to have next - a division, or the fort and the factory that arm it - and it
 //   puts aside what that takes in a chest of its own: all at once when no settlement waits for it, or else a share of
 //   what it makes. What would take too long to come in, it buys.
+// - its research: `research` picks what it has the most use for, a technology ahead. What it raises and builds is what
+//   it knows how to, and a laboratory is one more industry to it.
 // - its divisions: `goals` says what is to be held, and `groups` who holds it. There is always one in each settlement,
 //   and more come back when `threat` tells that its rivals could come for it.
 // - its army is all the others: `goals` says what it goes for, `arming` and `lines` have supply brought close to it, and
@@ -60,18 +63,25 @@ import "ai/common/works" as works;
 import "ai/default/beyond" as beyond;
 import "ai/default/chest" as chest;
 import "ai/default/economy" as economy;
+import "ai/default/events" as events;
 import "ai/default/market" as market;
 import "ai/default/means" as means;
 import "ai/default/power" as power;
+import "ai/default/research" as research;
 import "ai/default/seats" as seats;
 
 fn plan(view, orders, rng) {
+    if events::respond(view, orders) {
+        orders.look_again();
+        return;
+    }
     let survey = threat::survey(view);
     let roles = roles(view, survey);
     let goal = goals::to_take(view, survey, roles.army);
     orders.remember("goal", if goal == () { () } else { goal.key });
     // called again each time its units looked around, or fought: the economy has its say once
-    if view.step == 1 {
+    if view.memory.prospered != view.turn {
+        orders.remember("prospered", view.turn);
         prosper(view, orders, rng, goals::is_pressed(view, survey), goal);
     }
     march(view, orders, survey, roles, goal);
@@ -100,6 +110,7 @@ fn prosper(view, orders, rng, pressed, goal) {
         orders.switch_buildings([factory.building], factory.on);
     }
     orders.remember("place", beyond::place_to_see(view, templates, upkeep) ?? place);
+    research::choose(view, orders, upkeep);
 }
 
 // Who does what: `held`, the places to hold with the units each is given, the `scouts`, the `army` that goes and takes what
@@ -141,7 +152,11 @@ fn march(view, orders, survey, roles, goal) {
             duties[`${unit.id}`] = "hold";
         }
     }
-    if battle::engage(view, orders, duties, survey) {
+    let figures = weights::fights();
+    let spared = threat::spared(view);
+    let prizes = battle::prizes(view, figures, spared);
+    let fight = #{ figures: figures, prizes: prizes, survey: survey, spared: spared, roles: duties };
+    if battle::engage(view, orders, fight) {
         orders.look_again();
         return;
     }

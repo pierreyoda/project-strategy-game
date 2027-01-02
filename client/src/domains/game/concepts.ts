@@ -1,5 +1,5 @@
 import type { IconName } from "../../shared/ui/icons";
-import { type Resource, RESOURCE_NAMES } from "./resources";
+import { type HeldResource, RESOURCE_NAMES } from "./resources";
 
 /**
  * What the game can explain about itself, one card at a time.
@@ -63,12 +63,12 @@ export type GameConceptKind = "Resource" | "Building" | "Mechanic" | "People" | 
 export type GameConcept = Concept & {
   kind: GameConceptKind;
   /** The resource this concept is, for a card to show the figures of. */
-  resource?: Resource;
+  resource?: HeldResource;
 };
 
 /** Every resource is a concept too: the toolbar's figures each open their own card. */
 export type GameConceptId =
-  | Resource
+  | HeldResource
   | "population"
   | "housing"
   | "mayor"
@@ -87,13 +87,15 @@ export type GameConceptId =
   | "upkeep"
   | "market"
   | "research"
+  | "event"
+  | "raiders"
   | "settlement"
   | "fission-reactor"
   | "deposit"
   | "fog-of-war"
   | "nation";
 
-const resource = (id: Resource, summary: string): GameConcept => ({
+const resource = (id: HeldResource, summary: string): GameConcept => ({
   id,
   title: RESOURCE_NAMES[id],
   kind: "Resource",
@@ -291,7 +293,27 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     title: "Research",
     kind: "Mechanic",
     icon: "research",
-    summary: conceptText("Turns [[electricity]] and people into new buildings and units, one project at a time."),
+    summary: conceptText(
+      "What a [[nation]] learns, one technology after the other: better buildings, new [[division|divisions]], and more out of what it has. Its [[population|people]] make a few points a turn, laboratories many more. With nothing to research, they are lost.",
+    ),
+  },
+  event: {
+    id: "event",
+    title: "Event",
+    kind: "Mechanic",
+    icon: "notifications",
+    summary: conceptText(
+      "Something that happens to a [[nation]], and has to be answered before the turn ends. What each option does is known beforehand, odds included. What it changes for a while shows on the [[settlement]] it changes.",
+    ),
+  },
+  raiders: {
+    id: "raiders",
+    title: "Raiders",
+    kind: "World",
+    icon: "raid",
+    summary: conceptText(
+      "Bandits and aliens, who live in lairs and fight everyone, each other included. They come in groups, and a [[nation]] is told a few turns ahead. An empty [[settlement]] they enter is sacked: some of its [[population]] leaves, and part of the stockpiles and a building are gone. An [[outpost]] is razed. They grow stronger with time, bandits with the riches of the nation next to them, aliens with its industry. Bandits can be paid to leave a nation alone for a while, aliens cannot. Strong raiders guard each lair, too much for a scout. A [[division]] that gets past them and enters it clears it, for a reward, and no other comes near a settlement or an outpost.",
+    ),
   },
   settlement: {
     id: "settlement",

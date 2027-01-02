@@ -27,5 +27,27 @@ export const NATION_COLORS = [
 /** The color of a nation, wrapping around once there are more nations than colors. */
 export const nationColor = (nation: number): number => NATION_COLORS[nation % NATION_COLORS.length];
 
+/** What tells raiders from the nations that play to win. */
+export type NationSides = readonly Pick<NationMeta, "id" | "raiders">[];
+
+/** The colors of the raiders, by the side they are of: none of a nation's, for nobody to take them for one. */
+const RAIDER_COLORS: Partial<Record<string, number>> = {
+  bandits: 0x8a4b1f, // rust
+  aliens: 0x6f38c9, // purple
+};
+
+/** The side of raiders a nation is, `null` for one that plays to win. */
+export const raidersOf = (nations: NationSides, nation: number): string | null =>
+  nations.find(({ id }) => id === nation)?.raiders ?? null;
+
+/** The color of whoever has something: a nation's, or the one of the raiders it is. */
+export const ownerColor = (nations: NationSides, nation: number): number => {
+  const raiders = raidersOf(nations, nation);
+  return (raiders === null ? undefined : RAIDER_COLORS[raiders]) ?? nationColor(nation);
+};
+
+/** A color, for CSS. */
+export const cssColor = (color: number): string => `#${color.toString(16).padStart(6, "0")}`;
+
 /** The color of a nation, for CSS. */
-export const nationCssColor = (nation: number): string => `#${nationColor(nation).toString(16).padStart(6, "0")}`;
+export const nationCssColor = (nation: number): string => cssColor(nationColor(nation));

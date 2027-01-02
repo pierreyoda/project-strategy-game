@@ -21,7 +21,15 @@ const world = (tiles = TILES) =>
 const HURT = { leaving: 30, razed: false };
 const REFUSAL = "it takes a division with 3 active companies";
 const prize = (rest: Partial<UnitPrize>) =>
-  ({ tile: NORTHGATE, settlement: null, outpost: null, aftermath: HURT, refusal: null, ...rest }) as UnitPrize;
+  ({
+    tile: NORTHGATE,
+    settlement: null,
+    outpost: null,
+    lair: null,
+    aftermath: HURT,
+    refusal: null,
+    ...rest,
+  }) as UnitPrize;
 const orders = (...prizes: UnitPrize[]): UnitOrders => ({
   targets: [],
   prizes,
@@ -42,6 +50,12 @@ describe("what a unit can take", () => {
     expect(prizeOn(world(), both, NODE)).toMatchObject({ name: "Mine", kind: "outpost" });
     expect(prizeOn(world(), both, 1), "nothing there").toBeNull();
     expect(prizeOn(world(), null, NORTHGATE), "no unit selected").toBeNull();
+  });
+
+  it("may be a lair, which is cleared rather than taken", () => {
+    const lair = orders(prize({ tile: NODE, lair: 0 }));
+    expect(prizeOn(world(), lair, NODE)).toMatchObject({ name: "Mine", kind: "lair" });
+    expect(flaggedTilesOf(lair)).toStrictEqual([NODE]);
   });
 
   it("has a flag, but for what the unit cannot take: that only says why", () => {
@@ -81,6 +95,33 @@ describe("what the map says of a capture", () => {
       trail: null,
       glow: { tiles: [1, 2, 3], color: nationColor(VIEWER) },
     });
+  });
+
+  it("is what was found in a lair that was cleared", () => {
+    const cleared: GameEvent = {
+      type: "lairCleared",
+      nation: VIEWER,
+      from: RIVAL,
+      building: 0,
+      tile: NODE,
+      level: 2,
+      came: [
+        { type: "gain", resource: "credits", amount: 1400, lost: 0 },
+        { type: "research", points: 30, lost: 0 },
+      ],
+    };
+    expect(captureOf(world(), cleared)?.lines).toStrictEqual([
+      { text: "Mine cleared", tone: "neutral", size: "large" },
+      { text: "+1,400 credits", tone: "neutral", size: "small" },
+      { text: "+30 research", tone: "neutral", size: "small" },
+    ]);
+    expect(captureOf(world(), { ...cleared, nation: RIVAL })).toBeNull();
+  });
+
+  it("is what raiders razed", () => {
+    const razed: GameEvent = { type: "outpostRazed", nation: VIEWER, from: RIVAL, building: 0, tile: NODE };
+    expect(captureOf(world(), razed)?.lines).toStrictEqual([{ text: "Mine razed", tone: "danger", size: "large" }]);
+    expect(captureOf(world(), { ...razed, nation: RIVAL })).toBeNull();
   });
 
   it("is nothing for what a rival takes: an alert tells of it", () => {

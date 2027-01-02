@@ -17,6 +17,7 @@
 
   import SettlementBalance from "./SettlementBalance.svelte";
   import SettlementDivisions from "./SettlementDivisions.svelte";
+  import SettlementLasting from "./SettlementLasting.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
   import DistrictUpgrade from "./DistrictUpgrade.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
@@ -146,6 +147,7 @@
       <Icon name="chevron-right" />
     </button>
   {/if}
+  <SettlementLasting lasting={settlement.lasting} />
   <div class="ivory contents">
     <nav aria-label="Sections">
       {#each sections as { id, name, icon } (id)}

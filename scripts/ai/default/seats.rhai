@@ -24,14 +24,19 @@ fn template_of(templates, building) {
     templates[`${building.settlement}`][building.template]
 }
 
-// A building it could have, as `settlement` would have it.
+// A building it can have, as `settlement` would have it.
 fn as_in(view, settlement, template) {
     view.templates_of(settlement).find(|own| own.id == template.id)
 }
 
 // The buildings it can have, for what there is to choose from and not for what they cost: that depends on where.
 fn offered(view) {
-    view.templates
+    view.templates.filter(|template| template.unlocked > 0)
+}
+
+// Those `settlement` can have, as it would have them.
+fn offered_in(view, settlement) {
+    view.templates_of(settlement).filter(|template| template.unlocked > 0)
 }
 
 // The settlement a building on a tile would be of: that of its district, or else the nearest, the first of them when two

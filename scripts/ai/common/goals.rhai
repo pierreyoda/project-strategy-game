@@ -48,10 +48,18 @@ fn is_pressed(view, survey) {
 fn to_take(view, survey, army) {
     let goals = [];
     for seat in view.foreign_settlements {
-        goals.push(take(view, `settlement ${seat.id}`, seat.tile, survey, weights::settlement(), weights::unseen_guard()));
+        goals.push(take(view, `settlement ${seat.id}`, seat.tile, survey, weights::settlement(), weights::unseen_guard(), weights::attack_by()));
     }
+    let spared = threat::spared(view);
     for outpost in view.foreign_outposts {
-        goals.push(take(view, `outpost ${outpost.id}`, outpost.tile, survey, weights::outpost(), 0));
+        if spared.contains(outpost.owner) {
+            continue;
+        }
+        goals.push(if outpost.lair {
+            take(view, `lair ${outpost.id}`, outpost.tile, survey, weights::lair(), weights::lair_guard(), weights::clear_by())
+        } else {
+            take(view, `outpost ${outpost.id}`, outpost.tile, survey, weights::outpost(), 0, weights::attack_by())
+        });
     }
     if goals.is_empty() {
         return ();
@@ -81,8 +89,9 @@ fn to_take(view, survey, army) {
     goal
 }
 
-// `guard` is who it takes to be there once it has not looked for long: the longer, the more of them.
-fn take(view, key, tile, survey, worth, guard) {
+// `guard` is who it takes to be there once it has not looked for long: the longer, the more of them. `by` is what it takes
+// to attack with, for a hundred of what holds the place.
+fn take(view, key, tile, survey, worth, guard, by) {
     let seen = view.turns_unseen.at(tile);
     let unseen = if seen == () || seen > weights::memory() { weights::memory() } else { seen };
     let holding = guard * unseen / weights::memory();
@@ -91,6 +100,6 @@ fn take(view, key, tile, survey, worth, guard) {
             holding += threat::defence_of(unit, survey.divisions[unit.template]) * threat::trust(unit) / 100;
         }
     }
-    let needs = 1 + holding * weights::attack_by() / 100;
+    let needs = 1 + holding * by / 100;
     #{ kind: "take", key: key, tile: tile, worth: worth, needs: needs }
 }

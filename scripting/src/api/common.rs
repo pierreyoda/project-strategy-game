@@ -33,11 +33,27 @@ pub struct Fields<'a> {
 }
 
 impl<'a> Fields<'a> {
+    /// For a definition that is read in several parts, one of which checks what else there is.
+    pub fn unchecked(what: &'a str, map: &'a Map) -> Self {
+        Self { what, map }
+    }
+
     pub fn new(what: &'a str, map: &'a Map, known: &[&str]) -> ScriptResult<Self> {
         if let Some(unknown) = map.keys().find(|key| !known.contains(&key.as_str())) {
             return Err(format!("{what} has no `{unknown}`; it takes {}", known.join(", ")).into());
         }
         Ok(Self { what, map })
+    }
+
+    /// The same, called otherwise: by its `id`, once that is read.
+    pub fn of<'b>(&self, what: &'b str) -> Fields<'b>
+    where
+        'a: 'b,
+    {
+        Fields {
+            what,
+            map: self.map,
+        }
     }
 
     /// The value under `key` as it is, for a field that takes more than one type.
@@ -191,6 +207,17 @@ impl<'a> Fields<'a> {
             )
             .into()),
         }
+    }
+
+    /// Quantities of resources that a nation runs on, every turn: any but research, which nothing takes and
+    /// nobody is given. None when the key is left out.
+    pub fn running(&self, key: &str) -> ScriptResult<BTreeMap<Resource, ResourceQuantity>> {
+        let quantities = self.quantities(key)?;
+        if quantities.contains_key(&Resource::Research) {
+            let what = self.what;
+            return Err(format!("{what}'s `{key}` holds research, which is only ever made").into());
+        }
+        Ok(quantities)
     }
 
     /// Quantities of resources, `#{credits: 60, metals: 15}`; none when the key is left out.

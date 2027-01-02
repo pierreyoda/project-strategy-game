@@ -175,6 +175,13 @@ impl NationFog {
         &self.visible
     }
 
+    /// Mark every tile as explored for good.
+    pub fn explore_all(&mut self) {
+        for index in 0..self.explored.len() {
+            self.explored.insert(index);
+        }
+    }
+
     /// Start a new sighting pass: everything watched last turn falls back to fogged, and is kept
     /// aside so that `end_recompute` can tell what actually moved.
     pub fn begin_recompute(&mut self) {

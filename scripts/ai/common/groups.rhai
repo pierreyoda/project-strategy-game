@@ -138,8 +138,7 @@ fn campaign(view, orders, field, army, goal, survey) {
             moves::towards(view, orders, field, unit, division, [place], danger, weights::farthest())
         };
         march.done.push(unit.id);
-        let there = field.unit(unit.id).tile;
-        if there != unit.tile && (view.neighbors(there) + [there]).some(|tile| view.visibility(tile) != "visible") {
+        if moves::is_unsure(view, unit.tile, field.unit(unit.id).tile) {
             orders.remember("march", march);
             return #{ done: false, field: field };
         }

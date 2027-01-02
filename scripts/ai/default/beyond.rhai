@@ -10,7 +10,7 @@ fn outpost_that(view, does) {
     if view.outpost_surcharge == () {
         return ();
     }
-    for template in view.outpost_templates {
+    for template in view.outpost_templates.filter(|template| template.unlocked > 0) {
         let first = template.levels[0];
         let done = first.outpost[does];
         if done != () && done != false {
@@ -244,7 +244,7 @@ fn place_to_see(view, templates, upkeep) {
     for building in view.buildings {
         // it goes for that one first
         let template = seats::template_of(templates, building);
-        if template.deposit != () && building.level < template.levels.len() {
+        if template.deposit != () && building.level < template.unlocked {
             wanted.retain(|resource| resource != template.deposit);
         }
     }

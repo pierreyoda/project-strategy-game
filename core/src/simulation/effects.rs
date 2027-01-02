@@ -15,7 +15,11 @@
 //! Percentages add up before they are applied, to the scenario's figure: 10% and 5% more are 15% more,
 //! in whatever order they came. Units come on top.
 
-use std::{collections::BTreeMap, iter::Sum, ops::AddAssign};
+use std::{
+    collections::BTreeMap,
+    iter::Sum,
+    ops::{Add, AddAssign, Sub},
+};
 
 use crate::game::GameTurnScalar;
 
@@ -179,10 +183,22 @@ impl AddAssign for Modifier {
 
 /// A figure once moved, in hundredths. The game counts in whole units: what becomes of the rest is for
 /// whoever reads it to say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Figure(u64);
 
 impl Figure {
+    /// So many units, and nothing over.
+    pub const fn whole(units: u32) -> Self {
+        // the largest there is stays far from the end of a `u64`
+        Self(units as u64 * 100)
+    }
+
+    /// `units` shared out by the `per`: what 800 people come to by the 1,000. None, by the 0.
+    pub fn shared(units: u32, per: u32) -> Self {
+        let hundredths = (u64::from(units) * 100).checked_div(per.into());
+        Self(hundredths.unwrap_or(0))
+    }
+
     pub fn hundredths(self) -> u64 {
         self.0
     }
@@ -201,6 +217,35 @@ impl Figure {
         // wide enough for the largest figure, however long the game
         let until = |turn: GameTurnScalar| u128::from(self.0) * u128::from(turn) / 100;
         saturated(until(turn) - until(turn.saturating_sub(1)))
+    }
+}
+
+impl Add for Figure {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
+    }
+}
+
+/// Down to nothing at worst.
+impl Sub for Figure {
+    type Output = Self;
+
+    fn sub(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
+}
+
+impl AddAssign for Figure {
+    fn add_assign(&mut self, other: Self) {
+        *self = *self + other;
+    }
+}
+
+impl Sum for Figure {
+    fn sum<I: Iterator<Item = Self>>(figures: I) -> Self {
+        figures.fold(Self::default(), Add::add)
     }
 }
 

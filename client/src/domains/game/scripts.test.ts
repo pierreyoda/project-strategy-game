@@ -8,6 +8,7 @@ describe("the default scripts", () => {
 
   it.each([
     { kind: "ai", hook: "fn plan(" },
+    { kind: "raiders", hook: "fn plan(" },
     { kind: "scenario", hook: "fn nation(" },
     { kind: "alerts", hook: "fn alerts(" },
   ])("have a single $kind script, with what the game calls", ({ kind, hook }) => {

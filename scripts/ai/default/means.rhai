@@ -16,6 +16,13 @@ fn road_delay() {
     10
 }
 
+// The turns longer a laboratory may: what it brings counts for no level, yet sooner or later for all of them.
+// It is about how long its price takes to come in: a nation that makes that up in time has one, and one short of metals
+// does without. Played out in duels, where they all are, 80 has a nation in three build one, for one town in three less.
+fn laboratory_delay() {
+    40
+}
+
 // How much of a resource a set of figures holds: none when it does not name it.
 fn amount(figures, resource) {
     let value = figures[resource];

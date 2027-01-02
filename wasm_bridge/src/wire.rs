@@ -17,9 +17,9 @@ use asterra_core::{
         commands::{CommandRejection, GameCommand},
         events::GameEvent,
         projection::{
-            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LeaderMeta, NationMeta,
-            OutpostsMeta, PeopleMeta, ResourceMeta, RoadsMeta, SettlementHoldings,
-            SettlementLevelMeta, SettlementMeta, SnapshotMeta,
+            BuildingShare, BuildingTemplateMeta, DistrictOfferMeta, LairMeta, LeaderMeta,
+            NationMeta, OutpostsMeta, PeopleMeta, RaidMeta, ResearchMeta, ResourceMeta, RoadsMeta,
+            SettlementHoldings, SettlementLevelMeta, SettlementMeta, SnapshotMeta,
         },
         session::TurnRefusal,
     },
@@ -28,12 +28,18 @@ use asterra_core::{
         buildings::{BuildingFigures, HaltCause},
         combat::{AttackRefusal, Chance, CombatRules, Forecast, Side},
         conquest::{BuildingsFate, Prize, PrizeOf},
-        effects::Flow,
+        effects::{Effects, Figure, Flow},
         ids::{BuildingId, EntityIndex, SettlementId, SimulationID, UnitId},
+        incidents::{
+            Subject, Waiting,
+            consequences::{self, Consequence},
+        },
         market::{Lots, Market, Rate},
+        outposts::OutpostLevel,
         people::{rules::Need, traits::Trait},
         power::Grid,
         recruiting::{ReplaceRefusal, Replacement},
+        research::{Technology, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::planning::{RoadPlan, RoadRefusal},
     },
@@ -119,6 +125,7 @@ pub struct ScriptSourceWire {
 #[serde(rename_all = "camelCase")]
 pub enum ScriptKindWire {
     Ai,
+    Raiders,
     Scenario,
     Alerts,
     Module,
@@ -128,6 +135,7 @@ impl From<ScriptSourceWire> for ScriptSource {
     fn from(value: ScriptSourceWire) -> Self {
         let kind = match value.kind {
             ScriptKindWire::Ai => ScriptKind::Ai,
+            ScriptKindWire::Raiders => ScriptKind::Raiders,
             ScriptKindWire::Scenario => ScriptKind::Scenario,
             ScriptKindWire::Alerts => ScriptKind::Alerts,
             ScriptKindWire::Module => ScriptKind::Module,
@@ -269,6 +277,12 @@ pub enum CommandWire {
         #[serde(deserialize_with = "read_lots")]
         lots: Lots,
     },
+    /// These, one after the other, and nothing else.
+    #[serde(rename_all = "camelCase")]
+    Research { queue: Vec<String> },
+    /// The option is one's ID.
+    #[serde(rename_all = "camelCase")]
+    AnswerEvent { event: u32, option: String },
 }
 
 /// Lots by the names the client knows the resources by.
@@ -344,6 +358,13 @@ impl From<CommandWire> for GameCommand {
                 on,
             },
             CommandWire::Trade { lots } => Self::Trade { lots },
+            CommandWire::AnswerEvent { event, option } => Self::AnswerEvent { event, option },
+            CommandWire::Research { queue } => Self::Research {
+                queue: queue
+                    .iter()
+                    .map(|id| SimulationID::new_abstract_id(id))
+                    .collect(),
+            },
         }
     }
 }
@@ -363,6 +384,7 @@ impl From<&CommandRejection> for RejectionWire {
         let kind = match value {
             CommandRejection::GameOver => "gameOver",
             CommandRejection::Fallen => "fallen",
+            CommandRejection::NotForRaiders => "notForRaiders",
             CommandRejection::NotYourTurn { .. } => "notYourTurn",
             CommandRejection::UnknownEntity(_) => "unknownEntity",
             CommandRejection::UnknownDefinition(_) => "unknownDefinition",
@@ -376,6 +398,7 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::MissingDeposit { .. } => "missingDeposit",
             CommandRejection::NoSettlement => "noSettlement",
             CommandRejection::AtMaxLevel => "atMaxLevel",
+            CommandRejection::Locked { .. } => "locked",
             CommandRejection::WorksUnderWay => "worksUnderWay",
             CommandRejection::TooFewPeople { .. } => "tooFewPeople",
             CommandRejection::NoDistrict => "noDistrict",
@@ -383,8 +406,11 @@ impl From<&CommandRejection> for RejectionWire {
             CommandRejection::OutpostRefused(_) => "outpostRefused",
             CommandRejection::UnitRefused(_) => "unitRefused",
             CommandRejection::AttackRefused(_) => "attackRefused",
+            CommandRejection::RaidRefused(_) => "raidRefused",
             CommandRejection::ReplacementRefused(_) => "replacementRefused",
             CommandRejection::TradeRefused(_) => "tradeRefused",
+            CommandRejection::ResearchRefused(_) => "researchRefused",
+            CommandRejection::AnswerRefused(_) => "answerRefused",
             CommandRejection::DependedOn => "dependedOn",
             CommandRejection::NotImplemented(_) => "notImplemented",
         };
@@ -409,6 +435,11 @@ pub enum TurnRefusalWire {
         /// Human-readable, straight from `TurnRefusal`'s `Display`.
         message: String,
     },
+    EventsWaiting {
+        /// The numbers of those to answer: then the turn can end.
+        events: Vec<u32>,
+        message: String,
+    },
 }
 
 impl From<&TurnRefusal> for TurnRefusalWire {
@@ -419,6 +450,10 @@ impl From<&TurnRefusal> for TurnRefusalWire {
             },
             TurnRefusal::GridShort { buildings } => Self::GridShort {
                 buildings: buildings.iter().map(|building| building.raw()).collect(),
+                message: value.to_string(),
+            },
+            TurnRefusal::EventsWaiting { events } => Self::EventsWaiting {
+                events: events.clone(),
                 message: value.to_string(),
             },
         }
@@ -578,10 +613,79 @@ pub enum EventWire {
         building: u32,
         tile: u32,
     },
+    #[serde(rename_all = "camelCase")]
+    LairFounded {
+        nation: u16,
+        from: u16,
+        /// On which side of its capital: see `Bearing` in the `core` crate.
+        side: Option<&'static str>,
+    },
+    #[serde(rename_all = "camelCase")]
+    RaidGathering {
+        nation: u16,
+        from: u16,
+        /// The settlement or the outpost it is after.
+        target: u32,
+        /// Where it comes from, seen from there.
+        side: &'static str,
+        /// How many turns it sets out in.
+        turns: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    RaidOver {
+        nation: u16,
+        from: u16,
+        beaten: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    SettlementSacked {
+        nation: u16,
+        from: u16,
+        settlement: u32,
+        tile: u32,
+        stolen: BTreeMap<&'static str, ResourceQuantity>,
+        left: u32,
+        razed: Vec<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    OutpostRazed {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    LairCleared {
+        nation: u16,
+        from: u16,
+        building: u32,
+        tile: u32,
+        level: u8,
+        came: Vec<ConsequenceWire>,
+    },
     NationFell {
         nation: u16,
         /// The nation that took its last settlement.
         by: u16,
+    },
+    /// Told to the nation it is about alone.
+    TechnologyDiscovered {
+        nation: u16,
+        technology: String,
+    },
+    /// Told to the nation it happened to alone, like its answer.
+    IncidentRaised {
+        nation: u16,
+        number: u32,
+        title: String,
+    },
+    IncidentAnswered {
+        nation: u16,
+        number: u32,
+        title: String,
+        option: String,
+        /// What came of it, of each chance what was drawn.
+        came: Vec<ConsequenceWire>,
     },
     GameWon {
         nation: u16,
@@ -784,9 +888,107 @@ impl From<&GameEvent> for EventWire {
                 building: building.raw(),
                 tile: *tile,
             },
+            GameEvent::LairFounded {
+                nation, from, side, ..
+            } => Self::LairFounded {
+                nation: nation.raw(),
+                from: from.raw(),
+                side: side.map(|side| side.name()),
+            },
+            GameEvent::RaidGathering {
+                nation,
+                from,
+                target,
+                side,
+                turns,
+            } => Self::RaidGathering {
+                nation: nation.raw(),
+                from: from.raw(),
+                target: *target,
+                side: side.name(),
+                turns: *turns,
+            },
+            GameEvent::RaidOver {
+                nation,
+                from,
+                beaten,
+            } => Self::RaidOver {
+                nation: nation.raw(),
+                from: from.raw(),
+                beaten: *beaten,
+            },
+            GameEvent::SettlementSacked {
+                nation,
+                from,
+                settlement,
+                tile,
+                stolen,
+                left,
+                razed,
+            } => Self::SettlementSacked {
+                nation: nation.raw(),
+                from: from.raw(),
+                settlement: settlement.raw(),
+                tile: *tile,
+                stolen: named(stolen),
+                left: *left,
+                razed: razed.iter().map(|id| id.to_string()).collect(),
+            },
+            GameEvent::OutpostRazed {
+                nation,
+                from,
+                building,
+                tile,
+            } => Self::OutpostRazed {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
+            },
+            GameEvent::LairCleared {
+                nation,
+                from,
+                building,
+                tile,
+                level,
+                came,
+            } => Self::LairCleared {
+                nation: nation.raw(),
+                from: from.raw(),
+                building: building.raw(),
+                tile: *tile,
+                level: *level,
+                came: consequences_of(came),
+            },
             GameEvent::NationFell { nation, by } => Self::NationFell {
                 nation: nation.raw(),
                 by: by.raw(),
+            },
+            GameEvent::TechnologyDiscovered { nation, technology } => Self::TechnologyDiscovered {
+                nation: nation.raw(),
+                technology: technology.name().to_string(),
+            },
+            GameEvent::IncidentRaised {
+                nation,
+                number,
+                title,
+            } => Self::IncidentRaised {
+                nation: nation.raw(),
+                number: *number,
+                title: title.clone(),
+            },
+            GameEvent::IncidentAnswered {
+                nation,
+                number,
+                title,
+                option,
+                came,
+            } => Self::IncidentAnswered {
+                nation: nation.raw(),
+                number: *number,
+                title: title.clone(),
+                option: option.clone(),
+                came: consequences_of(&consequences::told(came)),
             },
             GameEvent::GameWon { nation } => Self::GameWon {
                 nation: nation.raw(),
@@ -861,10 +1063,14 @@ pub struct MetaWire {
     pub nations: Vec<NationWire>,
     /// Those of the `settlementIds` buffers.
     pub settlements: Vec<SettlementWire>,
+    /// The lairs of raiders' the viewer knows of.
+    pub lairs: Vec<LairWire>,
     /// What the `buildingKinds` buffers index into.
     pub building_templates: Vec<BuildingTemplateWire>,
     /// What the `unitKinds` buffers index into.
     pub unit_templates: Vec<UnitTemplateWire>,
+    /// What there is to research, in the order the scenario defines it: nothing in one without research.
+    pub technologies: Vec<TechnologyWire>,
     /// What the client says of the rules of combat; `null` in a scenario without any.
     pub combat: Option<CombatWire>,
     /// How the game ended; `null` while it goes on.
@@ -997,6 +1203,7 @@ impl From<&AlertPlace> for AlertPlaceWire {
             AlertPlace::Panel(panel) => Self::Panel {
                 panel: match panel {
                     AlertPanel::Electricity => "electricity",
+                    AlertPanel::Research => "research",
                 },
             },
             AlertPlace::Unit(unit) => Self::Unit { unit: unit.raw() },
@@ -1032,6 +1239,8 @@ pub struct BuildingTemplateWire {
     pub deposit: Option<&'static str>,
     /// The `id` of the outposts it stands beside: `null` for one that goes with none.
     pub beside: Option<String>,
+    /// Whether it is a lair of raiders', which nobody orders.
+    pub lair: bool,
     pub levels: Vec<BuildingLevelWire>,
 }
 
@@ -1083,6 +1292,7 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
             r#type: value.r#type.clone(),
             deposit: value.deposit.map(Resource::name),
             beside: value.beside.clone(),
+            lair: value.lair,
             levels: value
                 .levels
                 .iter()
@@ -1094,15 +1304,21 @@ impl From<&BuildingTemplateMeta> for BuildingTemplateWire {
                     production: named(&level.production),
                     housing: level.housing,
                     stores: named(&level.stores),
-                    outpost: level.outpost.map(|does| OutpostLevelWire {
-                        supply: does.supply,
-                        sight: does.sight,
-                        opens_land: does.opens,
-                        stops_rivals: does.stops_rivals,
-                        shelters: does.shelters,
-                    }),
+                    outpost: level.outpost.map(OutpostLevelWire::from),
                 })
                 .collect(),
+        }
+    }
+}
+
+impl From<OutpostLevel> for OutpostLevelWire {
+    fn from(value: OutpostLevel) -> Self {
+        Self {
+            supply: value.supply,
+            sight: value.sight,
+            opens_land: value.opens,
+            stops_rivals: value.stops_rivals,
+            shelters: value.shelters,
         }
     }
 }
@@ -1143,6 +1359,8 @@ pub struct RecruitmentWire {
 pub struct NationWire {
     pub id: u16,
     pub name: String,
+    /// Which side of raiders it is, "bandits" for instance: `null` for a nation that plays to win.
+    pub raiders: Option<String>,
     /// The settlement it rules from: `null` until the viewer knows of it.
     pub capital: Option<u32>,
     /// `null` while it stands.
@@ -1159,6 +1377,235 @@ pub struct NationWire {
     pub roads: Option<RoadsWire>,
     /// The viewer's only, likewise, and `null` in a scenario without one.
     pub market: Option<MarketWire>,
+    /// The viewer's only, likewise, and `null` in a scenario without any.
+    pub research: Option<ResearchWire>,
+    /// The events that wait for its answer, the oldest first: the viewer's only, likewise.
+    pub waiting: Vec<WaitingWire>,
+    /// What events left to move its figures for a while: the viewer's only, likewise.
+    pub lasting: Vec<LastingWire>,
+    /// The raids there are against it: the viewer's only, likewise.
+    pub raids: Vec<RaidWire>,
+    /// The raiders that leave it alone, each for how many turns still, this one included: the viewer's only, likewise.
+    pub truces: BTreeMap<u16, u32>,
+}
+
+/// A raid on the viewer, like `projection::RaidMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RaidWire {
+    /// The raiders it is of.
+    pub from: u16,
+    /// The tile of the settlement or the outpost it is after.
+    pub target: u32,
+    /// Where it comes from, seen from there: see `Bearing` in the `core` crate.
+    pub side: &'static str,
+    /// How many turns it sets out in: none once it has.
+    pub sets_out_in: u32,
+    /// The tile of its lair, `null` unless the viewer knows of one there.
+    pub lair: Option<u32>,
+    /// How many raiders it counts, `null` unless they gather in sight.
+    pub count: Option<u32>,
+}
+
+impl From<&RaidMeta> for RaidWire {
+    fn from(value: &RaidMeta) -> Self {
+        Self {
+            from: value.from,
+            target: value.target,
+            side: value.side.name(),
+            sets_out_in: value.sets_out_in,
+            lair: value.lair,
+            count: value.count,
+        }
+    }
+}
+
+/// A lair of raiders', like `projection::LairMeta` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+pub struct LairWire {
+    /// One of the `buildingIds` buffers.
+    pub building: u32,
+    /// How many raiders it sends at once, at most.
+    pub sends: u8,
+    /// What the viewer would find there.
+    pub finds: Vec<ConsequenceWire>,
+    /// What goes on there: `null` while it is out of sight.
+    pub seen: Option<SeenLairWire>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SeenLairWire {
+    pub strength: u32,
+    /// The most strength it keeps.
+    pub keeps: u32,
+    /// The turns before it rises a level: `null` for one that stays at its own.
+    pub rises_in: Option<u16>,
+    /// The raiders that stay around it, by the ID of their template.
+    pub guards: BTreeMap<String, u32>,
+    /// What its raiders stole: already counted in what the viewer `finds`, as far as there is room.
+    pub loot: BTreeMap<&'static str, ResourceQuantity>,
+}
+
+impl From<&LairMeta> for LairWire {
+    fn from(value: &LairMeta) -> Self {
+        Self {
+            building: value.building,
+            sends: value.sends,
+            finds: consequences_of(&value.finds),
+            seen: value.seen.as_ref().map(|seen| SeenLairWire {
+                strength: seen.strength,
+                keeps: seen.keeps,
+                rises_in: seen.rises_in,
+                guards: seen.guards.clone(),
+                loot: named(&seen.loot),
+            }),
+        }
+    }
+}
+
+/// An event that waits for an answer, like `incidents::Waiting` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingWire {
+    pub number: u32,
+    /// One of the client's icons, by name.
+    pub icon: String,
+    /// What it is about: one of them at most, and neither for the nation as a whole.
+    pub settlement: Option<u32>,
+    pub unit: Option<u32>,
+    pub title: String,
+    pub text: String,
+    pub options: Vec<OptionWire>,
+}
+
+/// What can be made of an event, like `table::Choice` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OptionWire {
+    pub id: String,
+    pub text: String,
+    pub cost: BTreeMap<&'static str, ResourceQuantity>,
+    /// Why it cannot be chosen, whatever its cost; `null` when it can.
+    pub closed: Option<String>,
+    /// What it comes to as things stand: what answering with it does.
+    pub does: Vec<ConsequenceWire>,
+}
+
+/// Something an event does, like `consequences::Consequence` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ConsequenceWire {
+    /// `lost` is what there is no room for.
+    Gain {
+        resource: &'static str,
+        amount: ResourceQuantity,
+        lost: ResourceQuantity,
+    },
+    Lose {
+        resource: &'static str,
+        amount: ResourceQuantity,
+    },
+    People {
+        settlement: u32,
+        change: i32,
+    },
+    Lasting {
+        /// `null` for all its nation has.
+        settlement: Option<u32>,
+        turns: u16,
+        effects: Vec<EffectWire>,
+    },
+    Unit {
+        template: String,
+        settlement: u32,
+    },
+    Companies {
+        unit: u32,
+        change: i8,
+    },
+    ReplaceMayor {
+        settlement: u32,
+    },
+    /// `lost` is what the nation has nothing to put into.
+    Research {
+        points: u32,
+        lost: u32,
+    },
+    /// Raiders, by the name of their side, leave the nation alone for so many turns, and a lair of theirs gets
+    /// `strength` out of it.
+    Truce {
+        raiders: String,
+        turns: u16,
+        strength: u32,
+    },
+    /// One or the other, the first so many times out of 100.
+    Chance {
+        percent: u8,
+        then: Vec<ConsequenceWire>,
+        otherwise: Vec<ConsequenceWire>,
+    },
+    /// There is something nobody knows.
+    Unknown,
+    Nothing,
+    /// Another event, so many turns later: which one is not told.
+    Follow {
+        turns: u16,
+    },
+}
+
+/// What moves figures for a while, like `consequences::Lasting` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastingWire {
+    /// The event it comes of.
+    pub title: String,
+    /// `null` for all its nation has.
+    pub settlement: Option<u32>,
+    /// How many turns it still counts for, this one included.
+    pub turns: u32,
+    pub effects: Vec<EffectWire>,
+}
+
+/// What a nation knows and learns, like `projection::ResearchMeta` in the `core` crate. Points go to the
+/// hundredth.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResearchWire {
+    /// What its next turn gives.
+    pub points: f64,
+    /// The IDs of the technologies it knows.
+    pub known: Vec<String>,
+    /// The points it already put into others, by ID.
+    pub progress: BTreeMap<String, f64>,
+    /// The IDs of those it researches, one after the other.
+    pub queue: Vec<String>,
+    /// The points of its last turn that went to nothing.
+    pub lost: f64,
+}
+
+/// Something to research, like `research::Technology` in the `core` crate.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TechnologyWire {
+    pub id: String,
+    pub name: String,
+    /// How far down the tree it is, from 1: after everything it needs.
+    pub tier: u8,
+    /// By their IDs.
+    pub needs: Vec<String>,
+    /// In points.
+    pub cost: u32,
+    pub unlocks: Vec<UnlockWire>,
+    pub effects: Vec<EffectWire>,
+}
+
+/// What a technology lets a nation have, by the ID of its template.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum UnlockWire {
+    Building { template: String, level: u8 },
+    Unit { template: String },
 }
 
 /// How a nation fell, like `conquest::Fall` in the `core` crate.
@@ -1262,9 +1709,10 @@ pub struct TargetWire {
 #[derive(Clone, Debug, Serialize)]
 pub struct PrizeWire {
     pub tile: u32,
-    /// The settlement, or else the outpost.
+    /// The settlement, or else the outpost, or the lair of raiders'.
     pub settlement: Option<u32>,
     pub outpost: Option<u32>,
+    pub lair: Option<u32>,
     pub aftermath: Option<AftermathWire>,
     pub refusal: Option<String>,
 }
@@ -1279,9 +1727,10 @@ pub struct AftermathWire {
 
 impl From<Prize> for PrizeWire {
     fn from(value: Prize) -> Self {
-        let (settlement, outpost) = match value.of {
-            PrizeOf::Settlement(id) => (Some(id.raw()), None),
-            PrizeOf::Outpost(id) => (None, Some(id.raw())),
+        let (settlement, outpost, lair) = match value.of {
+            PrizeOf::Settlement(id) => (Some(id.raw()), None, None),
+            PrizeOf::Outpost(id) => (None, Some(id.raw()), None),
+            PrizeOf::Lair(id) => (None, None, Some(id.raw())),
         };
         let (aftermath, refusal) = match value.terms {
             Ok(aftermath) => (Some(aftermath), None),
@@ -1291,6 +1740,7 @@ impl From<Prize> for PrizeWire {
             tile: value.tile,
             settlement,
             outpost,
+            lair,
             aftermath: aftermath.map(|aftermath| AftermathWire {
                 leaving: aftermath.leaving,
                 razed: aftermath.buildings == BuildingsFate::Razed,
@@ -1489,6 +1939,9 @@ pub struct OutpostsWire {
     pub hosts: BTreeMap<u32, u32>,
     /// Those out of supply, and the buildings that stop with them.
     pub cut_off: Vec<u32>,
+    /// What each level of the outposts, and of what stands beside them, comes to for the nation, by the
+    /// template's `id`: like `SettlementHoldingsWire::building_figures`, which has the others.
+    pub building_figures: BTreeMap<String, Vec<BuildingFiguresWire>>,
 }
 
 /// A settlement the viewer knows of, like `projection::SettlementMeta` in the `core` crate.
@@ -1588,6 +2041,9 @@ pub struct BuildingFiguresWire {
     pub maintenance: BTreeMap<&'static str, f64>,
     pub production: BTreeMap<&'static str, f64>,
     pub housing: u32,
+    /// Only there for an outpost.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outpost: Option<OutpostLevelWire>,
 }
 
 /// A level of a settlement's, like `settlements::SettlementLevel` in the `core` crate.
@@ -1634,7 +2090,7 @@ pub struct PeopleWire {
     /// What they eat and drink, whether or not there is enough of it.
     pub meals: BTreeMap<&'static str, ResourceQuantity>,
     /// What they change of the turn: their taxes, less what they do eat and drink.
-    pub changes: BTreeMap<&'static str, i64>,
+    pub changes: ChangesWire,
 }
 
 /// How many people a settlement houses, by what houses them.
@@ -1657,12 +2113,31 @@ pub struct DistrictWire {
     pub turns_total: u16,
 }
 
+/// What something changes of the next turn: whole units of what is stored, and research to the hundredth.
+#[derive(Clone, Debug, Serialize)]
+pub struct ChangesWire {
+    #[serde(flatten)]
+    pub stocks: BTreeMap<&'static str, i64>,
+    /// Left out when it makes none, like the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub research: Option<f64>,
+}
+
+impl ChangesWire {
+    fn new(stocks: &BTreeMap<Resource, i64>, research: Figure) -> Self {
+        Self {
+            stocks: named(stocks),
+            research: Some(decimal(research)).filter(|&points| points > 0.0),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildingShareWire {
     pub id: u32,
     /// What it changes of the next turn, as `economy::Share` in the `core` crate counts it.
-    pub changes: BTreeMap<&'static str, i64>,
+    pub changes: ChangesWire,
 }
 
 /// What a nation's electricity comes to next turn, like `power::Grid` in the `core` crate.
@@ -1728,6 +2203,7 @@ impl MetaWire {
             active_nation: value.active_nation,
             nations: value.nations.iter().map(NationWire::from).collect(),
             settlements: value.settlements.iter().map(SettlementWire::from).collect(),
+            lairs: value.lairs.iter().map(LairWire::from).collect(),
             building_templates: value
                 .building_templates
                 .iter()
@@ -1754,6 +2230,11 @@ impl MetaWire {
                     }),
                 })
                 .collect(),
+            technologies: value
+                .technologies
+                .iter()
+                .map(TechnologyWire::from)
+                .collect(),
             combat: value.combat.as_ref().map(CombatWire::from),
             outcome: value.outcome.map(|outcome| OutcomeWire {
                 winner: outcome.winner.raw(),
@@ -1770,6 +2251,7 @@ impl From<&NationMeta> for NationWire {
         Self {
             id: value.id,
             name: value.name.clone(),
+            raiders: value.raiders.clone(),
             capital: value.capital,
             resources: value.resources.iter().map(ResourceWire::from).collect(),
             fallen: value.fallen.as_ref().map(|fall| FallWire {
@@ -1791,6 +2273,158 @@ impl From<&NationMeta> for NationWire {
             }),
             roads: value.roads.as_ref().map(RoadsWire::from),
             market: value.market.as_ref().map(MarketWire::from),
+            research: value.research.as_ref().map(ResearchWire::from),
+            waiting: value.waiting.iter().map(WaitingWire::from).collect(),
+            lasting: value
+                .lasting
+                .iter()
+                .map(|(turns, lasting)| LastingWire {
+                    title: lasting.title.clone(),
+                    settlement: lasting.settlement.map(|settlement| settlement.raw()),
+                    turns: *turns,
+                    effects: effects_of(&lasting.effects),
+                })
+                .collect(),
+            raids: value.raids.iter().map(RaidWire::from).collect(),
+            truces: value.truces.clone(),
+        }
+    }
+}
+
+impl From<&Waiting> for WaitingWire {
+    fn from(value: &Waiting) -> Self {
+        let (settlement, unit) = match value.subject {
+            Subject::Nation => (None, None),
+            Subject::Settlement(settlement) => (Some(settlement.raw()), None),
+            Subject::Unit(unit) => (None, Some(unit.raw())),
+        };
+        let options = value.scene.choices.iter().map(|choice| OptionWire {
+            id: choice.id.clone(),
+            text: choice.text.clone(),
+            cost: named(&choice.cost),
+            closed: choice.closed.clone(),
+            does: consequences_of(&choice.does),
+        });
+        Self {
+            number: value.number,
+            icon: value.icon.clone(),
+            settlement,
+            unit,
+            title: value.scene.title.clone(),
+            text: value.scene.text.clone(),
+            options: options.collect(),
+        }
+    }
+}
+
+/// What is to be told of a list, which `consequences::told` went through.
+fn consequences_of(told: &[Consequence]) -> Vec<ConsequenceWire> {
+    let told = told.iter().filter_map(|consequence| {
+        Some(match consequence {
+            &Consequence::Gain {
+                resource,
+                amount,
+                lost,
+            } => ConsequenceWire::Gain {
+                resource: resource.name(),
+                amount,
+                lost,
+            },
+            &Consequence::Lose { resource, amount } => ConsequenceWire::Lose {
+                resource: resource.name(),
+                amount,
+            },
+            // foreseen, it is no longer a share
+            &Consequence::People { settlement, change } => ConsequenceWire::People {
+                settlement: settlement.raw(),
+                change: change.units,
+            },
+            Consequence::Lasting {
+                settlement,
+                turns,
+                effects,
+            } => ConsequenceWire::Lasting {
+                settlement: settlement.map(|settlement| settlement.raw()),
+                turns: *turns,
+                effects: effects_of(effects),
+            },
+            Consequence::Unit {
+                template,
+                settlement,
+            } => ConsequenceWire::Unit {
+                template: template.name().to_string(),
+                settlement: settlement.raw(),
+            },
+            &Consequence::Companies { unit, change } => ConsequenceWire::Companies {
+                unit: unit.raw(),
+                change,
+            },
+            &Consequence::ReplaceMayor { settlement } => ConsequenceWire::ReplaceMayor {
+                settlement: settlement.raw(),
+            },
+            &Consequence::Research { points, lost } => ConsequenceWire::Research { points, lost },
+            Consequence::Truce {
+                raiders,
+                turns,
+                strength,
+            } => ConsequenceWire::Truce {
+                raiders: raiders.name().to_string(),
+                turns: *turns,
+                strength: *strength,
+            },
+            Consequence::Chance {
+                percent,
+                then,
+                otherwise,
+            } => ConsequenceWire::Chance {
+                percent: *percent,
+                then: consequences_of(then),
+                otherwise: consequences_of(otherwise),
+            },
+            Consequence::Unknown(_) => ConsequenceWire::Unknown,
+            Consequence::Nothing => ConsequenceWire::Nothing,
+            Consequence::Follow { turns, .. } => ConsequenceWire::Follow { turns: *turns },
+            Consequence::Remember { .. } => return None,
+        })
+    });
+    told.collect()
+}
+
+impl From<&ResearchMeta> for ResearchWire {
+    fn from(value: &ResearchMeta) -> Self {
+        let progress = value.progress.iter();
+        Self {
+            points: decimal(value.points),
+            known: value.known.clone(),
+            progress: progress
+                .map(|(id, &points)| (id.clone(), decimal(points)))
+                .collect(),
+            queue: value.queue.clone(),
+            lost: decimal(value.lost),
+        }
+    }
+}
+
+impl From<&Technology> for TechnologyWire {
+    fn from(value: &Technology) -> Self {
+        let named = |id: &SimulationID| id.name().to_string();
+        let unlocks = value.unlocks.iter().map(|unlock| match unlock {
+            Unlock::Building { template, level } => UnlockWire::Building {
+                template: named(template),
+                level: *level,
+            },
+            Unlock::Unit { template } => UnlockWire::Unit {
+                template: named(template),
+            },
+        });
+        Self {
+            id: named(&value.id),
+            name: value.name.clone(),
+            tier: value.tier,
+            needs: value.needs.iter().map(named).collect(),
+            cost: value.cost,
+            unlocks: unlocks.collect(),
+            effects: effects_of(&value.effects),
         }
     }
 }
@@ -1845,15 +2479,26 @@ impl From<&OutpostsMeta> for OutpostsWire {
                 .collect(),
             hosts: value.hosts.clone(),
             cut_off: value.cut_off.clone(),
+            building_figures: figures_of(&value.building_figures),
         }
     }
+}
+
+fn figures_of(
+    figures: &BTreeMap<String, Vec<BuildingFigures>>,
+) -> BTreeMap<String, Vec<BuildingFiguresWire>> {
+    let figures = figures.iter().map(|(template, levels)| {
+        let levels = levels.iter().map(BuildingFiguresWire::from);
+        (template.clone(), levels.collect())
+    });
+    figures.collect()
 }
 
 impl From<&BuildingShare> for BuildingShareWire {
     fn from(value: &BuildingShare) -> Self {
         Self {
             id: value.id,
-            changes: named(&value.changes),
+            changes: ChangesWire::new(&value.changes, value.research),
         }
     }
 }
@@ -1900,14 +2545,7 @@ impl From<&SettlementHoldings> for SettlementHoldingsWire {
                 .map(BuildingShareWire::from)
                 .collect(),
             mayor: value.mayor.as_ref().map(LeaderWire::from),
-            building_figures: value
-                .building_figures
-                .iter()
-                .map(|(template, levels)| {
-                    let levels = levels.iter().map(BuildingFiguresWire::from);
-                    (template.clone(), levels.collect())
-                })
-                .collect(),
+            building_figures: figures_of(&value.building_figures),
         }
     }
 }
@@ -1929,25 +2567,26 @@ impl From<&Trait> for TraitWire {
             id: value.id.name().to_string(),
             name: value.name.clone(),
             kind: value.kind.name(),
-            effects: value
-                .effects
-                .iter()
-                .map(|(stat, modifier)| EffectWire {
-                    figure: stat.figure(),
-                    of: stat.of(),
-                    percent: modifier.percent,
-                    units: modifier.units,
-                })
-                .collect(),
+            effects: effects_of(&value.effects),
         }
     }
+}
+
+fn effects_of(effects: &Effects) -> Vec<EffectWire> {
+    let moved = effects.iter().map(|(stat, modifier)| EffectWire {
+        figure: stat.figure(),
+        of: stat.of(),
+        percent: modifier.percent,
+        units: modifier.units,
+    });
+    moved.collect()
 }
 
 impl From<&BuildingFigures> for BuildingFiguresWire {
     fn from(value: &BuildingFigures) -> Self {
         let per_turn = |flow: &Flow| {
             flow.iter()
-                .map(|(&resource, figure)| (resource.name(), figure.hundredths() as f64 / 100.0))
+                .map(|(&resource, &figure)| (resource.name(), decimal(figure)))
                 .collect()
         };
         Self {
@@ -1956,8 +2595,14 @@ impl From<&BuildingFigures> for BuildingFiguresWire {
             maintenance: per_turn(&value.maintenance),
             production: per_turn(&value.production),
             housing: value.housing,
+            outpost: value.outpost.map(OutpostLevelWire::from),
         }
     }
+}
+
+/// A figure with what it has over a whole.
+fn decimal(figure: Figure) -> f64 {
+    figure.hundredths() as f64 / 100.0
 }
 
 impl From<&SettlementLevelMeta> for SettlementLevelWire {
@@ -1992,7 +2637,7 @@ impl From<&PeopleMeta> for PeopleWire {
                 buildings: value.housed_by_buildings,
             },
             meals: named(&value.meals),
-            changes: named(&value.changes),
+            changes: ChangesWire::new(&value.changes, value.research),
         }
     }
 }

@@ -6,7 +6,7 @@ use std::{fs, path::Path};
 
 use asterra_scripting::ScriptEngine;
 
-use common::{FILES, default_ai, default_alerts, default_scenario, with_modules};
+use common::{FILES, default_ai, default_alerts, default_raiders, default_scenario, with_modules};
 
 /// The client bundles every file of these folders. One left out of the tests' list would be played with, and never
 /// tested.
@@ -16,9 +16,11 @@ fn test_the_tests_have_every_file_the_client_bundles() {
     let folders = [
         "ai/common",
         "ai/default",
+        "ai/raiders",
         "alerts/default",
         "common",
         "scenarios/default",
+        "scenarios/default/events",
     ];
     let mut bundled = Vec::new();
     for folder in folders {
@@ -37,7 +39,13 @@ fn test_the_tests_have_every_file_the_client_bundles() {
 
 #[test]
 fn test_the_default_scripts_load_together() {
-    let scripts = with_modules([default_scenario(), default_ai(), default_alerts()]);
+    let scripts = [
+        default_scenario(),
+        default_ai(),
+        default_raiders(),
+        default_alerts(),
+    ];
+    let scripts = with_modules(scripts);
     let engine = ScriptEngine::load(&scripts);
     assert_eq!(engine.err(), None);
 }

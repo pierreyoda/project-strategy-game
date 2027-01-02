@@ -11,15 +11,13 @@ use rhai::{Array, Dynamic, Engine, INT, ImmutableString, Map, NativeCallContext}
 use asterra_core::{
     game::commands::GameCommand,
     hex_map::coordinates::CubeCoords,
-    simulation::ids::{BuildingId, SettlementId, SimulationID, UnitId},
+    simulation::{
+        ids::{BuildingId, SettlementId, SimulationID, UnitId},
+        memory::Memory,
+    },
 };
 
-use super::{
-    ScriptResult,
-    common::lots_from,
-    coords, entity_id,
-    memory::{Memory, Plain},
-};
+use super::{ScriptResult, common::lots_from, coords, entity_id, memory::plain_from};
 
 /// The orders given during one `plan`.
 ///
@@ -76,6 +74,19 @@ pub fn register(engine: &mut Engine) {
             orders.0.borrow().commands.len() as INT
         })
         .register_fn(
+            "builds_on",
+            // whether one given so far already puts something up on a tile
+            |orders: &mut Orders, tile: Map| -> ScriptResult<bool> {
+                let wanted = coords::from_map(&tile)?;
+                let given = orders.0.borrow();
+                Ok(given.commands.iter().any(|command| match command {
+                    GameCommand::BuildOutpost { tile, .. }
+                    | GameCommand::ConstructBuilding { tile, .. } => *tile == wanted,
+                    _ => false,
+                }))
+            },
+        )
+        .register_fn(
             "look_again",
             // have `plan` called again this turn once these orders are carried out, with a view of what came
             // of them: to see what a scout found, or how an attack went, before ordering the next. Without
@@ -90,8 +101,9 @@ pub fn register(engine: &mut Engine) {
              name: ImmutableString,
              value: Dynamic|
              -> ScriptResult<()> {
-                let value = Plain::from_dynamic(&value, context.engine())?;
-                orders.0.borrow_mut().memory.keep(name.to_string(), value)
+                let value = plain_from(&value, context.engine())?;
+                let memory = &mut orders.0.borrow_mut().memory;
+                Ok(memory.keep(name.to_string(), value)?)
             },
         )
         .register_fn(
@@ -112,6 +124,28 @@ pub fn register(engine: &mut Engine) {
                 orders.push(GameCommand::AttackUnit {
                     unit: entity_id::<UnitId>(unit, "unit")?,
                     target: entity_id::<UnitId>(target, "unit")?,
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "raid",
+            // have a lair of raiders' send these, by their templates, against one of `view.marks`: they gather first
+            |orders: &mut Orders, lair: INT, target: Map, with: Array| -> ScriptResult<()> {
+                let with = with
+                    .iter()
+                    .map(|raider| {
+                        let id = raider.clone().into_string();
+                        let id = id.map_err(|_| {
+                            format!("a raider is told by its template's ID, got {raider}")
+                        })?;
+                        Ok(SimulationID::new_abstract_id(&id))
+                    })
+                    .collect::<ScriptResult<_>>()?;
+                orders.push(GameCommand::Raid {
+                    lair: entity_id::<BuildingId>(lair, "building")?,
+                    target: coords::from_map(&target)?,
+                    with,
                 });
                 Ok(())
             },
@@ -263,6 +297,37 @@ pub fn register(engine: &mut Engine) {
             |orders: &mut Orders, lots: Map| -> ScriptResult<()> {
                 let lots = lots_from(&lots)?;
                 orders.push(GameCommand::Trade { lots });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "answer",
+            // one of `view.events`, by its number, with one of its `options`, by its ID: it pays its `cost`, and what it
+            // `does` comes about at once
+            |orders: &mut Orders, event: INT, option: ImmutableString| -> ScriptResult<()> {
+                orders.push(GameCommand::AnswerEvent {
+                    event: u32::try_from(event)
+                        .map_err(|_| format!("there is no event {event} to answer"))?,
+                    option: option.to_string(),
+                });
+                Ok(())
+            },
+        )
+        .register_fn(
+            "research",
+            // `["irrigation", "census"]`: these, one after the other, and nothing else. Each one's needs are known
+            // or earlier in the list: `view.research_route` gives them in order
+            |orders: &mut Orders, queue: Array| -> ScriptResult<()> {
+                let queue = queue
+                    .iter()
+                    .map(|technology| {
+                        let id = technology.clone().into_string().map_err(|_| {
+                            format!("a technology is told by its ID, got {technology}")
+                        })?;
+                        Ok(SimulationID::new_abstract_id(&id))
+                    })
+                    .collect::<ScriptResult<_>>()?;
+                orders.push(GameCommand::Research { queue });
                 Ok(())
             },
         );

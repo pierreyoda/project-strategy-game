@@ -9,7 +9,7 @@ use crate::{
 use super::{
     combat, conquest,
     economy::{ConstructionCosts, MaintenanceCosts},
-    ids::{HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
+    ids::{BuildingId, HqUnitId, LeaderId, NationId, SimulationID, UnitId, WithSimulationID},
     logistics, movement,
     properties::SimulationPropertyStorage,
     strength::{Damage, MAX_UNIT_COMPANIES, Recovery, Strength, StrengthOutcome},
@@ -52,6 +52,10 @@ pub struct UnitTemplate {
     armored: bool,
     /// Whether it gets over mountains, which stop any other: see `movement`.
     climbs: bool,
+    /// Whether it attacks the better for others of its kind next to its target: see `combat`.
+    in_packs: bool,
+    /// Whether it does without supply, which only matters to it for its companies to recover.
+    off_the_land: bool,
     attributes: SimulationPropertyStorage,
 }
 
@@ -80,6 +84,8 @@ impl UnitTemplate {
             defence: 0,
             armored: false,
             climbs: false,
+            in_packs: false,
+            off_the_land: false,
             attributes: SimulationPropertyStorage::new(),
         }
     }
@@ -137,6 +143,18 @@ impl UnitTemplate {
         self
     }
 
+    /// The same, for a unit that hunts in packs.
+    pub fn hunting_in_packs(mut self) -> Self {
+        self.in_packs = true;
+        self
+    }
+
+    /// The same, for a unit that lives off the land.
+    pub fn living_off_the_land(mut self) -> Self {
+        self.off_the_land = true;
+        self
+    }
+
     pub fn r#type(&self) -> &str {
         &self.r#type
     }
@@ -186,6 +204,14 @@ impl UnitTemplate {
         self.climbs
     }
 
+    pub fn hunts_in_packs(&self) -> bool {
+        self.in_packs
+    }
+
+    pub fn lives_off_the_land(&self) -> bool {
+        self.off_the_land
+    }
+
     pub fn attributes(&self) -> &SimulationPropertyStorage {
         &self.attributes
     }
@@ -223,6 +249,10 @@ pub struct Unit {
     fallen_back: bool,
     /// The companies attacks cost it since then, those suppressed included.
     hurt: u8,
+    /// The lair it came out of, for a raider: it is gone with it.
+    home: Option<BuildingId>,
+    /// Whether it is of the raid its lair has under way, gathering or out: see `raiders::raids`.
+    raiding: bool,
 }
 
 impl Unit {
@@ -243,7 +273,28 @@ impl Unit {
             dug_in: false,
             fallen_back: false,
             hurt: 0,
+            home: None,
+            raiding: false,
         }
+    }
+
+    /// The same, for a raider out of a lair.
+    pub fn of_lair(mut self, lair: BuildingId) -> Self {
+        self.home = Some(lair);
+        self
+    }
+
+    /// The lair it came out of; `None` for what is no raider.
+    pub fn home(&self) -> Option<BuildingId> {
+        self.home
+    }
+
+    pub fn is_raiding(&self) -> bool {
+        self.raiding
+    }
+
+    pub fn set_raiding(&mut self, raiding: bool) {
+        self.raiding = raiding;
     }
 
     pub fn template(&self) -> &SimulationID {
@@ -455,15 +506,17 @@ fn recover_suppression(world: &mut WorldMut<'_>, nation: NationId) {
 }
 
 /// The units of a nation in supply with suppressed companies, and how each recovers. A unit whose template
-/// is unknown recovers them all.
+/// is unknown recovers them all. One that lives off the land never counts a turn without supply, but rests
+/// only where there is some.
 fn recovering_units(world: &World, nation: NationId) -> Vec<(UnitId, Recovery)> {
     units_of(world, nation)
         .filter(|(_, unit)| unit.strength().suppressed() > 0 && unit.turns_unsupplied() == 0)
-        .map(|(id, unit)| {
-            let recovery = world
-                .unit_template(unit.template())
-                .map_or(Recovery::All, UnitTemplate::recovery);
-            (id, recovery)
+        .filter_map(|(id, unit)| {
+            let template = world.unit_template(unit.template());
+            let rests = template.is_none_or(|template| {
+                !template.lives_off_the_land() || world.supplies(nation, unit.position())
+            });
+            rests.then(|| (id, template.map_or(Recovery::All, UnitTemplate::recovery)))
         })
         .collect()
 }

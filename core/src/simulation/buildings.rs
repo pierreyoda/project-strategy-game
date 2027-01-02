@@ -7,6 +7,7 @@ use super::{
     effects::{Effects, Flow, Project, Stat},
     ids::{BuildingId, NationId, SettlementId, SimulationID},
     outposts::OutpostLevel,
+    raiders::lairs::Lair,
     resources::{Resource, ResourceQuantity, quantity},
     storage::Storage,
 };
@@ -50,6 +51,7 @@ impl BuildingLevel {
             maintenance: effects.flow(Stat::Maintenance, &self.maintenance),
             production: effects.flow(Stat::Production, &self.production),
             housing: effects.moved(Stat::Housing, self.housing),
+            outpost: self.outpost.map(|outpost| outpost.under(effects)),
         }
     }
 
@@ -70,8 +72,8 @@ impl BuildingLevel {
     }
 }
 
-/// What a level of a building comes to in the settlement it belongs to, once everything that bears on that
-/// settlement is counted: see `BuildingLevel::under`.
+/// What a level of a building comes to where it stands, once everything that bears on its settlement, or on its
+/// whole nation out of any, is counted: see `BuildingLevel::under`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BuildingFigures {
     pub cost: ConstructionCosts,
@@ -80,6 +82,8 @@ pub struct BuildingFigures {
     pub maintenance: Flow,
     pub production: Flow,
     pub housing: u32,
+    /// What an outpost does at it.
+    pub outpost: Option<OutpostLevel>,
 }
 
 impl BuildingFigures {
@@ -128,13 +132,19 @@ impl BuildingTemplate {
             levels.iter().all(|level| level.turns >= 1),
             "reaching a level takes at least a turn"
         );
-        // electricity is a balance of each turn: nothing holds any to pay with or to dig out
+        // these are balances of each turn: nothing holds any to pay with or to dig out
         assert!(
             deposit.is_none_or(Resource::is_stored)
                 && levels
                     .iter()
                     .all(|level| level.cost.keys().all(|resource| resource.is_stored())),
-            "electricity is neither extracted nor paid with"
+            "neither electricity nor research is extracted or paid with"
+        );
+        assert!(
+            levels
+                .iter()
+                .all(|level| !level.maintenance.contains_key(&Resource::Research)),
+            "nothing runs on research"
         );
         assert!(
             levels
@@ -299,6 +309,8 @@ pub struct Building {
     halt: Option<HaltCause>,
     /// Whether its owner switched it off: it neither costs, makes nor draws anything.
     switched_off: bool,
+    /// What it has gathered, for a lair of raiders': see `raiders::lairs`.
+    lair: Option<Lair>,
 }
 
 impl Building {
@@ -320,6 +332,17 @@ impl Building {
             works: Some(Works::new(turns)),
             halt: None,
             switched_off: false,
+            lair: None,
+        }
+    }
+
+    /// A lair of raiders', standing at a level from the start: nobody orders one.
+    pub fn lair(template: SimulationID, owner: NationId, position: CubeCoords, level: u8) -> Self {
+        Self {
+            level: level.max(1),
+            works: None,
+            lair: Some(Lair::default()),
+            ..Self::order(template, owner, Seat::Alone, position, 1)
         }
     }
 
@@ -349,8 +372,18 @@ impl Building {
         }
     }
 
+    /// A lair of raiders' included.
     pub fn is_outpost(&self) -> bool {
         self.seat == Seat::Alone
+    }
+
+    /// What it has gathered; `None` for what is no lair.
+    pub fn as_lair(&self) -> Option<&Lair> {
+        self.lair.as_ref()
+    }
+
+    pub fn lair_mut(&mut self) -> Option<&mut Lair> {
+        self.lair.as_mut()
     }
 
     /// The outpost it stands next to and works with, if it needs one.
@@ -418,6 +451,11 @@ impl Building {
     /// Give up the works under way: it stays at the level it has.
     pub fn drop_works(&mut self) {
         self.works = None;
+    }
+
+    /// Go up a level by itself, as a lair does.
+    pub fn rise(&mut self) {
+        self.level = self.level.saturating_add(1);
     }
 
     /// One turn of works. Returns whether they completed, which is when the level goes up.

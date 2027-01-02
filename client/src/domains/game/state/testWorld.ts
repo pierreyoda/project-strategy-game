@@ -9,20 +9,27 @@ import {
   type GoodMeta,
   type GridMeta,
   HALF_POINTS,
+  type LairMeta,
+  type LastingMeta,
   type MarketMeta,
+  type NationMeta,
   type OutpostLevelMeta,
   type OutpostsMeta,
   type PayrollMeta,
   type ProjectionMeta,
   type PeopleMeta,
+  type RaidMeta,
+  type ResearchMeta,
   type ResourceAmounts,
   type RoadsMeta,
   type SettlementHoldings,
   type SettlementLevelMeta,
   type SettlementMeta,
   SettlementStage,
+  type TechnologyMeta,
   TileFlags,
   TileVisibility,
+  type WaitingEvent,
   type WorldSnapshotData,
 } from "../session/protocol";
 import { NO_GRID } from "./grid";
@@ -56,6 +63,7 @@ export const PLANT = 1;
 export const POST = 2;
 export const NODE = 3;
 export const SILO = 4;
+export const CAMP = 5;
 
 /** An outpost that only watches, unless told otherwise. */
 const does = (overrides: Partial<OutpostLevelMeta> = {}): OutpostLevelMeta => ({
@@ -77,6 +85,7 @@ export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
     type: "post",
     deposit: null,
     beside: null,
+    lair: false,
     levels: [{ ...level({ credits: 100 }, 2, {}), outpost: does({ sight: 5 }) }],
   },
   {
@@ -84,6 +93,7 @@ export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
     type: "node",
     deposit: null,
     beside: null,
+    lair: false,
     levels: [
       { ...level({ credits: 250, metals: 120 }, 3, {}, 1), outpost: does({ supply: 5 }) },
       { ...level({ credits: 400, metals: 200 }, 4, {}, 2), outpost: does({ supply: 8 }) },
@@ -94,6 +104,7 @@ export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
     type: "oil_silo",
     deposit: null,
     beside: "node",
+    lair: false,
     levels: [
       { ...level({ credits: 200 }, 3, {}), stores: { oil: 150 } },
       { ...level({ credits: 300 }, 3, {}), stores: { oil: 300 } },
@@ -101,8 +112,99 @@ export const OUTPOST_TEMPLATES: ProjectionMeta["buildingTemplates"] = [
   },
 ];
 
+/** The lair of `BANDITS`, for the worlds that have some: nobody builds it. */
+const CAMP_TEMPLATE: ProjectionMeta["buildingTemplates"][number] = {
+  id: "bandit_camp",
+  type: "bandit_camp",
+  deposit: null,
+  beside: null,
+  lair: true,
+  levels: [1, 2, 3].map((at) => ({ ...level({}, 0, {}), sprite: `bandit_camp_${at}`, outpost: does() })),
+};
+
+/** What is known of one of them, the first building of its world, while it is in sight. */
+export const CAMP_IN_SIGHT: LairMeta = {
+  building: 0,
+  sends: 4,
+  finds: [
+    { type: "gain", resource: "credits", amount: 564, lost: 0 },
+    { type: "gain", resource: "metals", amount: 150, lost: 50 },
+  ],
+  seen: { strength: 320, keeps: 400, risesIn: 18, guards: { infantry: 2 }, loot: { credits: 164 } },
+};
+
+/** A nation that is not the viewer's, of which next to nothing is known. */
+const otherNation = (overrides: Pick<NationMeta, "id" | "name"> & Partial<NationMeta>): NationMeta => ({
+  raiders: null,
+  capital: null,
+  fallen: null,
+  resources: [],
+  grid: null,
+  districtOffers: [],
+  outposts: null,
+  payroll: null,
+  roads: null,
+  market: null,
+  research: null,
+  waiting: [],
+  lasting: [],
+  raids: [],
+  truces: {},
+  ...overrides,
+});
+export const BANDITS = otherNation({ id: 2, name: "Bandits", raiders: "bandits" });
+
+/** What there is to research, for the worlds that have some: a second level and a division, each behind its own. */
+export const TECHNOLOGIES: TechnologyMeta[] = [
+  {
+    id: "drilling",
+    name: "Drilling",
+    tier: 1,
+    needs: [],
+    cost: 10,
+    unlocks: [{ type: "building", template: "mine", level: 2 }],
+    effects: [],
+  },
+  { id: "census", name: "Census", tier: 1, needs: [], cost: 10, unlocks: [], effects: [] },
+  {
+    id: "drafts",
+    name: "Drafts",
+    tier: 2,
+    needs: ["census", "drilling"],
+    cost: 30,
+    unlocks: [{ type: "unit", template: "infantry" }],
+    effects: [],
+  },
+  {
+    id: "beacons",
+    name: "Beacons",
+    tier: 3,
+    needs: ["drafts"],
+    cost: 60,
+    unlocks: [{ type: "building", template: "node", level: 1 }],
+    effects: [{ figure: "sight", of: null, percent: 0, units: 1 }],
+  },
+];
+
+/** A nation that knows nothing and learns nothing yet, on 2.5 points a turn. */
+export const researchOfNone = (overrides: Partial<ResearchMeta> = {}): ResearchMeta => ({
+  points: 2.5,
+  known: [],
+  progress: {},
+  queue: [],
+  lost: 0,
+  ...overrides,
+});
+
 /** A nation with no outpost yet, whose next one costs its template's price. */
-export const NO_OUTPOSTS: OutpostsMeta = { surcharge: {}, refusal: null, buildings: [], hosts: {}, cutOff: [] };
+export const NO_OUTPOSTS: OutpostsMeta = {
+  surcharge: {},
+  refusal: null,
+  buildings: [],
+  hosts: {},
+  cutOff: [],
+  buildingFigures: {},
+};
 
 /** A mine that extracts metals and draws electricity, and a plant that extracts nothing and makes some. */
 const meta: ProjectionMeta = {
@@ -119,6 +221,7 @@ const meta: ProjectionMeta = {
       type: "mine",
       deposit: "metals",
       beside: null,
+      lair: false,
       levels: [level({ credits: 200 }, 3, { metals: 5 }, 1), level({ credits: 300 }, 4, { metals: 8 }, 3)],
     },
     {
@@ -126,6 +229,7 @@ const meta: ProjectionMeta = {
       type: "plant",
       deposit: null,
       beside: null,
+      lair: false,
       levels: [level({ metals: 50 }, 2, { electricity: 3 })],
     },
   ],
@@ -158,6 +262,8 @@ const meta: ProjectionMeta = {
       recruitment: null,
     },
   ],
+  lairs: [],
+  technologies: [],
   alerts: [],
   alertsLog: [],
   combat: COMBAT,
@@ -306,6 +412,17 @@ export type TestViewer = {
   roads?: RoadsMeta;
   /** Given, the scenario has a market. */
   market?: MarketMeta;
+  /** Given, the scenario has the technologies of `TECHNOLOGIES`. */
+  research?: ResearchMeta;
+  /** The events that wait for an answer, and what others left. */
+  waiting?: WaitingEvent[];
+  lasting?: LastingMeta[];
+  /** The raids on it, and the lairs it knows of. */
+  raids?: RaidMeta[];
+  truces?: NationMeta["truces"];
+  lairs?: LairMeta[];
+  /** The other nations, which most tests do without: `BANDITS` among them for a world with raiders. */
+  others?: NationMeta[];
   alerts?: AlertMeta[];
   alertsLog?: string[];
   /** Whether the whole map is shown, as the debug menu asks for. */
@@ -329,6 +446,13 @@ export const snapshotOf = (
     resources = PLENTY,
     roads,
     market,
+    research,
+    waiting = [],
+    lasting = [],
+    raids = [],
+    truces = {},
+    lairs = [],
+    others = [],
     alerts = [],
     alertsLog = [],
     wholeMap = false,
@@ -346,6 +470,7 @@ export const snapshotOf = (
         {
           id: VIEWER,
           name: "Viewer",
+          raiders: null,
           capital,
           fallen: null,
           resources,
@@ -355,10 +480,22 @@ export const snapshotOf = (
           payroll,
           roads: roads ?? null,
           market: market ?? null,
+          research: research ?? null,
+          waiting,
+          lasting,
+          raids,
+          truces,
         },
+        ...others,
       ],
       settlements,
-      buildingTemplates: [...meta.buildingTemplates, ...(outposts ? OUTPOST_TEMPLATES : [])],
+      lairs,
+      buildingTemplates: [
+        ...meta.buildingTemplates,
+        ...(outposts || others.some(({ raiders }) => raiders !== null) ? OUTPOST_TEMPLATES : []),
+        ...(others.some(({ raiders }) => raiders !== null) ? [CAMP_TEMPLATE] : []),
+      ],
+      technologies: research ? TECHNOLOGIES : [],
       alerts,
       alertsLog,
       wholeMap,

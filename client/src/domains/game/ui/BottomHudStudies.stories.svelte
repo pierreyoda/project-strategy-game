@@ -10,6 +10,7 @@
   import DebugPanel from "./DebugPanel.svelte";
   import EndingCard from "./conquest/EndingCard.svelte";
   import { TURN_PHASE_NAMES } from "../session/protocol";
+  import { CROWDED, SHAFT } from "./events/eventSamples";
   const { Story } = defineMeta({ title: "Game/Bottom HUD/On the map", parameters: { layout: "fullscreen" } });
 
   const hints = {
@@ -18,6 +19,7 @@
     Road: "Choose the next tile to extend the road · Esc to cancel",
     Error: "Cannot build here. The tile is outside your territory.",
     Resolving: "",
+    Event: "",
     Victory: "The Tidal League has fallen.",
   };
   type Mode = keyof typeof hints;
@@ -91,6 +93,7 @@
 
         <BottomHud
           {events}
+          waiting={mode === "Event" ? [SHAFT, CROWDED] : []}
           {turn}
           {progress}
           {phase}
@@ -102,6 +105,7 @@
           onMenu={() => preview("Main menu")}
           onNewGame={() => preview("New game")}
           onEndTurn={advance}
+          onEvents={() => preview("Answer events")}
           onInterrupt={advance}
           onResult={advance}
         >

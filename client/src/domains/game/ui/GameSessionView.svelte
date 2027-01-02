@@ -10,6 +10,7 @@
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { isMarketKey } from "../state/market";
+  import { isResearchKey } from "../state/research";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -23,14 +24,18 @@
   import ConceptChain from "./concepts/ConceptChain.svelte";
   import PeopleBreakdown from "./concepts/PeopleBreakdown.svelte";
   import ResourceBreakdown from "./concepts/ResourceBreakdown.svelte";
+  import EventWindow from "./events/EventWindow.svelte";
   import GameView from "./GameView.svelte";
   import GridPanel from "./grid/GridPanel.svelte";
   import { heldText } from "./grid/gridText";
   import LensPanel from "./LensPanel.svelte";
   import { giveMarketAccess } from "./market/access";
+  import { giveResearchAccess } from "./research/access";
   import MarketDesk from "./market/MarketDesk.svelte";
   import { nationColor, nationName } from "../nations";
   import InspectorBar from "./inspector/InspectorBar.svelte";
+  import LairCard from "./raiders/LairCard.svelte";
+  import SackReport from "./raiders/SackReport.svelte";
   import RoadBar from "./road/RoadBar.svelte";
   import { ringSizeOf } from "./settlement/ringSize";
   import SettlementDock from "./settlement/SettlementDock.svelte";
@@ -71,6 +76,16 @@
     },
     trade: (deal) => game.orderTrade(deal),
   });
+  giveResearchAccess({
+    get research() {
+      return game.research;
+    },
+    order: (queue) => game.orderResearch(queue),
+    show: (technology) => game.seekTechnology(technology),
+  });
+
+  /** Whether the map and its panels are out of reach, something being open over them. */
+  const covered = $derived(game.marketOpen || game.researchOpen || game.eventShown || game.sackReport !== null);
 
   let hoveredTile = $state<OffsetCoords | null>(null);
 
@@ -99,7 +114,8 @@
       ? game.inHand
       : null,
   );
-  const inspection = $derived(game.inspected ?? dockedTile);
+  /** What the bar describes: never a lair, which has a card of its own on the map. */
+  const inspection = $derived(game.inspectedLair ? null : (game.inspected ?? dockedTile));
   const pickDistrict = (tile: number) => {
     dismissed = null;
     game.showTile(tile);
@@ -158,7 +174,7 @@
 
   /** What is open of what alerts lead to: a click on one goes to the next. */
   const openPlaces = $derived<OpenPlaces>({
-    panels: game.gridOpen ? ["electricity"] : [],
+    panels: [...(game.gridOpen ? ["electricity" as const] : []), ...(game.researchOpen ? ["research" as const] : [])],
     settlement: settlement?.id ?? null,
     page: game.settlementPage,
     unit: game.selected?.id ?? null,
@@ -169,7 +185,11 @@
   const follow = (place: AlertPlaceView) => {
     switch (place.type) {
       case "panel":
-        game.toggleGrid();
+        if (place.panel === "research") {
+          game.toggleResearch();
+        } else {
+          game.toggleGrid();
+        }
         break;
       case "settlement":
         void openSettlement(place.settlement, undefined, place.page);
@@ -187,7 +207,7 @@
   /**
    * Escape closes the last thing opened: a concept card first, which the chain does on its own - read here
    * before it does, in the capture phase - then what `escape` says. The lenses have a key each, and so have the
-   * road tool and the trading desk, behind which the others have nothing to show.
+   * road tool, the trading desk and the research screen, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
     if (event.key === "Escape" && concepts.levels.length === 0) {
@@ -202,11 +222,16 @@
       game.toggleMarket();
       return;
     }
-    const lens = game.marketOpen ? null : lensForKey(event);
+    if (isResearchKey(event)) {
+      event.preventDefault();
+      game.toggleResearch();
+      return;
+    }
+    const lens = covered ? null : lensForKey(event);
     if (lens) {
       event.preventDefault();
       game.toggleLens(lens);
-    } else if (isRoadKey(event) && !game.marketOpen) {
+    } else if (isRoadKey(event) && !covered) {
       event.preventDefault();
       game.toggleRoadTool();
     }
@@ -214,6 +239,18 @@
 
   /** The attack the map draws an arrow for: the one pointed at first, else the one open in the sheet. */
   const attackShown = $derived(game.pointedAttack ?? game.attack);
+
+  /** Where the card of what is pointed at goes, or else the one of the lair looked at: see `besideTile`. */
+  const cardPlace = $derived.by(() => {
+    const { pointedAttack, pointedPrize, selected, inspectedLair } = game;
+    if (pointedAttack) {
+      return { tile: pointedAttack.target.tile, clearOf: pointedAttack.attacker.tile };
+    }
+    if (pointedPrize && selected) {
+      return { tile: pointedPrize.tile, clearOf: selected.tile };
+    }
+    return inspectedLair && { tile: inspectedLair.tile, clearOf: inspectedLair.tile };
+  });
 
   const hovered = $derived.by(() => {
     const world = game.world;
@@ -245,18 +282,27 @@
 
   const nations = $derived(game.world?.meta.nations ?? []);
 
-  const events = $derived(journalRows(game.log, game.viewer, nations));
+  const events = $derived(journalRows(game.log, game.viewer, nations, game.world?.meta.technologies));
   onMount(() => void game.open());
   onDestroy(() => game.dispose());
 </script>
 
 <svelte:window onkeydowncapture={onKeydown} />
 
-{#snippet pointedCard()}
+{#snippet besideTile()}
   {#if game.pointedAttack}
     <AttackCard attack={game.pointedAttack} />
+  {:else if game.pointedLair}
+    <LairCard lair={game.pointedLair} entities={game.entities} chain={concepts} refusal={game.pointedPrize?.refusal} />
   {:else if game.pointedPrize}
     <CaptureCard prize={game.pointedPrize} entities={game.entities} />
+  {:else if game.inspectedLair}
+    <LairCard
+      lair={game.inspectedLair}
+      entities={game.entities}
+      chain={concepts}
+      onClose={() => game.closeInspection()}
+    />
   {/if}
 {/snippet}
 
@@ -270,11 +316,14 @@
       {concepts}
       onGrid={() => game.toggleGrid()}
       market={game.market ? { open: game.marketOpen, onToggle: () => game.toggleMarket() } : undefined}
+      research={game.research
+        ? { research: game.research, open: game.researchOpen, onToggle: () => game.toggleResearch() }
+        : undefined}
     />
   {/if}
 
-  <!-- out of reach, keyboard included, while the trading desk or the end of the game is over it -->
-  <div class="relative min-h-0 flex-1" inert={game.marketOpen || game.endingShown}>
+  <!-- out of reach, keyboard included, while the trading desk, the research screen or the end of the game is over it -->
+  <div class="relative min-h-0 flex-1" inert={covered || game.endingShown}>
     {#if game.map && game.world}
       <div class="absolute inset-x-0 -top-toolbar bottom-0">
         <GameView
@@ -296,15 +345,16 @@
           pointedAttack={attackShown && { from: attackShown.attacker.tile, to: attackShown.target.tile }}
           prizes={game.prizes}
           pointedPrize={game.pointedPrize && game.selected && { from: game.selected.tile, to: game.pointedPrize.tile }}
-          pointedCard={game.pointedAttack || game.pointedPrize ? pointedCard : null}
+          card={cardPlace && { ...cardPlace, content: besideTile }}
+          raidRoutes={game.raidRoutes}
           notes={game.notes}
           supplyPreview={game.supplyPreview}
           supplyMarks={game.supplyMarks}
           viewer={game.viewer}
           lens={game.lens}
           onTileHover={(tile) => {
-            // the map follows the pointer over whatever is on it, the trading desk included
-            hoveredTile = game.marketOpen ? null : tile;
+            // the map follows the pointer over whatever is on it, what covers it included
+            hoveredTile = covered ? null : tile;
             game.hoverTile(hoveredTile);
           }}
           onTileClick={(tile, shift) => {
@@ -418,6 +468,7 @@
             <!-- in the place of the unit's panel: it shows the unit too -->
             <AttackSheet
               attack={game.attack}
+              {nations}
               chain={concepts}
               unavailable={game.slowTurn ? WHILE_RESOLVING : null}
               onAttack={() => void game.orderAttack()}
@@ -495,6 +546,7 @@
 
       <BottomHud
         {events}
+        waiting={game.events}
         turn={game.turn}
         running={game.slowTurn}
         over={game.over}
@@ -514,6 +566,7 @@
         {onMenu}
         onNewGame={startNewGame}
         onEndTurn={() => void game.endTurn()}
+        onEvents={() => game.showEvent(true)}
         onInterrupt={() => game.cancelTurn()}
         onResult={() => game.showEnding(true)}
       >
@@ -563,6 +616,69 @@
         onLots={(resource, lots) => game.putInDeal(resource, lots)}
         onDeal={() => void game.makeDeal()}
         onClose={() => game.closeMarket()}
+      />
+    </div>
+  {/if}
+
+  {#if game.research && game.researchOpen && game.world}
+    {@const { research } = game}
+    <div class="over">
+      <!-- the tree and what lays it out come with the screen, the first time it opens -->
+      {#await import("./research/ResearchScreen.svelte") then { default: ResearchScreen }}
+        <ResearchScreen
+          {research}
+          templates={game.world.meta}
+          turn={game.turn}
+          fromPeople={game.people.changes.research ?? 0}
+          tint={nationColor(game.viewer)}
+          sought={game.soughtTechnology}
+          unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+          onResearch={(queue) => void game.orderResearch(queue)}
+          onClose={() => game.closeResearch()}
+        />
+      {/await}
+    </div>
+  {/if}
+
+  {#if game.sackReport}
+    {@const report = game.sackReport}
+    <div class="over">
+      <!-- one window for each: the next takes the keyboard in turn -->
+      {#key report}
+        <SackReport
+          {report}
+          turn={game.turn}
+          entities={game.entities}
+          chain={concepts}
+          onLair={(tile) => {
+            game.closeSackReport();
+            game.showTile(tile);
+            framing = { tile, insetLeft: settlement ? dockWidth : 0 };
+          }}
+          onSettlement={(id) => {
+            game.closeSackReport();
+            void openSettlement(id);
+          }}
+          onClose={() => game.closeSackReport()}
+        />
+      {/key}
+    </div>
+  {/if}
+
+  {#if game.eventShown}
+    <div class="over">
+      <EventWindow
+        events={game.events}
+        outcome={game.eventOutcome}
+        turn={game.turn}
+        chain={concepts}
+        unavailable={game.slowTurn ? WHILE_RESOLVING : null}
+        onAnswer={(option) => void game.answerEvent(option)}
+        onAside={(tile) => {
+          game.showEvent(false);
+          if (tile !== null) framing = { tile, insetLeft: settlement ? dockWidth : 0 };
+        }}
+        onSeen={() => game.showEvent(true)}
       />
     </div>
   {/if}

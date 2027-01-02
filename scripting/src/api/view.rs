@@ -19,19 +19,27 @@ use asterra_core::{
     simulation::{
         buildings::{BuildingFigures, BuildingTemplate},
         combat::{Attacked, Chance, Forecast, Shortage},
-        conquest::LostSettlement,
+        conquest::{LostSettlement, PrizeOf},
         districts::DistrictTerms,
         economy::{ConstructionCosts, MaintenanceCosts},
-        effects::{Effects, Flow},
+        effects::{Effects, Figure, Flow},
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
+        incidents::Subject,
         market::{Market, Quote},
+        memory::Memory,
         military::{Recruitment, Unit},
         movement::{self, Reachable},
         outposts::OutpostLevel,
         people::rules::{Need, Outlook},
         power::Grid,
+        raiders::{
+            LairLevel,
+            lairs::{LAIR_GROUND, Lair},
+            raids::{Leave, RaidAhead},
+        },
         recruiting::Replacement,
+        research::{Research, Technologies, Technology, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::{
             self, Exits,
@@ -48,7 +56,8 @@ use super::{
     board::ScriptBoard,
     common::lots_from,
     coords, entity_id,
-    memory::Memory,
+    events::waiting::{WaitingEvent, events_of},
+    memory::remembered,
     tile_map::{ScriptTileMap, figure, tiles_from},
 };
 
@@ -80,13 +89,19 @@ struct Knowledge {
     /// What the nation has too, in someone else's charge.
     fellow_units: Vec<ForeignUnit>,
     fellow_settlements: Vec<ForeignSettlement>,
-    /// What was kept for it since the game began; `None` for a script nothing is kept for.
-    kept: Option<Kept>,
+    /// Which script it is for, as errors call it.
+    shown_to: &'static str,
+    /// What it asked to remember; `None` for a script that remembers nothing.
+    memory: Option<Memory>,
+    /// What the nation saw of the others since the game began; `None` for a script that is not shown it.
+    seen: Option<Seen>,
     /// The settlements of the others on ground it explored, whoever has them now, and their outposts.
     foreign_settlements: Vec<ForeignSettlement>,
     foreign_outposts: Vec<ForeignOutpost>,
     /// The settlements it lost since its last turn.
     settlements_lost: Vec<LostSettlement>,
+    /// What happened to it that it has yet to answer.
+    events: Vec<WaitingEvent>,
     /// The deposits it knows of, by tile index: the richer, on a tile that holds two.
     deposits: BTreeMap<usize, KnownDeposit>,
     /// Its own buildings that belong to a settlement, its works under way included.
@@ -107,12 +122,23 @@ struct Knowledge {
     unit_templates: Vec<UnitTemplateData>,
     /// What becomes of its units out of supply; `None` in a game without combat.
     shortage: Option<Shortage>,
+    /// The raids there are against it.
+    /// With what the raiders of each are called, and defined as.
+    raids: Vec<(RaidAhead, [String; 2])>,
+    /// The raiders that leave it alone, with what they are defined as, and for how many turns still.
+    truces: Vec<(NationId, String, INT)>,
+    /// What it has and knows as a side of raiders; `None` for any other nation.
+    raiders: Option<Raiders>,
     /// What it holds, by resource.
     stockpile: BTreeMap<Resource, ResourceQuantity>,
     /// The most it can hold, of those there is only so much room for.
     storage: Storage,
     /// The market as it has it, if there is one.
     market: Option<Market>,
+    /// What there is to research, what it knows of it, and the points its next turn gives.
+    technologies: Technologies,
+    research: Research,
+    research_points: Figure,
     /// What each stockpile changes by next turn, buildings' production and upkeep included: the
     /// figure its player is shown. Only those that change.
     income: BTreeMap<Resource, i64>,
@@ -120,11 +146,44 @@ struct Knowledge {
     power: Grid,
 }
 
-/// What a script finds again from one `plan` to the next.
+/// What a side of raiders has, and knows of what there is to raid.
 #[derive(Debug)]
-struct Kept {
-    /// What it asked to remember.
-    memory: Memory,
+struct Raiders {
+    /// The definition of its nation.
+    side: ImmutableString,
+    lairs: Vec<OwnLair>,
+    marks: Vec<KnownMark>,
+    /// The nations it was paid to leave alone.
+    paid_by: Vec<NationId>,
+}
+
+#[derive(Debug)]
+struct OwnLair {
+    id: BuildingId,
+    tile: CubeCoords,
+    level: u8,
+    lair: Lair,
+    /// What its level is for its raiders.
+    figures: LairLevel,
+    /// What it raises at its level, by the strength each takes.
+    raises: Vec<(ImmutableString, u32)>,
+}
+
+#[derive(Debug)]
+struct KnownMark {
+    tile: CubeCoords,
+    of: PrizeOf,
+    owner: NationId,
+    open: bool,
+    people: u32,
+    industry: u32,
+    riches: u32,
+    guards: Vec<ForeignUnit>,
+}
+
+/// What a nation saw of the others, from one `plan` to the next.
+#[derive(Debug)]
+struct Seen {
     /// The units of others the nation saw, as each was the last time.
     sightings: Vec<SeenUnit>,
     /// How many turns ago it last had each tile in sight.
@@ -264,20 +323,26 @@ struct TemplateData {
     /// The template of the outposts it goes with, if it does.
     beside: Option<ImmutableString>,
     levels: Vec<LevelData>,
+    /// The highest of them its nation can have: 0 when it cannot build one.
+    unlocked: u8,
 }
 
 #[derive(Debug)]
 struct LevelData {
     /// What it comes to.
     figures: BuildingFigures,
-    /// What it has room for, and what an outpost does at it: nothing moves those.
+    /// What it has room for, which nothing moves.
     stores: Storage,
-    outpost: Option<OutpostLevel>,
 }
 
 impl TemplateData {
-    /// A template as a settlement under `effects` has it.
-    fn new(id: &SimulationID, template: &BuildingTemplate, effects: &Effects) -> Self {
+    /// A template as a settlement under `effects` has it, or as all of its nation does.
+    fn new(
+        id: &SimulationID,
+        template: &BuildingTemplate,
+        effects: &Effects,
+        unlocked: u8,
+    ) -> Self {
         Self {
             id: template_name(id),
             kind: template.r#type().into(),
@@ -289,9 +354,9 @@ impl TemplateData {
                 .map(|level| LevelData {
                     figures: level.under(effects),
                     stores: level.stores.clone(),
-                    outpost: level.outpost,
                 })
                 .collect(),
+            unlocked,
         }
     }
 }
@@ -311,6 +376,8 @@ struct UnitTemplateData {
     upkeep: MaintenanceCosts,
     /// What raising one asks; `None` for one no settlement raises.
     raised: Option<Recruitment>,
+    /// Whether its nation knows what it takes to raise one.
+    unlocked: bool,
     /// What its nation has back of one it disbands.
     disbanded: ConstructionCosts,
 }
@@ -330,6 +397,8 @@ struct OwnUnit {
     unpaid: bool,
     /// What replacing one of the companies it lost takes; `None` when it cannot be.
     replacement: Option<Replacement>,
+    /// For a raider: the lair it is of, and what it is free to do.
+    lair: Option<(BuildingId, Leave)>,
 }
 
 #[derive(Debug)]
@@ -405,6 +474,8 @@ struct ForeignOutpost {
     template: ImmutableString,
     /// 0 while it is being built.
     level: u8,
+    /// Whether raiders live there.
+    is_lair: bool,
 }
 
 #[derive(Debug)]
@@ -415,6 +486,8 @@ struct ForeignUnit {
     template: ImmutableString,
     /// What the nation's own units would show: a unit in sight is seen whole.
     strength: Strength,
+    /// Whether it is a raider.
+    is_raider: bool,
 }
 
 impl ScriptView {
@@ -428,26 +501,67 @@ impl ScriptView {
                 owner: seen.owner,
                 template: template_name(&seen.template),
                 strength: seen.strength,
+                is_raider: view.are_raiders(seen.owner),
             },
             turns_ago: INT::from(view.turn()) - INT::from(seen.turn),
             in_sight: seen.in_sight,
             has_left: seen.has_left,
         });
-        let kept = Kept {
-            memory: memory.clone(),
+        let seen = Seen {
             sightings: sightings.collect(),
             turns_unseen,
         };
-        Self::with(view, Some(Ground::new(view)), Some(kept))
+        let memory = Some(memory.clone());
+        Self::with(
+            view,
+            "an AI script",
+            Some(Ground::new(view)),
+            memory,
+            Some(seen),
+        )
+    }
+
+    /// What the nation has, and what its events remember: without the map, for a scenario's events to be asked when
+    /// they come.
+    pub fn for_events(view: &NationView<'_>) -> Self {
+        let memory = view.events_memory().cloned();
+        Self::with(
+            view,
+            "an event",
+            None,
+            Some(memory.unwrap_or_default()),
+            None,
+        )
+    }
+
+    /// Something an event is about, as `settlements` or `units` lists it: nothing for the nation as a whole.
+    pub fn subject(&self, subject: Subject) -> Option<Dynamic> {
+        match subject {
+            Subject::Nation => None,
+            Subject::Settlement(id) => {
+                let settlement = self.0.settlements.iter().find(|own| own.id == id);
+                settlement.map(OwnSettlement::to_dynamic)
+            }
+            Subject::Unit(id) => {
+                let unit = self.0.units.iter().find(|own| own.id == id);
+                unit.map(OwnUnit::to_dynamic)
+            }
+        }
     }
 
     /// What the nation has, without the map: for a script that runs after every order, which gathering
     /// what is known of each tile would slow down for nothing.
     pub fn without_ground(view: &NationView<'_>) -> Self {
-        Self::with(view, None, None)
+        Self::with(view, "an alerts script", None, None, None)
     }
 
-    fn with(view: &NationView<'_>, ground: Option<Ground>, kept: Option<Kept>) -> Self {
+    fn with(
+        view: &NationView<'_>,
+        shown_to: &'static str,
+        ground: Option<Ground>,
+        memory: Option<Memory>,
+        seen: Option<Seen>,
+    ) -> Self {
         let shape = view.shape();
         let units: Vec<OwnUnit> = view
             .own_units()
@@ -462,6 +576,7 @@ impl ScriptView {
                 turns_unsupplied: unit.turns_unsupplied(),
                 unpaid: unit.unpaid(),
                 replacement: view.replacement_for(id),
+                lair: unit.home().zip(view.leave_of(id)),
             })
             .collect();
         let types: BTreeMap<&SimulationID, &str> = view
@@ -482,6 +597,16 @@ impl ScriptView {
             .into_iter()
             .map(|outlook| (outlook.settlement, outlook))
             .collect();
+        let templates_under = |effects: &Effects, which: fn(&BuildingTemplate) -> bool| {
+            let templates = view.building_templates();
+            templates
+                .filter(|(_, template)| which(template))
+                .map(|(id, template)| {
+                    let unlocked = view.unlocked_level(template);
+                    TemplateData::new(id, template, effects, unlocked)
+                })
+                .collect()
+        };
         // its districts' terms are worked out by the scenario's script here, before the AI's runs:
         // the engine runs one script at a time
         let settlements = view
@@ -500,11 +625,7 @@ impl ScriptView {
                         name: mayor.id_card().name().to_string().into(),
                         traits: mayor.traits().iter().map(template_name).collect(),
                     }),
-                    templates: templates_under(
-                        view,
-                        &view.effects_on(id),
-                        BuildingTemplate::is_settled,
-                    ),
+                    templates: templates_under(&view.effects_on(id), BuildingTemplate::is_settled),
                     district_housing: view.district_housing(id),
                     works: settlement
                         .works()
@@ -534,8 +655,9 @@ impl ScriptView {
                 }
             })
             .collect();
-        let foreign_units = view.visible_foreign_units().map(ForeignUnit::new).collect();
-        let fellow_units = view.fellow_units().map(ForeignUnit::new).collect();
+        let shown = |(id, unit): (UnitId, &Unit)| ForeignUnit::new(view, id, unit);
+        let foreign_units = view.visible_foreign_units().map(shown).collect();
+        let fellow_units = view.fellow_units().map(shown).collect();
         let foreign_settlements = view.known_foreign_settlements();
         let foreign_settlements = foreign_settlements.map(ForeignSettlement::new).collect();
         let fellow_settlements = view.fellow_settlements();
@@ -548,6 +670,7 @@ impl ScriptView {
                 owner: outpost.owner(),
                 template: template_name(outpost.template()),
                 level: outpost.level(),
+                is_lair: outpost.as_lair().is_some(),
             })
             .collect();
 
@@ -595,7 +718,8 @@ impl ScriptView {
         let (outbuildings, outposts) = apart
             .into_iter()
             .partition(|building| building.beside.is_some());
-        let templates_of = |which| templates_under(view, &Effects::default(), which);
+        let effects = view.effects_across();
+        let templates_of = |which| templates_under(&effects, which);
         let stockpile = view
             .stockpile()
             .map(|held| {
@@ -626,7 +750,10 @@ impl ScriptView {
             foreign_units,
             fellow_units,
             fellow_settlements,
-            kept,
+            events: events_of(view),
+            shown_to,
+            memory,
+            seen,
             foreign_settlements,
             foreign_outposts,
             settlements_lost: view.settlements_lost().cloned().collect(),
@@ -647,6 +774,22 @@ impl ScriptView {
             outpost_templates: templates_of(BuildingTemplate::is_outpost),
             outbuilding_templates: templates_of(|template| template.stands_beside().is_some()),
             shortage: view.shortage(),
+            raids: view
+                .raids_on_us()
+                .map(|raid| {
+                    let name = view.name_of(raid.from);
+                    let kind = view.definition_of(raid.from).unwrap_or_default();
+                    (raid, [name, kind].map(str::to_string))
+                })
+                .collect(),
+            truces: view
+                .truces()
+                .filter_map(|(raiders, turns)| {
+                    let kind = view.definition_of(raiders)?.to_string();
+                    Some((raiders, kind, turns.into()))
+                })
+                .collect(),
+            raiders: Raiders::new(view),
             unit_templates: view
                 .unit_templates()
                 .map(|(id, template)| UnitTemplateData {
@@ -661,29 +804,61 @@ impl ScriptView {
                     climbs: template.climbs(),
                     upkeep: template.upkeep().clone(),
                     raised: template.recruitment().cloned(),
+                    unlocked: view.unlocks_unit(id),
                     disbanded: template.returned().clone(),
                 })
                 .collect(),
             stockpile,
             storage: view.storage(),
             market: view.market(),
+            technologies: view.technologies().clone(),
+            research: view.research().cloned().unwrap_or_default(),
+            research_points: forecast.research,
             income,
             power: forecast.grid,
         }))
     }
 }
 
-/// The templates of a kind, `which` tells: of the buildings of settlements, of outposts, or of what stands
-/// beside those; under `effects`.
-fn templates_under(
-    view: &NationView<'_>,
-    effects: &Effects,
-    which: fn(&BuildingTemplate) -> bool,
-) -> Vec<TemplateData> {
-    view.building_templates()
-        .filter(|(_, template)| which(template))
-        .map(|(id, template)| TemplateData::new(id, template, effects))
-        .collect()
+impl Raiders {
+    fn new(view: &NationView<'_>) -> Option<Self> {
+        let side = view.raider_side()?;
+        let shape = view.shape();
+        let lairs = view.own_lairs().filter_map(|(id, building, figures)| {
+            let raises = side.units.iter();
+            let raises = raises.filter(|(_, price)| price.level <= building.level());
+            Some(OwnLair {
+                id,
+                tile: building.position(),
+                level: building.level(),
+                lair: building.as_lair()?.clone(),
+                figures: figures.clone(),
+                raises: raises
+                    .map(|(raider, price)| (template_name(raider), price.strength))
+                    .collect(),
+            })
+        });
+        let marks = view.marks().into_iter().map(|mark| KnownMark {
+            tile: coords_in(shape, mark.tile),
+            of: mark.of,
+            owner: mark.owner,
+            open: mark.open,
+            people: mark.people,
+            industry: mark.industry,
+            riches: mark.riches,
+            guards: mark
+                .guards
+                .iter()
+                .map(|&(id, unit)| ForeignUnit::new(view, id, unit))
+                .collect(),
+        });
+        Some(Self {
+            side: view.own_definition()?.into(),
+            lairs: lairs.collect(),
+            marks: marks.collect(),
+            paid_by: view.paid_by(),
+        })
+    }
 }
 
 /// Row-major index of a tile, like `World::tile_index`: wrapped east-west, `None` past a pole.
@@ -710,16 +885,32 @@ impl Knowledge {
     /// The map, or why there is none to ask about.
     fn ground(&self) -> ScriptResult<&Ground> {
         self.ground.as_ref().ok_or_else(|| {
-            "an alerts script is not shown the map: what is on a tile, supply, land and where units \
-             can go are for an AI script to ask"
+            format!(
+                "{} is not shown the map: what is on a tile, supply, land and where units can go are for an AI \
+                 script to ask",
+                self.shown_to
+            )
+            .into()
+        })
+    }
+
+    /// What the script asked to remember, or why nothing is.
+    fn memory(&self) -> ScriptResult<&Memory> {
+        self.memory.as_ref().ok_or_else(|| {
+            let shown_to = self.shown_to;
+            format!("{shown_to} remembers nothing: what it says is worked out anew each time")
                 .into()
         })
     }
 
-    /// What was kept for the script, or why nothing was.
-    fn kept(&self) -> ScriptResult<&Kept> {
-        self.kept.as_ref().ok_or_else(|| {
-            "an alerts script remembers nothing: what it raises is worked out anew each time".into()
+    /// What the nation saw of the others, or why it is not told.
+    fn seen(&self) -> ScriptResult<&Seen> {
+        self.seen.as_ref().ok_or_else(|| {
+            let shown_to = self.shown_to;
+            format!(
+                "{shown_to} is not shown what was seen of others: it is for an AI script to ask"
+            )
+            .into()
         })
     }
 
@@ -835,15 +1026,16 @@ pub fn register(engine: &mut Engine) {
             settlements.map(ForeignSettlement::to_dynamic).collect()
         })
         .register_get("memory", |view: &mut ScriptView| -> ScriptResult<Map> {
-            // what the last `plan` left with `orders.remember`: `()` under any other name
-            Ok(view.0.kept()?.memory.to_map())
+            // what the last `plan` left with `orders.remember`, or events with `it.remember`: `()` under any
+            // other name
+            Ok(remembered(view.0.memory()?))
         })
         .register_get(
             "sightings",
             |view: &mut ScriptView| -> ScriptResult<Array> {
                 // every unit of the others it ever saw, as each was the last time: how long to believe it is the
                 // script's to say. Those whose tile was seen since without them have `has_left`
-                let sightings = view.0.kept()?.sightings.iter();
+                let sightings = view.0.seen()?.sightings.iter();
                 Ok(sightings.map(SeenUnit::to_dynamic).collect())
             },
         )
@@ -855,6 +1047,52 @@ pub fn register(engine: &mut Engine) {
         .register_get("foreign_outposts", |view: &mut ScriptView| -> Array {
             let outposts = view.0.foreign_outposts.iter();
             outposts.map(ForeignOutpost::to_dynamic).collect()
+        })
+        .register_get("raids", |view: &mut ScriptView| -> Array {
+            // those raiders have under way against the nation: what for, which side of it they come from, and the
+            // turns left before they set out, none once they have; then the lair they come from, () for one on
+            // ground it never explored, and how many they are, () but while it watches them gather there
+            let raids = view.0.raids.iter();
+            raids
+                .map(|(raid, raiders)| raid_ahead(raid, raiders))
+                .collect()
+        })
+        .register_get("truces", |view: &mut ScriptView| -> Array {
+            // the raiders that leave the nation alone, `#{ from: 2, kind: "bandits", turns: 12 }`, this turn included:
+            // unless it attacks them
+            let truces = view.0.truces.iter();
+            truces
+                .map(|(raiders, kind, turns)| {
+                    let mut truce = Map::new();
+                    truce.insert("from".into(), id(*raiders).into());
+                    truce.insert("kind".into(), kind.into());
+                    truce.insert("turns".into(), (*turns).into());
+                    Dynamic::from_map(truce)
+                })
+                .collect()
+        })
+        .register_get("paid_by", |view: &mut ScriptView| -> Array {
+            // the nations it was paid to leave alone: none, but for raiders
+            let raiders = view.0.raiders.iter();
+            raiders
+                .flat_map(|raiders| raiders.paid_by.iter())
+                .map(|&nation| id(nation).into())
+                .collect()
+        })
+        .register_get("side", |view: &mut ScriptView| -> ImmutableString {
+            // which side of raiders it is, "bandits" for instance: "" for anyone else
+            let raiders = view.0.raiders.as_ref();
+            raiders.map_or_else(ImmutableString::new, |raiders| raiders.side.clone())
+        })
+        .register_get("lairs", |view: &mut ScriptView| -> Array {
+            // where it lives, with the strength it has there to send on raids: nothing, but for raiders
+            let lairs = view.0.raiders.iter().flat_map(|raiders| &raiders.lairs);
+            lairs.map(|lair| lair.to_dynamic(&view.0)).collect()
+        })
+        .register_get("marks", |view: &mut ScriptView| -> Array {
+            // all there is to raid, wherever it looks, for raiders have spies
+            let marks = view.0.raiders.iter().flat_map(|raiders| &raiders.marks);
+            marks.map(KnownMark::to_dynamic).collect()
         })
         .register_get("settlements_lost", |view: &mut ScriptView| -> Array {
             // those a rival took since the nation's last turn, but for those it has back
@@ -1034,7 +1272,7 @@ pub fn register(engine: &mut Engine) {
             "turns_unseen",
             // how many turns ago each tile was last in sight: nothing to tell of one never explored
             |view: &mut ScriptView| -> ScriptResult<ScriptTileMap> {
-                Ok(ScriptTileMap::new(view.0.kept()?.turns_unseen.clone()))
+                Ok(ScriptTileMap::new(view.0.seen()?.turns_unseen.clone()))
             },
         )
         .register_get(
@@ -1264,6 +1502,36 @@ pub fn register(engine: &mut Engine) {
         .register_get("storage", |view: &mut ScriptView| -> Dynamic {
             amounts(&view.0.storage)
         })
+        // what happened to it and waits for its answer, the oldest first: see `WaitingEvent` for what each says
+        .register_get("events", |view: &mut ScriptView| -> Array {
+            let events = view.0.events.iter();
+            events.map(WaitingEvent::to_dynamic).collect()
+        })
+        // what it learns, or `()` in a game without research: the `points` its next turn gives, the IDs of
+        // those in its `queue`, and the points of its last turn that were `lost` with nothing to research
+        .register_get("research", |view: &mut ScriptView| -> Dynamic {
+            view.0.research_figures()
+        })
+        // what there is to research, in the order the scenario defines it
+        .register_get("technologies", |view: &mut ScriptView| -> Array {
+            let technologies = view.0.technologies.iter();
+            technologies
+                .map(|technology| technology_figures(technology, &view.0.research))
+                .collect()
+        })
+        // the IDs of what is still to learn for one, itself last, each after what it needs: what
+        // `orders.research` takes. None once it is known
+        .register_fn(
+            "research_route",
+            |view: &mut ScriptView, technology: &str| -> ScriptResult<Array> {
+                let id = SimulationID::new_abstract_id(technology);
+                let technologies = &view.0.technologies;
+                if technologies.get(&id).is_none() {
+                    return Err(format!("there is no technology `{technology}`").into());
+                }
+                Ok(names(&technologies.route_to(&view.0.research, &id)))
+            },
+        )
         // each good its market trades, or `()` without one: what a `lot` holds, what the next one costs to
         // `buy` and brings in to `sell`, and how much more of it there is `room` for
         .register_get("market", |view: &mut ScriptView| -> Dynamic {
@@ -1402,12 +1670,17 @@ impl TemplateData {
                 figures.insert("stores".into(), amounts(&data.stores));
                 figures.insert(
                     "outpost".into(),
-                    data.outpost.as_ref().map_or(Dynamic::UNIT, outpost_figures),
+                    level
+                        .outpost
+                        .as_ref()
+                        .map_or(Dynamic::UNIT, outpost_figures),
                 );
                 Dynamic::from_map(figures)
             })
             .collect();
         template.insert("levels".into(), Dynamic::from_array(levels));
+        // the highest its nation can build it at or raise it to, 0 for one it cannot build
+        template.insert("unlocked".into(), INT::from(self.unlocked).into());
         Dynamic::from_map(template)
     }
 }
@@ -1433,6 +1706,7 @@ impl UnitTemplateData {
             Dynamic::from_map(raised)
         });
         template.insert("raised".into(), raised);
+        template.insert("unlocked".into(), self.unlocked.into());
         template.insert("disbanded".into(), amounts(&self.disbanded));
         Dynamic::from_map(template)
     }
@@ -1452,6 +1726,82 @@ fn outpost_figures(level: &OutpostLevel) -> Dynamic {
     figures.insert("stops_rivals".into(), level.stops_rivals.into());
     figures.insert("shelters".into(), INT::from(level.shelters).into());
     Dynamic::from_map(figures)
+}
+
+impl Knowledge {
+    fn research_figures(&self) -> Dynamic {
+        if self.technologies.is_empty() {
+            return Dynamic::UNIT;
+        }
+        let mut figures = Map::new();
+        figures.insert("points".into(), hundredths(self.research_points).into());
+        figures.insert("queue".into(), names(self.research.queue()).into());
+        figures.insert("lost".into(), hundredths(self.research.lost()).into());
+        Dynamic::from_map(figures)
+    }
+}
+
+/// A technology, as a nation with this `research` has it: `left` is the points it still takes, 0 once it is
+/// `known`.
+fn technology_figures(technology: &Technology, research: &Research) -> Dynamic {
+    let known = research.knows(&technology.id);
+    let left = match known {
+        true => Figure::default(),
+        false => Figure::whole(technology.cost) - research.progress_on(&technology.id),
+    };
+    let mut figures = Map::new();
+    figures.insert("id".into(), template_name(&technology.id).into());
+    figures.insert("name".into(), technology.name.as_str().into());
+    figures.insert("tier".into(), INT::from(technology.tier).into());
+    figures.insert("needs".into(), names(&technology.needs).into());
+    figures.insert("cost".into(), INT::from(technology.cost).into());
+    figures.insert("left".into(), hundredths(left).into());
+    figures.insert("known".into(), known.into());
+    let mut buildings = Array::new();
+    let mut units = Array::new();
+    for unlock in &technology.unlocks {
+        match unlock {
+            Unlock::Building { template, level } => {
+                let mut building = Map::new();
+                building.insert("template".into(), template_name(template).into());
+                building.insert("level".into(), INT::from(*level).into());
+                buildings.push(Dynamic::from_map(building));
+            }
+            Unlock::Unit { template } => units.push(template_name(template).into()),
+        }
+    }
+    figures.insert("buildings".into(), buildings.into());
+    figures.insert("units".into(), units.into());
+    figures.insert(
+        "effects".into(),
+        effects_figures(&technology.effects).into(),
+    );
+    Dynamic::from_map(figures)
+}
+
+/// Each figure some effects move, and by how much.
+pub(super) fn effects_figures(effects: &Effects) -> Array {
+    // `#{ figure: "production", of: "metals", percent: 10, units: 0 }`, `of` being `()` for a figure there is
+    // one of
+    let effects = effects.iter().map(|(stat, modifier)| {
+        let mut effect = Map::new();
+        effect.insert("figure".into(), stat.figure().into());
+        effect.insert("of".into(), stat.of().map_or(Dynamic::UNIT, Dynamic::from));
+        effect.insert("percent".into(), INT::from(modifier.percent).into());
+        effect.insert("units".into(), INT::from(modifier.units).into());
+        Dynamic::from_map(effect)
+    });
+    effects.collect()
+}
+
+/// The IDs of definitions, as scripts know them.
+fn names(ids: &[SimulationID]) -> Array {
+    ids.iter().map(|id| template_name(id).into()).collect()
+}
+
+/// A figure with what it has over a whole.
+fn hundredths(figure: Figure) -> FLOAT {
+    figure.hundredths() as FLOAT / 100.0
 }
 
 /// What a market trades each of its goods at, by name.
@@ -1489,7 +1839,7 @@ fn taken(quote: &Quote) -> Dynamic {
 }
 
 /// Quantities by resource, as scripts read them: `#{credits: 200, metals: 100}`.
-fn amounts(figures: &BTreeMap<Resource, ResourceQuantity>) -> Dynamic {
+pub(super) fn amounts(figures: &BTreeMap<Resource, ResourceQuantity>) -> Dynamic {
     Dynamic::from_map(
         figures
             .iter()
@@ -1534,6 +1884,10 @@ impl OwnUnit {
             Dynamic::from_map(replacement)
         });
         unit.insert("replacement".into(), replacement);
+        if let Some((lair, leave)) = self.lair {
+            unit.insert("lair".into(), id(lair).into());
+            unit.insert("leave".into(), leave.name().into());
+        }
         Dynamic::from_map(unit)
     }
 }
@@ -1724,7 +2078,79 @@ impl ForeignOutpost {
         outpost.insert("owner".into(), id(self.owner).into());
         outpost.insert("template".into(), self.template.clone().into());
         outpost.insert("level".into(), INT::from(self.level).into());
+        outpost.insert("lair".into(), self.is_lair.into());
         Dynamic::from_map(outpost)
+    }
+}
+
+/// A raid on a nation: `#{ from: 2, kind: "bandits", target: #{ q, r }, side: "north", sets_out_in: 2 }`.
+fn raid_ahead(raid: &RaidAhead, [raiders, kind]: &[String; 2]) -> Dynamic {
+    let mut told = Map::new();
+    told.insert("from".into(), id(raid.from).into());
+    told.insert("target".into(), tile(raid.target));
+    told.insert("side".into(), raid.side.name().into());
+    told.insert("sets_out_in".into(), INT::from(raid.sets_out_in).into());
+    told.insert("lair".into(), raid.lair.map_or(Dynamic::UNIT, tile));
+    told.insert("raiders".into(), raiders.into());
+    told.insert("kind".into(), kind.into());
+    let count = raid.count.map(INT::from);
+    told.insert("count".into(), count.map_or(Dynamic::UNIT, Into::into));
+    Dynamic::from_map(told)
+}
+
+impl OwnLair {
+    fn to_dynamic(&self, known: &Knowledge) -> Dynamic {
+        let figures = &self.figures;
+        let mut lair = Map::new();
+        lair.insert("id".into(), id(self.id).into());
+        lair.insert("tile".into(), tile(self.tile));
+        lair.insert("level".into(), INT::from(self.level).into());
+        lair.insert("strength".into(), INT::from(self.lair.strength()).into());
+        lair.insert("keeps".into(), INT::from(figures.keeps).into());
+        lair.insert("sends".into(), INT::from(figures.sends).into());
+        let raises = self.raises.iter();
+        let raises =
+            raises.map(|(raider, strength)| (raider.as_str().into(), INT::from(*strength).into()));
+        lair.insert("raises".into(), Dynamic::from_map(raises.collect()));
+        let guards = figures.guards.iter().map(template_name);
+        let guards: Array = guards.map(Dynamic::from).collect();
+        lair.insert("guards".into(), guards.into());
+        // how far around it those on no raid can go, in tiles
+        lair.insert("ground".into(), INT::from(LAIR_GROUND).into());
+        let raid = self.lair.raid().map_or(Dynamic::UNIT, |raid| {
+            let mut told = Map::new();
+            let sets_out_in = INT::from(raid.sets_out) - known.turn;
+            told.insert("on".into(), id(raid.on).into());
+            told.insert("target".into(), tile(known.coords(raid.target)));
+            told.insert("sets_out_in".into(), sets_out_in.max(0).into());
+            Dynamic::from_map(told)
+        });
+        lair.insert("raid".into(), raid);
+        Dynamic::from_map(lair)
+    }
+}
+
+impl KnownMark {
+    /// `#{ kind, id, tile, owner, open, people, industry, riches, guards }`: `kind` is "settlement", "outpost" or
+    /// "lair", and `open` whether a raid can be ordered on it now.
+    fn to_dynamic(&self) -> Dynamic {
+        let (kind, of) = match self.of {
+            PrizeOf::Settlement(seat) => ("settlement", id(seat)),
+            PrizeOf::Outpost(outpost) => ("outpost", id(outpost)),
+            PrizeOf::Lair(lair) => ("lair", id(lair)),
+        };
+        let mut mark = Map::new();
+        mark.insert("kind".into(), kind.into());
+        mark.insert("id".into(), of.into());
+        mark.insert("tile".into(), tile(self.tile));
+        mark.insert("owner".into(), id(self.owner).into());
+        mark.insert("open".into(), self.open.into());
+        mark.insert("people".into(), INT::from(self.people).into());
+        mark.insert("industry".into(), INT::from(self.industry).into());
+        mark.insert("riches".into(), INT::from(self.riches).into());
+        let guards: Array = self.guards.iter().map(ForeignUnit::to_dynamic).collect();
+        mark.insert("guards".into(), guards.into());
+        Dynamic::from_map(mark)
     }
 }
 
@@ -1739,13 +2165,14 @@ impl SeenUnit {
 }
 
 impl ForeignUnit {
-    fn new((id, unit): (UnitId, &Unit)) -> Self {
+    fn new(view: &NationView<'_>, id: UnitId, unit: &Unit) -> Self {
         Self {
             id,
             tile: unit.position(),
             owner: unit.owner(),
             template: template_name(unit.template()),
             strength: unit.strength(),
+            is_raider: view.are_raiders(unit.owner()),
         }
     }
 
@@ -1760,6 +2187,7 @@ impl ForeignUnit {
         unit.insert("owner".into(), id(self.owner).into());
         unit.insert("template".into(), self.template.clone().into());
         unit.insert("strength".into(), strength(self.strength));
+        unit.insert("raider".into(), self.is_raider.into());
         unit
     }
 }

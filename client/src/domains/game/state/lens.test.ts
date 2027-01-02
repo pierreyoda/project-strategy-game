@@ -89,7 +89,7 @@ describe("the nations the political lens names", () => {
       tileOwner: Uint16Array.from(tiles.map(([, owner]) => owner)),
       tileSphere: Uint16Array.from(tiles.map(([, , sphere]) => sphere)),
       meta: {
-        nations: [0, 1, 2, 3, 4].map((id) => ({ id, name: `Nation ${id + 1}`, resources: [] })),
+        nations: [0, 1, 2, 3, 4].map((id) => ({ id, name: `Nation ${id + 1}`, raiders: null, resources: [] })),
       },
     }) as unknown as WorldState;
 
@@ -115,6 +115,12 @@ describe("the nations the political lens names", () => {
     ]);
     const shown = { ...seen, meta: { ...seen.meta, wholeMap: true } };
     expect(knownNations(shown, 1).map(({ id }) => id)).toStrictEqual([1, 4]);
+  });
+
+  it("leave raiders out, who hold no land", () => {
+    const seen = world([[Visible, 1, 1]]);
+    const nations = seen.meta.nations.map((nation) => (nation.id === 1 ? { ...nation, raiders: "bandits" } : nation));
+    expect(knownNations({ ...seen, meta: { ...seen.meta, nations } }, 0).map(({ id }) => id)).toStrictEqual([0]);
   });
 
   it("are the viewer alone before anyone else is met", () => {

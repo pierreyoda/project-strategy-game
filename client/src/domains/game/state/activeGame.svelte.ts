@@ -3,6 +3,7 @@ import type { MapConstruction } from "../../map/constructions";
 import type { MapEntity } from "../../map/entities";
 import type { HexMapData, OffsetCoords } from "../../map/hexMap";
 import { type MapNote, isOver } from "../../map/mapNotes";
+import type { RaidRoute } from "../../map/raidRoutes";
 import type { RoadSketch } from "../../map/roadSketch";
 import { SvelteSet } from "svelte/reactivity";
 
@@ -13,6 +14,7 @@ import { holdSession } from "../session/hotReload";
 import type {
   CombatMeta,
   CommandRejection,
+  Consequence,
   Deal,
   GameCommand,
   GameEvent,
@@ -76,7 +78,10 @@ import {
 } from "./outposts";
 import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
+import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
+import { type LairView, type SackReport, lairOn, raidRoutesOf, sackOf } from "./raiders";
+import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
 import { type RoadDraft, mountainsOf, roadDraftOf, roadSketchOf, roadWorksOf, roadsOf } from "./roads";
 import { type SettlementView, settlementViewOf } from "./settlement";
@@ -230,15 +235,41 @@ export type ActiveGame = {
    * one that is going wrong now: it stays.
    */
   putAway: (alert: string) => void;
-  /** Open the grid panel or close it: the trading desk, which would hide it, makes way for it. */
+  /** Open the grid panel or close it: what is over the map, and would hide it, makes way for it. */
   toggleGrid: () => void;
   closeGrid: () => void;
+  /** The events that wait for an answer, the oldest first: no turn ends before they all have one. */
+  readonly events: readonly EventView[];
+  /** What came of the last answer, when it left something to chance: until the player has seen it. */
+  readonly eventOutcome: EventOutcome | null;
+  /** Whether either is on the screen: until the player puts it aside, or opens something else over the map. */
+  readonly eventShown: boolean;
+  /** Bring the events back, or put them aside to look at the map. An outcome put aside was seen. */
+  showEvent: (shown: boolean) => void;
+  /** What raiders did to a settlement of the viewer's as the turn resolved, until the player has read it. */
+  readonly sackReport: SackReport | null;
+  /** Put that report away: the next one shows, if another settlement was sacked too. */
+  closeSackReport: () => void;
+  /** Answer the first of the events with one of its options, by its ID. A refusal lands in the turn log. */
+  answerEvent: (option: string) => Promise<void>;
   /** The market as the viewer has it, `null` in a scenario without one. */
   readonly market: MarketMeta | null;
   /** Whether the trading desk is open, over the map. */
   readonly marketOpen: boolean;
   toggleMarket: () => void;
   closeMarket: () => void;
+  /** What the viewer knows and learns, `null` in a scenario without research. */
+  readonly research: ResearchView | null;
+  /** Whether the research screen is open, over the map. The trading desk and it take each other's place. */
+  readonly researchOpen: boolean;
+  /** The technology it was last opened on, if any. */
+  readonly soughtTechnology: string | null;
+  toggleResearch: () => void;
+  /** Open the research screen on a technology. */
+  seekTechnology: (technology: string) => void;
+  closeResearch: () => void;
+  /** Research these technologies one after the other, and nothing else. A refusal lands in the turn log. */
+  orderResearch: (queue: readonly string[]) => Promise<void>;
   /** The deal being made up at the desk, no more of it than can be bought and sold now. Closing the desk keeps it. */
   readonly deal: Deal;
   /** Have so many lots of a good in that deal, or as many as can be: bought above zero, sold below. */
@@ -263,6 +294,8 @@ export type ActiveGame = {
   readonly prizes: readonly number[];
   /** What there is to take on the hovered tile, or why the unit cannot. */
   readonly pointedPrize: PrizeView | null;
+  /** The same, when it is a raiders' lair: what is known of it. */
+  readonly pointedLair: LairView | null;
   /** The attack open in the sheet, `null` while it is closed. */
   readonly attack: AttackView | null;
   closeAttack: () => void;
@@ -270,6 +303,8 @@ export type ActiveGame = {
   orderAttack: () => Promise<void>;
   /** Replace one of the companies the selected unit lost. A refusal lands in the turn log. */
   orderReplacement: () => Promise<void>;
+  /** The raids the viewer was told of, and where each comes from, until they are over. */
+  readonly raidRoutes: readonly RaidRoute[];
   /** What the viewer's attacks have just come to, written on the map until it fades. */
   readonly notes: readonly MapNote[];
   /**
@@ -328,6 +363,8 @@ export type ActiveGame = {
   orderTo: (tile: OffsetCoords) => Promise<void>;
   /** The tile the inspector bar describes, `null` when none is inspected. */
   readonly inspected: TileView | null;
+  /** The raiders' lair on that tile, which a card beside it tells of rather than the bar. */
+  readonly inspectedLair: LairView | null;
   /** The settlement of the viewer's open in the dock, `null` while it is closed. */
   readonly settlement: SettlementView | null;
   /** Which of that settlement's seven tiles is in hand: described under them, and what its orders are for. */
@@ -367,8 +404,8 @@ export type ActiveGame = {
   selectUnit: (unit: number) => Promise<void>;
   deselectUnit: () => void;
   /**
-   * What Escape does, the last thing opened first: close the trading desk, else the grid panel, else drop the road being planned, else
-   * put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
+   * What Escape does, the last thing opened first: close the trading desk, else put the report of a sack away, else the events aside, else close the
+   * grid panel, else drop the road being planned, else put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
    * deselect the unit, else the lens.
    */
   escape: () => void;
@@ -404,6 +441,9 @@ export type ActiveGame = {
 /** Where the camera is over the map: the middle of the view, in the map's own units, and how close it is. */
 export type CameraPlace = { x: number; y: number; zoom: number };
 
+/** What can be open over the map, one in the place of the other. */
+type OverMap = "market" | "research";
+
 /** How the player was looking at the game, for a hot reload to leave it as it was. */
 type KeptView = {
   viewer: number;
@@ -419,7 +459,10 @@ type KeptView = {
   putAway: readonly PutAwayEntry[];
   alertsLog: readonly string[];
   gridOpen: boolean;
-  marketOpen: boolean;
+  over: OverMap | null;
+  eventsAside: boolean;
+  eventOutcome: EventOutcome | null;
+  sacks: readonly SackReport[];
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
@@ -445,7 +488,10 @@ export const createActiveGame = (): ActiveGame => {
     putAway: putAwayEntries(putAway),
     alertsLog,
     gridOpen,
-    marketOpen,
+    over,
+    eventsAside,
+    eventOutcome,
+    sacks,
     deal: madeUp,
     lens,
     endingSeen,
@@ -488,7 +534,14 @@ export const createActiveGame = (): ActiveGame => {
   /** What the alerts scripts said last: they run on every projection, and say the same thing for a while. */
   let alertsLog: readonly string[] = kept?.alertsLog ?? [];
   let gridOpen = $state(kept?.gridOpen ?? false);
-  let marketOpen = $state(kept?.marketOpen ?? false);
+  let over = $state<OverMap | null>(kept?.over ?? null);
+  let eventsAside = $state(kept?.eventsAside ?? false);
+  let eventOutcome = $state.raw<EventOutcome | null>(kept?.eventOutcome ?? null);
+  /** The settlements sacked, until the player has read of each. */
+  let sacks = $state.raw<readonly SackReport[]>(kept?.sacks ?? []);
+  /** What came of the last answer, told ahead of the answer being accepted. */
+  let came: readonly Consequence[] = [];
+  let soughtTechnology = $state<string | null>(null);
   /** The deal as it was made up: a turn may leave less to sell since, or less room. */
   let madeUp = $state.raw<Deal>(kept?.deal ?? {});
   let focusTile = $state<number | null>(null);
@@ -510,7 +563,17 @@ export const createActiveGame = (): ActiveGame => {
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
   const ending = $derived(endingOf(meta));
+  const events = $derived(world && meta ? eventsOf(world, stocksOf(meta, viewer)) : []);
+  /** Whether there is room over the map for what the turn brought. */
+  const uncovered = $derived(over === null && (ending === null || endingSeen));
+  const sackReport = $derived(uncovered ? (sacks.at(0) ?? null) : null);
+  const eventShown = $derived(
+    (eventOutcome !== null || events.length > 0) && !eventsAside && uncovered && sackReport === null,
+  );
+  const inspectedLair = $derived(inspectedTile !== null && world && meta ? lairOn(world, inspectedTile) : null);
+  const raidRoutes = $derived(raidRoutesOf(meta));
   const market = $derived(marketOf(meta));
+  const research = $derived(researchOf(meta));
   const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
   const roadTool = createRoadTool({
     ground: () => session.roadGround(viewer),
@@ -538,6 +601,8 @@ export const createActiveGame = (): ActiveGame => {
   let nextNote = 0;
   /** What the viewer took, told on the map once the projection that goes with it is applied. */
   let captures: Capture[] = [];
+  /** What was sacked, likewise. */
+  let sacked: SackReport[] = [];
 
   const note = (written: Pick<MapNote, "words" | "trail" | "glow">) => {
     const now = performance.now();
@@ -574,6 +639,9 @@ export const createActiveGame = (): ActiveGame => {
   const prizes = $derived(world && meta && !roadTool.on ? flaggedTilesOf(currentOrders) : []);
   const pointedPrize = $derived(
     world && meta && !roadTool.on && hoveredIndex !== null ? prizeOn(world, currentOrders, hoveredIndex) : null,
+  );
+  const pointedLair = $derived(
+    world && meta && pointedPrize?.kind === "lair" ? lairOn(world, pointedPrize.tile) : null,
   );
 
   const select = (unit: number | null) => {
@@ -644,9 +712,13 @@ export const createActiveGame = (): ActiveGame => {
     }
     captures.forEach((capture) => note(captureNoteOf(applied.state, capture)));
     captures = [];
+    if (sacked.length > 0) {
+      sacks = [...sacks, ...sacked];
+      sacked = [];
+    }
     if (meta.outcome) {
       // what has ended is all there is to see
-      marketOpen = false;
+      over = null;
     }
     // settlements are sparse: rebuilding the list costs less than tracking which ones moved
     entities = mapEntitiesOf(applied.state);
@@ -715,10 +787,16 @@ export const createActiveGame = (): ActiveGame => {
             justExhausted.add(event.deposit);
           } else if (event.type === "unitAttacked" && event.attacker.nation === viewer) {
             note({ ...fightNoteOf(event), glow: null });
+          } else if (event.type === "incidentAnswered" && event.nation === viewer) {
+            came = event.came;
           }
           const capture = world && captureOf(world, event);
           if (capture) {
             captures.push(capture);
+          }
+          const sack = world && sackOf(world, event);
+          if (sack) {
+            sacked.push(sack);
           }
         }
         break;
@@ -771,6 +849,8 @@ export const createActiveGame = (): ActiveGame => {
     select(null);
     notes = [];
     captures = [];
+    sacked = [];
+    sacks = [];
     endingSeen = false;
     forgetPreview();
     roadTool.close();
@@ -786,7 +866,9 @@ export const createActiveGame = (): ActiveGame => {
     putAway = NOTHING_PUT_AWAY;
     alertsLog = [];
     gridOpen = false;
-    marketOpen = false;
+    over = null;
+    eventsAside = false;
+    eventOutcome = null;
     madeUp = {};
     lens = NO_LENS;
     try {
@@ -898,7 +980,47 @@ export const createActiveGame = (): ActiveGame => {
       return market;
     },
     get marketOpen() {
-      return marketOpen && market !== null;
+      return over === "market" && market !== null;
+    },
+    get research() {
+      return research;
+    },
+    get researchOpen() {
+      return over === "research" && research !== null;
+    },
+    get events() {
+      return events;
+    },
+    get eventOutcome() {
+      return eventOutcome;
+    },
+    get eventShown() {
+      return eventShown;
+    },
+    get sackReport() {
+      return sackReport;
+    },
+    closeSackReport: () => (sacks = sacks.slice(1)),
+    showEvent: (shown: boolean) => {
+      eventsAside = !shown;
+      eventOutcome = null;
+    },
+    answerEvent: async (option: string) => {
+      const event = events.at(0);
+      const chosen = event?.options.find(({ id }) => id === option);
+      if (resolving || !event || !chosen) {
+        return;
+      }
+      await order({ type: "answerEvent", event: event.number, option }, () => {
+        if (world && leavesToChance(chosen.does)) {
+          // named before the world moves on: a division that is gone has no name any more
+          const { icon, title, about, tile } = event;
+          eventOutcome = { icon, title, about, tile, chosen: chosen.text, came: consequencesOf(world, event, came) };
+        }
+      });
+    },
+    get soughtTechnology() {
+      return soughtTechnology;
     },
     get deal() {
       return deal;
@@ -964,8 +1086,14 @@ export const createActiveGame = (): ActiveGame => {
     get pointedPrize() {
       return pointedPrize;
     },
+    get pointedLair() {
+      return pointedLair;
+    },
     get attack() {
       return attack;
+    },
+    get raidRoutes() {
+      return raidRoutes;
     },
     get notes() {
       return notes;
@@ -975,6 +1103,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     get inspected() {
       return inspected;
+    },
+    get inspectedLair() {
+      return inspectedLair;
     },
     get settlement() {
       return settlement;
@@ -1045,12 +1176,17 @@ export const createActiveGame = (): ActiveGame => {
           record([{ kind: "turnRefused", refusal: outcome.refusal }]);
           if (outcome.refusal.kind === "gridShort") {
             gridOpen = true;
-            marketOpen = false;
+            over = null;
+          } else if (outcome.refusal.kind === "eventsWaiting") {
+            eventsAside = false;
+            over = null;
           }
           return;
         }
         // whatever kept the turn from ending is settled
         gridOpen = false;
+        eventsAside = false;
+        eventOutcome = null;
         // a new turn: everyone can act again, the skipped included
         skipped.clear();
         // the version the client last drew: everything since is what it has to catch up with
@@ -1247,13 +1383,28 @@ export const createActiveGame = (): ActiveGame => {
       }
     },
     toggleGrid: () => {
-      // open behind the desk, it could not be seen
-      gridOpen = marketOpen || !gridOpen;
-      marketOpen = false;
+      // open behind what is over the map, it could not be seen
+      gridOpen = over !== null || eventShown || !gridOpen;
+      over = null;
+      eventsAside = true;
     },
     closeGrid: () => (gridOpen = false),
-    toggleMarket: () => (marketOpen = !marketOpen && market !== null),
-    closeMarket: () => (marketOpen = false),
+    toggleMarket: () => (over = over === "market" || !market ? null : "market"),
+    closeMarket: () => (over = null),
+    toggleResearch: () => {
+      over = over === "research" || !research ? null : "research";
+      soughtTechnology = null;
+    },
+    seekTechnology: (technology: string) => {
+      over = research && "research";
+      soughtTechnology = technology;
+    },
+    closeResearch: () => (over = null),
+    orderResearch: async (queue: readonly string[]) => {
+      if (!resolving) {
+        await order({ type: "research", queue });
+      }
+    },
     putInDeal: (resource: StoredResource, lots: number) => {
       const good = market?.goods.find((traded) => traded.resource === resource);
       if (good) {
@@ -1283,8 +1434,14 @@ export const createActiveGame = (): ActiveGame => {
     escape: () => {
       if (ending && !endingSeen) {
         endingSeen = true;
-      } else if (marketOpen) {
-        marketOpen = false;
+      } else if (over) {
+        over = null;
+      } else if (sackReport) {
+        sacks = sacks.slice(1);
+      } else if (eventShown) {
+        // an outcome was seen: the next event shows, if there is one
+        eventsAside = eventOutcome === null;
+        eventOutcome = null;
       } else if (gridOpen) {
         gridOpen = false;
       } else if (roadTool.on) {

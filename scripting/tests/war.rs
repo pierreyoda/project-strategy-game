@@ -2,198 +2,29 @@
 //! the figures of the default scenario.
 
 mod common;
+#[path = "common/staged.rs"]
+mod staged;
 
 use asterra_core::{
     game::{
-        ai::ControllerSlot,
+        ai::NationView,
         commands::GameCommand,
-        events::GameEvent,
         journal::TurnChanges,
-        rng::GameSeed,
-        session::GameSession,
         state::{World, WorldMut},
-        turn::{StepBudget, TurnProgress},
     },
-    hex_map::{
-        HexMap, HexMapStorage,
-        coordinates::{CubeCoords, OffsetCoords},
-        shape::RectangularHexMapShape,
-        terrain::TerrainKind,
-        tile::HexMapTile,
-        vegetation::Vegetation,
-    },
+    hex_map::coordinates::{CubeCoords, OffsetCoords},
     simulation::{
-        fog::TileVisibility,
-        ids::{NationId, SimulationID},
-        military::Unit,
-        nations::Nation,
-        resources::{Resource, ResourceDataStore, ResourceQuantity},
-        settlements::{Settlement, SettlementStage},
+        fog::TileVisibility, ids::NationId, resources::Resource, settlements::SettlementStage,
         strength::Damage,
     },
 };
+
 use asterra_scripting::ScriptEngine;
 
-use common::{default_ai, default_scenario, with_modules};
-
-const SEED: GameSeed = 20_261_229;
-
-fn at(col: i16, row: i16) -> CubeCoords {
-    OffsetCoords::new(col, row).into()
-}
-
-/// What a nation starts a stage with.
-#[derive(Default)]
-struct Side<'a> {
-    /// The first is its capital: where, its stage and its people.
-    towns: &'a [(i16, i16, SettlementStage, u32)],
-    units: &'a [(&'a str, i16, i16)],
-    stock: &'a [(Resource, ResourceQuantity)],
-    income: &'a [(Resource, ResourceQuantity)],
-}
-
-struct Game {
-    session: GameSession,
-    /// Played by the default AI. The other nation is the player's, who does nothing.
-    ai: NationId,
-}
-
-/// A game on a map drawn with a character a tile: `~` water, `^` mountains, `n` hills, `f` forest, any other flat.
-fn staged(rows: &[&str], ours: Side<'_>, theirs: Side<'_>) -> Game {
-    staged_with(rows, ours, theirs, |_, _| {})
-}
-
-/// `staged`, with `set_up` given the last word.
-fn staged_with(
-    rows: &[&str],
-    ours: Side<'_>,
-    theirs: Side<'_>,
-    set_up: impl FnOnce(&mut World, [NationId; 2]),
-) -> Game {
-    let scripts = with_modules([default_scenario(), default_ai()]);
-    let engine = ScriptEngine::load(&scripts).expect("the default scripts load");
-    let scenario = engine.scenario().expect("there is one");
-
-    let shape = RectangularHexMapShape::new(rows[0].len() as i16, rows.len() as i16);
-    let mut tiles = HexMapStorage::with_capacity(shape.tiles_count());
-    for coords in shape.coords() {
-        tiles.insert(coords, HexMapTile::from_properties(120));
-    }
-    let mut world = World::new(shape, HexMap::from_tiles(tiles));
-    let drawn = rows.concat();
-    let kinds = drawn.chars().map(|drawn| match drawn {
-        '~' => TerrainKind::ShallowWater,
-        '^' => TerrainKind::Mountains,
-        'n' => TerrainKind::Hills,
-        _ => TerrainKind::Flat,
-    });
-    world.paint_terrain(&kinds.collect::<Vec<_>>());
-    let grown = drawn.chars().map(|drawn| match drawn {
-        'f' => Vegetation::Forest,
-        _ => Vegetation::None,
-    });
-    world.paint_vegetation(&grown.collect::<Vec<_>>());
-
-    let templates: Vec<_> = scenario.unit_templates().collect();
-    for template in &templates {
-        world.register_unit_template(template.clone());
-    }
-    for template in scenario.building_templates() {
-        world.register_building_template(template);
-    }
-    world.set_settlement_levels(scenario.settlement_levels());
-    world.set_people_rules(scenario.people_rules());
-    world.set_storage(scenario.storage());
-    world.set_road_rules(scenario.road_rules().expect("it has roads"));
-    world.set_market_rules(scenario.market_rules().expect("it has a market"));
-    world.set_combat_rules(scenario.combat_rules().expect("it has combat"), SEED);
-    world.set_district_rules(Box::new(
-        scenario.district_rules().expect("it has districts"),
-    ));
-    world.set_outpost_rules(Box::new(scenario.outpost_rules().expect("it has outposts")));
-    world.set_conquest_rules(Box::new(scenario.conquest_rules().expect("it has capture")));
-
-    let sides = [ours, theirs];
-    let nations = ["ours", "theirs"].map(|name| {
-        let mut nation = Nation::new(SimulationID::new_abstract_id(name), name.to_string());
-        nation.set_power_supply(8);
-        world.register_nation(nation)
-    });
-    let mut changes = TurnChanges::new();
-    let mut gate = WorldMut::new(&mut world, &mut changes);
-    for (nation, side) in nations.into_iter().zip(&sides) {
-        for (index, &(col, row, stage, people)) in side.towns.iter().enumerate() {
-            let mut town = Settlement::found(format!("Town {index}"), nation, at(col, row));
-            while town.stage() != stage {
-                town.start_upgrade(1);
-                town.advance_works();
-            }
-            let town = gate.insert_settlement(town);
-            gate.set_population(town, people);
-            let around = gate.world().tiles_within(at(col, row), 1);
-            for tile in around {
-                let tile = gate.world().tile_coords(tile).unwrap();
-                let ground = gate.tile_mut(tile).unwrap().artificial_mut();
-                ground.set_owner(Some(nation));
-            }
-        }
-        for &(id, col, row) in side.units {
-            let template = templates.iter().find(|template| template.r#type() == id);
-            let unit = Unit::recruit(template.expect(id), nation, at(col, row));
-            gate.insert_unit(unit);
-        }
-        let held = gate.nation_mut(nation).unwrap().resources_mut();
-        for &(resource, amount) in side.stock {
-            held.replenish(resource, amount);
-        }
-        for &(resource, amount) in side.income {
-            // what a nation has none of has no income either
-            held.replenish(resource, 20);
-            held.set_income(resource, amount);
-        }
-    }
-    set_up(&mut world, nations);
-    let [ai, player] = nations;
-    let mut session = GameSession::new(world, SEED, player);
-    let controller = engine.controller_for(ai, SEED).expect("there is an AI");
-    session.set_controller(ai, ControllerSlot::Ai(Box::new(controller)));
-    session.drain_events();
-    Game { session, ai }
-}
-
-/// Resolve so many turns, and hand back what the AI ordered on the way, each with its turn: no order of its may be
-/// refused, nor its script fail.
-fn orders_over(game: &mut Game, turns: u32) -> Vec<(u32, GameCommand)> {
-    let before = game.session.command_log().len();
-    for _ in 0..turns {
-        game.session.begin_turn().expect("nobody has won yet");
-        while !matches!(
-            game.session.step(StepBudget::default()),
-            TurnProgress::Done { .. }
-        ) {}
-        for event in game.session.drain_events() {
-            let failed = matches!(
-                &event,
-                GameEvent::CommandRejected { .. } | GameEvent::ControllerLog { .. }
-            );
-            assert!(!failed, "turn {}: {event:?}", game.session.turn());
-        }
-    }
-    let ordered = game.session.command_log().iter().skip(before);
-    ordered
-        .filter(|logged| logged.nation == game.ai)
-        .map(|logged| (logged.turn, logged.command.clone()))
-        .collect()
-}
-
-/// The divisions it ordered, with the turn of each.
-fn raised(orders: &[(u32, GameCommand)]) -> Vec<(u32, String)> {
-    let raised = orders.iter().filter_map(|(turn, order)| match order {
-        GameCommand::RaiseUnit { template, .. } => Some((*turn, template.name().to_string())),
-        _ => None,
-    });
-    raised.collect()
-}
+use common::{default_scenario, with_modules};
+use staged::{
+    Game, PLAIN, Side, WELL_OFF, at, orders_over, raided, raided_with, raised, staged, staged_with,
+};
 
 /// How many times it bought arms.
 fn arms_bought(orders: &[(u32, GameCommand)]) -> usize {
@@ -211,17 +42,6 @@ fn explore(world: &mut World, nation: NationId) {
     let fog = gate.fog_mut(nation).expect("every nation has its fog");
     (0..tiles).for_each(|tile| fog.reveal(tile));
 }
-
-/// Open ground, the sea on both sides of it.
-const PLAIN: [&str; 11] = ["~..........................~"; 11];
-
-/// Enough of all a settlement and its people take not to be in want of anything.
-const WELL_OFF: &[(Resource, ResourceQuantity)] = &[
-    (Resource::Credits, 60),
-    (Resource::Metals, 10),
-    (Resource::Food, 30),
-    (Resource::Water, 30),
-];
 
 #[test]
 fn test_it_raises_a_division_once_it_has_the_people_and_the_arms() {
@@ -486,6 +306,151 @@ fn test_divisions_come_back_when_a_rival_comes_for_their_town() {
     };
     assert_eq!(around(Box::leak(Box::new(coming))), 2, "enough to hold");
     assert_eq!(around(&[]), 1, "or else only one stays in");
+}
+
+/// Have the camp raid the town once, by the time raids take more than one division to hold off.
+const RAID: &str = r#"
+    for lair in view.lairs {
+        if view.memory.raided == () && view.turn >= 25 {
+            orders.raid(lair.id, view.marks[0].tile, ["bandit_band"]);
+            orders.remember("raided", true);
+        }
+    }
+"#;
+
+/// The turn the camp orders its raid on.
+fn until_raided(game: &mut Game) -> u32 {
+    for turn in 1..30 {
+        orders_over(game, 1);
+        let mut orders = game.session.command_log().iter();
+        if orders.any(|logged| matches!(logged.command, GameCommand::Raid { .. })) {
+            return turn;
+        }
+    }
+    panic!("it never is strong enough");
+}
+
+#[test]
+fn test_divisions_come_back_for_a_raid_they_were_warned_of() {
+    let units = [
+        ("infantry_division", 6, 5),
+        ("infantry_division", 11, 2),
+        ("infantry_division", 11, 8),
+    ];
+    let warned = until_raided(&mut raided(&PLAIN, at_home(&units), (24, 5), RAID));
+    let around = |plan| {
+        let mut game = raided(&PLAIN, at_home(&units), (24, 5), plan);
+        let shape = game.session.world().shape();
+        // it gathers for three turns, far from anyone who could see it
+        let turns = whereabouts(&mut game, warned + 3);
+        let last = turns.last().unwrap();
+        let close = last
+            .iter()
+            .filter(|&&stop| shape.distance(stop, at(6, 5)) <= 1);
+        close.count()
+    };
+    assert_eq!(around(RAID), 2, "enough for those who come");
+    assert_eq!(around(""), 1, "or else only one stays in");
+}
+
+#[test]
+fn test_it_clears_a_lair_it_is_strong_enough_for() {
+    let units = [
+        ("recon_division", 10, 5),
+        ("infantry_division", 6, 5),
+        ("infantry_division", 8, 5),
+        ("infantry_division", 8, 6),
+    ];
+    let standing = |units| {
+        let mut game = raided(&PLAIN, at_home(units), (13, 5), "");
+        orders_over(&mut game, 15);
+        let world = game.session.world();
+        let mut lairs = world.buildings().iter();
+        lairs.any(|(_, building)| building.as_lair().is_some())
+    };
+    assert!(!standing(&units), "a band holds it on its own");
+    assert!(standing(&units[..2]), "nobody would be left in town");
+}
+
+#[test]
+fn test_it_pays_raiders_to_go_elsewhere_and_keeps_its_word() {
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).unwrap();
+    let (table, rules) = engine.scenario().unwrap().incidents().unwrap();
+    let ours = || Side {
+        stock: &[(Resource::Credits, 900)],
+        ..at_home(&[
+            ("recon_division", 10, 5),
+            ("infantry_division", 6, 5),
+            ("infantry_division", 8, 5),
+            ("infantry_division", 8, 6),
+        ])
+    };
+    let camp = (20, 5);
+    let stands = |game: &Game| {
+        let mut lairs = game.session.world().buildings().iter();
+        lairs.any(|(_, building)| building.as_lair().is_some())
+    };
+    let mut unasked = raided(&PLAIN, ours(), camp, RAID);
+    let warned = until_raided(&mut unasked);
+    orders_over(&mut unasked, 24);
+    assert!(!stands(&unasked), "it goes and clears it");
+
+    let mut game = raided_with(&PLAIN, ours(), camp, RAID, |world| {
+        world.set_incident_rules(table, Box::new(rules), 7);
+    });
+    // the other nation has events too, with a player to answer them
+    let mut resolve = || {
+        let player = game.session.local_player();
+        let nation = game.session.world().nations().get(player).unwrap();
+        let waiting = nation.incidents().waiting().iter();
+        let answers = waiting.map(|event| GameCommand::AnswerEvent {
+            event: event.number,
+            option: event.scene.default_choice().unwrap().id.clone(),
+        });
+        for answer in answers.collect::<Vec<_>>() {
+            game.session.submit(answer).expect("it can be chosen");
+        }
+        let orders = orders_over(&mut game, 1);
+        let view = NationView::new(game.session.world(), game.ai);
+        (orders, view.truces().count(), stands(&game))
+    };
+    let paid = (0..=warned + 1).any(|_| {
+        let (orders, ..) = resolve();
+        let mut answers = orders.iter().filter_map(|(_, order)| match order {
+            GameCommand::AnswerEvent { option, .. } => Some(option),
+            _ => None,
+        });
+        answers.any(|option| option == "pay")
+    });
+    assert!(paid, "that is less than what it stands to lose");
+    for _ in 0..25 {
+        let (_, truces, stands) = resolve();
+        assert_eq!((truces, stands), (1, true));
+    }
+}
+
+#[test]
+fn test_it_arms_sooner_while_raiders_are_after_it() {
+    let second_raised = |plan| {
+        let ours = Side {
+            towns: &[(6, 5, SettlementStage::Colony, 3_600)],
+            units: &[("infantry_division", 6, 5), ("recon_division", 7, 5)],
+            stock: &[(Resource::Credits, 100)],
+            income: &[
+                (Resource::Credits, 60),
+                (Resource::Food, 40),
+                (Resource::Water, 40),
+            ],
+        };
+        let mut game = raided(&PLAIN, ours, (24, 5), plan);
+        let raised = raised(&orders_over(&mut game, 60));
+        raised.get(1).map(|(turn, _)| *turn)
+    };
+    let (raided, left_alone) = (second_raised(RAID), second_raised(""));
+    assert!(
+        raided.is_some() && raided < left_alone,
+        "{raided:?} and {left_alone:?}"
+    );
 }
 
 #[test]

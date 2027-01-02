@@ -19,10 +19,7 @@ use std::fmt;
 
 use asterra_core::{game::state::TileIndex, simulation::ids::EntityIndex};
 
-use super::{
-    axis::Axis,
-    march::{Ground, Marches, UNREACHED, points},
-};
+use super::axis::Axis;
 use crate::{
     deposits::{
         Assessor, DepositKind, DepositsGeneratorSettings, Endowment, GUARANTEED_KINDS,
@@ -36,6 +33,7 @@ use crate::{
         shores::{Straightness, Stretch},
         survey::components,
     },
+    march::{Ground, Marches, UNREACHED, points},
     nations::{GeneratedNations, Habitability, NationsGeneratorSettings},
 };
 

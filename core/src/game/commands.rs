@@ -20,12 +20,20 @@ use crate::{
         conquest,
         districts::{self, District},
         economy::{self, ConstructionCosts},
-        ids::{BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId},
+        ids::{
+            BuildingId, EntityRef, NationId, SettlementId, SimulationID, UnitId, WithSimulationID,
+        },
+        incidents::running::{self, AnswerRefusal},
         market::{self, Lots, Market, TradeRefusal},
         movement::{self, StepRefusal, StoppedBy},
         nations::Nation,
         outposts,
+        raiders::{
+            self,
+            raids::{self, Leave},
+        },
         recruiting::{self, RaiseRefusal, ReplaceRefusal},
+        research::{ResearchRefusal, Unlock},
         resources::{Resource, ResourceQuantity},
         roads::{
             self,
@@ -116,6 +124,19 @@ pub enum GameCommand {
     /// Buy and sell goods at the issuer's market, at once: so many lots of each, bought above zero and sold
     /// below, what the whole comes to being paid or earned in credits. All of it or, if it cannot be, none.
     Trade { lots: Lots },
+    /// Research these technologies from now on, one after the other, and nothing else: each one's needs are
+    /// known already or earlier in the queue. Those left out keep the points they were given.
+    Research { queue: Vec<SimulationID> },
+    /// Answer an event that waits for it, by its number and by the name of one of its options: what the option costs
+    /// is paid, and what it does comes about, at once.
+    AnswerEvent { event: u32, option: String },
+    /// Have a lair of the issuer's raid the settlement or the outpost on a tile, `with` these raiders, by their
+    /// templates: their strength is paid at once, they gather around it, and then set out. Raiders alone do.
+    Raid {
+        lair: BuildingId,
+        target: CubeCoords,
+        with: Vec<SimulationID>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -124,6 +145,8 @@ pub enum CommandRejection {
     GameOver,
     /// Sent by a nation that lost its last settlement.
     Fallen,
+    /// Sent by raiders, who have no nation to run.
+    NotForRaiders,
     /// Sent by a nation that is not the one being played.
     NotYourTurn {
         active: NationId,
@@ -156,6 +179,10 @@ pub enum CommandRejection {
     /// A building needs a settlement to belong to, and the issuer has none.
     NoSettlement,
     AtMaxLevel,
+    /// The issuer has to know this technology first.
+    Locked {
+        technology: String,
+    },
     /// Works are already under way on the building or the settlement: one level at a time.
     WorksUnderWay,
     /// The settlement's next level, or the unit it was asked to raise, takes more people than it has.
@@ -174,8 +201,14 @@ pub enum CommandRejection {
     ReplacementRefused(ReplaceRefusal),
     /// The unit cannot attack, or not this one.
     AttackRefused(AttackRefusal),
+    /// The raid cannot be, or the raider is on none.
+    RaidRefused(&'static str),
     /// The market does not make the trade, whatever the issuer holds.
     TradeRefused(TradeRefusal),
+    /// There is no following the queue.
+    ResearchRefused(ResearchRefusal),
+    /// The event cannot be answered so, whatever the issuer holds.
+    AnswerRefused(AnswerRefusal),
     /// A building works with the outpost, or stands on the land it opened, and has to go first.
     DependedOn,
     /// Rejected by a rule that has not been written yet.
@@ -187,6 +220,7 @@ impl std::fmt::Display for CommandRejection {
         match self {
             Self::GameOver => write!(f, "the game is over"),
             Self::Fallen => write!(f, "its nation has fallen"),
+            Self::NotForRaiders => write!(f, "raiders have no nation to run"),
             Self::NotYourTurn { active } => write!(f, "it is {active}'s turn"),
             Self::UnknownEntity(entity) => write!(f, "no such entity: {entity}"),
             Self::UnknownDefinition(id) => write!(f, "no such definition: {id}"),
@@ -207,6 +241,7 @@ impl std::fmt::Display for CommandRejection {
             }
             Self::NoSettlement => write!(f, "a building needs a settlement to belong to"),
             Self::AtMaxLevel => write!(f, "it is at its last level"),
+            Self::Locked { technology } => write!(f, "{technology} has to be researched first"),
             Self::WorksUnderWay => write!(f, "works are already under way"),
             Self::TooFewPeople { missing } => write!(f, "{missing} more people needed"),
             Self::NoDistrict => write!(f, "it needs a district laid out on the tile"),
@@ -217,7 +252,10 @@ impl std::fmt::Display for CommandRejection {
                 write!(f, "no replacement: {}", refusal.reason())
             }
             Self::AttackRefused(refusal) => write!(f, "no attack: {}", refusal.reason()),
+            Self::RaidRefused(reason) => write!(f, "no raid: {reason}"),
             Self::TradeRefused(reason) => write!(f, "no trade: {reason}"),
+            Self::ResearchRefused(refusal) => write!(f, "no research: {refusal}"),
+            Self::AnswerRefused(refusal) => write!(f, "no answer: {refusal}"),
             Self::DependedOn => write!(f, "a building next to it depends on it"),
             Self::NotImplemented(what) => write!(f, "not implemented yet: {what}"),
         }
@@ -243,6 +281,13 @@ pub fn apply(
     }
     if state.nations().get(issuer).is_some_and(Nation::has_fallen) {
         return Err(CommandRejection::Fallen);
+    }
+    if raiders::are_raiders(state, issuer) {
+        if !raiders::can_order(command) {
+            return Err(CommandRejection::NotForRaiders);
+        }
+    } else if matches!(command, GameCommand::Raid { .. }) {
+        return Err(CommandRejection::RaidRefused("only raiders do"));
     }
     match command {
         GameCommand::MoveUnit { unit, path } => move_unit(*unit, path, issuer, world, events),
@@ -281,6 +326,14 @@ pub fn apply(
             switch_buildings(buildings, *on, issuer, world)
         }
         GameCommand::Trade { lots } => trade(lots, issuer, world, events),
+        GameCommand::Research { queue } => research(queue, issuer, world),
+        GameCommand::AnswerEvent { event, option } => {
+            answer_event(*event, option, issuer, world, events)
+        }
+        GameCommand::Raid { lair, target, with } => {
+            raids::order(world, issuer, *lair, *target, with, events)
+                .map_err(CommandRejection::RaidRefused)
+        }
     }
 }
 
@@ -315,6 +368,11 @@ fn move_unit(
                 reason: refusal.reason(),
             },
         })?;
+    // by where it was to go, for the same reason: stopped further than it may be, it comes back
+    let end = path.last().copied().unwrap_or(walk.to);
+    if let Some(reason) = raids::keeps_from(state, moved, end) {
+        return Err(CommandRejection::RaidRefused(reason));
+    }
     let [from, to] = [origin, walk.to].map(|at| state.tile_index(at).unwrap_or_default());
 
     // the tile left behind and the one arrived on both have to be redrawn
@@ -359,6 +417,9 @@ fn attack_unit(
     }
     if units.get(target).is_none() {
         return Err(CommandRejection::UnknownEntity(EntityRef::Unit(target)));
+    }
+    if raids::leave_of(world.world(), attacker) == Leave::Back {
+        return Err(CommandRejection::RaidRefused("it is on its way back"));
     }
     combat::attack(world, unit, target, events).map_err(CommandRejection::AttackRefused)
 }
@@ -479,6 +540,7 @@ fn construct_building(
                 reason: "an outpost belongs to no settlement",
             });
         }
+        unlocked(state, issuer, building_level(template, 1))?;
         if let Some(beside) = definition.stands_beside() {
             let ordered = construct_beside(definition, beside, tile, issuer, state)?;
             return Ok(place(template, ordered, issuer, world, events));
@@ -537,7 +599,7 @@ fn construct_building(
         }
         // as that settlement has it, whose building it will be
         let level = state
-            .building_figures(definition, 1, Some(settlement))
+            .building_figures(definition, 1, issuer, Some(settlement))
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
         affordable(state, issuer, &level.cost)?;
         Ordered {
@@ -599,12 +661,14 @@ fn construct_beside(
 ) -> Result<Ordered, CommandRejection> {
     let host = outposts::host_for(state, issuer, definition, beside, tile)
         .map_err(|reason| CommandRejection::IllegalPlacement { reason })?;
-    let level = definition.first_level();
+    let level = state
+        .building_figures(definition, 1, issuer, None)
+        .ok_or_else(|| CommandRejection::UnknownDefinition(definition.id().clone()))?;
     affordable(state, issuer, &level.cost)?;
     Ok(Ordered {
         position: state.shape().wrap(tile).unwrap_or(tile),
         seat: Seat::Beside(host),
-        cost: level.cost.clone(),
+        cost: level.cost,
         turns: level.turns,
     })
 }
@@ -621,11 +685,20 @@ fn build_outpost(
         let definition = state
             .building_template(template)
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        if state
+            .raider_rules()
+            .is_some_and(|rules| rules.is_lair(template))
+        {
+            return Err(CommandRejection::IllegalPlacement {
+                reason: "raiders alone live there",
+            });
+        }
         if !definition.is_outpost() {
             return Err(CommandRejection::IllegalPlacement {
                 reason: "only an outpost stands away from a settlement",
             });
         }
+        unlocked(state, issuer, building_level(template, 1))?;
         if let Some(reason) = outposts::site_refusal(state, issuer, tile) {
             return Err(CommandRejection::IllegalPlacement { reason });
         }
@@ -635,8 +708,10 @@ fn build_outpost(
             .ok_or(CommandRejection::IllegalPlacement {
                 reason: "the tile is off the map",
             })?;
-        let level = definition.first_level();
-        let mut cost = level.cost.clone();
+        let level = state
+            .building_figures(definition, 1, issuer, None)
+            .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        let mut cost = level.cost;
         let surcharge = state
             .outpost_surcharge(issuer)
             .map_err(CommandRejection::OutpostRefused)?;
@@ -685,8 +760,9 @@ fn upgrade_building(
             .checked_add(1)
             .ok_or(CommandRejection::AtMaxLevel)?;
         let next = state
-            .building_figures(definition, level, target.settlement())
+            .building_figures(definition, level, issuer, target.settlement())
             .ok_or(CommandRejection::AtMaxLevel)?;
+        unlocked(state, issuer, building_level(target.template(), level))?;
         affordable(state, issuer, &next.cost)?;
         (level, next.cost, next.turns)
     };
@@ -895,6 +971,8 @@ fn raise_unit(
         let definition = state
             .unit_template(template)
             .ok_or_else(|| CommandRejection::UnknownDefinition(template.clone()))?;
+        let template = template.clone();
+        unlocked(state, issuer, Unlock::Unit { template })?;
         let terms = recruiting::terms_of(state, settlement, definition)?.clone();
         affordable(state, issuer, &terms.cost)?;
         (terms, state.population_of(seat))
@@ -1046,6 +1124,39 @@ fn trade(
     Ok(())
 }
 
+fn research(
+    queue: &[SimulationID],
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+) -> Result<(), CommandRejection> {
+    let unknown = CommandRejection::UnknownEntity(EntityRef::Nation(issuer));
+    let state = world.world();
+    let learner = state.nations().get(issuer).ok_or(unknown.clone())?;
+    let refusal = state.technologies().refusal(learner.research(), queue);
+    if let Some(refusal) = refusal {
+        return Err(CommandRejection::ResearchRefused(refusal));
+    }
+    let learner = world.nation_mut(issuer).ok_or(unknown)?;
+    learner.research_mut().follow(queue.to_vec());
+    Ok(())
+}
+
+fn answer_event(
+    number: u32,
+    option: &str,
+    issuer: NationId,
+    world: &mut WorldMut<'_>,
+    events: &mut EventBuffer,
+) -> Result<(), CommandRejection> {
+    let state = world.world();
+    let choice = running::open_choice(state, issuer, number, option);
+    let choice = choice.map_err(CommandRejection::AnswerRefused)?.clone();
+    affordable(state, issuer, &choice.cost)?;
+    pay(world, issuer, &choice.cost);
+    running::answer(world, issuer, number, &choice, events);
+    Ok(())
+}
+
 impl From<TradeRefusal> for CommandRejection {
     fn from(refusal: TradeRefusal) -> Self {
         match refusal {
@@ -1054,6 +1165,21 @@ impl From<TradeRefusal> for CommandRejection {
             }
             refusal => Self::TradeRefused(refusal),
         }
+    }
+}
+
+fn building_level(template: &SimulationID, level: u8) -> Unlock {
+    let template = template.clone();
+    Unlock::Building { template, level }
+}
+
+/// Refuse what the issuer has yet to learn how to have.
+fn unlocked(state: &World, issuer: NationId, wanted: Unlock) -> Result<(), CommandRejection> {
+    match state.locked_behind(issuer, &wanted) {
+        Some(technology) => Err(CommandRejection::Locked {
+            technology: technology.name.clone(),
+        }),
+        None => Ok(()),
     }
 }
 

@@ -56,7 +56,7 @@ export type ScriptSource = {
    * Like `ScriptKind` in the `scripting` crate: decides the hooks the script must declare. A `module` has none:
    * it is there for the others to import.
    */
-  kind: "ai" | "scenario" | "alerts" | "module";
+  kind: "ai" | "raiders" | "scenario" | "alerts" | "module";
   source: string;
 };
 
@@ -90,7 +90,11 @@ export type GameCommand =
   /** On or off, at once and for free: all of them or, if one cannot be, none. */
   | { type: "switchBuildings"; buildings: readonly number[]; on: boolean }
   /** At once: so many lots of each good, bought above zero and sold below. All of it or, if it cannot be, none. */
-  | { type: "trade"; lots: Deal };
+  | { type: "trade"; lots: Deal }
+  /** These technologies, one after the other, and nothing else: each after those it needs. */
+  | { type: "research"; queue: readonly string[] }
+  /** Answer an event that waits, by its number, with one of its options. */
+  | { type: "answerEvent"; event: number; option: string };
 
 /** So many lots of each good, bought above zero and sold below, like `Lots` in the `core` crate. */
 export type Deal = Partial<Record<StoredResource, number>>;
@@ -101,6 +105,7 @@ export type CommandRejection = {
     /** One nation is left: there is nothing more to order. */
     | "gameOver"
     | "fallen"
+    | "notForRaiders"
     | "notYourTurn"
     | "unknownEntity"
     | "unknownDefinition"
@@ -123,6 +128,11 @@ export type CommandRejection = {
     | "attackRefused"
     | "replacementRefused"
     | "tradeRefused"
+    | "researchRefused"
+    | "answerRefused"
+    | "raidRefused"
+    /** A technology has to be known first. */
+    | "locked"
     | "dependedOn"
     | "notImplemented";
   message: string;
@@ -136,6 +146,8 @@ export type TurnRefusal =
       buildings: number[];
       message: string;
     }
+  /** The numbers of the events to answer: then the turn can end. */
+  | { kind: "eventsWaiting"; events: number[]; message: string }
   /** There is no next turn. */
   | { kind: "gameOver"; message: string };
 
@@ -207,6 +219,35 @@ export type GameEvent =
   /** `nation` took it from `from`, with all that goes with it. `left` of its people are gone. */
   | { type: "settlementTaken"; nation: number; from: number; settlement: number; tile: number; left: number }
   | { type: "outpostTaken"; nation: number; from: number; building: number; tile: number }
+  /** The raiders' lair, `from`, is close to the nation: from which side of its capital, `null` without one. */
+  | { type: "lairFounded"; nation: number; from: number; building: number; side: Bearing | null }
+  /** Raiders, `from`, gather to raid something of the nation's: the raid sets out in `turns`. */
+  | { type: "raidGathering"; nation: number; from: number; target: number; side: Bearing; turns: number }
+  /** A raid is over, with nothing sacked: its raiders were `beaten` to the last, or went back. */
+  | { type: "raidOver"; nation: number; from: number; beaten: boolean }
+  /** Raiders sacked a settlement, which its nation keeps. `razed` are the templates of the buildings gone. */
+  | {
+      type: "settlementSacked";
+      nation: number;
+      from: number;
+      settlement: number;
+      tile: number;
+      stolen: ResourceAmounts;
+      left: number;
+      razed: string[];
+    }
+  /** Raiders razed an outpost, with all that went with it. */
+  | { type: "outpostRazed"; nation: number; from: number; building: number; tile: number }
+  /** The nation destroyed a lair of raiders', `from`: `came` is what was there. */
+  | {
+      type: "lairCleared";
+      nation: number;
+      from: number;
+      building: number;
+      tile: number;
+      level: number;
+      came: Consequence[];
+    }
   /** A nation lost its last settlement, to `by`: it is out of the game. */
   | { type: "nationFell"; nation: number; by: number }
   /** Every other nation fell: the game is over. */
@@ -220,6 +261,19 @@ export type GameEvent =
   | { type: "settlementDark"; nation: number; settlement: number }
   /** Its people went unfed: some leave every turn until there is enough for the rest. Told as it begins, once. */
   | { type: "famineStarted"; nation: number; settlement: number }
+  /** Never a rival's: what it learns is its own to know. */
+  | { type: "technologyDiscovered"; nation: number; technology: string }
+  /** A scripted event happened to the viewer, and waits for an answer: a rival's are not told. */
+  | { type: "incidentRaised"; nation: number; number: number; title: string }
+  /** The viewer answered one: the words of the option, and what came of it, of each chance what was drawn. */
+  | {
+      type: "incidentAnswered";
+      nation: number;
+      number: number;
+      title: string;
+      option: string;
+      came: Consequence[];
+    }
   /** A deposit the nation drew on ran dry. */
   | { type: "depositExhausted"; nation: number; deposit: number }
   | { type: "resourceShortage"; nation: number; resource: Resource }
@@ -235,6 +289,7 @@ export type TurnPhase =
   | "logistics"
   | "military"
   | "population"
+  | "events"
   | "fog"
   | "finalize"
   | "idle"
@@ -247,6 +302,7 @@ export const TURN_PHASE_NAMES: Record<TurnPhase, string> = {
   logistics: "Logistics",
   military: "Military",
   population: "Population",
+  events: "Events",
   fog: "Reconnaissance",
   finalize: "Wrapping up the turn",
   idle: "Idle",
@@ -306,6 +362,8 @@ export type ResourceMeta = {
 export type NationMeta = {
   id: number;
   name: string;
+  /** The side of raiders it is, by its name in the scenario: `null` for a nation that plays to win. */
+  raiders: string | null;
   /** The settlement it rules from, by its ID: `null` until the viewer knows of it. */
   capital: number | null;
   /** How it fell, which everyone is told: `null` while it stands. */
@@ -327,7 +385,147 @@ export type NationMeta = {
   roads: RoadsMeta | null;
   /** The market as it has it: `null` in a scenario without one. Only ever there for the viewer, likewise. */
   market: MarketMeta | null;
+  /** What it knows and learns: `null` in a scenario without research. Only ever there for the viewer, likewise. */
+  research: ResearchMeta | null;
+  /** The events that wait for its answer, the oldest first. Only ever filled for the viewer, likewise. */
+  waiting: WaitingEvent[];
+  /** What events left to move its figures for a while. Only ever filled for the viewer, likewise. */
+  lasting: LastingMeta[];
+  /** The raids it was told of, until they are over. Only ever filled for the viewer, likewise. */
+  raids: RaidMeta[];
+  /** The raiders that leave it alone, by their ID, each for so many turns still, this one included. Likewise. */
+  truces: Record<number, number>;
 };
+
+/** Where something is, seen from somewhere else, like `Bearing` in the `core` crate. */
+export type Bearing = "north" | "north-east" | "east" | "south-east" | "south" | "south-west" | "west" | "north-west";
+
+/** A raid on the viewer, like `RaidWire` in the `wasm_bridge` crate. */
+export type RaidMeta = {
+  /** The raiders it is of. */
+  from: number;
+  /** The tile of the settlement or the outpost it is after, and where it comes from, seen from there. */
+  target: number;
+  side: Bearing;
+  /** How many turns it sets out in: none once it has. */
+  setsOutIn: number;
+  /** The tile of its lair, `null` unless the viewer knows of one there. */
+  lair: number | null;
+  /** How many raiders it counts, `null` unless they gather in sight. */
+  count: number | null;
+};
+
+/** A lair of raiders' the viewer knows of, like `LairWire` in the `wasm_bridge` crate. */
+export type LairMeta = {
+  /** One of `BuildingsBuffers.ids`. */
+  building: number;
+  /** How many raiders it sends at once, at most. */
+  sends: number;
+  /** What destroying it gives the viewer, what its raiders stole included when it is in sight. */
+  finds: Consequence[];
+  /** What goes on there: `null` while it is out of sight. */
+  seen: {
+    strength: number;
+    /** The most strength it keeps. */
+    keeps: number;
+    /** The turns before it rises a level: `null` for one that stays at its own. */
+    risesIn: number | null;
+    /** The raiders that stay around it, by their templates' IDs. */
+    guards: Partial<Record<string, number>>;
+    /** What its raiders stole. */
+    loot: ResourceAmounts;
+  } | null;
+};
+
+/** An event that waits for an answer, like `WaitingWire` in the `wasm_bridge` crate. */
+export type WaitingEvent = {
+  /** What its answer goes by. */
+  number: number;
+  /** An icon, by the name its script gives it. */
+  icon: string;
+  /** What it is about: one of them at most, and neither for the nation as a whole. */
+  settlement: number | null;
+  unit: number | null;
+  title: string;
+  text: string;
+  options: EventOption[];
+};
+
+/** What can be made of an event, like `OptionWire` in the `wasm_bridge` crate. */
+export type EventOption = {
+  id: string;
+  text: string;
+  cost: ResourceAmounts;
+  /** Why it cannot be chosen, whatever its cost; `null` when it can. */
+  closed: string | null;
+  /** What it comes to as things stand: what choosing it does. */
+  does: Consequence[];
+};
+
+/** Something an event does, like `ConsequenceWire` in the `wasm_bridge` crate. */
+export type Consequence =
+  /** `lost` is what there is no room for. */
+  | { type: "gain"; resource: StoredResource; amount: number; lost: number }
+  | { type: "lose"; resource: StoredResource; amount: number }
+  | { type: "people"; settlement: number; change: number }
+  /** What moves figures for a while, this turn's included: a settlement's, or all its nation has for `null`. */
+  | { type: "lasting"; settlement: number | null; turns: number; effects: EffectMeta[] }
+  /** A division comes out next to a settlement, by its template's ID. */
+  | { type: "unit"; template: string; settlement: number }
+  | { type: "companies"; unit: number; change: number }
+  | { type: "replaceMayor"; settlement: number }
+  /** `lost` is what the nation has nothing to put into. */
+  | { type: "research"; points: number; lost: number }
+  /** Raiders, by the name they go by, leave the nation alone, and one of their lairs gets so much stronger. */
+  | { type: "truce"; raiders: string; turns: number; strength: number }
+  /** One or the other, the first so many times out of 100. */
+  | { type: "chance"; percent: number; then: Consequence[]; otherwise: Consequence[] }
+  /** There is something nobody knows. */
+  | { type: "unknown" }
+  | { type: "nothing" }
+  /** Another event, so many turns later. */
+  | { type: "follow"; turns: number };
+
+/** What an event left to move figures for a while, like `LastingWire` in the `wasm_bridge` crate. */
+export type LastingMeta = {
+  /** The event it comes of. */
+  title: string;
+  /** `null` for all its nation has. */
+  settlement: number | null;
+  /** How many turns it still counts for, this one included. */
+  turns: number;
+  effects: EffectMeta[];
+};
+
+/** What a nation knows and learns, like `ResearchWire` in the `wasm_bridge` crate. Technologies go by their IDs. */
+export type ResearchMeta = {
+  /** The points its next turn gives, to the hundredth. */
+  points: number;
+  known: string[];
+  /** The points it already put into those it does not know. */
+  progress: Record<string, number>;
+  /** Those it researches, one after the other. */
+  queue: string[];
+  /** The points of its last turn that went to nothing. */
+  lost: number;
+};
+
+/** Something to research, like `TechnologyWire` in the `wasm_bridge` crate. */
+export type TechnologyMeta = {
+  id: string;
+  name: string;
+  /** How far down the tree it is, from 1: after everything it needs. */
+  tier: number;
+  /** By their IDs. */
+  needs: string[];
+  /** In points. */
+  cost: number;
+  unlocks: Unlock[];
+  effects: EffectMeta[];
+};
+
+/** What a technology lets a nation have, by the ID of its template: a level of a building, or a division. */
+export type Unlock = { type: "building"; template: string; level: number } | { type: "unit"; template: string };
 
 /** How a nation fell, like `FallWire` in the `wasm_bridge` crate: `seat` was its last settlement, and `by` took it. */
 export type FallMeta = { turn: number; seat: string; by: number };
@@ -435,6 +633,11 @@ export type OutpostsMeta = {
   hosts: Record<number, number>;
   /** Those out of supply, and the buildings beside them or on land they opened that stop with them. */
   cutOff: number[];
+  /**
+   * What each level of the outposts, and of what stands beside them, comes to for the nation: like
+   * `SettlementHoldings.buildingFigures`, which has the others.
+   */
+  buildingFigures: Record<string, BuildingFigures[]>;
 };
 
 /** A building's part in its nation's next turn, like `BuildingShareWire` in the `wasm_bridge` crate. */
@@ -474,7 +677,10 @@ export type DistrictOffer = {
   housing: number;
 };
 
-/** What a building or a settlement changes of each resource next turn: made less taken, zeros left out. */
+/**
+ * What a building or a settlement changes of each resource next turn: made less taken, zeros left out. Whole units, but
+ * for research, which goes to the hundredth.
+ */
 export type ResourceChanges = Partial<Record<Resource, number>>;
 
 /** A settlement the viewer knows of, like `SettlementWire` in the `wasm_bridge` crate. */
@@ -555,7 +761,7 @@ export type TraitKind = "physical" | "personality" | "lifestyle" | "ability" | "
 
 /**
  * How something moves a figure of a settlement, like `EffectWire` in the `wasm_bridge` crate: by a share of
- * itself, then by so many units. A trait's for now; whatever else moves figures will say it the same way.
+ * itself, then by so many units. A trait's and a technology's; whatever else moves figures will say it the same way.
  */
 export type EffectMeta = {
   figure: EffectFigure;
@@ -643,6 +849,10 @@ export type ProjectionMeta = {
   buildingTemplates: BuildingTemplateMeta[];
   /** What `UnitsBuffers.kinds` index into, like `UnitTemplateWire` in the `wasm_bridge` crate. */
   unitTemplates: UnitTemplateMeta[];
+  /** The raiders' lairs the viewer knows of: nothing in a scenario without raiders. */
+  lairs: LairMeta[];
+  /** What there is to research, in the order the scenario defines it: nothing in one without research. */
+  technologies: TechnologyMeta[];
   /** What the player is told of the rules of combat, `null` in a scenario without any. */
   combat: CombatMeta | null;
   /** `null` while the game goes on. */
@@ -683,12 +893,15 @@ export type UnitTarget = { unit: number } & (
 );
 
 /**
- * Something of a rival's a unit can take, its settlement or else its outpost, like `PrizeWire`: what would become of
- * it, or why it cannot be.
+ * Something of a rival's a unit can take, its settlement or else its outpost, or a lair it can destroy, like
+ * `PrizeWire`: what would become of it, or why it cannot be.
  */
-export type UnitPrize = { tile: number; settlement: number | null; outpost: number | null } & (
-  { aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string }
-);
+export type UnitPrize = {
+  tile: number;
+  settlement: number | null;
+  outpost: number | null;
+  lair: number | null;
+} & ({ aftermath: Aftermath; refusal: null } | { aftermath: null; refusal: string });
 
 /** `leaving` is out of 100 of its people, and `razed` whether its buildings go with it. */
 export type Aftermath = { leaving: number; razed: boolean };
@@ -718,7 +931,7 @@ export type LossChance = { companies: number; percent: number };
 
 /** What moves the odds, like `Factor::name` in the `core` crate. */
 export type CombatFactor =
-  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor";
+  "strength" | "forest" | "hills" | "mountains" | "rough_ice" | "settlement" | "fort" | "dug_in" | "armor" | "pack";
 
 /** Replacing a company a unit lost, like `ReplacementWire` in the `wasm_bridge` crate. */
 export type Replacement =
@@ -771,7 +984,7 @@ export type AlertPlace =
   | { type: "tile"; col: number; row: number };
 
 /** The panels an alert can lead to, like `AlertPanel` in the `scripting` crate. */
-export type AlertPanel = "electricity";
+export type AlertPanel = "electricity" | "research";
 
 /** The sides of a settlement the dock shows, like `SettlementPage` in the `scripting` crate. */
 export type SettlementPage = "districts" | "balance" | "people" | "divisions" | "mayor";
@@ -799,10 +1012,13 @@ export type BuildingLevelMeta = {
 };
 
 /**
- * The figures of a building's level that a settlement may have otherwise than the scenario defines them. What is
- * made and taken each turn may be a fraction then: 5.5 are 5, then 6.
+ * The figures of a building's level that a settlement or a whole nation may have otherwise than the scenario defines
+ * them. What is made and taken each turn may be a fraction then: 5.5 are 5, then 6.
  */
-export type BuildingFigures = Pick<BuildingLevelMeta, "cost" | "turns" | "maintenance" | "production" | "housing">;
+export type BuildingFigures = Pick<BuildingLevelMeta, "cost" | "turns" | "maintenance" | "production" | "housing"> & {
+  /** Only there for an outpost. */
+  outpost?: OutpostLevelMeta;
+};
 
 /** What an outpost does, like `OutpostLevelWire` in the `wasm_bridge` crate. */
 export type OutpostLevelMeta = {
@@ -826,6 +1042,8 @@ export type BuildingTemplateMeta = {
   deposit: Resource | null;
   /** The template of the outposts it stands beside, `null` for one that goes with none. */
   beside: string | null;
+  /** Whether it is a lair of raiders', which nobody builds. */
+  lair: boolean;
   /** Level n is `levels[n - 1]`. */
   levels: BuildingLevelMeta[];
 };

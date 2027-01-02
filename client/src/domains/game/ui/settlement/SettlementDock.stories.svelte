@@ -54,6 +54,38 @@
 
 <Story name="The settlement itself" args={{ inHand: RING[0] }} template={docked} />
 
+<!-- What events changed for a while shows whatever page is open. -->
+<Story
+  name="Changed by events for a while"
+  args={{
+    inHand: RING[0],
+    settlement: {
+      ...LANDFALL,
+      lasting: [
+        {
+          title: "No room left",
+          settlement: LANDFALL.id,
+          turns: 12,
+          effects: [
+            { figure: "housing", of: null, percent: 10, units: 0 },
+            { figure: "taxes", of: null, percent: -25, units: 0 },
+          ],
+        },
+        {
+          title: "The lights are flickering",
+          settlement: null,
+          turns: 1,
+          effects: [
+            { figure: "production", of: "credits", percent: -15, units: 0 },
+            { figure: "production", of: "metals", percent: -15, units: 0 },
+          ],
+        },
+      ],
+    },
+  }}
+  template={docked}
+/>
+
 <!-- The choices are longer than the dock: they scroll, under its header. -->
 <Story name="A free district" args={{ inHand: RING[2] }} template={docked} />
 

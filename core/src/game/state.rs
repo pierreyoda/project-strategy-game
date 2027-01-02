@@ -8,7 +8,7 @@
 //! touched in the journal's pending batch. A write that skips the gate is a change the client will
 //! never be told about, and that class of bug is invisible until someone notices a stale hex.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
     game::{
@@ -31,7 +31,11 @@ use crate::{
         fog::{self, FogOfWar, NationFog, TileBitSet},
         ids::{
             BuildingId, DepositId, EntityIndex, EntityRef, HqUnitId, InfrastructureId, LeaderId,
-            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId,
+            NationId, PopulationGroupId, SettlementId, SimulationID, UnitId, WithSimulationID,
+        },
+        incidents::{
+            Subject,
+            table::{IncidentRules, IncidentTable},
         },
         infrastructure::Infrastructure,
         logistics::SupplyMap,
@@ -43,6 +47,8 @@ use crate::{
             leaders::Leader, mayors::MayorRules, names::Culture, population::PopulationGroup,
             rules::PeopleRules, traits::Trait,
         },
+        raiders::{RaiderPace, RaiderRules},
+        research::{Technologies, Technology, Unlock},
         resources::{ResourceDeposit, ResourceQuantity},
         roads::planning::RoadRules,
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
@@ -65,6 +71,17 @@ pub struct Outcome {
 ///
 /// This is the index the client's buffers are laid out along, and the one the journal records.
 pub type TileIndex = u32;
+
+/// The events of a scenario: which there are, what they say and do, and the seed of the playthrough, which they are
+/// drawn from.
+#[derive(Debug)]
+struct IncidentBook {
+    table: IncidentTable,
+    rules: Box<dyn IncidentRules>,
+    seed: GameSeed,
+    /// Those whose script failed: they never happen again.
+    withdrawn: BTreeSet<SimulationID>,
+}
 
 #[derive(Debug)]
 pub struct World {
@@ -106,6 +123,8 @@ pub struct World {
     outpost_rules: Option<Box<dyn OutpostRules>>,
     /// What becomes of a settlement that is taken; none, and nothing is ever taken.
     conquest_rules: Option<Box<dyn ConquestRules>>,
+    /// The scenario's events; none, and nothing ever happens by itself.
+    incident_book: Option<IncidentBook>,
     /// The scenario's table of what each level of a settlement takes and gives.
     settlement_levels: SettlementLevels,
     /// The scenario's figures for what people pay, eat and house themselves in.
@@ -116,11 +135,18 @@ pub struct World {
     storage: Storage,
     /// What the scenario makes of the market; none, and nothing is traded.
     market_rules: Option<MarketRules>,
+    /// The scenario's technologies; none, and there is no research.
+    technologies: Technologies,
     /// The scenario's figures for combat, and the seed attacks are drawn from; none, and units neither fight
     /// nor hold any ground.
     combat_rules: Option<(CombatRules, GameSeed)>,
     /// How many attacks were made so far, by anyone: each is drawn from a stream of its own.
     attacks_made: u32,
+    /// What the scenario makes of raiders, and the seed of the playthrough, which the sites of their lairs and what
+    /// they raze are drawn from; none, and there are no raiders.
+    raider_rules: Option<(RaiderRules, Box<dyn RaiderPace>, GameSeed)>,
+    /// How many lairs were founded and settlements sacked so far, whoever by, likewise.
+    raiders_draws: u32,
     fog: FogOfWar,
     supply: SupplyMap,
     /// How the world was generated; empty when it was not.
@@ -157,13 +183,17 @@ impl World {
             district_rules: None,
             outpost_rules: None,
             conquest_rules: None,
+            incident_book: None,
             settlement_levels: SettlementLevels::default(),
             people_rules: PeopleRules::default(),
             road_rules: None,
             storage: Storage::new(),
             market_rules: None,
+            technologies: Technologies::default(),
             combat_rules: None,
             attacks_made: 0,
+            raider_rules: None,
+            raiders_draws: 0,
             fog: FogOfWar::new(shape.tiles_count()),
             supply: SupplyMap::new(shape.tiles_count()),
             genesis: WorldGenesis::default(),
@@ -247,14 +277,20 @@ impl World {
         &self.settlements
     }
 
-    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing.
-    pub fn outcome(&self) -> Option<Outcome> {
+    /// The nations that play to win, in ID order, those that fell included: all but the sides of raiders.
+    pub fn contenders(&self) -> impl Iterator<Item = (NationId, &Nation)> {
         let nations = self.nations.iter();
-        let turn = nations
+        nations.filter(|(_, nation)| !nation.is_raiders())
+    }
+
+    /// How the game ended, once every nation but one has fallen. One that was alone from the start won nothing,
+    /// and raiders keep no game from ending.
+    pub fn outcome(&self) -> Option<Outcome> {
+        let turn = self
+            .contenders()
             .filter_map(|(_, nation)| Some(nation.fallen()?.turn))
             .max()?;
-        let nations = self.nations.iter();
-        let mut standing = nations.filter(|(_, nation)| !nation.has_fallen());
+        let mut standing = self.contenders().filter(|(_, nation)| !nation.has_fallen());
         let (winner, _) = standing.next()?;
         standing
             .next()
@@ -341,30 +377,76 @@ impl World {
             .name_place(self.names_seed, tile, &taken)
     }
 
-    /// Everything that moves the figures of a settlement, added up: for now, what its mayor's traits do.
+    /// Everything that moves the figures of a settlement, added up: what its mayor's traits do, what events left
+    /// there for a while, and what does all over its nation.
     ///
-    /// The one place where effects are gathered. Whatever comes to have some - a technology of its
-    /// nation's, one of its buildings, an event - is chained here, and every figure below follows.
+    /// Effects are gathered here and in `effects_across`, and nowhere else. Whatever comes to have some - one
+    /// of its buildings - is chained here, and every figure below follows.
     pub fn effects_on(&self, settlement: SettlementId) -> Effects {
         let mayor = self.mayor_of(settlement);
+        let owner = self.settlements.get(settlement).map(Settlement::owner);
+        let across = owner.map(|owner| self.effects_across(owner));
+        let owner = owner.and_then(|owner| self.nations.get(owner));
+        let lasting = owner.map(|owner| owner.incidents().lasting_on(Some(settlement)));
         mayor
             .into_iter()
             .flat_map(|mayor| mayor.traits())
             .filter_map(|id| self.trait_named(id))
             .map(|had| &had.effects)
+            .chain(lasting.into_iter().flatten())
+            .chain(&across)
             .sum()
     }
 
-    /// What level `level` of a building template comes to in a settlement: what an order for one is judged
-    /// by, and what the turn makes of it. As it is defined for an outpost, which belongs to none.
+    /// Likewise, of everything a nation has, its outposts and what stands beside them included: what the
+    /// technologies it knows do, and what events left all over it for a while.
+    pub fn effects_across(&self, nation: NationId) -> Effects {
+        let Some(nation) = self.nations.get(nation) else {
+            return Effects::default();
+        };
+        let lasting = nation.incidents().lasting_on(None);
+        std::iter::once(nation.research().effects())
+            .chain(lasting)
+            .sum()
+    }
+
+    /// What moves the figures of something of a nation's, in a settlement or in none.
+    pub fn effects_over(&self, owner: NationId, settlement: Option<SettlementId>) -> Effects {
+        settlement.map_or_else(
+            || self.effects_across(owner),
+            |settlement| self.effects_on(settlement),
+        )
+    }
+
+    /// What level `level` of a building template comes to for a nation, in one of its settlements or, for an
+    /// outpost and what stands beside one, in none: what an order for one is judged by, and what the turn
+    /// makes of it.
     pub fn building_figures(
         &self,
         template: &BuildingTemplate,
         level: u8,
+        owner: NationId,
         settlement: Option<SettlementId>,
     ) -> Option<BuildingFigures> {
-        let effects = settlement.map(|settlement| self.effects_on(settlement));
-        Some(template.level(level)?.under(&effects.unwrap_or_default()))
+        let effects = self.effects_over(owner, settlement);
+        Some(template.level(level)?.under(&effects))
+    }
+
+    /// The technology a nation has to know first to have something: none, and nothing is in the way.
+    pub fn locked_behind(&self, nation: NationId, unlock: &Unlock) -> Option<&Technology> {
+        let research = self.nations.get(nation)?.research();
+        let technology = self.technologies.unlocking(unlock)?;
+        (!research.knows(&technology.id)).then_some(technology)
+    }
+
+    /// The highest level a nation can raise a building of `template` to: 0 for one it cannot build at all.
+    pub fn unlocked_level(&self, nation: NationId, template: &BuildingTemplate) -> u8 {
+        let unlocked = (1..=template.max_level()).take_while(|&level| {
+            let template = template.id().clone();
+            let unlock = Unlock::Building { template, level };
+            self.locked_behind(nation, &unlock).is_none()
+        });
+        unlocked.last().unwrap_or(0)
     }
 
     /// The level a settlement was raised to, as it has it.
@@ -497,6 +579,10 @@ impl World {
         self.market_rules.as_ref()
     }
 
+    pub fn technologies(&self) -> &Technologies {
+        &self.technologies
+    }
+
     pub fn combat_rules(&self) -> Option<&CombatRules> {
         self.combat_rules.as_ref().map(|(rules, _)| rules)
     }
@@ -505,6 +591,22 @@ impl World {
     pub fn next_attack_rng(&self) -> GameRng {
         let seed = self.combat_rules.as_ref().map_or(0, |&(_, seed)| seed);
         GameRng::new(seed, RngPurpose::Attack(self.attacks_made))
+    }
+
+    pub fn raider_rules(&self) -> Option<&RaiderRules> {
+        self.raider_rules.as_ref().map(|(rules, ..)| rules)
+    }
+
+    /// How fast it has them grow, likewise.
+    pub fn raider_pace(&self) -> Option<&dyn RaiderPace> {
+        let rules = self.raider_rules.as_ref();
+        rules.map(|(_, pace, _)| pace.as_ref())
+    }
+
+    /// What the next draw about raiders is made from: the site of a lair, or what is razed in a sack.
+    pub fn next_raiders_rng(&self) -> GameRng {
+        let seed = self.raider_rules.as_ref().map_or(0, |&(.., seed)| seed);
+        GameRng::new(seed, RngPurpose::Raiders(self.raiders_draws))
     }
 
     /// The people a settlement houses itself and in the districts laid out around it: its buildings
@@ -600,13 +702,11 @@ impl World {
     /// Register a script-defined unit template. Definitions are set up before the game starts, so
     /// this does not go through the mutation gate.
     pub fn register_unit_template(&mut self, template: UnitTemplate) {
-        use crate::simulation::ids::WithSimulationID;
         self.unit_templates.insert(template.id().clone(), template);
     }
 
     /// Register a script-defined building template. See `register_unit_template`.
     pub fn register_building_template(&mut self, template: BuildingTemplate) {
-        use crate::simulation::ids::WithSimulationID;
         self.building_templates
             .insert(template.id().clone(), template);
     }
@@ -651,6 +751,34 @@ impl World {
         self.conquest_rules.as_deref()
     }
 
+    /// Have events happen: those of `table`, by what `rules` says of each, drawn from the seed of the playthrough.
+    /// See `register_unit_template`.
+    pub fn set_incident_rules(
+        &mut self,
+        table: IncidentTable,
+        rules: Box<dyn IncidentRules>,
+        seed: GameSeed,
+    ) {
+        self.incident_book = Some(IncidentBook {
+            table,
+            rules,
+            seed,
+            withdrawn: BTreeSet::new(),
+        });
+    }
+
+    /// The events there are, what is asked about them, and the seed they are drawn from.
+    pub fn incident_rules(&self) -> Option<(&IncidentTable, &dyn IncidentRules, GameSeed)> {
+        let book = self.incident_book.as_ref()?;
+        Some((&book.table, book.rules.as_ref(), book.seed))
+    }
+
+    /// Whether an event happens no more, for anyone: its script failed.
+    pub fn is_withdrawn(&self, incident: &SimulationID) -> bool {
+        let book = self.incident_book.as_ref();
+        book.is_some_and(|book| book.withdrawn.contains(incident))
+    }
+
     /// Set the scenario's table of what each level of a settlement takes and gives. See
     /// `register_unit_template`.
     pub fn set_settlement_levels(&mut self, levels: SettlementLevels) {
@@ -681,6 +809,21 @@ impl World {
         self.market_rules = Some(rules);
     }
 
+    /// Set what there is to research, once every template is known: what a technology unlocks has to be
+    /// among them. See `register_unit_template`.
+    pub fn set_technologies(&mut self, technologies: Technologies) {
+        for unlock in technologies.iter().flat_map(|it| &it.unlocks) {
+            let known = match unlock {
+                Unlock::Building { template, level } => self
+                    .building_template(template)
+                    .is_some_and(|template| template.level(*level).is_some()),
+                Unlock::Unit { template } => self.unit_template(template).is_some(),
+            };
+            assert!(known, "a technology unlocks nothing there is: {unlock:?}");
+        }
+        self.technologies = technologies;
+    }
+
     /// Set the scenario's figures for combat, and the seed of the playthrough, which attacks are drawn from.
     /// See `register_unit_template`.
     pub fn set_combat_rules(&mut self, rules: CombatRules, seed: GameSeed) {
@@ -690,10 +833,28 @@ impl World {
         self.combat_rules = Some((rules, seed));
     }
 
-    /// Add a nation before the game starts, with its fog record.
+    /// Have raiders around, by the scenario's figures, and the seed of the playthrough, which the sites of their
+    /// lairs are drawn from. Once every template is known. See `register_unit_template`.
+    pub fn set_raider_rules(
+        &mut self,
+        rules: RaiderRules,
+        pace: Box<dyn RaiderPace>,
+        seed: GameSeed,
+    ) {
+        if let Err(reason) = rules.check(self) {
+            panic!("{reason}");
+        }
+        self.raider_rules = Some((rules, pace, seed));
+    }
+
+    /// Add a nation before the game starts, with its fog record. Raiders know the whole land from the start.
     pub fn register_nation(&mut self, nation: Nation) -> NationId {
+        let knows_the_land = nation.is_raiders();
         let id = self.nations.insert(nation);
         self.fog.register(id);
+        if let Some(fog) = self.fog.of_mut(id).filter(|_| knows_the_land) {
+            fog.explore_all();
+        }
         self.supply.register(id);
         id
     }
@@ -797,11 +958,32 @@ impl<'a> WorldMut<'a> {
         self.world.attacks_made += 1;
     }
 
+    /// Note that a lair was founded or a settlement sacked: the next is drawn from another stream.
+    pub fn count_raiders_draw(&mut self) {
+        self.world.raiders_draws += 1;
+    }
+
     pub fn remove_unit(&mut self, id: UnitId) -> Option<Unit> {
         let unit = self.world.units.remove(id)?;
         self.changes.mark_removed(EntityRef::Unit(id));
         self.mark_tile(unit.position());
+        self.forget_incidents(unit.owner(), Subject::Unit(id));
         Some(unit)
+    }
+
+    /// Have an event happen no more, for anyone.
+    pub fn withdraw_incident(&mut self, incident: SimulationID) {
+        if let Some(book) = &mut self.world.incident_book {
+            book.withdrawn.insert(incident);
+        }
+    }
+
+    /// Let go of what was to happen to something a nation has no more.
+    pub fn forget_incidents(&mut self, nation: NationId, subject: Subject) {
+        let bereft = self.world.nations.get_mut(nation);
+        if bereft.is_some_and(|nation| nation.incidents_mut().forget(subject)) {
+            self.changes.mark_nation(nation);
+        }
     }
 
     /// Add someone to a nation's leaders, with these traits and a name out of its culture. Nobody, if it

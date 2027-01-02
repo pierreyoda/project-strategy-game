@@ -102,6 +102,7 @@ const PEOPLE: PeopleRules = PeopleRules {
     per_food: 100,
     per_water: 0,
     per_credit: 0,
+    per_research: 0,
     growth: 10,
     leaving: 5,
     fewest: 1,

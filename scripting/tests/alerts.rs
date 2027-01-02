@@ -23,6 +23,7 @@ use asterra_core::{
         military::{self, Unit, UnitTemplate},
         nations::Nation,
         people::rules::PeopleRules,
+        research::{Technologies, Technology},
         resources::{Resource, ResourceQuantity},
         settlements::{Settlement, SettlementLevel, SettlementLevels, SettlementStage},
         strength::Recovery,
@@ -90,6 +91,7 @@ fn world(
         growth: 10,
         leaving: 5,
         fewest: 1,
+        per_research: 1_000,
         ..PeopleRules::default()
     });
     let nation = world.register_nation(Nation::new(
@@ -367,6 +369,7 @@ fn fighting(lost: u8, falls_back: bool) -> CombatRules {
         overruns: ByOdds::default(),
         cover: Cover::default(),
         armor: Armor::default(),
+        pack: 0,
         zone_companies: 3,
         shortage: Shortage {
             no_attack: 9,
@@ -413,6 +416,67 @@ fn attacked(rules: CombatRules, companies: u8, divisions: i16) -> ((World, Natio
     }
     military::begin_turn(&mut gate, nation, &mut events);
     (world, ours)
+}
+
+#[test]
+fn test_a_nation_that_researches_nothing_is_told_what_it_could() {
+    let technology = |name: &str, tier: u8, needs: &[&str], cost: u32| Technology {
+        id: SimulationID::new_abstract_id(name),
+        name: name.to_string(),
+        tier,
+        needs: needs
+            .iter()
+            .map(|need| SimulationID::new_abstract_id(need))
+            .collect(),
+        cost,
+        unlocks: Vec::new(),
+        effects: Default::default(),
+    };
+    let technologies = Technologies::new(vec![
+        technology("Census", 1, &[], 5),
+        technology("Irrigation", 1, &[], 4),
+        technology("Optics", 1, &[], 1),
+        technology("Computing", 2, &["Census"], 1),
+    ]);
+    // a hundred people make a tenth of a point a turn
+    let mut world = world(50, |gate, nation| {
+        settle(gate, nation, 1, 100);
+        settle(gate, nation, 4, 400);
+    });
+    let told = |world: &(World, NationId)| {
+        let mut alerts = alerts(world).into_iter();
+        alerts.find(|alert| alert.icon == "research")
+    };
+    assert_eq!(told(&world), None, "a scenario without research");
+
+    world.0.set_technologies(technologies.unwrap());
+    assert_eq!(
+        told(&world),
+        Some(Alert {
+            id: "alerts/default/alerts/research".to_string(),
+            level: AlertLevel::Warning,
+            icon: "research".to_string(),
+            title: "Nothing is being researched".to_string(),
+            figure: Some("0.5 points a turn lost".to_string()),
+            text: Some(
+                "What the nation makes goes to nothing until a technology is picked.".to_string()
+            ),
+            rows: [("Optics", 2), ("Irrigation", 8), ("Census", 10)]
+                .map(|(name, turns)| AlertRow {
+                    subject: AlertSubject::Text(name.to_string()),
+                    note: Some(format!("{turns} turns")),
+                    figure: None,
+                })
+                .into(),
+            opens: vec![AlertPlace::Panel(AlertPanel::Research)],
+        })
+    );
+
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(&mut world.0, &mut changes);
+    let research = gate.nation_mut(world.1).unwrap().research_mut();
+    research.follow(vec![SimulationID::new_abstract_id("Optics")]);
+    assert_eq!(told(&world), None);
 }
 
 #[test]

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { GARRISONED_SETTLEMENT, garrisonPlacement } from "../../map/entities";
 import { TerrainKind } from "../../map/terrain";
 import { Vegetation } from "../../map/vegetation";
-import { nationColor } from "../nations";
+import { NATION_COLORS, nationColor, ownerColor } from "../nations";
 import {
   type BuildingLevelMeta,
   BuildingState,
@@ -14,6 +14,7 @@ import {
   type WorldSnapshotData,
 } from "../session/protocol";
 import { constructionsOf, mapEntitiesOf } from "./mapEntities";
+import { BANDITS, CAMP, CAMP_IN_SIGHT, worldOf } from "./testWorld";
 import { applyProjection } from "./worldState";
 
 const level = (sprite: string): BuildingLevelMeta => ({
@@ -42,10 +43,13 @@ const meta: ProjectionMeta = {
       type: "mine",
       deposit: "metals",
       beside: null,
+      lair: false,
       levels: [level("mine_1"), level("mine_2"), level("mine_2")],
     },
   ],
   unitTemplates: [],
+  lairs: [],
+  technologies: [],
   alerts: [],
   alertsLog: [],
   combat: null,
@@ -322,5 +326,15 @@ describe("units on the map", () => {
       snapshot: { ...rest, units: { ...units, movementLeft: new Uint8Array([0, 0]) } },
     }).state;
     expect(mapEntitiesOf(state).flatMap(({ spent }) => spent ?? [])).toStrictEqual([true, false]);
+  });
+});
+
+describe("what belongs to raiders", () => {
+  it("is in the colors of their side, which are no nation's", () => {
+    const tiles = [{ owner: BANDITS.id, building: [CAMP, 1, 0, 0, 0] as [number, number, number, number, number] }];
+    const [camp] = mapEntitiesOf(worldOf(1, { others: [BANDITS], lairs: [CAMP_IN_SIGHT] }, tiles));
+    expect(camp).toMatchObject({ tile: 0, tint: ownerColor([BANDITS], BANDITS.id) });
+    expect(NATION_COLORS).not.toContain(camp.tint);
+    expect(ownerColor([BANDITS], 1), "a nation").toBe(nationColor(1));
   });
 });

@@ -25,11 +25,13 @@ pub enum Resource {
     /// What factories make for units to be raised with, like `Vehicles`.
     SmallArms,
     Vehicles,
+    /// Points towards what a nation researches: see `research`.
+    Research,
     // TODO: CustomResource for scripts
 }
 
 impl Resource {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Credits,
         Self::Water,
         Self::Food,
@@ -39,6 +41,7 @@ impl Resource {
         Self::Uranium,
         Self::SmallArms,
         Self::Vehicles,
+        Self::Research,
     ];
 
     /// The name scripts, the wire and the client all know it by.
@@ -53,6 +56,7 @@ impl Resource {
             Self::Uranium => "uranium",
             Self::SmallArms => "small_arms",
             Self::Vehicles => "vehicles",
+            Self::Research => "research",
         }
     }
 
@@ -69,9 +73,10 @@ impl Resource {
     }
 
     /// Whether what is not used is kept for the next turn. Electricity is not: it is a balance,
-    /// struck every turn (see `power`).
+    /// struck every turn (see `power`). Nor is research, which goes to a project as it comes: nothing is
+    /// paid with it, and nothing runs on it.
     pub fn is_stored(self) -> bool {
-        self != Self::Electricity
+        !matches!(self, Self::Electricity | Self::Research)
     }
 }
 

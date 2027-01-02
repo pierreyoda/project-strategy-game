@@ -4,7 +4,7 @@
   import { type PixiContext, tokenColor } from "../../../shared/pixi";
   import { type HexLayout, hexCenter, hexCorners, neighborAcross, pathCenters, wrapBounds } from "../../map/hexLayout";
   import type { OffsetCoords } from "../../map/hexMap";
-  import { nationColor } from "../nations";
+  import { nationColor, raidersOf } from "../nations";
   import { NO_NATION, type ReachableData, TileVisibility } from "../session/protocol";
   import { type SupplyMark, isSupplied } from "../state/outposts";
   import { type WorldState, shownAs } from "../state/worldState";
@@ -108,7 +108,9 @@
         }
       };
 
-      if (political && explored && owner !== NO_NATION) {
+      // raiders hold no land, whatever their lairs stand on
+      const held = owner !== NO_NATION && raidersOf(world.meta.nations, owner) === null;
+      if (political && explored && held) {
         hex().fill({ color: nationColor(owner), alpha: POLITICAL.owner });
       }
       if (!explored) {
@@ -129,7 +131,7 @@
         hex().fill({ color: nationColor(sphere), alpha: POLITICAL.sphere });
       }
       // and over the fog too, crisp: each side of a border draws its own line
-      if (!explored || owner === NO_NATION) {
+      if (!explored || !held) {
         continue;
       }
       const isAcross = ({ col, row }: OffsetCoords) => {
