@@ -18,9 +18,10 @@
   import SettlementBalance from "./SettlementBalance.svelte";
   import SettlementDivisions from "./SettlementDivisions.svelte";
   import SettlementMayor from "./SettlementMayor.svelte";
+  import DistrictUpgrade from "./DistrictUpgrade.svelte";
   import SettlementPeople from "./SettlementPeople.svelte";
   import SettlementRing from "./SettlementRing.svelte";
-  import { districtsText } from "./settlementText";
+  import { districtsText, tileLabel } from "./settlementText";
   import TileInHand from "./TileInHand.svelte";
 
   /**
@@ -173,6 +174,10 @@
             </span>{/if}
         </button>
 
+        {#key settlement.id}
+          <DistrictUpgrade {settlement} {tint} {unavailable} {onRaise} />
+        {/key}
+
         <details class="ring">
           <summary class="heading" title="Show the settlement ring">
             <span>Districts</span><small>
@@ -194,16 +199,13 @@
               {onPick}
             />
           </div>
+          <div class="selection" aria-live="polite">{tileLabel(inHand)}</div>
         </details>
         <DistrictList ring={settlement.ring} selected={inHandIndex} {tint} {onPick} />
         {#key inHandIndex}
-          <details open={!inspecting || inHand.slot.state === "settlement"}>
-            <summary
-              class="cursor-pointer px-4 py-2 font-display text-sm font-bold tracking-wider text-accent uppercase"
-            >
-              Tile details & orders
-            </summary>
-            <div class="flex flex-col gap-3 px-4 pb-4">
+          <details class="orders" open={!inspecting || inHand.slot.state === "settlement"}>
+            <summary>Tile details & orders</summary>
+            <div class="px-2 pb-2">
               <TileInHand
                 tile={inHand}
                 {viewer}
@@ -221,30 +223,22 @@
             </div>
           </details>
         {/key}
+      {:else if section === "balance"}
+        {#key settlement.id}<SettlementBalance {settlement} {tint} />{/key}
+      {:else if section === "divisions" && settlement.divisions}
+        <SettlementDivisions
+          divisions={settlement.divisions}
+          stage={settlement.level.stage}
+          dark={settlement.dark}
+          {tint}
+          {chain}
+          {unavailable}
+          onRaise={onDivision}
+        />
+      {:else if section === "mayor" && settlement.mayor}
+        <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} {seed} {tint} />
       {:else}
-        <div class="flex flex-col gap-3 px-4 py-3.5">
-          {#if section === "balance"}
-            <SettlementBalance balance={settlement.balance} />
-          {:else if section === "mayor" && settlement.mayor}
-            <div class="full-portrait"><LeaderPortrait {seed} leader={settlement.mayor} {tint} /></div>
-            <SettlementMayor mayor={settlement.mayor} settlement={settlement.name} {chain} />
-          {:else if section === "divisions" && settlement.divisions}
-            <SettlementDivisions
-              divisions={settlement.divisions}
-              stage={settlement.level.stage}
-              dark={settlement.dark}
-              {tint}
-              {chain}
-              {unavailable}
-              onRaise={onDivision}
-            />
-          {:else}
-            <div class="-mx-4 -mt-3.5 grid place-items-center bg-surface-sunken">
-              <EntityPortrait sprite={SETTLEMENT_SPRITES[settlement.stage]} {tint} width={190} height={219} />
-            </div>
-            <SettlementPeople {settlement} {chain} {unavailable} {onRaise} />
-          {/if}
-        </div>
+        <SettlementPeople {settlement} {tint} {chain} {unavailable} {onRaise} />
       {/if}
     </div>
   </div>
@@ -266,10 +260,14 @@
     max-height: 820px;
     overflow: hidden;
     border-radius: 16px 0;
-    background: var(--color-navy);
     color: var(--color-ivory);
-    box-shadow: var(--shadow-overlay);
+    box-shadow: 0 6px 20px #102d4059;
     font: 600 16px/1.5 var(--font-display);
+    border: 1px solid #142d40;
+    position: relative;
+    background: #112c40;
+    --color-resource-credits: #ffcf80;
+    --color-resource-metals: #c6e4ec;
   }
   button,
   summary {
@@ -289,37 +287,77 @@
   }
   .heading small {
     text-align: right;
+    font-size: 12px;
+    letter-spacing: 0.04em;
+    color: #ffda90;
+  }
+  .ring[open] {
+    background: #18374b;
+    border-bottom: 2px solid #eabb73;
+  }
+  .ring[open] .heading {
+    border-bottom: 1px solid #ffca76;
+  }
+  .ring p {
+    padding: 4px 10px;
+    text-align: center;
+    background: #ffedc7;
+    color: #714922;
+    font: 600 13px/17px var(--font-display);
   }
   .ring-map {
-    zoom: 0.88;
+    position: relative;
+    padding: 7px 0;
+    zoom: 0.74;
+    background:
+      repeating-radial-gradient(circle, #ffffff14 0 1px, transparent 1px 24px),
+      radial-gradient(ellipse, #49788b, #16384c 78%);
+  }
+  .ring-map:before {
+    content: "";
+    position: absolute;
+    inset: 10px;
+    pointer-events: none;
+    background:
+      linear-gradient(#ffda90, #ffda90) left top/20px 2px,
+      linear-gradient(#ffda90, #ffda90) left top/2px 20px,
+      linear-gradient(#ffda90, #ffda90) right bottom/20px 2px,
+      linear-gradient(#ffda90, #ffda90) right bottom/2px 20px;
+    background-repeat: no-repeat;
+    opacity: 0.65;
+  }
+  .selection {
+    display: block;
+    text-align: center;
+    padding: 5px 16px;
+    background: linear-gradient(110deg, #ffdf9a, #ffca76);
+    border-top: 1px solid #ffffff26;
+    color: #152f41;
+    text-transform: uppercase;
+    letter-spacing: 0.055em;
+    font: 700 13px/16px var(--font-display);
+    margin: 0 auto 6px;
+    width: fit-content;
+    border-radius: 9px 0;
+    corner-shape: bevel;
+    overflow-wrap: anywhere;
   }
   .ring[open] .heading :global(svg) {
     transform: rotate(180deg);
   }
-  .mayor:hover,
   .totals:hover,
-  .close:hover,
-  .mayor[aria-pressed="true"] {
+  .close:hover {
     background: var(--color-surface-overlay);
   }
   .title:hover .name {
     color: var(--color-amber);
   }
-  .full-portrait {
-    display: grid;
-    place-items: center;
-    min-height: 220px;
-    background: radial-gradient(#85c9c7, #15374a);
-  }
-  .full-portrait :global(canvas) {
-    transform: scale(3);
-  }
   .sky {
     position: relative;
     flex: none;
-    height: clamp(110px, 17vh, 154px);
-    background: linear-gradient(#6ab9cf, #ffdf9d 82%);
     overflow: hidden;
+    height: clamp(100px, 13vh, 118px);
+    background: linear-gradient(#5092a9, #fbd994 85%);
   }
   .sky svg,
   .shade {
@@ -335,15 +373,17 @@
   }
   .colony {
     position: absolute;
-    right: 19px;
-    bottom: -29px;
+    bottom: -23px;
+    right: 13px;
+    transform: scale(0.77);
+    transform-origin: center bottom;
   }
   .title {
     text-align: left;
     max-width: calc(100% - 68px);
     position: absolute;
-    left: 19px;
-    bottom: 18px;
+    left: 16px;
+    bottom: 16px;
   }
   small,
   nav button {
@@ -351,24 +391,22 @@
     letter-spacing: 0.065em;
     text-transform: uppercase;
   }
-  .title small,
-  .mayor small {
-    color: var(--color-signal);
-  }
+
   .name {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: clamp(36px, 3vw, 42px);
     line-height: 1;
-    margin-top: 8px;
     font-weight: 700;
     text-transform: uppercase;
+    font-size: 34px;
+    letter-spacing: 0.025em;
+    margin-top: 5px;
   }
   .name.long {
-    font-size: clamp(25px, 2.1vw, 30px);
     text-shadow: 0 1px 5px var(--color-navy);
+    font-size: 24px;
   }
   .close {
     position: absolute;
@@ -376,32 +414,39 @@
     right: 7px;
     background: #102d40c9;
     padding: 5px;
+    border-radius: 7px 0;
+    corner-shape: bevel;
   }
   .mayor {
-    padding: 0 16px;
-    height: 61px;
     flex: none;
-    border-top: 2px solid var(--color-amber);
+
     text-align: left;
-    gap: 14px;
+    height: 46px;
+    gap: 11px;
+    padding: 0 14px;
+    background: #fff5da;
+    color: #152f41;
+    border-top: 3px solid #ffca76;
+    border-bottom: 1px solid #d5c7a8;
   }
   .mayor b {
     overflow-wrap: anywhere;
     display: block;
-    font-size: 19px;
-    margin-top: 2px;
+
     line-height: 1;
+    font-size: 18px;
+    margin: 0;
   }
   .mayor > div:nth-child(2) {
     flex: 1;
   }
   .portrait {
-    height: 68px;
-    width: 60px;
     position: relative;
-    top: -7px;
     clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
     background: linear-gradient(#66b6c8, #193b50);
+    width: 48px;
+    height: 55px;
+    top: -6px;
   }
   .contents {
     display: flex;
@@ -415,17 +460,21 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: 1fr;
-    background: var(--color-surface-sunken);
-    border-bottom: 1px solid var(--color-line);
+    background: #112b3c;
+    color: #b5d8e0;
+    padding: 0 6px 5px;
+    gap: 3px;
+    border: 0;
   }
   nav button {
     display: grid;
     justify-items: center;
-    gap: 5px;
-    padding: 10px 0;
-    font-size: 12px;
+    gap: 3px;
+    padding: 6px 0;
+    font-size: 11px;
+    border-radius: 8px 0;
+    corner-shape: bevel;
   }
-  nav button[aria-pressed="true"],
   nav button:hover,
   .growth:hover {
     background: var(--color-surface-raised);
@@ -440,36 +489,45 @@
   .growth {
     display: grid;
     width: 100%;
-    padding: 12px 17px;
-    gap: 8px;
     font: 700 18px/1 var(--font-display);
+    background: linear-gradient(115deg, #fff8e6 34%, #f3d599);
+    gap: 5px;
+    padding: 6px 12px;
   }
   .growth strong {
     font-size: 22px;
   }
   .track {
+    background: #d4be91;
     height: 5px;
-    background: var(--color-line);
+    border-radius: 4px 0;
+    overflow: hidden;
   }
   .track i {
     display: block;
     height: 100%;
-    background: var(--color-accent);
+    background: linear-gradient(90deg, #0d7782, #50b8ad);
   }
   .heading {
     justify-content: space-between;
-    padding: 8px 17px;
-    background: var(--color-surface-sunken);
-    font: 700 19px/1 var(--font-display);
+    padding: 6px 11px;
+    background: #17384b;
+    border-bottom: 3px solid #ffca76;
+    gap: 6px;
+    cursor: pointer;
+    color: #fff4d8;
+    font: 700 16px/1 var(--font-display);
+    letter-spacing: 0.06em;
     text-transform: uppercase;
   }
-  .heading small {
-    color: var(--color-fg-muted);
-  }
+
   .totals {
     flex-wrap: wrap;
     justify-content: space-between;
-    padding: 12px 15px;
+    padding: 7px 14px;
+    border-top: 2px solid #ffca76;
+    font-size: 16px;
+    gap: 6px;
     font-weight: 700;
   }
 
@@ -478,24 +536,82 @@
       width: 308px;
     }
   }
-  @media (height<620px) {
-    .sky {
-      height: 88px;
-    }
+  @media (max-height: 700px) {
     .colony {
-      bottom: -39px;
+      transform: scale(0.7);
     }
-    .mayor {
-      height: 48px;
-    }
-    .portrait {
-      transform: scale(0.8);
-    }
-    nav button {
-      padding: 6px 0;
-    }
-    .totals {
-      padding-block: 7px;
-    }
+  }
+  .title small {
+    color: #ffda95;
+    font-size: 12px;
+  }
+  .mayor small {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    color: #136b7d;
+  }
+  .portrait :global(canvas) {
+    width: 100% !important;
+    height: 100% !important;
+  }
+  nav button[aria-pressed="true"] {
+    background: #ffca76;
+    box-shadow: none;
+    color: #122f41;
+  }
+  .totals small {
+    color: #ffda95;
+    font-size: 11px;
+  }
+
+  .mayor:hover,
+  .mayor[aria-pressed="true"] {
+    background: #f8dfaf;
+  }
+  .ring {
+    margin-bottom: 6px;
+  }
+  .growth small {
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .growth:hover .track i {
+    background: #126c7a;
+  }
+  .ring .heading:hover {
+    background: #29576a;
+  }
+  .orders > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #eaddc1;
+    color: #19394d;
+    padding: 6px 12px;
+    font: 700 14px var(--font-display);
+    letter-spacing: 0.07em;
+    margin: 2px 0 8px;
+    list-style: none;
+    cursor: pointer;
+    text-transform: uppercase;
+  }
+  .orders > summary:after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    margin-right: 4px;
+  }
+  .orders[open] > summary {
+    margin-bottom: 0;
+    border-bottom: 3px solid #ffca76;
+    background: #19394d;
+    color: #ffda90;
+  }
+  .orders[open] > summary:after {
+    transform: rotate(225deg);
   }
 </style>

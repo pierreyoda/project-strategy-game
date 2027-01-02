@@ -9,11 +9,13 @@
 
   type SettlementUpgradeProps = {
     settlement: Inhabited;
+    compact?: boolean;
+    compare?: boolean;
     /** Why no order can be given, as the button's tooltip; `null` lets it be. */
     unavailable?: string | null;
     onRaise: () => void;
   };
-  const { settlement, unavailable = null, onRaise }: SettlementUpgradeProps = $props();
+  const { settlement, compact = false, compare = true, unavailable = null, onRaise }: SettlementUpgradeProps = $props();
 
   const { people, level, raise } = $derived(settlement);
   const nameOf = (stage: typeof level.stage) => SETTLEMENT_STAGE_NAMES[stage].toLowerCase();
@@ -46,25 +48,25 @@
 
 <!-- What a settlement can be raised to next, what that changes, and the order: or how far its works have come. -->
 {#if raise}
-  <section class="flex flex-col gap-2.5" aria-label="Next level">
-    <table>
-      <thead>
-        <tr>
-          <td></td>
-          <th scope="col">{SETTLEMENT_STAGE_NAMES[level.stage]}</th>
-          <th scope="col">{SETTLEMENT_STAGE_NAMES[raise.next.stage]}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each lines as { name, now, next } (name)}
+  <section class:compact class="flex flex-col gap-2.5" aria-label="Next level">
+    {#if compare}<table>
+        <thead>
           <tr>
-            <th scope="row">{name}</th>
-            <td>{now}</td>
-            <td class="text-fg">{next}</td>
+            <td></td>
+            <th scope="col">{SETTLEMENT_STAGE_NAMES[level.stage]}</th>
+            <th scope="col">{SETTLEMENT_STAGE_NAMES[raise.next.stage]}</th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {#each lines as { name, now, next } (name)}
+            <tr>
+              <th scope="row">{name}</th>
+              <td>{now}</td>
+              <td class="text-fg">{next}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>{/if}
     {#if raise.works}
       <WorksBar {...raise.works} />
     {:else}
@@ -81,6 +83,7 @@
       {/if}
       <div class="flex flex-col gap-1.5">
         <OrderButton
+          class="cost-order"
           label="Raise to a {nameOf(raise.next.stage)}"
           icon="upgrade"
           variant="primary"
@@ -128,5 +131,43 @@
     padding-left: 0;
     font: 400 14px/20px var(--font-sans);
     text-align: left;
+  }
+
+  .compact {
+    gap: 5px;
+  }
+  .compact table {
+    border-collapse: separate;
+    border-spacing: 0;
+    border-radius: 8px 0;
+    overflow: hidden;
+    corner-shape: bevel;
+  }
+  .compact :is(td, th) {
+    padding: 1px 7px;
+    font-size: 13px;
+  }
+  .compact thead :is(th, td) {
+    background: #1b3c50;
+    color: #fff4d8;
+    font: 700 12px/22px var(--font-display);
+  }
+  .compact tr > :last-child {
+    background: #f6e3ba;
+    color: #173448;
+    font-weight: 700;
+  }
+  .compact thead th:last-child {
+    background: #ffca76;
+  }
+  .compact tbody tr:nth-child(even) {
+    background: #efe5cc;
+  }
+  .compact .bg-line {
+    border-radius: 4px 0;
+    overflow: hidden;
+  }
+  .compact .bg-line i {
+    background: #c78d36;
   }
 </style>
