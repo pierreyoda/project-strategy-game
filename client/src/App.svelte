@@ -16,11 +16,7 @@
   {#if view === "menu"}
     <MainMenu newGame={() => (view = "game")} planets={() => (view = "planets")} />
   {:else if view === "game"}
-    <GameSessionView>
-      {#snippet menu()}
-        <Button size="sm" variant="ghost" onclick={leaveGame}>Main menu</Button>
-      {/snippet}
-    </GameSessionView>
+    <GameSessionView onMenu={leaveGame} />
   {:else}
     <PlanetGeneratorTestBench />
     <div class="absolute bottom-3 left-3">

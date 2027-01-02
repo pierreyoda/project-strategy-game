@@ -103,10 +103,10 @@
   tabindex="-1"
   aria-label={concept.title}
   class={[
-    "relative m-0 w-80 rounded-tl-cut-md rounded-br-cut-md border bg-surface-overlay py-2.5 pr-5.5 pl-3 text-sm text-fg-muted shadow-overlay chamfer",
+    "concept-card relative m-0 chamfer",
     "transition-[border-color,box-shadow] duration-200 outline-none",
     anchor && "fixed top-0 left-0 starting:open:opacity-0",
-    open ? "border-accent/55 ring-1 ring-accent/20" : "border-line-strong",
+    depth > 0 && "nested",
     className,
   ]}
   onpointerenter={() => chain?.enterCard(depth)}
@@ -119,8 +119,8 @@
     }
   }}
 >
-  <div class="mb-1.5 flex items-center justify-between gap-4">
-    <span class="flex items-center gap-2 font-display font-semibold tracking-wider text-fg uppercase">
+  <div class="heading flex items-center justify-between">
+    <span class="title flex items-center gap-2 font-display tracking-wider text-fg uppercase">
       {#if concept.icon}
         <Icon name={concept.icon} size="sm" />
       {/if}
@@ -149,13 +149,7 @@
     Always laid out, shown once open: the card must not grow under the pointer at the moment it may be
     entered, and the row keeps the depth marker clear of the last line of figures.
   -->
-  <div
-    class={[
-      "mt-2 flex flex-wrap items-center gap-1.5 border-t border-dashed border-line pt-1.5 pr-10 text-xs text-fg-subtle",
-      !open && "invisible",
-    ]}
-    aria-hidden={!open}
-  >
+  <div class={["hint flex flex-wrap items-center gap-1.5", !open && "invisible"]} aria-hidden={!open}>
     {#if byKeyboard}
       <kbd class="kbd">Tab</kbd> next concept · <kbd class="kbd">Enter</kbd> open · <kbd class="kbd">Esc</kbd> close
     {:else if last}
@@ -167,26 +161,109 @@
   </div>
 
   <!-- the dwell bar: the time the pointer has rested on the card's owner, before the card can be entered -->
-  <div class="pointer-events-none absolute top-2 right-[7px] bottom-2 w-[3px] rounded-sm bg-fg/10" aria-hidden="true">
+  <div class="dwell pointer-events-none absolute rounded-sm" aria-hidden="true">
     <div
-      class={[
-        "absolute inset-x-0 top-0 rounded-sm bg-linear-to-b from-[#8ea2ff] via-accent via-55% to-[#9ff0ff]",
-        "shadow-[0_0_6px_--alpha(var(--color-accent)/70%),0_0_1px_var(--color-accent)]",
-        open && "animate-dwell-ready",
-      ]}
+      class={["absolute inset-x-0 top-0 rounded-sm", open && "animate-dwell-ready"]}
       style:height="{Math.round(dwell * 100)}%"
     ></div>
   </div>
 
-  <div
-    class="absolute right-6.5 bottom-1.5 font-display text-[10px] font-semibold tracking-widest text-fg-subtle tabular-nums"
-    aria-hidden="true"
-  >
+  <div class="depth absolute font-display tracking-widest tabular-nums" aria-hidden="true">
     {depth + 1} / {MAX_CONCEPT_DEPTH}{last ? " · last" : ""}
   </div>
 </div>
 
 <style>
+  .concept-card {
+    --color-fg: #153347;
+    --color-fg-muted: #314b59;
+    --color-fg-subtle: #536674;
+    --color-line: #d8ceb6;
+    --color-accent: #086367;
+    --color-success: #106553;
+    --color-danger: #a33529;
+    --color-warning: #974712;
+    --color-line-strong: #bdaf8e;
+    --color-surface-raised: #fff7df;
+    background: linear-gradient(112deg, #fff9ea, #f3e7cc);
+    border: 1px solid #123044;
+    border-radius: 12px 0;
+    padding: 0 15px 0 11px;
+    color: var(--color-fg-muted);
+    font: 500 12.75px/1.36 var(--font-sans);
+    box-shadow: 0 5px 14px #06182855;
+    max-width: calc(100vw - 16px);
+    width: 298px;
+  }
+  .heading {
+    margin: 0 -15px 6px -11px;
+    padding: 5px 11px;
+    min-height: 36px;
+    gap: 6px;
+    background: linear-gradient(110deg, #102b40, #285467);
+    border-bottom: 2px solid #ffc779;
+    --color-fg: #fff4dd;
+    --color-accent: #8ce4d9;
+  }
+  .nested .heading {
+    border-color: #86d8cc;
+  }
+  .title {
+    font-size: 16px;
+    line-height: 1.1;
+    font-weight: 700;
+  }
+  .title :global(svg) {
+    color: #ffcb78;
+    width: 19px;
+    height: 19px;
+    flex-shrink: 0;
+  }
+  .heading > :global(span:nth-child(2)) {
+    font: 700 13px/1.2 var(--font-display);
+    padding: 3px 7px;
+    background: #ffce81;
+    color: #102e41;
+    border: 0;
+    border-radius: 5px 0;
+    corner-shape: bevel;
+    text-align: center;
+    flex-shrink: 0;
+    max-width: 51%;
+    overflow-wrap: anywhere;
+  }
+  p {
+    margin: 0;
+    font: inherit;
+  }
+  .depth {
+    right: 16px;
+    bottom: 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #354e5c;
+  }
+  .dwell {
+    top: 42px;
+    bottom: 32px;
+    right: 6px;
+    width: 3px;
+    background: #142e411f;
+  }
+  .dwell > div {
+    background: linear-gradient(#eaa337, #15746e);
+    box-shadow: none;
+  }
+  .hint {
+    padding: 4px 54px 4px 11px;
+    margin: 6px -15px 0 -11px;
+    background: #e6d9bb;
+    border: none;
+    color: #354e5c;
+    min-height: 26px;
+    font-size: 11.5px;
+  }
+
   .kbd {
     padding: 0 6px;
     border: 1px solid var(--color-line-strong);

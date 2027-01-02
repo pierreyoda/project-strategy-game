@@ -1,3 +1,4 @@
+import type { IconName } from "../../../shared/ui/icons";
 import { SETTLEMENT_STAGE_NAMES } from "../../map/entities";
 import { nationName, type NationNames } from "../nations";
 import type { Bearing, Fight, FightSide, GameEvent, TechnologyMeta } from "../session/protocol";
@@ -206,3 +207,67 @@ export const logLineOf = (
       return entry.message;
   }
 };
+
+/** Journal symbols follow simulation events, never the translated text of an order. */
+function journalIcon(entry: GameLogEntry): IconName {
+  if (entry.kind !== "event") return entry.kind === "turnCancelled" ? "turn" : "warning";
+  switch (entry.event.type) {
+    case "turnStarted":
+      return "turn";
+    case "settlementFounded":
+    case "settlementUpgraded":
+    case "settlementUpgradeStarted":
+    case "constructionStarted":
+    case "buildingCompleted":
+    case "upgradeStarted":
+    case "buildingDemolished":
+      return "settlement";
+    case "unitAttacked":
+      return "attack";
+    case "raisingStarted":
+    case "companyReplaced":
+    case "unitDisbanded":
+    case "unitRaised":
+      return "division";
+    case "settlementTaken":
+    case "outpostTaken":
+    case "gameWon":
+      return "territory";
+    case "outpostResupplied":
+      return "supply";
+    case "technologyDiscovered":
+      return "research";
+    case "incidentRaised":
+    case "incidentAnswered":
+      return "notifications";
+    case "raidGathering":
+    case "settlementSacked":
+    case "outpostRazed":
+      return "raid";
+    case "raidOver":
+      return "defense";
+    case "lairFounded":
+    case "lairCleared":
+      return "lair";
+    case "controllerLog":
+    case "log":
+      return "info";
+    default:
+      return "warning";
+  }
+}
+
+export function journalRows(
+  entries: readonly GameLogEntry[],
+  viewer: number,
+  nations: NationNames,
+  technologies: TechnologyNames = [],
+) {
+  // Filter first so hidden events neither count toward the badge nor displace visible ones.
+  return entries
+    .flatMap((entry) => {
+      const text = logLineOf(entry, viewer, nations, technologies);
+      return text === null ? [] : [{ text, icon: journalIcon(entry) }];
+    })
+    .slice(-8);
+}

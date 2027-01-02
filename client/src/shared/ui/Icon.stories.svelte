@@ -62,3 +62,11 @@
     {/each}
   </div>
 </Story>
+
+<Story name="Ivory resource tiles" asChild>
+  <div class="ivory flex flex-wrap gap-3 bg-surface p-4">
+    {#each resources as [name] (name)}
+      <Icon {name} framed glyph size="xl" label={name} />
+    {/each}
+  </div>
+</Story>

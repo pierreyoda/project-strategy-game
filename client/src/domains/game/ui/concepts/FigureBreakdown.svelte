@@ -61,4 +61,64 @@
   .deficit {
     @apply text-danger;
   }
+  /* GridPanel shares the figures and supplies its own footer treatment. */
+  :global(.concept-card) {
+    .row {
+      align-items: center;
+      padding: 1px 5px;
+      line-height: 18px;
+    }
+    .row:nth-child(even) {
+      background: #112e410a;
+    }
+    .rule {
+      margin: 4px 0 0;
+      background: none;
+    }
+    .row .num {
+      border-radius: 5px 0;
+      corner-shape: bevel;
+      min-width: 42px;
+      padding: 0 6px;
+      text-align: center;
+      background: #23445a;
+      font-size: 15px;
+      color: #fff6e2;
+      font-weight: 700;
+    }
+    .row .surplus {
+      background: #11665c;
+      color: #edfff8;
+    }
+    .row .deficit {
+      background: #a44432;
+      color: #fff7e8;
+    }
+    .row.total {
+      background: #17384b;
+      color: #fff4d8;
+      padding: 3px 5px;
+      --color-fg: #fff3d4;
+      --color-success: #90ead3;
+      --color-danger: #ffad98;
+      border-radius: 6px 0;
+      corner-shape: bevel;
+    }
+    .total .num {
+      background: #092637;
+      color: #fff4db;
+    }
+    .total .surplus {
+      color: #94f0d7;
+    }
+    .total .deficit {
+      color: #ffb19b;
+    }
+    .row.warning {
+      background: #f8d7a1;
+      color: #783715;
+      margin-top: 3px;
+      --color-warning: #783715;
+    }
+  }
 </style>
