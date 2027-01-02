@@ -7,7 +7,7 @@ Original tile PNGs → shrink-tiles.ts → 100 preserved tile masters
 Seeded brush strokes → ground:build → 7 repeating ground textures
 Road paths → roads:build → 63 transparent road overlays
 Terrain art sheets → features:build → 27 transparent overlays
-Building sheets and empty district SVG → 68 base and mark frames
+Building sheets and empty district SVG → 74 base and mark frames
 Outpost generator → SVG → Sharp → 12 base and mark frames
 NATO counters (SVG) and formation sheets → Sharp → 24 base and mark frames
 Raiders' paintings and counter symbols → Sharp → 28 base and mark frames
@@ -35,7 +35,7 @@ Paths to loaders and components below are relative to [src/domains/map](src/doma
 | `ground/terrains{m}` · 7 | [build-ground.ts](scripts/build-ground.ts) wraps seeded brush strokes across the edges. | `groundTextures.ts` maps terrain kinds to loose images and enables repeat. `HexMapRenderer.svelte` uses `groundShader.ts` to blend the ground. |
 | `features{m}{tps}` · 27 | [build-features.ts](scripts/build-features.ts) crops three transparent sheets, sizes each feature and fades the tips inside the hex. | `terrainTextures.ts` loads the features sheet. `tileset.ts` selects raised terrain, decorations and forests for `HexMapRenderer.svelte`. |
 | `roads{m}{tps}` · 63 | [Road generator](art/roads/build.mjs) draws every nonempty six-edge mask. | `terrainTextures.ts` loads the roads sheet. `HexMapRenderer.svelte` centers one frame per connected tile over terrain and below entities. `RoadPlanRenderer.svelte` draws roads being planned or laid with the same frames. |
-| `entities/buildings{m}{tps}` · 110 | [Building generators](art/buildings/README.md) produce 34 pairs, the [outpost generator](art/outposts/build.mjs) six, and the [outpost annexes](art/outposts/annexes/README.md) nine. The six lairs are [raider sprites](art/raiders/README.md). | Building level metadata supplies the sprite key. A null key omits the drawing. |
+| `entities/buildings{m}{tps}` · 116 | [Building generators](art/buildings/README.md) produce 37 pairs, the [outpost generator](art/outposts/build.mjs) six, and the [outpost annexes](art/outposts/annexes/README.md) nine. The six lairs are [raider sprites](art/raiders/README.md). | Building level metadata supplies the sprite key. A null key omits the drawing. |
 | `entities/units{m}{tps}` · 40 | [Unit generator](art/units/README.md) produces six pairs per style. The raiders' four are [raider sprites](art/raiders/README.md). | `USE_NATO_COUNTERS` selects the style. The renderer adds company dots. |
 | `entities/settlements{m}{tps}` · 10 | [Ivory sprite builder](art/settlements/build.mjs) extracts five base and nation-mask pairs from [ivory.png](art/settlements/ivory.png). | Stage selects `settlement_<stage>`, from foothold to capital. |
 | `deposits{m}{tps}` · 36 | [Deposit generator](art/deposits/README.md) produces four resources × three richness levels × three views. | `deposits.ts` selects `<resource>_<level>.png` for DepositRenderer and DepositPortrait. DepositLensRenderer uses `chip_<resource>_<level>[_depleting].png`. |

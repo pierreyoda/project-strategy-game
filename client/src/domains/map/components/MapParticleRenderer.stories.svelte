@@ -43,6 +43,7 @@
     "uranium_mine",
     "fission_reactor",
     "workshop",
+    "research_lab",
     "recycling_plant",
     "small_arms_factory",
     "vehicle_factory",
@@ -71,6 +72,8 @@
     map: patch(LEVELS.length, DEPOSIT_RESOURCES.length, terrain),
   }));
 
+  const campus = patch(3, 1);
+  const labs = LEVELS.map((level, column) => building(campus, "research_lab", level, column, 0));
   const single = patch(1, 1);
   const zooms = [0.6, 0.8, 1, 2];
 </script>
@@ -83,6 +86,19 @@
         {#snippet children(pixi, layout)}
           <MapEntityRenderer {pixi} map={all} {layout} entities={buildings} />
           <MapParticleRenderer {pixi} map={all} {layout} entities={buildings} />
+        {/snippet}
+      </MapStoryStage>
+    {/key}
+  {/snippet}
+</Story>
+
+<Story name="Research labs" args={{ zoom: 2.2 }}>
+  {#snippet template(args)}
+    {#key args.zoom}
+      <MapStoryStage map={campus} zoom={args.zoom ?? 2.2}>
+        {#snippet children(pixi, layout)}
+          <MapEntityRenderer {pixi} map={campus} {layout} entities={labs} />
+          <MapParticleRenderer {pixi} map={campus} {layout} entities={labs} />
         {/snippet}
       </MapStoryStage>
     {/key}

@@ -49,6 +49,17 @@ export const EMISSIONS: Readonly<Partial<Record<string, readonly Emission[]>>> =
     { effect: "steam", x: 293, y: 285, scale: 0.85 },
     { effect: "steam", x: 821, y: 285, scale: 0.85 },
   ],
+  // The objective lens, then the vaulted skylight or the two glass pods.
+  research_lab_1: [{ effect: "lensGlint", x: 285, y: 459, scale: 0.31 }],
+  research_lab_2: [
+    { effect: "lensGlint", x: 220, y: 430, scale: 0.29 },
+    { effect: "gleam", x: 817, y: 806, scale: 0.21 },
+  ],
+  research_lab_3: [
+    { effect: "lensGlint", x: 318, y: 342, scale: 0.33 },
+    { effect: "gleam", x: 244, y: 818, scale: 0.21 },
+    { effect: "gleam", x: 862, y: 818, scale: 0.21 },
+  ],
   workshop_2: [{ effect: "smoke", x: 825, y: 407, scale: 0.5 }],
   workshop_3: [{ effect: "smoke", x: 899, y: 338, scale: 0.58 }],
   recycling_plant_2: [{ effect: "smoke", x: 804, y: 323, scale: 0.52 }],
