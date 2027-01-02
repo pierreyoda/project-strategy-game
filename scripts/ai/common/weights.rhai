@@ -112,17 +112,21 @@ fn relay_distance() { 4 }
 
 // -- Its fights: see `battle.rhai`
 
-// What a company is worth to it: one of its own, and one of theirs.
-fn own_company() { 120 }
-fn their_company() { 100 }
-// What destroying a division is worth on top of its companies, and driving one off.
-fn destroyed() { 150 }
-fn driven_off() { 60 }
-// How many times what a place is worth to hold it is worth to walk into it, and of a hundred of that, how much it is for
-// nobody to be left there.
-fn prize() { 20 }
-fn way_open() { 25 }
-// How much of the danger of a tile the ground makes up for, by how much it lowers the odds.
-fn cover() { 6 }
-// How many of the turns it plays out it goes on with after each division.
-fn turns_kept() { 8 }
+fn fights() {
+    #{
+        // what a company is worth to it: one of its own, and one of theirs
+        own_company: 120,
+        their_company: 100,
+        // what destroying a division is worth on top of its companies, and driving one off
+        destroyed: 150,
+        driven_off: 60,
+        // what it is worth to walk into a place, and of a hundred of that, how much it is for nobody to be left there
+        settlement: 2000,
+        outpost: 400,
+        way_open: 25,
+        // how much of the danger of a tile the ground makes up for, by how much it lowers the odds
+        cover: 6,
+        // how many of the turns it plays out it goes on with after each division
+        turns_kept: 8
+    }
+}

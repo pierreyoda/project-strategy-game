@@ -8,9 +8,10 @@
 
 use asterra_scripting::{ScriptKind, ScriptSource};
 
-/// The three a game calls by themselves: every other file is a module.
+/// Those a game calls by themselves: every other file is a module.
 pub const DEFAULT_SCENARIO: &str = "scenarios/default/scenario";
 pub const DEFAULT_AI: &str = "ai/default/plan";
+pub const DEFAULT_RAIDERS: &str = "ai/raiders/plan";
 pub const DEFAULT_ALERTS: &str = "alerts/default/alerts";
 
 macro_rules! files {
@@ -50,6 +51,10 @@ pub const FILES: &[(&str, &str)] = files!(
     "ai/default/roads",
     "ai/default/seats",
     "ai/default/worth",
+    "ai/raiders/marches",
+    "ai/raiders/plan",
+    "ai/raiders/raids",
+    "ai/raiders/weights",
     "alerts/default/alerts",
     "alerts/default/divisions",
     "alerts/default/electricity",
@@ -87,7 +92,12 @@ pub fn source_of(name: &str) -> &'static str {
 
 /// Every module there is to import.
 pub fn modules() -> Vec<ScriptSource> {
-    let called = [DEFAULT_SCENARIO, DEFAULT_AI, DEFAULT_ALERTS];
+    let called = [
+        DEFAULT_SCENARIO,
+        DEFAULT_AI,
+        DEFAULT_RAIDERS,
+        DEFAULT_ALERTS,
+    ];
     let modules = FILES.iter().filter(|(name, _)| !called.contains(name));
     modules
         .map(|&(name, source)| ScriptSource::new(name, ScriptKind::Module, source))
@@ -106,6 +116,11 @@ pub fn default_scenario() -> ScriptSource {
 
 pub fn default_ai() -> ScriptSource {
     ScriptSource::new(DEFAULT_AI, ScriptKind::Ai, source_of(DEFAULT_AI))
+}
+
+pub fn default_raiders() -> ScriptSource {
+    let source = source_of(DEFAULT_RAIDERS);
+    ScriptSource::new(DEFAULT_RAIDERS, ScriptKind::Raiders, source)
 }
 
 pub fn default_alerts() -> ScriptSource {

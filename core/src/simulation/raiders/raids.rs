@@ -48,6 +48,8 @@ pub struct Raid {
     pub sets_out: GameTurnScalar,
     /// The raiders that have yet to come out.
     pub(super) coming: Vec<SimulationID>,
+    /// Whether any was seen away from the lair: once they are all back from there, it is over.
+    pub(super) has_left: bool,
 }
 
 impl Raid {
@@ -279,6 +281,7 @@ pub fn terms_of(
         target,
         sets_out: world.turn() + u32::from(rules.gathers),
         coming: with.to_vec(),
+        has_left: false,
     };
     Ok((strength, raid))
 }
@@ -355,8 +358,14 @@ pub(super) fn run(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBu
         away += u32::from(!is_home(state, unit, lair.position()));
     }
     let is_late = turn >= raid.sets_out + u32::from(lasts);
+    let is_back = raid.has_left && away == 0;
+    // what it was after may be gone, taken, or sacked by others
+    let target = state.tile_coords(raid.target);
+    let target = target.and_then(|tile| target_on(state, from, tile).ok());
+    let is_pointless = target.is_none_or(|(owner, _)| owner != on);
     // the turn it sets out, it is all there still
-    if turn > raid.sets_out && (is_late || raid.coming.is_empty() && away == 0) {
+    let is_over = is_late || is_pointless || raid.coming.is_empty() && (is_back || count == 0);
+    if turn > raid.sets_out && is_over {
         end(world, id);
         events.push(GameEvent::RaidOver {
             nation: on,
@@ -366,10 +375,18 @@ pub(super) fn run(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBu
         return;
     }
 
+    let (coming, sets_out) = (raid.coming.clone(), raid.sets_out);
+    if away > 0
+        && let Some(lair) = world.building_mut(id).and_then(|lair| lair.lair_mut())
+        && let Some(raid) = lair.raid_mut()
+    {
+        raid.has_left = true;
+    }
+
     // as many every turn until it sets out
-    let turns = raid.sets_out.saturating_sub(turn) + 1;
-    let share = raid.coming.len().div_ceil(turns as usize);
-    for raider in raid.coming[..share].to_vec() {
+    let turns = sets_out.saturating_sub(turn) + 1;
+    let share = coming.len().div_ceil(turns as usize);
+    for raider in coming.into_iter().take(share) {
         // paid for as it was ordered
         let Some(unit) = lairs::raise(world, id, &raider, 0) else {
             // no room: they come out once there is

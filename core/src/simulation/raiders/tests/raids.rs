@@ -436,9 +436,36 @@ fn test_a_raid_is_over_once_beaten_back_home_or_too_late() {
     // turned back
     let mut land = Land::with_strength(rules(), 300);
     let raider = land.at_the_gates(&[BAND]);
+    land.end_turn();
+    assert_eq!(over(&mut land), None);
     land.carry(raider, (14, 2));
     land.end_turn();
     assert_eq!(over(&mut land), Some(false));
+
+    // not on its way yet, which is not being back
+    let mut land = Land::with_strength(rules(), 300);
+    land.raid((4, 4), &[BAND]).unwrap();
+    for _ in 0..5 {
+        land.end_turn();
+        assert_eq!(over(&mut land), None);
+    }
+    assert_eq!(land.raiding().len(), 1);
+}
+
+#[test]
+fn test_a_raid_on_what_is_gone_is_over() {
+    let mut land = Land::with_strength(rules(), 300);
+    let nest = land.found(land.aliens, (20, 1), 1);
+    land.raid((20, 1), &[BAND]).unwrap();
+    for _ in 0..3 {
+        land.end_turn();
+    }
+    let raider = land.raiding()[0];
+    land.carry(raider, (17, 2));
+    land.write(|world| world.remove_building(nest));
+    land.end_turn();
+    assert!(land.lair(land.camp).raid().is_none());
+    assert!(!land.unit(raider).is_raiding(), "it goes back");
 }
 
 #[test]

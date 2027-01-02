@@ -4,6 +4,7 @@ mod common;
 
 use asterra_core::{
     game::{
+        commands::GameCommand,
         events::GameEvent,
         journal::TurnChanges,
         session::GameSession,
@@ -31,7 +32,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptError, ScriptKind, ScriptSource};
 
-use common::{raided_scenario, with_modules};
+use common::{default_raiders, raided_scenario, with_modules};
 
 fn named(name: &str) -> SimulationID {
     SimulationID::new_abstract_id(name)
@@ -264,12 +265,9 @@ fn test_a_scenario_says_how_lairs_grow_and_what_a_sack_comes_to() {
 }
 
 /// A nation at (5, 4) and a camp of the default scenario's at (13, 4) that has gathered 300, on a plain.
-fn near_a_camp(
-    scripts: impl IntoIterator<Item = (ScriptKind, &'static str)>,
-) -> (GameSession, BuildingId) {
-    let scripts = scripts.into_iter();
-    let scripts = scripts.map(|(kind, source)| ScriptSource::new(kind.to_string(), kind, source));
-    let scripts = with_modules(scripts.chain([raided_scenario()]));
+/// It has an infantry division next to its town for each of its `guards`.
+fn near_a_camp(raiders: ScriptSource, guards: &[(i16, i16)]) -> (GameSession, BuildingId) {
+    let scripts = with_modules([raiders, raided_scenario()]);
     let engine = ScriptEngine::load(&scripts).expect("they load");
     let scenario = engine.scenario().unwrap();
 
@@ -288,6 +286,7 @@ fn near_a_camp(
     }
     world.set_settlement_levels(scenario.settlement_levels());
     world.set_combat_rules(scenario.combat_rules().unwrap(), 7);
+    world.set_conquest_rules(Box::new(scenario.conquest_rules().unwrap()));
     let (rules, pace) = scenario.raiders().unwrap();
     world.set_raider_rules(rules, Box::new(pace), 7);
     let mut ours = Nation::new(named("ours"), "Ours".to_string());
@@ -298,14 +297,16 @@ fn near_a_camp(
         .into_iter()
         .map(|nation| world.register_nation(nation))
         .collect();
-    let guard = world.unit_template(&named("infantry_division")).cloned();
-    let guard = Unit::recruit(&guard.unwrap(), us, at(5, 5));
+    let infantry = world.unit_template(&named("infantry_division")).cloned();
+    let infantry = infantry.unwrap();
 
     let mut changes = TurnChanges::new();
     let mut gate = WorldMut::new(&mut world, &mut changes);
     let town = gate.insert_settlement(Settlement::found("Town".to_string(), us, at(5, 4)));
     gate.set_population(town, 800);
-    gate.insert_unit(guard);
+    for &(col, row) in guards {
+        gate.insert_unit(Unit::recruit(&infantry, us, at(col, row)));
+    }
     let camp = lairs::found(&mut gate, raiders[0], at(13, 4), 1).unwrap();
 
     let mut session = GameSession::new(world, 7, us);
@@ -317,6 +318,10 @@ fn near_a_camp(
     }
     session.drain_events();
     (session, camp)
+}
+
+fn raiding(source: &str) -> ScriptSource {
+    ScriptSource::new("raiding", ScriptKind::Raiders, source)
 }
 
 /// Resolve turns, and hand back what happened but for what has nothing to do with raiders.
@@ -335,6 +340,7 @@ fn play(session: &mut GameSession, turns: u32) -> Vec<GameEvent> {
             GameEvent::ControllerLog { .. }
                 | GameEvent::CommandRejected { .. }
                 | GameEvent::RaidGathering { .. }
+                | GameEvent::RaidOver { .. }
                 | GameEvent::SettlementSacked { .. }
         )
     });
@@ -351,9 +357,9 @@ fn printed(events: &[GameEvent]) -> Vec<&str> {
 
 #[test]
 fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
-    let (mut session, _) = near_a_camp([(
-        ScriptKind::Raiders,
-        r#"
+    let (mut session, _) = near_a_camp(
+        raiding(
+            r#"
         fn plan(view, orders, rng) {
             if view.side != "bandits" || view.turn != 12 { return; }
             for lair in view.lairs {
@@ -367,7 +373,9 @@ fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
             print(`${view.visibility(axial(3, 4))} ${view.raids}`);
         }
         "#,
-    )]);
+        ),
+        &[(5, 5)],
+    );
     let events = play(&mut session, 12);
     assert_eq!(
         printed(&events),
@@ -382,9 +390,9 @@ fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
 
 #[test]
 fn test_raiders_raid_as_their_script_orders_and_their_target_hears_of_it() {
-    let (mut session, _) = near_a_camp([(
-        ScriptKind::Raiders,
-        r#"
+    let (mut session, _) = near_a_camp(
+        raiding(
+            r#"
         fn plan(view, orders, rng) {
             if view.side != "bandits" { return; }
             let lair = view.lairs[0];
@@ -400,7 +408,9 @@ fn test_raiders_raid_as_their_script_orders_and_their_target_hears_of_it() {
             if view.turn == 33 { print(`${view.units.map(|unit| unit.leave)}`); }
         }
         "#,
-    )]);
+        ),
+        &[(5, 5)],
+    );
     let events = play(&mut session, 29);
     assert!(events.is_empty(), "{events:?}");
     let events = play(&mut session, 1);
@@ -425,6 +435,102 @@ fn test_raiders_raid_as_their_script_orders_and_their_target_hears_of_it() {
         .iter()
         .filter(|event| matches!(event, GameEvent::CommandRejected { .. }));
     assert_eq!(refused.count(), 1);
+}
+
+/// The turn a raid is announced on, with how many are in it.
+fn until_a_raid(session: &mut GameSession) -> (u32, Vec<SimulationID>) {
+    for _ in 0..80 {
+        let events = play(session, 1);
+        if let Some(event) = events.first() {
+            assert!(
+                matches!(event, GameEvent::RaidGathering { .. }),
+                "{event:?}"
+            );
+            let mut raids = session.command_log().iter().filter_map(|logged| {
+                let raid = match &logged.command {
+                    GameCommand::Raid { with, .. } => with.clone(),
+                    _ => return None,
+                };
+                Some((logged.turn, raid))
+            });
+            return raids.next_back().expect("it was ordered");
+        }
+    }
+    panic!("no raid in eighty turns");
+}
+
+/// The raiders that are out on a raid, by how far each is from a tile.
+fn away_from(session: &GameSession, tile: CubeCoords) -> Vec<u32> {
+    let world = session.world();
+    let out = world.units().iter().filter(|(_, unit)| unit.is_raiding());
+    let steps = out.map(|(_, unit)| world.shape().distance(unit.position(), tile));
+    steps.collect()
+}
+
+#[test]
+fn test_raiders_go_for_a_town_nobody_holds_as_soon_as_they_are_two() {
+    let (mut session, _) = near_a_camp(default_raiders(), &[]);
+    let (early, raid) = until_a_raid(&mut session);
+    assert_eq!(raid, [named("bandit_band"), named("bandit_band")]);
+    let (mut guarded, _) = near_a_camp(default_raiders(), &[(5, 4)]);
+    let (late, raid) = until_a_raid(&mut guarded);
+    assert!(raid.len() > 2, "more, for a town that is held: {raid:?}");
+    assert!(late > early + 5, "{late} and {early}");
+
+    // it walks in, and nobody else gets there before it
+    let events = play(&mut session, 7);
+    let [GameEvent::SettlementSacked { stolen, left, .. }] = &events[..] else {
+        panic!("{events:?}");
+    };
+    assert!(stolen[&Resource::Credits] > 0 && *left > 0);
+    let world = session.world();
+    let (_, town) = world.settlements().iter().next().unwrap();
+    assert_eq!(town.owner(), NationId::from_index(0), "it is still ours");
+    // and they go home with what they took
+    play(&mut session, 8);
+    assert!(away_from(&session, at(5, 4)).is_empty());
+    let world = session.world();
+    for (_, raider) in world.units().iter() {
+        assert!(world.shape().distance(raider.position(), at(13, 4)) <= 2);
+    }
+}
+
+#[test]
+fn test_a_raid_strikes_together() {
+    let (mut session, _) = near_a_camp(default_raiders(), &[(5, 4)]);
+    let (_, raid) = until_a_raid(&mut session);
+    play(&mut session, 2);
+    for _ in 0..8 {
+        play(&mut session, 1);
+        let away = away_from(&session, at(5, 4));
+        let (Some(first), Some(last)) = (away.iter().min(), away.iter().max()) else {
+            panic!("they are still out");
+        };
+        assert!(last - first <= 3, "a turn's march between them: {away:?}");
+        if *first <= 1 {
+            assert!(away.iter().all(|&steps| steps <= 2), "{away:?}");
+            assert_eq!(away.len(), raid.len());
+            return;
+        }
+    }
+    panic!("they never got there");
+}
+
+#[test]
+fn test_bandits_turn_back_once_they_lost_half() {
+    let (mut session, camp) = near_a_camp(default_raiders(), &[(5, 4), (4, 4), (5, 3), (5, 5)]);
+    let (ordered, _) = until_a_raid(&mut session);
+    let events = play(&mut session, 18);
+    let over = events
+        .iter()
+        .any(|event| matches!(event, GameEvent::RaidOver { beaten: false, .. }));
+    assert!(over, "ordered on {ordered}: {events:?}");
+    let world = session.world();
+    let survivors = world
+        .units()
+        .iter()
+        .filter(|(_, unit)| unit.home() == Some(camp));
+    assert!(survivors.count() > 0);
 }
 
 #[test]
