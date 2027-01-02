@@ -118,6 +118,11 @@ export const researchedWithout = (research: ResearchView, id: string): string[] 
   return research.own.queue.filter((queued) => !gone.has(queued));
 };
 
+/** Whether nothing is being researched while something could be: what the turn makes would go to nothing. */
+export const isIdle = (research: ResearchView): boolean =>
+  research.own.queue.length === 0 &&
+  research.technologies.some((technology) => statusOf(research, technology) === "open");
+
 /** What keeps something from being ordered: a technology to learn first. */
 export type Lock = {
   /** Its ID, and what it is called. */

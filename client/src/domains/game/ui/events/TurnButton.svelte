@@ -7,13 +7,25 @@
   type TurnButtonProps = {
     /** The events that wait for an answer: the turn ends once there is none. */
     events: readonly Pick<EventView, "icon" | "title" | "about">[];
+    /** Whether nothing is being researched while something could be: the turn ends once something is. */
+    researchIdle?: boolean;
     disabled?: boolean;
     hidden?: boolean;
     onEndTurn: () => void;
     /** Bring the events back. */
     onEvents: () => void;
+    /** Open the research screen. */
+    onResearch: () => void;
   };
-  const { events, disabled = false, hidden = false, onEndTurn, onEvents }: TurnButtonProps = $props();
+  const {
+    events,
+    researchIdle = false,
+    disabled = false,
+    hidden = false,
+    onEndTurn,
+    onEvents,
+    onResearch,
+  }: TurnButtonProps = $props();
 
   const answer = $derived(events.length > 0 ? answerText(events) : null);
 </script>
@@ -34,6 +46,10 @@
         {answer.name}
       </span>
     </span>
+  </Button>
+{:else if researchIdle}
+  <Button variant="primary" size="lg" icon="research" class={{ invisible: hidden }} {disabled} onclick={onResearch}>
+    Pick research
   </Button>
 {:else}
   <Button variant="primary" size="lg" icon="turn" class={{ invisible: hidden }} {disabled} onclick={onEndTurn}>

@@ -10,7 +10,7 @@
   import type { AlertPlaceView, OpenPlaces } from "../state/alerts";
   import { lensForKey } from "../state/lens";
   import { isMarketKey } from "../state/market";
-  import { isResearchKey } from "../state/research";
+  import { isIdle, isResearchKey } from "../state/research";
   import { isRoadKey, roadHint } from "../state/roads";
   import { type TileView, settlementGroundOf, tileDetailsOf } from "../state/tileDetails";
   import AlertRow from "./alerts/AlertRow.svelte";
@@ -623,10 +623,12 @@
             <div class="turn">
               <TurnButton
                 events={game.events}
+                researchIdle={game.research !== null && isIdle(game.research)}
                 hidden={game.slowTurn}
                 disabled={!game.world}
                 onEndTurn={() => void game.endTurn()}
                 onEvents={() => game.showEvent(true)}
+                onResearch={() => game.toggleResearch()}
               />
               <Button size="sm" class={{ invisible: !game.slowTurn }} onclick={() => game.cancelTurn()}>
                 Interrupt
