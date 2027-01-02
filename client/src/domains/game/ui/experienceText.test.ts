@@ -25,8 +25,8 @@ describe("what is said of experience", () => {
   });
 
   it("tells how far the next tier is", () => {
-    expect(aheadText(experienceOf(TIERS, { tier: HARDENED, experience: 42 }, null)!)).toBe("38 to Veteran");
-    expect(aheadText(experienceOf(TIERS, { tier: ELITE, experience: 200 }, null)!)).toBe("Highest tier");
+    expect(aheadText(experienceOf(TIERS, { tier: HARDENED, experience: 42 }, null)!)).toBe("38 XP to Veteran");
+    expect(aheadText(experienceOf(TIERS, { tier: ELITE, experience: 200 }, null)!)).toBe("Maximum rank");
   });
 
   it("tells what recruits cost", () => {

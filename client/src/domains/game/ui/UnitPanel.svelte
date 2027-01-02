@@ -2,7 +2,6 @@
   import Badge from "../../../shared/ui/Badge.svelte";
   import Button from "../../../shared/ui/Button.svelte";
   import Icon from "../../../shared/ui/Icon.svelte";
-  import ProgressBar from "../../../shared/ui/ProgressBar.svelte";
   import { unitTypeName } from "../../map/entities";
   import { nationColor } from "../nations";
   import type { SelectedUnit } from "../state/activeGame.svelte";
@@ -12,9 +11,8 @@
   import CompanyDots from "./CompanyDots.svelte";
   import type { ConceptChain } from "./concepts/chain.svelte";
   import ConceptTerm from "./concepts/ConceptTerm.svelte";
-  import { aheadText, bonusTexts } from "./experienceText";
   import ReplaceCompany from "./ReplaceCompany.svelte";
-  import TierChevrons from "./TierChevrons.svelte";
+  import UnitRank from "./UnitRank.svelte";
   import UnitPortrait from "./UnitPortrait.svelte";
   import { unitSupplyText } from "./unitSupplyText";
 </script>
@@ -57,7 +55,6 @@
   );
   const strength = $derived(unit.strength);
   const experience = $derived(selected.experience);
-  const learned = $derived(experience ? bonusTexts(experience.tier.bonuses).join(", ") : "");
   /** Whether the pointer or the focus is on replacing a company: the bar shows what that takes away. */
   let weighing = $state(false);
   const active = $derived(strength.companies - strength.suppressed - strength.lost);
@@ -86,6 +83,9 @@
       <div class="font-display text-sm text-signal">Designation {unit.id + 1}</div>
     </div>
   </header>
+  {#if experience}
+    <UnitRank {experience} points={unit.experience} {weighing} {chain} />
+  {/if}
   <div class="body">
     <dl class="grid text-sm">
       <dt class="strength"><Icon name="health" />Strength</dt>
@@ -97,22 +97,6 @@
             strength{/if}
         </span>
       </dd>
-      {#if experience}
-        <dt class="strength experience"><Icon name="experience" /><ConceptTerm id="experience" {chain} /></dt>
-        <dd class="strength experience">
-          <span class="tier"><TierChevrons count={experience.tier.chevrons} />{experience.tier.name}</span>
-          <ProgressBar
-            value={experience.learned}
-            max={experience.asked}
-            change={weighing && experience.next ? -(experience.dilution?.points ?? 0) : 0}
-            tone="amber"
-            height={10}
-            label="Experience"
-            valueText="{experience.tier.name}, {aheadText(experience)}"
-          />
-          <span class="detail">{aheadText(experience)}</span>
-        </dd>
-      {/if}
       {#if combat}
         <dt class="flex items-center gap-2 text-fg-muted">
           <Icon name="attack" /><span><ConceptTerm id="attack" {chain} />, defence</span>
@@ -160,9 +144,6 @@
         </dd>
       {/if}
     </dl>
-    {#if learned !== ""}
-      <p class="m-0 mt-1.5 text-xs leading-4 text-fg-muted">{experience?.tier.name}: {learned}.</p>
-    {/if}
     {#if supply.cost}
       <p class={["m-0 mt-1.5 text-xs leading-4", supply.cost.alarming ? "text-warning" : "text-fg-subtle"]}>
         {supply.cost.text}
@@ -301,34 +282,6 @@
     padding-left: 14px;
     gap: 10px;
     font: 700 17px var(--font-display);
-  }
-  .experience {
-    min-height: 36px;
-    border-bottom: 0;
-    box-shadow: 0 -1px #142d40;
-    --color-accent: var(--color-signal);
-    --color-surface-sunken: #0d2537;
-    --color-line-strong: #57818e;
-    --color-danger: #ff9979;
-  }
-  .experience :global(button) {
-    text-transform: inherit;
-    letter-spacing: inherit;
-  }
-  dd.experience {
-    box-shadow: -1px -1px #142d40;
-  }
-  dd.experience > :global([role="progressbar"]) {
-    flex: 1;
-    min-width: 60px;
-  }
-  .tier {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .tier :global(svg) {
-    color: var(--color-amber);
   }
   .detail {
     margin-left: auto;

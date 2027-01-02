@@ -20,9 +20,9 @@ export const bonusTexts = (bonuses: TierBonuses): string[] => {
   ].filter((text) => text !== false);
 };
 
-/** "38 to Veteran". */
+/** "38 XP to Veteran". */
 export const aheadText = ({ next, learned, asked }: ExperienceView): string =>
-  next ? `${asked - learned} to ${next.name}` : "Highest tier";
+  next ? `${asked - learned} XP to ${next.name}` : "Maximum rank";
 
 /** What recruits cost a unit: "6 experience lost", and the tier it is back to. */
 export const dilutionText = ({ points, tier }: Dilution): string =>
