@@ -633,13 +633,12 @@ fn test_the_default_scenario_has_all_but_the_basics_learned() {
     let units: Vec<String> = units.map(|it| it.r#type().to_string()).collect();
     assert_eq!(units, ["infantry_division", "recon_division"]);
 
-    // each does something, and nothing is unlocked that there is none of
+    // each does a single thing, and nothing is unlocked that there is none of
     let unlocks: Vec<&Unlock> = technologies.iter().flat_map(|it| &it.unlocks).collect();
     assert_eq!(unlocks.len(), levels + 4);
     for technology in technologies.iter() {
-        let is_of_use =
-            !technology.unlocks.is_empty() || technology.effects.iter().next().is_some();
-        assert!(is_of_use, "{}", technology.name);
+        let brought = technology.unlocks.len() + technology.effects.iter().count();
+        assert_eq!(brought, 1, "{}", technology.name);
     }
 
     // a nation of a few hundred people learns to build a lab in a dozen turns
@@ -647,13 +646,13 @@ fn test_the_default_scenario_has_all_but_the_basics_learned() {
     assert_eq!((lab.tier, lab.cost), (1, 10));
     let points = scenario.people_rules().research(800);
     assert_eq!(points.hundredths(), 80);
-    // the furthest there is takes half of the others, and all of them take a while
+    // the furthest there is takes close to half of the others, and all of them take a while
     let nobody = Research::default();
     let last = technologies.route_to(&nobody, &named("total_mobilization"));
     assert_eq!(last.last(), Some(&named("total_mobilization")));
-    assert_eq!(last.len(), 11);
+    assert_eq!(last.len(), 20);
     let costs: u32 = technologies.iter().map(|technology| technology.cost).sum();
-    assert_eq!((technologies.iter().count(), costs), (28, 5_460));
+    assert_eq!((technologies.iter().count(), costs), (46, 11_240));
 }
 
 #[test]

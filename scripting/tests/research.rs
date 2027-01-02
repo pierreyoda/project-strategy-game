@@ -58,7 +58,7 @@ fn well_off(with_mine: bool) -> Game {
 }
 
 /// Enough for a first laboratory, and to raise it.
-const TURNS: u32 = 50;
+const TURNS: u32 = 65;
 
 #[test]
 fn test_it_learns_all_along_and_only_orders_what_it_knows() {
