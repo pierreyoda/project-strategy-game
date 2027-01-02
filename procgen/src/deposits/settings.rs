@@ -129,8 +129,8 @@ impl Default for DepositsGeneratorSettings {
                     cluster_max: 3,
                     cluster_reach: 1,
                     seed_spacing: 5,
-                    richness_min: 1_800,
-                    richness_max: 7_200,
+                    richness_min: 2_250,
+                    richness_max: 9_000,
                 },
                 oil: KindSettings {
                     density: 1.5,
@@ -138,8 +138,8 @@ impl Default for DepositsGeneratorSettings {
                     cluster_max: 6,
                     cluster_reach: 1,
                     seed_spacing: 12,
-                    richness_min: 1_500,
-                    richness_max: 6_000,
+                    richness_min: 750,
+                    richness_max: 3_000,
                 },
                 uranium: KindSettings {
                     density: 0.75,
