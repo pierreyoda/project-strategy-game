@@ -117,6 +117,10 @@ const describeEvent = (
       const name = technologies.find(({ id }) => id === event.technology)?.name ?? event.technology;
       return event.nation === viewer ? `${name} was discovered.` : null;
     }
+    case "incidentRaised":
+      return event.nation === viewer ? `${event.title}: an event waits for an answer.` : null;
+    case "incidentAnswered":
+      return event.nation === viewer ? `${event.title}: “${event.option}”` : null;
     case "depositExhausted":
       return event.nation === viewer ? "A deposit ran dry." : null;
     case "resourceShortage":

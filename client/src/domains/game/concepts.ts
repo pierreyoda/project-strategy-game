@@ -87,6 +87,7 @@ export type GameConceptId =
   | "upkeep"
   | "market"
   | "research"
+  | "event"
   | "settlement"
   | "fission-reactor"
   | "deposit"
@@ -293,6 +294,15 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     icon: "research",
     summary: conceptText(
       "What a [[nation]] learns, one technology after the other: better buildings, new [[division|divisions]], and more out of what it has. Its [[population|people]] make a few points a turn, laboratories many more. With nothing to research, they are lost.",
+    ),
+  },
+  event: {
+    id: "event",
+    title: "Event",
+    kind: "Mechanic",
+    icon: "notifications",
+    summary: conceptText(
+      "Something that happens to a [[nation]], and has to be answered before the turn ends. What each option does is known beforehand, odds included. What it changes for a while shows on the [[settlement]] it changes.",
     ),
   },
   settlement: {

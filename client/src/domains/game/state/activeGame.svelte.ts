@@ -13,6 +13,7 @@ import { holdSession } from "../session/hotReload";
 import type {
   CombatMeta,
   CommandRejection,
+  Consequence,
   Deal,
   GameCommand,
   GameEvent,
@@ -76,6 +77,7 @@ import {
 } from "./outposts";
 import { type UnitPay, payrollOf, unitPayOf } from "./divisions";
 import { type Ending, endingOf } from "./ending";
+import { type EventOutcome, type EventView, consequencesOf, eventsOf, leavesToChance } from "./events";
 import { type NationPeople, nationPeopleOf } from "./people";
 import { type ResearchView, researchOf } from "./research";
 import { type RoadToolState, createRoadTool } from "./roadTool.svelte";
@@ -234,6 +236,16 @@ export type ActiveGame = {
   /** Open the grid panel or close it: what is over the map, and would hide it, makes way for it. */
   toggleGrid: () => void;
   closeGrid: () => void;
+  /** The events that wait for an answer, the oldest first: no turn ends before they all have one. */
+  readonly events: readonly EventView[];
+  /** What came of the last answer, when it left something to chance: until the player has seen it. */
+  readonly eventOutcome: EventOutcome | null;
+  /** Whether either is on the screen: until the player puts it aside, or opens something else over the map. */
+  readonly eventShown: boolean;
+  /** Bring the events back, or put them aside to look at the map. An outcome put aside was seen. */
+  showEvent: (shown: boolean) => void;
+  /** Answer the first of the events with one of its options, by its ID. A refusal lands in the turn log. */
+  answerEvent: (option: string) => Promise<void>;
   /** The market as the viewer has it, `null` in a scenario without one. */
   readonly market: MarketMeta | null;
   /** Whether the trading desk is open, over the map. */
@@ -380,8 +392,8 @@ export type ActiveGame = {
   selectUnit: (unit: number) => Promise<void>;
   deselectUnit: () => void;
   /**
-   * What Escape does, the last thing opened first: close the trading desk, else the grid panel, else drop the road being planned, else
-   * put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
+   * What Escape does, the last thing opened first: close the trading desk, else put the events aside, else close the
+   * grid panel, else drop the road being planned, else put the road tool away, else close the inspected tile, else the attack sheet, else the settlement, else
    * deselect the unit, else the lens.
    */
   escape: () => void;
@@ -436,6 +448,8 @@ type KeptView = {
   alertsLog: readonly string[];
   gridOpen: boolean;
   over: OverMap | null;
+  eventsAside: boolean;
+  eventOutcome: EventOutcome | null;
   deal: Deal;
   lens: Lens;
   endingSeen: boolean;
@@ -462,6 +476,8 @@ export const createActiveGame = (): ActiveGame => {
     alertsLog,
     gridOpen,
     over,
+    eventsAside,
+    eventOutcome,
     deal: madeUp,
     lens,
     endingSeen,
@@ -505,6 +521,10 @@ export const createActiveGame = (): ActiveGame => {
   let alertsLog: readonly string[] = kept?.alertsLog ?? [];
   let gridOpen = $state(kept?.gridOpen ?? false);
   let over = $state<OverMap | null>(kept?.over ?? null);
+  let eventsAside = $state(kept?.eventsAside ?? false);
+  let eventOutcome = $state.raw<EventOutcome | null>(kept?.eventOutcome ?? null);
+  /** What came of the last answer, told ahead of the answer being accepted. */
+  let came: readonly Consequence[] = [];
   let soughtTechnology = $state<string | null>(null);
   /** The deal as it was made up: a turn may leave less to sell since, or less room. */
   let madeUp = $state.raw<Deal>(kept?.deal ?? {});
@@ -527,6 +547,10 @@ export const createActiveGame = (): ActiveGame => {
   const supplyMarks = $derived(world && meta ? supplyMarksOf(world) : []);
   const alerts = $derived(world && meta ? alertsOf(world, putAway) : []);
   const ending = $derived(endingOf(meta));
+  const events = $derived(world && meta ? eventsOf(world, stocksOf(meta, viewer)) : []);
+  const eventShown = $derived(
+    (eventOutcome !== null || events.length > 0) && !eventsAside && over === null && (ending === null || endingSeen),
+  );
   const market = $derived(marketOf(meta));
   const research = $derived(researchOf(meta));
   const deal = $derived(dealWithin(market, madeUp, stocksOf(meta, viewer)));
@@ -733,6 +757,8 @@ export const createActiveGame = (): ActiveGame => {
             justExhausted.add(event.deposit);
           } else if (event.type === "unitAttacked" && event.attacker.nation === viewer) {
             note({ ...fightNoteOf(event), glow: null });
+          } else if (event.type === "incidentAnswered" && event.nation === viewer) {
+            came = event.came;
           }
           const capture = world && captureOf(world, event);
           if (capture) {
@@ -805,6 +831,8 @@ export const createActiveGame = (): ActiveGame => {
     alertsLog = [];
     gridOpen = false;
     over = null;
+    eventsAside = false;
+    eventOutcome = null;
     madeUp = {};
     lens = NO_LENS;
     try {
@@ -923,6 +951,33 @@ export const createActiveGame = (): ActiveGame => {
     },
     get researchOpen() {
       return over === "research" && research !== null;
+    },
+    get events() {
+      return events;
+    },
+    get eventOutcome() {
+      return eventOutcome;
+    },
+    get eventShown() {
+      return eventShown;
+    },
+    showEvent: (shown: boolean) => {
+      eventsAside = !shown;
+      eventOutcome = null;
+    },
+    answerEvent: async (option: string) => {
+      const event = events.at(0);
+      const chosen = event?.options.find(({ id }) => id === option);
+      if (resolving || !event || !chosen) {
+        return;
+      }
+      await order({ type: "answerEvent", event: event.number, option }, () => {
+        if (world && leavesToChance(chosen.does)) {
+          // named before the world moves on: a division that is gone has no name any more
+          const { icon, title, about, tile } = event;
+          eventOutcome = { icon, title, about, tile, chosen: chosen.text, came: consequencesOf(world, event, came) };
+        }
+      });
     },
     get soughtTechnology() {
       return soughtTechnology;
@@ -1073,11 +1128,16 @@ export const createActiveGame = (): ActiveGame => {
           if (outcome.refusal.kind === "gridShort") {
             gridOpen = true;
             over = null;
+          } else if (outcome.refusal.kind === "eventsWaiting") {
+            eventsAside = false;
+            over = null;
           }
           return;
         }
         // whatever kept the turn from ending is settled
         gridOpen = false;
+        eventsAside = false;
+        eventOutcome = null;
         // a new turn: everyone can act again, the skipped included
         skipped.clear();
         // the version the client last drew: everything since is what it has to catch up with
@@ -1275,8 +1335,9 @@ export const createActiveGame = (): ActiveGame => {
     },
     toggleGrid: () => {
       // open behind what is over the map, it could not be seen
-      gridOpen = over !== null || !gridOpen;
+      gridOpen = over !== null || eventShown || !gridOpen;
       over = null;
+      eventsAside = true;
     },
     closeGrid: () => (gridOpen = false),
     toggleMarket: () => (over = over === "market" || !market ? null : "market"),
@@ -1326,6 +1387,8 @@ export const createActiveGame = (): ActiveGame => {
         endingSeen = true;
       } else if (over) {
         over = null;
+      } else if (eventShown) {
+        eventsAside = true;
       } else if (gridOpen) {
         gridOpen = false;
       } else if (roadTool.on) {
