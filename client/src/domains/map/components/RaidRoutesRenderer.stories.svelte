@@ -22,7 +22,7 @@
     elevations: new Int16Array(COLUMNS * ROWS),
     roadMasks: new Uint8Array(COLUMNS * ROWS),
   };
-  const [RUST, VIOLET] = [0xb4552d, 0x8b4fc4];
+  const [RUST, VIOLET] = [0x8a4b1f, 0x6f38c9];
   const TOWN = at(2, 3);
   const CAMP = at(8, 1);
   const camp = { id: 1, tile: CAMP, tint: RUST, ...buildingDrawing("bandit_camp_2", 2)! };

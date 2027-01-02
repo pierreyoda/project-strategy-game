@@ -32,8 +32,8 @@ export type NationSides = readonly Pick<NationMeta, "id" | "raiders">[];
 
 /** The colors of the raiders, by the side they are of: none of a nation's, for nobody to take them for one. */
 const RAIDER_COLORS: Partial<Record<string, number>> = {
-  bandits: 0xb4552d, // rust
-  aliens: 0x8b4fc4, // purple
+  bandits: 0x8a4b1f, // rust
+  aliens: 0x6f38c9, // purple
 };
 
 /** The side of raiders a nation is, `null` for one that plays to win. */

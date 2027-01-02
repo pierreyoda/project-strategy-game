@@ -13,7 +13,7 @@
     tile: 4,
     name: "Northgate",
     by: "Bandits",
-    color: 0xb4552d,
+    color: 0x8a4b1f,
     left: 600,
     stolen: { credits: 164, metals: 147 },
     razed: ["Workshop"],
@@ -58,6 +58,6 @@
 <!-- Nobody ever saw where they came from. -->
 <Story
   name="By aliens, from who knows where"
-  args={{ report: { ...NORTHGATE, by: "Aliens", color: 0x8b4fc4, razed: ["Farm", "Farm"], lair: null } }}
+  args={{ report: { ...NORTHGATE, by: "Aliens", color: 0x6f38c9, razed: ["Farm", "Farm"], lair: null } }}
   template={onScreen}
 />

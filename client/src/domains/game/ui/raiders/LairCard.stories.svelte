@@ -18,7 +18,7 @@
     name: "Bandit camp",
     level: 2,
     levels: 3,
-    color: 0xb4552d,
+    color: 0x8a4b1f,
     sends: 4,
     finds: [
       { resource: "credits", amount: 564, stolen: 164, lost: 0 },
@@ -32,7 +32,7 @@
     name: "Alien nest",
     level: 3,
     levels: 3,
-    color: 0x8b4fc4,
+    color: 0x6f38c9,
     sends: 5,
     finds: [{ resource: "research", amount: 160, stolen: 0, lost: 0 }],
     truce: null,
