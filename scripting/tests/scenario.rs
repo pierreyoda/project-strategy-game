@@ -605,11 +605,7 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             .map(|level| level.sprite.as_str())
             .collect();
         let expected: Vec<String> = (1..=template.max_level())
-            .map(|n| match template.r#type() {
-                // TODO: until it has its own art
-                "research_lab" => format!("workshop_{n}"),
-                own => format!("{own}_{n}"),
-            })
+            .map(|n| format!("{}_{n}", template.r#type()))
             .collect();
         assert_eq!(sprites, expected, "the client's naming, by default");
         assert!(template.levels().iter().all(|level| level.turns >= 1));

@@ -13,15 +13,15 @@ type Figures = {
 };
 type BuildingTemplate = Templates["buildingTemplates"][number];
 
-/** A building drawn as `art` at each level, which comes to `figures` there. */
-const building = (id: string, figures: Figures[], art = id): BuildingTemplate => ({
+/** Each building uses its own numbered sprites. */
+const building = (id: string, figures: Figures[]): BuildingTemplate => ({
   id,
   type: id,
   deposit: null,
   beside: null,
   lair: false,
   levels: figures.map(({ production = {}, housing = 0, stores = {}, supply }, index) => ({
-    sprite: `${art}_${index + 1}`,
+    sprite: `${id}_${index + 1}`,
     cost: {},
     turns: 1,
     maintenance: {},
@@ -61,7 +61,7 @@ export const templates: Templates = {
     building("recycling_plant", makes("metals", 3, 5, 8)),
     building("farm", makes("food", 6, 11, 17)),
     building("habitat", [{ housing: 2000 }, { housing: 5000 }, { housing: 10_000 }]),
-    building("research_lab", makes("research", 5, 10, 16), "workshop"),
+    building("research_lab", makes("research", 5, 10, 16)),
     building("logistics_node", [{ supply: 5 }, { supply: 8 }, { supply: 10 }]),
     building("oil_silo", [{ stores: { oil: 150 } }, { stores: { oil: 300 } }, { stores: { oil: 500 } }]),
     building("small_arms_factory", makes("small_arms", 300, 525, 750)),
