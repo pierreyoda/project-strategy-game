@@ -129,13 +129,11 @@ pub fn default_alerts() -> ScriptSource {
     ScriptSource::new(DEFAULT_ALERTS, ScriptKind::Alerts, source)
 }
 
-/// The default scenario, with the raiders it does not have in the game yet.
-pub fn raided_scenario() -> ScriptSource {
+/// The default scenario without its raiders, for what is staged to be left alone.
+pub fn scenario_without_raiders() -> ScriptSource {
     let mut scenario = default_scenario();
-    let without = "// TODO: `raiders::define(scenario);`, once the game shows them";
-    assert!(scenario.source.contains(without));
-    scenario.source = scenario
-        .source
-        .replace(without, "raiders::define(scenario);");
+    let defined = "raiders::define(scenario);";
+    assert!(scenario.source.contains(defined));
+    scenario.source = scenario.source.replace(defined, "");
     scenario
 }

@@ -7,6 +7,8 @@
   import type { LairView } from "../../state/raiders";
   import { refusalText } from "../attack/attackText";
   import Pips from "../building/Pips.svelte";
+  import type { ConceptChain } from "../concepts/chain.svelte";
+  import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import { guardsText, levelText, lostText, rewardText, riseText, stolenText } from "./lairText";
 
   type LairCardProps = {
@@ -15,10 +17,11 @@
     entities?: readonly MapEntity[];
     /** Why the selected unit cannot clear it, `null` when it can or when none is selected. */
     refusal?: string | null;
+    chain?: ConceptChain;
     /** Given, the card stays until it is put away. */
     onClose?: () => void;
   };
-  const { lair, entities = [], refusal = null, onClose }: LairCardProps = $props();
+  const { lair, entities = [], refusal = null, chain, onClose }: LairCardProps = $props();
 
   const portrait = $derived(
     entities.find(({ tile, sprite }) => tile === lair.tile && sprite.entitySet === "buildings"),
@@ -52,7 +55,7 @@
     {/if}
     <dl class="m-0">
       <dt>Sends up to</dt>
-      <dd>{lair.sends} {lair.sends === 1 ? "raider" : "raiders"}</dd>
+      <dd>{lair.sends} <ConceptTerm id="raiders" text={lair.sends === 1 ? "raider" : "raiders"} {chain} /></dd>
       {#if lair.seen}
         <dt>Guarded by</dt>
         <dd>{guardsText(lair.name, lair.seen)}</dd>

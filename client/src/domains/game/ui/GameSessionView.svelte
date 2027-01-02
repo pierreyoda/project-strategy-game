@@ -308,11 +308,16 @@
   {#if game.pointedAttack}
     <AttackCard attack={game.pointedAttack} />
   {:else if game.pointedLair}
-    <LairCard lair={game.pointedLair} entities={game.entities} refusal={game.pointedPrize?.refusal} />
+    <LairCard lair={game.pointedLair} entities={game.entities} chain={concepts} refusal={game.pointedPrize?.refusal} />
   {:else if game.pointedPrize}
     <CaptureCard prize={game.pointedPrize} entities={game.entities} />
   {:else if game.inspectedLair}
-    <LairCard lair={game.inspectedLair} entities={game.entities} onClose={() => game.closeInspection()} />
+    <LairCard
+      lair={game.inspectedLair}
+      entities={game.entities}
+      chain={concepts}
+      onClose={() => game.closeInspection()}
+    />
   {/if}
 {/snippet}
 
@@ -681,6 +686,7 @@
           {report}
           turn={game.turn}
           entities={game.entities}
+          chain={concepts}
           onLair={(tile) => {
             game.closeSackReport();
             game.showTile(tile);

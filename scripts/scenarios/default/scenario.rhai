@@ -30,7 +30,7 @@ leaders::define(scenario);
 market::define(scenario);
 outposts::define(scenario);
 people::define(scenario);
-// TODO: `raiders::define(scenario);`, once the game shows them
+raiders::define(scenario);
 research::define(scenario);
 roads::define(scenario);
 settlements::define(scenario);

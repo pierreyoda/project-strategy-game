@@ -7,6 +7,8 @@
   import type { MapEntity } from "../../../map/entities";
   import { cssColor } from "../../nations";
   import type { SackReport } from "../../state/raiders";
+  import type { ConceptChain } from "../concepts/chain.svelte";
+  import ConceptTerm from "../concepts/ConceptTerm.svelte";
   import { sackLines } from "./sackText";
 
   type SackReportProps = {
@@ -14,13 +16,14 @@
     turn: number;
     /** What is drawn on the map, for the settlement's picture. */
     entities?: readonly MapEntity[];
+    chain?: ConceptChain;
     /** Show the lair they came from on the map. */
     onLair: (tile: number) => void;
     /** Open the settlement. */
     onSettlement: () => void;
     onClose: () => void;
   };
-  const { report, turn, entities = [], onLair, onSettlement, onClose }: SackReportProps = $props();
+  const { report, turn, entities = [], chain, onLair, onSettlement, onClose }: SackReportProps = $props();
 
   const portrait = $derived(
     entities.find(({ tile, sprite }) => tile === report.tile && sprite.entitySet === "settlements"),
@@ -58,7 +61,7 @@
       <button type="button" aria-label="Close" onclick={onClose}><Icon name="close" size="sm" /></button>
     </header>
     <div class="body">
-      <small>by {report.by.toLowerCase()} · Turn {turn}</small>
+      <small>by <ConceptTerm id="raiders" text={report.by.toLowerCase()} {chain} /> · Turn {turn}</small>
       <h2 id="{id}-title">{report.name} was sacked</h2>
       <dl>
         {#each lines as { name, figure } (name)}
@@ -148,6 +151,9 @@
     font: 700 13px/16px var(--font-display);
     letter-spacing: 0.08em;
     text-transform: uppercase;
+  }
+  small :global(button) {
+    text-transform: inherit;
   }
   h2 {
     margin: 0 0 8px;

@@ -33,7 +33,7 @@ use asterra_core::{
 };
 use asterra_scripting::{ScriptEngine, ScriptKind, ScriptSource};
 
-use crate::common::{default_ai, default_scenario, raided_scenario, with_modules};
+use crate::common::{default_ai, default_scenario, scenario_without_raiders, with_modules};
 
 pub const SEED: GameSeed = 20_261_229;
 
@@ -70,7 +70,7 @@ pub fn staged_with(
     set_up: impl FnOnce(&mut World, [NationId; 2]),
 ) -> Game {
     stage(
-        [default_scenario(), default_ai()],
+        [scenario_without_raiders(), default_ai()],
         rows,
         ours,
         theirs,
@@ -83,7 +83,7 @@ pub fn staged_with(
 pub fn raided(rows: &[&str], ours: Side<'_>, camp: (i16, i16), plan: &str) -> Game {
     let plan = format!("fn plan(view, orders, rng) {{ {plan} }}");
     let bandits = ScriptSource::new("bandits", ScriptKind::Raiders, plan);
-    let scripts = [raided_scenario(), default_ai(), bandits];
+    let scripts = [default_scenario(), default_ai(), bandits];
     stage(scripts, rows, ours, Side::default(), |world, _| {
         let mut changes = TurnChanges::new();
         let mut gate = WorldMut::new(world, &mut changes);

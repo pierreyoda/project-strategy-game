@@ -36,7 +36,7 @@ use asterra_scripting::{
     ScriptKind, ScriptSource,
 };
 
-use common::{default_alerts, default_raiders, raided_scenario, with_modules};
+use common::{default_alerts, default_raiders, default_scenario, with_modules};
 
 fn named(name: &str) -> SimulationID {
     SimulationID::new_abstract_id(name)
@@ -290,7 +290,7 @@ fn near_a_camp_with(
     guards: &[(i16, i16)],
     others: &[(i16, i16)],
 ) -> (GameSession, BuildingId) {
-    let scripts = with_modules([raiders, raided_scenario()]);
+    let scripts = with_modules([raiders, default_scenario()]);
     let engine = ScriptEngine::load(&scripts).expect("they load");
     let scenario = engine.scenario().unwrap();
 
@@ -647,7 +647,7 @@ fn test_raiders_have_a_script_of_their_own() {
 
 #[test]
 fn test_the_raiders_of_the_default_scenario_hold_together() {
-    let engine = ScriptEngine::load(&with_modules([raided_scenario()])).expect("they load");
+    let engine = ScriptEngine::load(&with_modules([default_scenario()])).expect("they load");
     let scenario = engine.scenario().unwrap();
     let (rules, pace) = scenario.raiders().unwrap();
     let sides: Vec<&str> = rules.sides.keys().map(SimulationID::name).collect();

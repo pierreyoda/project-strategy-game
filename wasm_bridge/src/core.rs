@@ -1507,6 +1507,12 @@ mod tests {
         serde_json::json!({ "name": name, "kind": kind, "source": source })
     }
 
+    /// The nations that play to win, which raiders do not.
+    fn contenders(world: &World) -> impl Iterator<Item = (NationId, &Nation)> {
+        let nations = world.nations().iter();
+        nations.filter(|(_, nation)| !nation.is_raiders())
+    }
+
     /// Some scripts of a game's, along with the modules there are to import, as the client sends them.
     fn with_modules(scripts: impl IntoIterator<Item = serde_json::Value>) -> serde_json::Value {
         let modules = default_scripts::modules().into_iter();
@@ -1796,8 +1802,7 @@ mod tests {
             }));
             GameSession::new_game(&settings).expect("the settings are valid")
         };
-        let raided = default_scripts::raided_scenario();
-        let raided = with(script(&raided.name, "scenario", &raided.source));
+        let raided = with(default_scenario());
         let world = raided.inner.world();
         let nations = world.nations().iter();
         let raiders: Vec<bool> = nations.map(|(_, nation)| nation.is_raiders()).collect();
@@ -1807,7 +1812,8 @@ mod tests {
         assert_eq!(lairs.count(), 5, "two by each nation, and one between them");
 
         // the rest of the map is as it is without them
-        let without = with(default_scenario());
+        let without = default_scripts::scenario_without_raiders();
+        let without = with(script(&without.name, "scenario", &without.source));
         let spared = without.inner.world();
         assert_eq!(spared.nations().iter().count(), 2);
         assert_eq!(
@@ -1899,7 +1905,7 @@ mod tests {
         let genesis = world.genesis();
         assert_eq!(genesis.tiles_count(), world.tiles_count());
         assert_eq!(genesis.homelands().len(), 2);
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let homeland = genesis.homeland(id).expect("a homeland");
             let capital = world
                 .settlements()
@@ -1945,9 +1951,9 @@ mod tests {
     fn test_a_new_game_starts_each_nation_with_a_capital_on_its_own_land() {
         let session = start_game();
         let world = session.inner.world();
-        assert_eq!(world.nations().len(), 2);
+        assert_eq!(contenders(world).count(), 2);
         assert_eq!(world.settlements().len(), 2, "one capital each");
-        for (id, nation) in world.nations().iter() {
+        for (id, nation) in contenders(world) {
             let capital = nation.capital().expect("a capital");
             let settlement = world
                 .settlements()
@@ -2358,6 +2364,7 @@ mod tests {
             let nations = meta["nations"].as_array().unwrap();
             nations
                 .iter()
+                .filter(|nation| nation["raiders"].is_null())
                 .map(|nation| {
                     let mut shown = nation["outposts"].clone();
                     if let Some(shown) = shown.as_object_mut() {
@@ -3377,6 +3384,10 @@ mod tests {
         assert_eq!(
             types,
             [
+                "alien_brute",
+                "alien_swarm",
+                "bandit_band",
+                "bandit_gun_trucks",
                 "heavy_tank_division",
                 "infantry_division",
                 "light_tank_division",

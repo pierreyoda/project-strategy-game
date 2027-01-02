@@ -130,21 +130,27 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             "recon_division 5 4 4 UpTo(2) 2/3",
             "motorized_division 4 3 5 UpTo(2) 4/3",
             "light_tank_division 3 2 5 UpTo(2) 5/3 armored",
-            "heavy_tank_division 2 2 5 UpTo(2) 6/4 armored"
+            "heavy_tank_division 2 2 5 UpTo(2) 6/4 armored",
+            // the raiders', which nobody raises
+            "bandit_band 3 2 4 UpTo(2) 2/1",
+            "bandit_gun_trucks 5 3 4 UpTo(2) 3/2",
+            "alien_swarm 3 2 6 UpTo(3) 2/1 climbs",
+            "alien_brute 2 2 5 UpTo(2) 5/3 armored",
         ]
     );
     // what each takes every turn, and what raising one asks
     let bill = |bill: &ConstructionCosts| bill.clone().into_iter().collect::<Vec<_>>();
     let paid: Vec<_> = scenario
         .unit_templates()
-        .map(|template| {
-            let raised = template.recruitment().expect("settlements raise it");
-            (
+        .filter_map(|template| {
+            // none for the raiders'
+            let raised = template.recruitment()?;
+            Some((
                 bill(template.upkeep()),
                 bill(&raised.cost),
                 raised.people,
                 raised.turns,
-            )
+            ))
         })
         .collect();
     let (arms, vehicles) = (Resource::SmallArms, Resource::Vehicles);
@@ -190,8 +196,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
             ),
         ]
     );
+    // the raiders' are nobody's to raise
+    let raisable = || {
+        let templates = scenario.unit_templates();
+        templates.filter(|template| template.recruitment().is_some())
+    };
     // a company is replaced for a whole share of all that
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let companies = u32::from(template.companies());
         let raised = template.recruitment().unwrap();
         for amount in raised.cost.values().copied().chain([raised.people]) {
@@ -199,13 +210,13 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
         }
     }
     // small arms go by the people who carry them, three each
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let raised = template.recruitment().unwrap();
         let taken = raised.cost[&arms];
         assert_eq!(taken, 3 * raised.people, "{}", template.r#type());
     }
     // disbanded, each gives back half of its equipment, and nothing else
-    for template in scenario.unit_templates() {
+    for template in raisable() {
         let mut equipment = template.recruitment().unwrap().cost.clone();
         equipment.retain(|resource, amount| {
             *amount /= 2;
@@ -216,7 +227,10 @@ fn test_the_default_scenario_defines_the_divisions_and_the_buildings() {
     let recruits =
         SettlementStage::LEVELS.map(|stage| scenario.settlement_levels().of(stage).recruits_above);
     assert_eq!(recruits, [None, Some(1_000), Some(1_000), Some(1_000)]);
-    let buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
+    let mut buildings: Vec<BuildingTemplate> = scenario.building_templates().collect();
+    let lairs = buildings.split_off(buildings.len() - 2);
+    let lairs: Vec<&str> = lairs.iter().map(BuildingTemplate::r#type).collect();
+    assert_eq!(lairs, ["bandit_camp", "alien_nest"], "the raiders'");
     let [
         mine,
         water_pump,
@@ -608,11 +622,17 @@ fn test_the_default_scenario_has_all_but_the_basics_learned() {
     let scenario = engine.scenario().unwrap();
     let technologies = scenario.technologies();
     let named = SimulationID::new_abstract_id;
+    // what raiders have is theirs alone, and nothing to learn
+    let (raiders, _) = scenario.raiders().unwrap();
+    let sides = || raiders.sides.values();
 
     // every second and third level of what is built, by one technology each, and of the first ones the lab's alone
     let mut free = Vec::new();
     let mut levels = 0;
-    for template in scenario.building_templates() {
+    let built = scenario
+        .building_templates()
+        .filter(|template| sides().all(|side| side.lair != *template.id()));
+    for template in built {
         for level in 1..=template.max_level() {
             let unlock = Unlock::Building {
                 template: template.id().clone(),
@@ -626,7 +646,10 @@ fn test_the_default_scenario_has_all_but_the_basics_learned() {
     }
     assert!(free.iter().all(|&(_, level)| level == 1), "{free:?}");
     assert!(!free.contains(&("research_lab".to_string(), 1)));
-    let units = scenario.unit_templates().filter(|template| {
+    let raised = scenario
+        .unit_templates()
+        .filter(|template| sides().all(|side| !side.units.contains_key(template.id())));
+    let units = raised.filter(|template| {
         let template = template.id().clone();
         technologies.unlocking(&Unlock::Unit { template }).is_none()
     });
