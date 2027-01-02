@@ -15,7 +15,7 @@ fn holding(view, goals, units, scouts, survey) {
     });
     let spare = scouts;
     let groups = [];
-    for group in assign(goals, units, |goal, unit| suits(goal, unit, survey.divisions[unit.template])) {
+    for group in assign(goals, units, |goal, unit| suits(goal, unit, threat::division_of(unit, survey))) {
         if group.units.is_empty() && !spare.is_empty() && group.task.settlement != () {
             let threatened = survey.danger.at(group.task.tile) > 0;
             let called = [];
@@ -53,7 +53,7 @@ fn hold(view, orders, field, group, survey) {
     // whatever is in the way, it is what they are there for
     let nothing = view.tile_map(0);
     for unit in group.units {
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         field = moves::towards(view, orders, field, unit, division, [group.task.tile], nothing, weights::farthest());
     }
     field
@@ -93,15 +93,14 @@ fn campaign(view, orders, field, army, goal, survey) {
     safe.add(danger, -100 * weights::detour());
 
     // how many turns each is away, for those that will be able to attack by then
-    let lasts = if view.shortage == () { 100 } else { view.shortage.no_attack };
     let ready = 0;
     let last = 0;
     let away = #{};
     for unit in army {
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         let turns = turns_to(nearness.at(unit.tile), division);
-        let unsupplied = unit.turns_unsupplied;
-        if turns == () || turns > lasts - unsupplied || unsupplied >= lasts {
+        let left = turns_left(view, unit, division);
+        if turns == () || turns > left || left <= 0 {
             continue;
         }
         away[`${unit.id}`] = turns;
@@ -127,10 +126,10 @@ fn campaign(view, orders, field, army, goal, survey) {
         if march.done.contains(unit.id) {
             continue;
         }
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         let turns = away[`${unit.id}`];
-        let unsupplied = unit.turns_unsupplied;
-        let leaves = going && turns != () && (turns >= last || unsupplied > 0 && last <= lasts - unsupplied);
+        let is_out = unit.turns_unsupplied > 0;
+        let leaves = going && turns != () && (turns >= last || is_out && last <= turns_left(view, unit, division));
         field = if leaves {
             moves::towards(view, orders, field, unit, division, [goal.tile], nothing, weights::farthest())
         } else {
@@ -145,6 +144,12 @@ fn campaign(view, orders, field, army, goal, survey) {
     }
     orders.remember("march", march);
     #{ done: true, field: field }
+}
+
+// How many turns a unit could still spend out of supply and attack: some learned to do without for longer.
+fn turns_left(view, unit, division) {
+    let lasts = if view.shortage == () { 100 } else { view.shortage.no_attack };
+    lasts + (division.learned?.shortage?.no_attack ?? 0) - unit.turns_unsupplied
 }
 
 // Where a unit gathers with the others: the best tile by `safe` that has supply and that none of them is on. Next to one

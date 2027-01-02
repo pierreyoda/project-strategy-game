@@ -1,6 +1,7 @@
-//! What a scenario defines of experience: the tiers units go through, and what its rules are handed of who did what.
+//! Experience: the tiers a scenario defines, as they are read and as scripts see them, and what its rules are handed of
+//! who did what.
 
-use rhai::{Dynamic, INT, Map};
+use rhai::{Dynamic, INT, ImmutableString, Map};
 
 use asterra_core::simulation::{
     combat::{BEST_ODDS, WORST_ODDS},
@@ -82,6 +83,40 @@ fn read_bonuses(what: &str, bonuses: &Map) -> ScriptResult<Bonuses> {
             losing: longer.optional_number("losing")?.unwrap_or(0),
         },
     })
+}
+
+/// A tier as scripts see it: as a scenario defines it, with all that it gives.
+pub fn tier_figures(tier: &Tier) -> Map {
+    let given = tier.bonuses;
+    let later = given.shortage;
+    let shortage = figures([
+        ("no_attack", INT::from(later.no_attack).into()),
+        ("suppressed", INT::from(later.suppressed).into()),
+        ("losing", INT::from(later.losing).into()),
+    ]);
+    let bonuses = figures([
+        ("attack", INT::from(given.attack).into()),
+        ("defence", INT::from(given.defence).into()),
+        ("recovery", INT::from(given.recovery).into()),
+        ("movement", INT::from(given.movement).into()),
+        ("sight", INT::from(given.sight).into()),
+        ("overruns", INT::from(given.overruns).into()),
+        ("digs_in_at_once", given.digs_in_at_once.into()),
+        ("shortage", shortage.into()),
+    ]);
+    figures([
+        ("id", tier.id.clone().into()),
+        ("name", tier.name.clone().into()),
+        ("from", INT::from(tier.from).into()),
+        ("chevrons", INT::from(tier.chevrons).into()),
+        ("bonuses", bonuses.into()),
+    ])
+}
+
+/// The ID of the tier so much experience is in; empty in a scenario without any.
+pub fn tier_id(tiers: &Tiers, experience: u32) -> ImmutableString {
+    let tier = tiers.at(experience);
+    tier.map_or_else(ImmutableString::new, |tier| tier.id.as_str().into())
 }
 
 /// A number no higher than `most`, 0 when it is left out.

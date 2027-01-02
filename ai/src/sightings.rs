@@ -24,6 +24,7 @@ pub struct Sighting {
     pub template: SimulationID,
     pub tile: CubeCoords,
     pub strength: Strength,
+    pub experience: u32,
     /// The turn it was last seen on.
     pub turn: GameTurnScalar,
     /// Whether it is in sight right now.
@@ -83,6 +84,7 @@ impl Sightings {
                 template: unit.template().clone(),
                 tile: unit.position(),
                 strength: unit.strength(),
+                experience: unit.experience(),
                 turn: view.turn(),
                 in_sight: true,
                 has_left: false,

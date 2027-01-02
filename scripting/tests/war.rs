@@ -516,6 +516,15 @@ fn test_a_company_lost_is_replaced_before_another_division_is_raised() {
 /// A field where its rival has a town within reach, and another far away for the game to go on. Each of the rival's units
 /// comes with the companies it has lost.
 fn next_door(units: &[(&'static str, i16, i16)], guard: &[(&'static str, i16, i16, u8)]) -> Game {
+    next_door_with(units, guard, |_, _| {})
+}
+
+/// `next_door`, with `set_up` given the last word.
+fn next_door_with(
+    units: &[(&'static str, i16, i16)],
+    guard: &[(&'static str, i16, i16, u8)],
+    set_up: impl FnOnce(&mut World, [NationId; 2]),
+) -> Game {
     let theirs: Vec<_> = guard
         .iter()
         .map(|&(id, col, row, _)| (id, col, row))
@@ -528,11 +537,12 @@ fn next_door(units: &[(&'static str, i16, i16)], guard: &[(&'static str, i16, i1
         units: &theirs,
         ..Side::default()
     };
-    staged_with(&PLAIN, at_home(units), theirs, |world, [ours, _]| {
-        explore(world, ours);
+    staged_with(&PLAIN, at_home(units), theirs, |world, nations| {
+        explore(world, nations[0]);
         for &(_, col, row, lost) in guard {
             wear(world, at(col, row), lost);
         }
+        set_up(world, nations);
     })
 }
 
@@ -635,6 +645,44 @@ fn test_it_attacks_only_when_it_is_worth_it() {
 
     let mut game = next_door(&army, &[("motorized_division", 13, 5, 4)]);
     assert!(attacks(&orders_over(&mut game, 1)) > 0, "on its last legs");
+}
+
+/// Have all units of a nation know so much.
+fn teach(world: &mut World, nation: NationId, experience: u32) {
+    let units = world.units().iter();
+    let units = units.filter(|(_, unit)| unit.owner() == nation);
+    let units: Vec<_> = units.map(|(id, _)| id).collect();
+    let mut changes = TurnChanges::new();
+    let mut gate = WorldMut::new(world, &mut changes);
+    for id in units {
+        gate.unit_mut(id).unwrap().set_experience(experience);
+    }
+}
+
+#[test]
+fn test_it_reckons_with_what_divisions_learned() {
+    let veteran = 80;
+    let attacks_with = |ours, theirs, lost| {
+        let army = [
+            ("infantry_division", 6, 5),
+            ("infantry_division", 12, 5),
+            ("infantry_division", 12, 6),
+            ("recon_division", 9, 5),
+        ];
+        let guard = [14, 14].into_iter().zip([5, 4]);
+        let guard: Vec<_> = guard
+            .map(|(col, row)| ("infantry_division", col, row, lost))
+            .collect();
+        let mut game = next_door_with(&army, &guard, |world, [us, them]| {
+            teach(world, us, ours);
+            teach(world, them, theirs);
+        });
+        attacks(&orders_over(&mut game, 1)) > 0
+    };
+    assert!(!attacks_with(0, 0, 0), "as strong as they are, in a town");
+    assert!(attacks_with(veteran, 0, 0), "better than they are");
+    assert!(attacks_with(0, 0, 3), "worn out");
+    assert!(!attacks_with(0, veteran, 3), "better, worn out or not");
 }
 
 #[test]

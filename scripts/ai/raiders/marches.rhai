@@ -54,7 +54,7 @@ fn timed(view, band, survey, waits) {
     band.turns = #{};
     band.last = 0;
     for unit in band.units {
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         let left = (if division.climbs { over } else { on_foot }).at(unit.tile);
         let turns = groups::turns_to(if left == () { () } else { -left }, division);
         band.turns[`${unit.id}`] = turns;
@@ -132,7 +132,7 @@ fn keep_watch(view, orders, field, survey) {
             if unit.lair != lair.id || unit.leave != "home" || unit.has_attacked {
                 continue;
             }
-            let defence = threat::defence_of(unit, survey.divisions[unit.template]);
+            let defence = threat::defence_of(unit, threat::division_of(unit, survey));
             if (best == () || defence > best.defence) && field.reachable(unit.id).some(|spot| spot.tile == lair.tile) {
                 best = #{ id: unit.id, defence: defence };
             }
@@ -156,7 +156,7 @@ fn go_on(view, orders, field, band, survey) {
         if turns == () || !band.turned && (turns < band.last - 1 || turns <= 1 && !band.strikes) {
             continue;
         }
-        let division = survey.divisions[unit.template];
+        let division = threat::division_of(unit, survey);
         field = moves::towards(view, orders, field, unit, division, [band.target], nothing, common::farthest());
         let there = field.unit(unit.id).tile;
         // once one of them sacked a town, the raid is over for the others too
@@ -182,7 +182,7 @@ fn come_back(view, orders, field, survey) {
     for unit in view.units {
         let home = homes[`${unit.lair}`];
         if unit.leave == "back" && home != () {
-            let division = survey.divisions[unit.template];
+            let division = threat::division_of(unit, survey);
             field = moves::towards(view, orders, field, unit, division, [home], shunned, common::farthest());
             if moves::is_unsure(view, unit.tile, field.unit(unit.id).tile) {
                 return false;

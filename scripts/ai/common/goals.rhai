@@ -37,7 +37,7 @@ fn is_pressed(view, survey) {
     }
     let ready = 0;
     for unit in view.units {
-        ready += threat::defence_of(unit, survey.divisions[unit.template]);
+        ready += threat::defence_of(unit, threat::division_of(unit, survey));
     }
     coming > ready
 }
@@ -66,7 +66,7 @@ fn to_take(view, survey, army) {
     }
     let strength = 0;
     for unit in army {
-        strength += threat::attack_of(unit, survey.divisions[unit.template]);
+        strength += threat::attack_of(unit, threat::division_of(unit, survey));
     }
     // how far beyond its supply each is
     let ways = view.ways_from(view.supply, 2 * weights::farthest(), false);
@@ -97,7 +97,7 @@ fn take(view, key, tile, survey, worth, guard, by) {
     let holding = guard * unseen / weights::memory();
     for unit in view.sightings {
         if view.distance(unit.tile, tile) <= 1 {
-            holding += threat::defence_of(unit, survey.divisions[unit.template]) * threat::trust(unit) / 100;
+            holding += threat::defence_of(unit, threat::division_of(unit, survey)) * threat::trust(unit) / 100;
         }
     }
     let needs = 1 + holding * by / 100;

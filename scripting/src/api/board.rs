@@ -15,6 +15,7 @@ use asterra_core::{
     game::state::TileIndex,
     hex_map::coordinates::CubeCoords,
     simulation::{
+        experience::is_dug_in,
         ids::{NationId, UnitId},
         military::Unit,
         theatre::Theatre,
@@ -23,6 +24,7 @@ use asterra_core::{
 
 use super::{
     ScriptResult, coords, entity_id,
+    experience::tier_id,
     view::{forecast_figures, id, points, strength, template_name, tile},
 };
 
@@ -43,7 +45,7 @@ impl ScriptBoard {
         let units = self.0.units();
         units
             .filter(|(_, unit)| (unit.owner() == nation) == ours)
-            .map(unit_figures)
+            .map(|told| unit_figures(&self.0, told))
             .collect()
     }
 
@@ -114,7 +116,10 @@ impl ScriptBoard {
             keep as usize,
             |line, unit| {
                 let board = Self::new(line.board.clone());
-                let figures = line.board.unit(unit).map(|told| unit_figures((unit, told)));
+                let figures = line
+                    .board
+                    .unit(unit)
+                    .map(|told| unit_figures(&line.board, (unit, told)));
                 let args = (board, figures.unwrap_or(Dynamic::UNIT));
                 let told: Array = options.call_within_context(context, args)?;
                 told.iter().map(action_from).collect::<ScriptResult<_>>()
@@ -169,7 +174,7 @@ impl ScriptBoard {
     }
 }
 
-fn unit_figures((unit_id, unit): (UnitId, &Unit)) -> Dynamic {
+fn unit_figures(board: &Board, (unit_id, unit): (UnitId, &Unit)) -> Dynamic {
     let mut figures = Map::new();
     figures.insert("id".into(), id(unit_id).into());
     figures.insert("tile".into(), tile(unit.position()));
@@ -178,7 +183,9 @@ fn unit_figures((unit_id, unit): (UnitId, &Unit)) -> Dynamic {
     figures.insert("movement_left".into(), points(unit.movement_left()).into());
     figures.insert("strength".into(), strength(unit.strength()));
     figures.insert("has_attacked".into(), unit.has_attacked().into());
-    figures.insert("dug_in".into(), unit.is_dug_in().into());
+    figures.insert("dug_in".into(), is_dug_in(board, unit).into());
+    let tier = tier_id(board.tiers(), unit.experience());
+    figures.insert("tier".into(), tier.into());
     figures.insert(
         "turns_unsupplied".into(),
         INT::from(unit.turns_unsupplied()).into(),
@@ -239,7 +246,10 @@ pub fn register(engine: &mut Engine) {
             // `()` for one that is not there, or no longer
             |board: &mut ScriptBoard, unit: INT| -> ScriptResult<Dynamic> {
                 let unit = entity_id::<UnitId>(unit, "unit")?;
-                let told = board.0.unit(unit).map(|told| unit_figures((unit, told)));
+                let told = board
+                    .0
+                    .unit(unit)
+                    .map(|told| unit_figures(&board.0, (unit, told)));
                 Ok(told.unwrap_or(Dynamic::UNIT))
             },
         )

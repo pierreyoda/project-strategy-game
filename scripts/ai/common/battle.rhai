@@ -90,7 +90,7 @@ fn in_reach(view, field, prizes, survey) {
         if unit.has_attacked {
             continue;
         }
-        let reach = 2 * survey.divisions[unit.template].movement + 1;
+        let reach = 2 * threat::division_of(unit, survey).movement + 1;
         for place in places {
             if view.distance(unit.tile, place) <= reach {
                 units.push(unit.id);
@@ -110,9 +110,10 @@ fn options(view, board, unit, role, prizes, fight, sheltered) {
         return options;
     }
     if role != "hold" && role != "guard" {
+        let farthest = 2 * (survey.divisions[unit.template].movement + (survey.tiers[unit.tier]?.movement ?? 0));
         for prize in prizes {
             let held = prize.defender != () && is_there(board, prize);
-            if !held && view.distance(unit.tile, prize.tile) <= 2 * survey.divisions[unit.template].movement {
+            if !held && view.distance(unit.tile, prize.tile) <= farthest {
                 options.push(#{ to: prize.tile });
             }
         }

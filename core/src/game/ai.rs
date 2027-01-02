@@ -39,6 +39,7 @@ use crate::{
         districts::{self, District, DistrictTerms},
         economy::{self, ConstructionCosts, NationForecast},
         effects::Effects,
+        experience::Tiers,
         fog::TileVisibility,
         ids::{BuildingId, DepositId, EntityIndex, NationId, SettlementId, SimulationID, UnitId},
         incidents::{Waiting, consequences::Consequence},
@@ -584,6 +585,11 @@ impl<'a> NationView<'a> {
     /// The game's unit templates, likewise.
     pub fn unit_templates(&self) -> impl Iterator<Item = (&SimulationID, &UnitTemplate)> {
         self.world.unit_templates()
+    }
+
+    /// The tiers of experience units go through, likewise.
+    pub fn tiers(&self) -> &Tiers {
+        self.world.tiers()
     }
 
     /// What becomes of a unit out of supply, in a game with combat: its rules, likewise.
