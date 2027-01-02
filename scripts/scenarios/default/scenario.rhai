@@ -12,6 +12,7 @@ import "scenarios/default/conquest" as conquest;
 import "scenarios/default/cultures" as cultures;
 import "scenarios/default/divisions" as divisions;
 import "scenarios/default/events/events" as events;
+import "scenarios/default/experience" as experience;
 import "scenarios/default/leaders" as leaders;
 import "scenarios/default/market" as market;
 import "scenarios/default/outposts" as outposts;
@@ -26,6 +27,7 @@ combat::define(scenario);
 cultures::define(scenario);
 divisions::define(scenario);
 events::define(scenario);
+experience::define(scenario);
 leaders::define(scenario);
 market::define(scenario);
 outposts::define(scenario);
@@ -58,6 +60,16 @@ fn threat(lair) {
 // What becomes of a settlement raiders enter.
 fn sacked(settlement) {
     raiders::sacked(settlement)
+}
+
+// What a division learns from something it did.
+fn earned(division, deed) {
+    experience::earned(division, deed)
+}
+
+// The experience a division is left with once one of its companies is replaced.
+fn reinforced(division) {
+    experience::reinforced(division)
 }
 
 // Who lives in a slot, counting from 0: the local player's is the first. The electricity of its

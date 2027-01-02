@@ -85,6 +85,19 @@ pub const SACKED: Hook = Hook {
     signature: "sacked(settlement)",
 };
 
+/// What a division learns from something it did. A scenario that defines no experience needs none.
+pub const EARNED: Hook = Hook {
+    name: "earned",
+    params: 2,
+    signature: "earned(division, deed)",
+};
+/// The experience a division is left with once one of its companies is replaced. Likewise.
+pub const REINFORCED: Hook = Hook {
+    name: "reinforced",
+    params: 1,
+    signature: "reinforced(division)",
+};
+
 /// What a script is for, which decides the hooks it has to declare.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ScriptKind {
@@ -98,8 +111,8 @@ pub enum ScriptKind {
     /// is run with, then who lives in each slot, what they start with and where their units stand,
     /// through `fn nation(slot)` and `fn starting_units(slot, view, rng)`. Its rules for the rest of the game go in
     /// optional hooks: what a district costs, through `fn district(settlement)`, how the price of outposts
-    /// rises, through `fn outpost(nation)`, and what becomes of a settlement that is taken, through
-    /// `fn captured(settlement)`.
+    /// rises, through `fn outpost(nation)`, what becomes of a settlement that is taken, through
+    /// `fn captured(settlement)`, and so on.
     Scenario,
     /// Says what the player is alerted to, through `fn alerts(view, alerts)`. A game takes any number
     /// of them, each adding its own.

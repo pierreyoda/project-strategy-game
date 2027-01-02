@@ -154,6 +154,8 @@ fn stage(
     ));
     world.set_outpost_rules(Box::new(scenario.outpost_rules().expect("it has outposts")));
     world.set_conquest_rules(Box::new(scenario.conquest_rules().expect("it has capture")));
+    let (tiers, rules) = scenario.experience().expect("it has experience");
+    world.set_experience(tiers, Box::new(rules));
     if let Some((rules, pace)) = scenario.raiders() {
         world.set_raider_rules(rules, Box::new(pace), SEED);
     }

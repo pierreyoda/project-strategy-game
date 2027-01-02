@@ -30,6 +30,7 @@ use asterra_core::{
         buildings::BuildingTemplate,
         combat::{self, CombatRules},
         conquest,
+        experience::Tiers,
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID, UnitId},
         incidents::table::IncidentTable,
@@ -58,8 +59,8 @@ use asterra_procgen::{
 };
 use asterra_scripting::{
     AlertScripts, AlertsReport, NationSetup, ScriptEngine, ScriptSource, ScriptedConquestRules,
-    ScriptedDistrictRules, ScriptedIncidentRules, ScriptedOutpostRules, ScriptedRaiderPace,
-    StartingUnit,
+    ScriptedDistrictRules, ScriptedExperienceRules, ScriptedIncidentRules, ScriptedOutpostRules,
+    ScriptedRaiderPace, StartingUnit,
 };
 
 use crate::wire::{
@@ -1148,6 +1149,8 @@ struct StartingContent {
     technologies: Technologies,
     /// What fighting comes to; none, and nobody does.
     combat_rules: Option<CombatRules>,
+    /// The tiers divisions go through, and what they learn; none, and they learn nothing.
+    experience: Option<(Tiers, ScriptedExperienceRules)>,
     /// What the nations' settlements and leaders are named out of.
     cultures: Vec<Culture>,
     traits: Vec<Trait>,
@@ -1182,6 +1185,7 @@ impl StartingContent {
             market_rules: scenario.market_rules(),
             technologies: scenario.technologies(),
             combat_rules: scenario.combat_rules(),
+            experience: scenario.experience(),
             cultures: scenario.cultures().cloned().collect(),
             traits: scenario.traits().cloned().collect(),
             mayor_rules: scenario.mayor_rules(),
@@ -1237,6 +1241,9 @@ fn set_up_world(
     }
     if let Some(rules) = content.combat_rules {
         world.set_combat_rules(rules, seed);
+    }
+    if let Some((tiers, rules)) = content.experience {
+        world.set_experience(tiers, Box::new(rules));
     }
     if let Some(rules) = content.mayor_rules {
         world.set_mayor_rules(rules, seed);
