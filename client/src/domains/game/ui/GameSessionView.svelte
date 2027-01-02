@@ -568,8 +568,13 @@
   {/if}
 
   {#if game.ending && game.endingShown}
-    <div class="over">
-      <EndingCard ending={game.ending} onMap={() => game.showEnding(false)} onNewGame={startNewGame} />
+    <div class="absolute inset-0 z-20">
+      <EndingCard
+        tint={nationColor(game.viewer)}
+        ending={game.ending}
+        onMap={() => game.showEnding(false)}
+        onNewGame={startNewGame}
+      />
     </div>
   {/if}
 </div>
