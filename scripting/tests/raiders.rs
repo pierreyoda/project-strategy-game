@@ -417,7 +417,7 @@ fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
     assert_eq!(
         printed(&events),
         [
-            "1 84 200 2 [\"bandit_gun_trucks\"] #{\"bandit_band\": 100} ",
+            "1 108 300 3 [\"bandit_gun_trucks\"] #{\"bandit_band\": 100} ",
             "settlement 0 true true 0 389 [\"infantry_division\"]",
             "bandit_gun_trucks home true",
             "fogged []",

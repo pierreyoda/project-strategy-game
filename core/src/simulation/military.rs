@@ -54,8 +54,9 @@ pub struct UnitTemplate {
     climbs: bool,
     /// Whether it attacks the better for others of its kind next to its target: see `combat`.
     in_packs: bool,
-    /// Whether it does without supply, which only matters to it for its companies to recover.
-    off_the_land: bool,
+    /// For one that does without supply, living off the land: how many suppressed companies it brings back every
+    /// turn where its nation supplies nothing, for want of a place to rest.
+    off_the_land: Option<u8>,
     attributes: SimulationPropertyStorage,
 }
 
@@ -85,7 +86,7 @@ impl UnitTemplate {
             armored: false,
             climbs: false,
             in_packs: false,
-            off_the_land: false,
+            off_the_land: None,
             attributes: SimulationPropertyStorage::new(),
         }
     }
@@ -149,9 +150,9 @@ impl UnitTemplate {
         self
     }
 
-    /// The same, for a unit that lives off the land.
-    pub fn living_off_the_land(mut self) -> Self {
-        self.off_the_land = true;
+    /// The same, for a unit that lives off the land, and so brings back `recovered` companies a turn out of supply.
+    pub fn living_off_the_land(mut self, recovered: u8) -> Self {
+        self.off_the_land = Some(recovered);
         self
     }
 
@@ -209,7 +210,15 @@ impl UnitTemplate {
     }
 
     pub fn lives_off_the_land(&self) -> bool {
-        self.off_the_land
+        self.off_the_land.is_some()
+    }
+
+    /// How its suppressed companies recover where its nation supplies it, or does not.
+    pub fn recovery_when(&self, supplied: bool) -> Recovery {
+        match self.off_the_land {
+            Some(recovered) if !supplied => Recovery::UpTo(recovered),
+            _ => self.recovery,
+        }
     }
 
     pub fn attributes(&self) -> &SimulationPropertyStorage {
@@ -507,16 +516,15 @@ fn recover_suppression(world: &mut WorldMut<'_>, nation: NationId) {
 
 /// The units of a nation in supply with suppressed companies, and how each recovers. A unit whose template
 /// is unknown recovers them all. One that lives off the land never counts a turn without supply, but rests
-/// only where there is some.
+/// better where there is some.
 fn recovering_units(world: &World, nation: NationId) -> Vec<(UnitId, Recovery)> {
     units_of(world, nation)
         .filter(|(_, unit)| unit.strength().suppressed() > 0 && unit.turns_unsupplied() == 0)
-        .filter_map(|(id, unit)| {
+        .map(|(id, unit)| {
             let template = world.unit_template(unit.template());
-            let rests = template.is_none_or(|template| {
-                !template.lives_off_the_land() || world.supplies(nation, unit.position())
-            });
-            rests.then(|| (id, template.map_or(Recovery::All, UnitTemplate::recovery)))
+            let supplied = world.supplies(nation, unit.position());
+            let recovery = template.map(|template| template.recovery_when(supplied));
+            (id, recovery.unwrap_or(Recovery::All))
         })
         .collect()
 }

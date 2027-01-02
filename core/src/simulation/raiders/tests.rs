@@ -66,7 +66,7 @@ fn template(id: &str) -> UnitTemplate {
         UnitTemplate::new(named(id), id.to_string(), 4, 4, companies, recovery).fighting(2, defence)
     };
     match id {
-        BAND | TRUCKS => of(4, 1, 2).hunting_in_packs().living_off_the_land(),
+        BAND | TRUCKS => of(4, 1, 2).hunting_in_packs().living_off_the_land(1),
         _ => of(8, 2, 3),
     }
 }
@@ -496,14 +496,14 @@ fn test_who_is_of_a_pack() {
 }
 
 #[test]
-fn test_raiders_live_off_the_land_and_rest_where_they_are_supplied() {
+fn test_raiders_live_off_the_land_and_rest_better_where_they_are_supplied() {
     let mut land = Land::new();
     // one far from any supply, one by its camp, and a division as far as the first
     let away = land.place(BAND, land.bandits, (14, 7));
     let home = land.place(BAND, land.bandits, (14, 2));
     let division = land.place(DIVISION, land.us, (17, 7));
     for unit in [away, home, division] {
-        land.suppress(unit, 2);
+        land.suppress(unit, 3);
     }
     land.end_turn();
     land.end_turn();
@@ -511,6 +511,10 @@ fn test_raiders_live_off_the_land_and_rest_where_they_are_supplied() {
     assert_eq!([away, home].map(unsupplied), [0, 0]);
     assert!(unsupplied(division) >= 2);
     let suppressed = |unit| land.unit(unit).strength().suppressed();
-    assert_eq!(suppressed(away), 2, "nowhere to rest");
-    assert_eq!(suppressed(home), 0);
+    assert_eq!(suppressed(away), 1, "one a turn, with nowhere to rest");
+    assert_eq!(suppressed(home), 0, "two a turn");
+    assert!(
+        suppressed(division) >= 2,
+        "no nation's own does without supply"
+    );
 }

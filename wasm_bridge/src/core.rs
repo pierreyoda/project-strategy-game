@@ -1866,8 +1866,8 @@ mod tests {
         assert!(lairs(false).is_empty());
         let lairs = lairs(true);
         assert_eq!(lairs.len(), 5);
-        let camps = lairs.iter().filter(|lair| lair["sends"] == 2);
-        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 200);
+        let camps = lairs.iter().filter(|lair| lair["sends"] == 3);
+        let mut camps = camps.filter(|lair| lair["seen"]["keeps"] == 300);
         let camp = camps.next().expect("a camp of the first level");
         assert_eq!(camp["seen"]["risesIn"], 34);
         let found = |index: usize| &camp["finds"][index];

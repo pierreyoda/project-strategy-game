@@ -383,6 +383,7 @@ fn test_it_pays_raiders_to_go_elsewhere_and_keeps_its_word() {
             ("infantry_division", 6, 5),
             ("infantry_division", 8, 5),
             ("infantry_division", 8, 6),
+            ("infantry_division", 8, 4),
         ])
     };
     let camp = (20, 5);

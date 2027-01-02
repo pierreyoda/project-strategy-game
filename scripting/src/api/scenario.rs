@@ -61,8 +61,8 @@ pub struct UnitDefinition {
     disbanded: ConstructionCosts,
     /// It attacks the better for the others of its side next to its target.
     in_packs: bool,
-    /// It never goes short, and recovers only where its side supplies it.
-    off_the_land: bool,
+    /// For one that never goes short: how many companies it brings back a turn where its side does not supply it.
+    off_the_land: Option<u8>,
 }
 
 impl UnitDefinition {
@@ -93,10 +93,9 @@ impl UnitDefinition {
         } else {
             template
         };
-        let template = if self.off_the_land {
-            template.living_off_the_land()
-        } else {
-            template
+        let template = match self.off_the_land {
+            Some(recovered) => template.living_off_the_land(recovered),
+            None => template,
         };
         match &self.raised {
             Some(terms) => template.raised_for(terms.clone()),
@@ -153,6 +152,13 @@ impl UnitDefinition {
                     )
                 })?,
         };
+        let off_the_land = fields.optional_number("off_the_land")?;
+        if let Some(recovered) = off_the_land.filter(|&recovered| recovered > companies) {
+            return Err(format!(
+                "unit template `{id}` recovers {recovered} companies a turn `off_the_land`; it has {companies}"
+            )
+            .into());
+        }
         Ok(Self {
             kind: fields.optional_text("type")?.unwrap_or_else(|| id.clone()),
             movement: fields.number("movement")?,
@@ -170,7 +176,7 @@ impl UnitDefinition {
                 .transpose()?,
             disbanded: fields.stocks("disbanded")?,
             in_packs: fields.optional_flag("in_packs")?.unwrap_or(false),
-            off_the_land: fields.optional_flag("off_the_land")?.unwrap_or(false),
+            off_the_land,
             id,
         })
     }
