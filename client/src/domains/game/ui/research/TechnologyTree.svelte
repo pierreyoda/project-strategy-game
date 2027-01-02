@@ -17,6 +17,9 @@
     room?: { width: number; height: number };
     /** The technology the tree was opened for, its path lit until a card is pointed at. */
     sought?: string | null;
+    /** Those a search finds, all lit, and the one of them it is on. */
+    found?: readonly string[];
+    at?: string | null;
     unavailable?: string | null;
     /** Research a technology and all it needs: at once, or `later`, once what is queued is known. */
     onPick: (technology: string, later: boolean) => void;
@@ -29,6 +32,8 @@
     tint,
     room = { width: 0, height: 0 },
     sought = null,
+    found = [],
+    at = null,
     unavailable = null,
     onPick,
     onDrop,
@@ -59,7 +64,7 @@
   const shown = $derived(cards.find(({ id }) => id === pointed?.id) ?? null);
   /** Whether the pointer or the keyboard has been on a card, since the tree was opened for one. */
   let explored = $state(false);
-  const lit = $derived(shown?.id ?? (explored ? null : sought));
+  const lit = $derived(shown?.id ?? (explored || found.length > 0 ? null : sought));
   /** It and all that leads to it, known or not. */
   const path = $derived(
     lit === null
@@ -119,7 +124,7 @@
 </script>
 
 <div
-  class={["tree", { compact, pointing: path !== null }]}
+  class={["tree", { compact, pointing: path !== null || found.length > 0 }]}
   style:width="{layout.width}px"
   style:height="{layout.height + HEADS}px"
 >
@@ -142,7 +147,11 @@
     <!-- the card's own controls are what is acted on: this only knows whether the pointer is over any of them -->
     <div
       role="presentation"
-      class={["card", status, { lit: path?.has(technologyId) }]}
+      class={[
+        "card",
+        status,
+        { lit: path?.has(technologyId) || found.includes(technologyId), at: technologyId === at },
+      ]}
       style:left="{x}px"
       style:top="{y + HEADS}px"
       style:width="{size.width}px"
@@ -334,6 +343,7 @@
   .pick:not([aria-disabled="true"]) {
     cursor: pointer;
   }
+  .at .pick,
   .pick:focus-visible {
     outline: 3px solid var(--color-amber);
     outline-offset: 1px;

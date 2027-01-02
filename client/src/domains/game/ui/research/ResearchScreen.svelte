@@ -15,6 +15,8 @@
     turnsTo,
   } from "../../state/research";
   import CurrentResearch from "./CurrentResearch.svelte";
+  import { findTechnologies } from "./technologySearch";
+  import TechnologySearch from "./TechnologySearch.svelte";
   import TechnologyTree from "./TechnologyTree.svelte";
   import { type Templates, gainsOf, turnsText } from "./technologyText";
 
@@ -48,6 +50,8 @@
 
   /** How much each project of the queue takes in the header, and all the rest. */
   const [HEADER_REST, QUEUED_WIDTH] = [900, 175];
+  /** How much more the search takes there than its button. */
+  const SEARCH_WIDTH = 275;
 
   const id = $props.id();
   let screen: HTMLElement;
@@ -56,9 +60,16 @@
   /** What the board leaves the tree, its padding aside. */
   let room = $state.raw<DOMRectReadOnly>();
 
+  /** What is searched in the tree, `null` while nothing is, and how many of those it finds were gone past. */
+  let query = $state<string | null>(null);
+  let steps = $state(0);
+  const found = $derived(findTechnologies(templates, research.technologies, query ?? ""));
+  const at = $derived(found.length > 0 ? ((steps % found.length) + found.length) % found.length : 0);
+
   const queue = $derived(queueOf(research));
   const waiting = $derived(queue.slice(1));
-  const named = $derived(waiting.slice(0, Math.min(2, Math.max(0, Math.floor((width - HEADER_REST) / QUEUED_WIDTH)))));
+  const free = $derived(width - HEADER_REST - (query === null ? 0 : SEARCH_WIDTH));
+  const named = $derived(waiting.slice(0, Math.min(2, Math.max(0, Math.floor(free / QUEUED_WIDTH)))));
   const art = $derived(queue.length > 0 ? gainsOf(templates, queue[0]).find(({ sprite }) => sprite) : undefined);
   const fromBuildings = $derived(Math.max(0, Math.round((research.own.points - fromPeople) * 100) / 100));
 
@@ -66,17 +77,54 @@
   const awayFrom = (start: number, size: number, room: number): number =>
     start >= 0 && start + size <= room ? 0 : start + (size - room) / 2;
 
-  /** Bring what was asked for into view, what is researched or what could be: a small window shows part of the tree. */
-  const showWork = () => {
-    const open = research.technologies.find((technology) => statusOf(research, technology) === "open");
-    const at = sought ?? queue[0]?.id ?? open?.id;
-    const card = at === undefined ? null : board.querySelector(`[data-technology="${CSS.escape(at)}"]`);
+  /** Bring a technology into view: a small window shows part of the tree. */
+  const show = (technology: string | undefined) => {
+    const card = technology === undefined ? null : board.querySelector(`[data-technology="${CSS.escape(technology)}"]`);
     if (card) {
       const [seen, view] = [card.getBoundingClientRect(), board.getBoundingClientRect()];
       board.scrollBy(
         awayFrom(seen.left - view.left, seen.width, view.width),
         awayFrom(seen.top - view.top, seen.height, view.height),
       );
+    }
+  };
+
+  /** What was asked for, what is researched or what could be. */
+  const showWork = () => {
+    const open = research.technologies.find((technology) => statusOf(research, technology) === "open");
+    show(sought ?? queue[0]?.id ?? open?.id);
+  };
+
+  const search = (text: string) => {
+    query = text;
+    steps = 0;
+    show(found[at]);
+  };
+  const step = (way: 1 | -1) => {
+    steps += way;
+    show(found[at]);
+  };
+  const closeSearch = () => {
+    query = null;
+    // its field had the focus, and is gone
+    screen.focus();
+  };
+
+  const onKeydown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && query !== null) {
+      closeSearch();
+    } else if (
+      event.key.toLowerCase() === "f" &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey
+    ) {
+      event.preventDefault();
+      if (query === null) {
+        search("");
+      } else {
+        screen.querySelector<HTMLInputElement>("[role=search] input")?.select();
+      }
     }
   };
 
@@ -99,15 +147,18 @@
   });
 </script>
 
+<!-- `data-takes-escape`: the game leaves the key to the search while there is one, and closes the screen after that -->
 <div
   class="screen"
+  data-takes-escape={query === null ? undefined : ""}
   bind:this={screen}
   bind:clientWidth={width}
   role="dialog"
   aria-labelledby="{id}-title"
   tabindex="-1"
+  onkeydown={onKeydown}
 >
-  <div class="header">
+  <div class={["header", { searching: query !== null }]}>
     <div class="sky"></div>
     {#if art?.sprite}
       <div class="art"><EntityPortrait sprite={art.sprite} {tint} width={132} height={152} /></div>
@@ -146,7 +197,10 @@
         <small>{formatQuantity(fromPeople)} from people, {formatQuantity(fromBuildings)} from buildings</small>
       </span>
     </div>
-    <Button variant="close" icon="close" aria-label="Close" onclick={onClose} />
+    <div class="tools">
+      <TechnologySearch {query} found={found.length} {at} onQuery={search} onStep={step} onClose={closeSearch} />
+      <Button variant="close" icon="close" aria-label="Close" onclick={onClose} />
+    </div>
   </div>
   <div class="board" bind:this={board} bind:contentRect={room} onwheel={scrollAlong}>
     <TechnologyTree
@@ -156,6 +210,8 @@
       {sought}
       {unavailable}
       {room}
+      {found}
+      at={found[at] ?? null}
       onPick={(technology, later) =>
         onResearch(later ? researchedLater(research, technology) : researchedNow(research, technology))}
       onDrop={(technology) => onResearch(researchedWithout(research, technology))}
@@ -289,8 +345,16 @@
     font-size: 13px;
     color: var(--color-fg-muted);
   }
-  .header > :global(button:last-child) {
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 12px;
     margin-left: auto;
+  }
+  /* the field gives way before what is being researched does */
+  .searching > .tools {
+    flex-shrink: 50;
+    min-width: 260px;
   }
 
   /* the padding is what the scrolling keeps clear around the tree, the order badges and the popover's edge included */
@@ -310,6 +374,12 @@
       background: none;
     }
     .header > .art {
+      display: none;
+    }
+  }
+  /* and the queue with what the nation makes, for a search */
+  @container research (width < 1280px) {
+    .searching > :is(ol, .points) {
       display: none;
     }
   }

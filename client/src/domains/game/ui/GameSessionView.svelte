@@ -218,6 +218,10 @@
    * road tool, the trading desk and the research screen, behind which the others have nothing to show.
    */
   const onKeydown = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && event.target instanceof Element && event.target.closest("[data-takes-escape]")) {
+      // it has something of its own to close first
+      return;
+    }
     if (event.key === "Escape" && concepts.levels.length === 0) {
       game.escape();
       return;
