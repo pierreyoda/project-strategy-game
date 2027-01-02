@@ -151,6 +151,17 @@ pub fn raids_on(world: &World, nation: NationId) -> impl Iterator<Item = (Buildi
         .filter(move |(_, raid)| raid.on == nation)
 }
 
+/// Whether a raid can be ordered on a nation: it has few enough on its hands, and the last one is not just over.
+fn is_open_to_one_more(world: &World, on: NationId) -> bool {
+    let Some((rules, nation)) = world.raider_rules().zip(world.nations().get(on)) else {
+        return false;
+    };
+    let respite = u32::from(rules.respite);
+    let is_resting = |over: GameTurnScalar| world.turn() < over + respite;
+    !nation.raided_on().is_some_and(is_resting)
+        && raids_on(world, on).count() < usize::from(rules.at_once)
+}
+
 /// Why a settlement is not to be sacked, if it is not: it was a short while ago.
 fn is_spared(world: &World, seat: &Settlement) -> bool {
     let spared = world.raider_rules().map_or(0, |rules| rules.spared);
@@ -185,13 +196,12 @@ pub fn marks_for(world: &World, nation: NationId) -> Vec<Mark<'_>> {
     let tiles = seats
         .map(|(_, seat)| seat.position())
         .chain(outposts.map(|(_, outpost)| outpost.position()));
-    let at_once = world.raider_rules().map_or(0, |rules| rules.at_once);
     tiles
         .filter_map(|position| {
             let of = prize_on(world, nation, position)?;
             let tile = world.tile_index(position)?;
             let open = target_on(world, nation, position)
-                .is_ok_and(|(owner, _)| raids_on(world, owner).count() < usize::from(at_once));
+                .is_ok_and(|(owner, _)| is_open_to_one_more(world, owner));
             let (owner, seat) = match of {
                 PrizeOf::Settlement(id) => {
                     let seat = world.settlements().get(id)?;
@@ -273,7 +283,7 @@ pub fn terms_of(
         return Err("the lair is not strong enough");
     }
     let (on, target) = target_on(world, nation, target)?;
-    if raids_on(world, on).count() >= usize::from(rules.at_once) {
+    if !is_open_to_one_more(world, on) {
         return Err("they have enough to deal with");
     }
     let raid = Raid {
@@ -404,8 +414,14 @@ pub(super) fn run(world: &mut WorldMut<'_>, id: BuildingId, events: &mut EventBu
     }
 }
 
-/// Have the raid of a lair's be over: its raiders are on their way back.
-fn end(world: &mut WorldMut<'_>, lair: BuildingId) {
+/// Have the raid of a lair's be over: its raiders are on their way back, and the nation it was on is left alone.
+pub(super) fn end(world: &mut WorldMut<'_>, lair: BuildingId) {
+    let state = world.world();
+    let (turn, building) = (state.turn(), state.buildings().get(lair));
+    let raid = building.and_then(|lair| lair.as_lair()?.raid());
+    if let Some(nation) = raid.map(|raid| raid.on).and_then(|on| world.nation_mut(on)) {
+        nation.set_raided_on(turn);
+    }
     let raiders = raiders_of(world.world(), lair).filter(|(_, unit)| unit.is_raiding());
     let raiders: Vec<UnitId> = raiders.map(|(id, _)| id).collect();
     for raider in raiders {

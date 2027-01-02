@@ -169,6 +169,7 @@ fn rules() -> RaiderRules {
         gathers: 3,
         lasts: 6,
         at_once: 1,
+        respite: 0,
         spared: 5,
     }
 }

@@ -71,7 +71,7 @@ const HOOKS: &str = r#"
 "#;
 
 const RAIDERS: &str = r#"
-    scenario.define_raiders(#{ clear_of: 6, apart: 5, most: 4, gathers: 3, lasts: 12, at_once: 1, spared: 15 });
+    scenario.define_raiders(#{ clear_of: 6, apart: 5, most: 4, gathers: 3, lasts: 12, at_once: 1, respite: 10, spared: 15 });
 "#;
 
 fn camp(changed: &str, by: &str) -> String {
@@ -107,8 +107,9 @@ fn test_a_scenario_defines_raiders_and_their_lairs() {
     let scenario = engine.scenario().unwrap();
     let (rules, _) = scenario.raiders().expect("it has some");
     assert_eq!((rules.clear_of, rules.apart, rules.most), (6, 5, 4));
-    let raids = (rules.gathers, rules.lasts, rules.at_once, rules.spared);
-    assert_eq!(raids, (3, 12, 1, 15));
+    let raids = (rules.gathers, rules.lasts, rules.at_once);
+    assert_eq!(raids, (3, 12, 1));
+    assert_eq!((rules.respite, rules.spared), (10, 15));
     let side = &rules.sides[&named("bandits")];
     assert_eq!(side.lair, named("camp"));
     let founding = |after, nearest, farthest| {
@@ -264,9 +265,17 @@ fn test_a_scenario_says_how_lairs_grow_and_what_a_sack_comes_to() {
     assert!(told.contains("`leaving` is out of 100, not 120"), "{told}");
 }
 
-/// A nation at (5, 4) and a camp of the default scenario's at (13, 4) that has gathered 300, on a plain.
-/// It has an infantry division next to its town for each of its `guards`.
+/// A nation at (5, 4) and a camp of the default scenario's at (13, 4), on a plain. It has an infantry division
+/// on each of the tiles of its `guards`.
 fn near_a_camp(raiders: ScriptSource, guards: &[(i16, i16)]) -> (GameSession, BuildingId) {
+    near_a_camp_of(1, raiders, guards)
+}
+
+fn near_a_camp_of(
+    level: u8,
+    raiders: ScriptSource,
+    guards: &[(i16, i16)],
+) -> (GameSession, BuildingId) {
     let scripts = with_modules([raiders, raided_scenario()]);
     let engine = ScriptEngine::load(&scripts).expect("they load");
     let scenario = engine.scenario().unwrap();
@@ -307,7 +316,7 @@ fn near_a_camp(raiders: ScriptSource, guards: &[(i16, i16)]) -> (GameSession, Bu
     for &(col, row) in guards {
         gate.insert_unit(Unit::recruit(&infantry, us, at(col, row)));
     }
-    let camp = lairs::found(&mut gate, raiders[0], at(13, 4), 1).unwrap();
+    let camp = lairs::found(&mut gate, raiders[0], at(13, 4), level).unwrap();
 
     let mut session = GameSession::new(world, 7, us);
     for &raiders in &raiders {
@@ -380,7 +389,7 @@ fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
     assert_eq!(
         printed(&events),
         [
-            "1 8 300 3 [\"bandit_band\"] #{\"bandit_band\": 100} ",
+            "1 8 200 2 [\"bandit_band\"] #{\"bandit_band\": 100} ",
             "settlement 0 true true 0 389 [\"infantry_division\"]",
             "bandit_band home true",
             "fogged []",
@@ -469,10 +478,10 @@ fn away_from(session: &GameSession, tile: CubeCoords) -> Vec<u32> {
 
 #[test]
 fn test_raiders_go_for_a_town_nobody_holds_as_soon_as_they_are_two() {
-    let (mut session, _) = near_a_camp(default_raiders(), &[]);
+    let (mut session, _) = near_a_camp_of(2, default_raiders(), &[]);
     let (early, raid) = until_a_raid(&mut session);
     assert_eq!(raid, [named("bandit_band"), named("bandit_band")]);
-    let (mut guarded, _) = near_a_camp(default_raiders(), &[(5, 4)]);
+    let (mut guarded, _) = near_a_camp_of(2, default_raiders(), &[(5, 4)]);
     let (late, raid) = until_a_raid(&mut guarded);
     assert!(raid.len() > 2, "more, for a town that is held: {raid:?}");
     assert!(late > early + 5, "{late} and {early}");

@@ -39,7 +39,7 @@ fn aliens() {
         long_way: 30,
         fewest: 2,
         walls: 14, held_by: 105,
-        dares: 60,
+        dares: 95,
         turns_back: 0,
         patience: 8,
         fights: #{

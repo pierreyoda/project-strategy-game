@@ -453,6 +453,35 @@ fn test_a_raid_is_over_once_beaten_back_home_or_too_late() {
 }
 
 #[test]
+fn test_a_nation_has_a_respite_once_a_raid_is_over() {
+    let mut rules = rules();
+    rules.respite = 4;
+    let mut land = Land::with_strength(rules, 300);
+    let raider = land.at_the_gates(&[BAND]);
+    land.write(|world| world.remove_unit(raider));
+    for _ in 0..4 {
+        land.end_turn();
+        assert_eq!(land.refused(OURS, &[BAND]), "they have enough to deal with");
+    }
+    assert!(land.raid((25, 4), &[BAND]).is_ok(), "the others have none");
+
+    // nor does clearing the lair it came from change that
+    let mut land = Land::with_strength(land.world().raider_rules().unwrap().clone(), 300);
+    land.at_the_gates(&[BAND]);
+    let (camp, us) = (land.camp, land.us);
+    let other = land.found(land.bandits, (20, 4), 1);
+    let division = land.place(BAND, us, (13, 1));
+    land.go(division, &[(14, 1)]).unwrap();
+    assert!(land.world().buildings().get(camp).is_none());
+    land.camp = other;
+    land.write(|world| {
+        let lair = world.building_mut(other).unwrap();
+        lair.lair_mut().unwrap().take_in(&[].into(), 300);
+    });
+    assert_eq!(land.refused(OURS, &[BAND]), "they have enough to deal with");
+}
+
+#[test]
 fn test_a_raid_on_what_is_gone_is_over() {
     let mut land = Land::with_strength(rules(), 300);
     let nest = land.found(land.aliens, (20, 1), 1);

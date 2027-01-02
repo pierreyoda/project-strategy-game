@@ -21,14 +21,14 @@ pub struct LairDefinition {
     side: Side,
 }
 
-/// What every side goes by: `#{ clear_of: 6, apart: 5, most: 4, gathers: 3, lasts: 12, at_once: 1, spared: 15 }`. Its
-/// sides are for `define_lair` to say.
+/// What every side goes by: `#{ clear_of: 6, apart: 5, most: 4, gathers: 3, lasts: 12, at_once: 1, respite: 10,
+/// spared: 15 }`. Its sides are for `define_lair` to say.
 pub fn read_raiders(definition: &Map) -> ScriptResult<RaiderRules> {
     let fields = Fields::new(
         "the raiders",
         definition,
         &[
-            "clear_of", "apart", "most", "gathers", "lasts", "at_once", "spared",
+            "clear_of", "apart", "most", "gathers", "lasts", "at_once", "respite", "spared",
         ],
     )?;
     Ok(RaiderRules {
@@ -38,6 +38,7 @@ pub fn read_raiders(definition: &Map) -> ScriptResult<RaiderRules> {
         gathers: fields.number("gathers")?,
         lasts: fields.number("lasts")?,
         at_once: fields.number("at_once")?,
+        respite: fields.number("respite")?,
         spared: fields.number("spared")?,
         ..RaiderRules::default()
     })

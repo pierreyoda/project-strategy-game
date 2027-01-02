@@ -41,6 +41,8 @@ fn define(scenario) {
         lasts: 15,
         // a nation has so many on its hands at once
         at_once: 1,
+        // is left alone for so many turns once one is over
+        respite: 10,
         // and a city that was sacked is left alone for so many turns
         spared: 15
     });
@@ -62,13 +64,13 @@ fn define(scenario) {
         returns: #{ after: 30, nearest: 6, farthest: 12 },
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
-               keeps: 300, sends: 3, guards: ["bandit_band"], rises_after: 40,
+               keeps: 200, sends: 2, guards: ["bandit_band"], rises_after: 35,
                reward: #{ goods: #{ credits: 200, metals: 100 } } },
             #{ supply: 3, sight: 2, stops_rivals: false,
-               keeps: 550, sends: 5, guards: ["bandit_band", "bandit_band"], rises_after: 45,
+               keeps: 400, sends: 4, guards: ["bandit_band", "bandit_band"], rises_after: 45,
                reward: #{ goods: #{ credits: 400, metals: 200 } } },
             #{ supply: 3, sight: 3, stops_rivals: false, shelters: 1,
-               keeps: 800, sends: 7, guards: ["bandit_band", "bandit_gun_trucks"],
+               keeps: 700, sends: 7, guards: ["bandit_band", "bandit_gun_trucks"],
                reward: #{ goods: #{ credits: 700, metals: 350 } } }
         ]
     });
@@ -86,10 +88,10 @@ fn define(scenario) {
                keeps: 300, sends: 2, guards: ["alien_swarm"], rises_after: 45,
                reward: #{ research: 30 } },
             #{ supply: 3, sight: 2, stops_rivals: false,
-               keeps: 600, sends: 4, guards: ["alien_swarm", "alien_swarm"], rises_after: 45,
+               keeps: 450, sends: 3, guards: ["alien_swarm", "alien_swarm"], rises_after: 45,
                reward: #{ research: 80 } },
             #{ supply: 3, sight: 3, stops_rivals: false, shelters: 1,
-               keeps: 900, sends: 5, guards: ["alien_swarm", "alien_brute"],
+               keeps: 750, sends: 5, guards: ["alien_swarm", "alien_brute"],
                spreads: #{ after: 40, nearest: 5, farthest: 7 },
                reward: #{ research: 160 } }
         ]

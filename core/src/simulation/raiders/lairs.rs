@@ -519,6 +519,7 @@ pub fn clear(world: &mut WorldMut<'_>, id: BuildingId, by: UnitId, events: &mut 
     };
     let scattered: Vec<UnitId> = raiders_of(state, id).map(|(unit, _)| unit).collect();
 
+    raids::end(world, id);
     for unit in scattered {
         world.remove_unit(unit);
     }

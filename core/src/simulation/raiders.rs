@@ -44,6 +44,8 @@ pub struct RaiderRules {
     pub lasts: u16,
     /// How many raids there are on a nation at once at most, whosever they are.
     pub at_once: u8,
+    /// How many turns a nation is left alone once a raid on it is over.
+    pub respite: u16,
     /// How many turns a settlement that was sacked is left alone.
     pub spared: u16,
 }

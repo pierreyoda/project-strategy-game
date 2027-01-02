@@ -1,5 +1,7 @@
 use crate::simulation::resources::{ResourceDataStorage, ResourceQuantity};
 
+use crate::game::GameTurnScalar;
+
 use super::{
     combat::AttacksSuffered,
     conquest::{Fall, Losses},
@@ -22,6 +24,8 @@ pub struct Nation {
     culture: Option<SimulationID>,
     /// What it remembers, for a side of raiders rather than a nation that plays to win: see `raiders`.
     raiders: Option<Raiders>,
+    /// The turn the last raid against it was over on.
+    raided_on: Option<GameTurnScalar>,
     leader: Option<LeaderId>,
     capital: Option<SettlementId>,
     settlements: Vec<SettlementId>,
@@ -52,6 +56,7 @@ impl Nation {
             name,
             culture: None,
             raiders: None,
+            raided_on: None,
             leader: None,
             capital: None,
             settlements: Vec::new(),
@@ -83,6 +88,14 @@ impl Nation {
 
     pub fn raiders_mut(&mut self) -> Option<&mut Raiders> {
         self.raiders.as_mut()
+    }
+
+    pub fn raided_on(&self) -> Option<GameTurnScalar> {
+        self.raided_on
+    }
+
+    pub(super) fn set_raided_on(&mut self, turn: GameTurnScalar) {
+        self.raided_on = Some(turn);
     }
 
     pub fn definition(&self) -> &SimulationID {
