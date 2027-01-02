@@ -13,9 +13,9 @@ describe("the layout of the tree", () => {
   it.each(SIZES)("puts each tier in a column of its own, wide as $width, with no card over another", (size) => {
     const { cards, columns, width, height } = layoutTree(technologies, size);
     expect(columns).toStrictEqual(
-      [1, 2, 3, 4, 5].map((tier) => ({ tier, x: (tier - 1) * (size.width + size.across) })),
+      [1, 2, 3, 4, 5, 6, 7, 8].map((tier) => ({ tier, x: (tier - 1) * (size.width + size.across) })),
     );
-    expect(width).toBe(5 * size.width + 4 * size.across);
+    expect(width).toBe(8 * size.width + 7 * size.across);
     for (const { id, x, y } of cards) {
       const { tier } = technologies.find((technology) => technology.id === id)!;
       expect(x).toBe(columns[tier - 1].x);

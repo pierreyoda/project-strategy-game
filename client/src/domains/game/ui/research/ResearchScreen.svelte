@@ -46,15 +46,15 @@
     onClose,
   }: ResearchScreenProps = $props();
 
-  /** From what size on the cards are full size, and how much each project of the queue takes in the header. */
-  const ROOMY = { width: 1440, height: 800 };
+  /** How much each project of the queue takes in the header, and all the rest. */
   const [HEADER_REST, QUEUED_WIDTH] = [900, 175];
 
   const id = $props.id();
   let screen: HTMLElement;
   let board: HTMLElement;
-  let width = $state(ROOMY.width);
-  let height = $state(ROOMY.height);
+  let width = $state(0);
+  /** What the board leaves the tree, its padding aside. */
+  let room = $state.raw<DOMRectReadOnly>();
 
   const queue = $derived(queueOf(research));
   const waiting = $derived(queue.slice(1));
@@ -80,6 +80,15 @@
     }
   };
 
+  /** Have the wheel go along a tree that is only too wide, as a mouse has no other way to. */
+  const scrollAlong = (event: WheelEvent) => {
+    const isSideways = event.deltaX !== 0 || event.shiftKey || event.ctrlKey;
+    if (!isSideways && board.scrollHeight <= board.clientHeight && board.scrollWidth > board.clientWidth) {
+      event.preventDefault();
+      board.scrollBy(event.deltaY, 0);
+    }
+  };
+
   // what opened it has the focus again once it closes
   onMount(() => {
     const opener = document.activeElement;
@@ -94,7 +103,6 @@
   class="screen"
   bind:this={screen}
   bind:clientWidth={width}
-  bind:clientHeight={height}
   role="dialog"
   aria-labelledby="{id}-title"
   tabindex="-1"
@@ -140,14 +148,14 @@
     </div>
     <Button variant="close" icon="close" aria-label="Close" onclick={onClose} />
   </div>
-  <div class="board" bind:this={board}>
+  <div class="board" bind:this={board} bind:contentRect={room} onwheel={scrollAlong}>
     <TechnologyTree
       {research}
       {templates}
       {tint}
       {sought}
       {unavailable}
-      compact={width < ROOMY.width || height < ROOMY.height}
+      {room}
       onPick={(technology, later) =>
         onResearch(later ? researchedLater(research, technology) : researchedNow(research, technology))}
       onDrop={(technology) => onResearch(researchedWithout(research, technology))}

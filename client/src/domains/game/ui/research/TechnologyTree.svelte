@@ -13,8 +13,8 @@
     research: ResearchView;
     templates: Templates;
     tint: number;
-    /** Smaller cards, for a small window. */
-    compact?: boolean;
+    /** What there is room for, in pixels: its cards are smaller where it would not fit at their full size. */
+    room?: { width: number; height: number };
     /** The technology the tree was opened for, its path lit until a card is pointed at. */
     sought?: string | null;
     unavailable?: string | null;
@@ -27,7 +27,7 @@
     research,
     templates,
     tint,
-    compact = false,
+    room = { width: 0, height: 0 },
     sought = null,
     unavailable = null,
     onPick,
@@ -40,10 +40,13 @@
   const HEADS = 26;
 
   const id = $props.id();
-  const size = $derived(compact ? COMPACT : WIDE);
   // laid out again when the tree itself changes, and not with every point put into it
   const shape = $derived(JSON.stringify(research.technologies.map(({ id, tier, needs }) => ({ id, tier, needs }))));
-  const layout = $derived(layoutTree(JSON.parse(shape) as TreeNode[], size));
+  const nodes = $derived(JSON.parse(shape) as TreeNode[]);
+  const full = $derived(layoutTree(nodes, WIDE));
+  const compact = $derived(full.width > room.width || full.height + HEADS > room.height);
+  const size = $derived(compact ? COMPACT : WIDE);
+  const layout = $derived(compact ? layoutTree(nodes, COMPACT) : full);
   const cards = $derived(
     layout.cards.flatMap((place) => {
       const technology = research.technologies.find(({ id }) => id === place.id);
@@ -360,6 +363,15 @@
   .compact .pick {
     gap: 7px;
     padding-right: 6px;
+  }
+  /* over the picture's corner: beside the name, it would put longer ones on two lines */
+  .compact .pick > :global(svg) {
+    position: absolute;
+    left: 29px;
+    bottom: 6px;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--card);
   }
   .compact b {
     font-size: 14.5px;

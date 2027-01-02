@@ -3,7 +3,7 @@
   import { expect, fn, waitFor } from "storybook/test";
 
   import type { ResearchView } from "../../state/research";
-  import { atStart, idle, learned, midway, templates } from "./researchSamples";
+  import { atStart, idle, late, learned, midway, templates } from "./researchSamples";
   import ResearchScreen from "./ResearchScreen.svelte";
 
   const { Story } = defineMeta({
@@ -25,18 +25,18 @@
   name="Mid game"
   asChild
   play={async ({ canvas, userEvent }) => {
-    await expect(canvas.getByRole("button", { name: /^Power grid.*Being researched 3 turns.*28 \/ 50/ })).toBeVisible();
-    await expect(canvas.getByRole("button", { name: /^Deep drilling.*45\.5 \/ 130/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Power grid.*Being researched 2 turns.*28 \/ 40/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Scrap sorting.*45\.5 \/ 80/ })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /^Motorization/ }));
-    await expect(canvas.getByRole("button", { name: /^Motorization.*Being researched.*0 \/ 50/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Motorization.*Being researched.*0 \/ 40/ })).toBeVisible();
     // what was put into the other one stays
-    await expect(canvas.getByRole("button", { name: /^Power grid.*Queued.*28 \/ 50/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Power grid.*Queued.*28 \/ 40/ })).toBeVisible();
     await userEvent.keyboard("{Shift>}");
     await userEvent.click(canvas.getByRole("button", { name: /^Central bank/ }));
     await userEvent.keyboard("{/Shift}");
     await expect(canvas.getByRole("button", { name: /^Central bank.*Queued/ })).toBeVisible();
     await userEvent.click(canvas.getAllByRole("button", { name: "Take Power grid out of the queue" })[0]);
-    await expect(canvas.getByRole("button", { name: /^Automation.*Needs others first/ })).toBeVisible();
+    await expect(canvas.getByRole("button", { name: /^Central bank.*Needs others first/ })).toBeVisible();
   }}
 >
   <div class="h-[836px]">
@@ -89,14 +89,30 @@
   }}
 />
 
-<!-- Smaller cards in a window of 1280 by 800, where the whole tree still fits. -->
-<Story name="Laptop" asChild>
-  <div class="h-[736px] w-[1280px]">
+<!-- Full-size cards where the whole tree fits with them. -->
+<Story name="Large screen" asChild>
+  <div class="h-[1236px] w-[2400px]">
     <ResearchScreen research={midway} {templates} turn={37} fromPeople={5} onResearch={() => {}} onClose={() => {}} />
   </div>
 </Story>
 
-<!-- Smaller cards as well in one that is wide but short: none of the tree is out of sight. -->
+<!-- Smaller ones in a window of 1280 by 800: the tree scrolls sideways, and opens on what is being researched. -->
+<Story
+  name="Laptop"
+  asChild
+  play={async ({ canvas }) => {
+    const current = canvas.getByRole("button", { name: /^Automation.*Being researched/ });
+    const board = current.closest(".board")!;
+    await waitFor(() => expect(board.scrollLeft).toBeGreaterThan(0));
+    await expect(current.getBoundingClientRect().right).toBeLessThan(board.getBoundingClientRect().right);
+  }}
+>
+  <div class="h-[736px] w-[1280px]">
+    <ResearchScreen research={late} {templates} turn={190} fromPeople={21} onResearch={() => {}} onClose={() => {}} />
+  </div>
+</Story>
+
+<!-- In one that is wide but short, none of it is out of sight above or below. -->
 <Story
   name="Short window"
   asChild
@@ -110,7 +126,7 @@
   </div>
 </Story>
 
-<!-- A small window: the tree scrolls, and opens on what is being researched. -->
+<!-- A small window: the tree scrolls both ways. -->
 <Story
   name="Small window"
   asChild

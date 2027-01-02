@@ -74,7 +74,7 @@ export const templates: Templates = {
   ],
 };
 
-const COSTS = [15, 50, 130, 280, 480];
+const COSTS = [15, 40, 80, 140, 220, 330, 480, 875];
 type Brought = Unlock | TechnologyMeta["effects"][number];
 
 const level = (template: string, level: number): Unlock => ({ type: "building", template, level });
@@ -99,52 +99,51 @@ const idOf = (name: string): string => name.toLowerCase().replaceAll(/[ -]/g, "_
 
 export const technologies: TechnologyMeta[] = [
   technology(1, "Scientific method", [], level("research_lab", 1)),
-  technology(1, "Mechanized mining", [], level("mine", 2)),
-  technology(1, "Irrigation", [], level("farm", 2), level("water_pump", 2)),
   technology(1, "Census", [], bonus("taxes", null, 5)),
+  technology(1, "Irrigation", [], level("farm", 2)),
+  technology(1, "Mechanized mining", [], level("mine", 2)),
   technology(1, "Mountain drill", [], division("mountaineer")),
-  technology(2, "Assembly lines", ["Mechanized mining"], level("workshop", 2), level("recycling_plant", 2)),
+  technology(2, "Power grid", ["Scientific method"], level("solar_plant", 2)),
+  technology(2, "Urban planning", ["Census"], bonus("cost", "districts", -10)),
+  technology(2, "Pumping stations", ["Irrigation"], level("water_pump", 2)),
+  technology(2, "Assembly lines", ["Mechanized mining"], level("workshop", 2)),
   technology(2, "Motorization", ["Mechanized mining"], division("motorized")),
-  technology(
-    2,
-    "Power grid",
-    ["Mechanized mining", "Scientific method"],
-    level("solar_plant", 2),
-    level("oil_plant", 2),
-  ),
-  technology(2, "Supply corps", ["Mountain drill"], level("logistics_node", 2), level("oil_silo", 2)),
-  technology(2, "Urban planning", ["Irrigation", "Census"], level("habitat", 2), bonus("cost", "districts", -10)),
-  technology(3, "Peer review", ["Scientific method", "Census"], level("research_lab", 2)),
-  technology(3, "Deep drilling", ["Assembly lines"], level("oil_well", 2), level("uranium_mine", 2)),
-  technology(3, "Standard arms", ["Assembly lines", "Mountain drill"], level("small_arms_factory", 2)),
-  technology(3, "Armor", ["Motorization", "Assembly lines"], division("light_tank"), level("vehicle_factory", 2)),
-  technology(3, "Central bank", ["Census", "Assembly lines"], bonus("production", "credits", 10)),
-  technology(3, "Preventive medicine", ["Urban planning", "Scientific method"], bonus("growth", null, 0, 1)),
-  technology(
-    4,
-    "Automation",
-    ["Peer review", "Assembly lines", "Power grid"],
-    level("mine", 3),
-    level("workshop", 3),
-    level("recycling_plant", 3),
-  ),
-  technology(4, "Reactor design", ["Power grid", "Peer review", "Deep drilling"], level("fission_reactor", 2)),
-  technology(4, "Heavy armor", ["Armor", "Deep drilling"], division("heavy_tank")),
-  technology(4, "Supply doctrine", ["Supply corps", "Motorization"], level("logistics_node", 3), level("oil_silo", 3)),
-  technology(4, "Precision farming", ["Preventive medicine", "Power grid"], level("farm", 3), level("water_pump", 3)),
-  technology(4, "High-rises", ["Preventive medicine", "Urban planning"], level("habitat", 3)),
+  technology(2, "Supply corps", ["Mountain drill"], level("logistics_node", 2)),
+  technology(3, "Peer review", ["Power grid", "Urban planning"], level("research_lab", 2)),
+  technology(3, "Apartment blocks", ["Urban planning"], level("habitat", 2)),
+  technology(3, "Scrap sorting", ["Assembly lines"], level("recycling_plant", 2)),
+  technology(3, "Steam turbines", ["Power grid"], level("oil_plant", 2)),
+  technology(3, "Rotary drilling", ["Motorization"], level("oil_well", 2)),
+  technology(3, "Standard arms", ["Assembly lines", "Supply corps"], level("small_arms_factory", 2)),
+  technology(3, "Fuel depots", ["Supply corps"], level("oil_silo", 2)),
+  technology(4, "Central bank", ["Peer review", "Apartment blocks"], bonus("production", "credits", 10)),
+  technology(4, "Preventive medicine", ["Apartment blocks", "Pumping stations"], bonus("growth", null, 0, 1)),
+  technology(4, "Prefabrication", ["Apartment blocks", "Scrap sorting"], bonus("cost", "buildings", -10)),
+  technology(4, "Ore leaching", ["Rotary drilling"], level("uranium_mine", 2)),
+  technology(4, "Armor", ["Rotary drilling", "Standard arms"], division("light_tank")),
   technology(4, "Optics", ["Standard arms"], bonus("sight", null, 0, 1)),
-  technology(5, "Computing", ["Peer review", "Central bank", "Automation"], level("research_lab", 3)),
-  technology(5, "Smart grid", ["Reactor design", "Automation"], level("solar_plant", 3), level("oil_plant", 3)),
-  technology(5, "Breeder reactors", ["Reactor design"], level("fission_reactor", 3), level("uranium_mine", 3)),
-  technology(5, "Enhanced recovery", ["Automation", "Deep drilling"], level("oil_well", 3)),
-  technology(
-    5,
-    "Total mobilization",
-    ["Heavy armor", "Standard arms", "Supply doctrine"],
-    level("small_arms_factory", 3),
-    level("vehicle_factory", 3),
-  ),
+  technology(5, "Civil service", ["Central bank", "Prefabrication"], bonus("maintenance", "credits", -10)),
+  technology(5, "Precision farming", ["Preventive medicine"], level("farm", 3)),
+  technology(5, "Deep mining", ["Ore leaching"], level("mine", 3)),
+  technology(5, "Reactor design", ["Ore leaching", "Steam turbines"], level("fission_reactor", 2)),
+  technology(5, "Tank works", ["Armor"], level("vehicle_factory", 2)),
+  technology(5, "Supply doctrine", ["Fuel depots"], level("logistics_node", 3)),
+  technology(6, "Computing", ["Civil service"], level("research_lab", 3)),
+  technology(6, "High-rises", ["Preventive medicine", "Prefabrication"], level("habitat", 3)),
+  technology(6, "Deep wells", ["Precision farming"], level("water_pump", 3)),
+  technology(6, "Automation", ["Prefabrication", "Deep mining"], level("workshop", 3)),
+  technology(6, "Heavy armor", ["Tank works"], division("heavy_tank")),
+  technology(6, "Strategic reserves", ["Supply doctrine"], level("oil_silo", 3)),
+  technology(6, "Fuel enrichment", ["Reactor design"], level("uranium_mine", 3)),
+  technology(7, "Thin-film cells", ["Computing"], level("solar_plant", 3)),
+  technology(7, "Closed loop", ["Automation"], level("recycling_plant", 3)),
+  technology(7, "Enhanced recovery", ["Automation"], level("oil_well", 3)),
+  technology(7, "Combined cycle", ["Automation", "Reactor design"], level("oil_plant", 3)),
+  technology(7, "Mass production", ["Automation", "Tank works"], level("small_arms_factory", 3)),
+  technology(8, "Smart grid", ["Thin-film cells"], bonus("maintenance", "electricity", -10)),
+  technology(8, "Genetics", ["Computing", "Deep wells"], bonus("production", "food", 15)),
+  technology(8, "Breeder reactors", ["Fuel enrichment", "Combined cycle"], level("fission_reactor", 3)),
+  technology(8, "Total mobilization", ["Heavy armor", "Mass production"], level("vehicle_factory", 3)),
 ];
 
 /** The first turn: nothing known, nothing queued. */
@@ -156,12 +155,23 @@ export const midway: ResearchView = {
   own: researchOfNone({
     points: 10,
     known: ["scientific_method", "irrigation", "mechanized_mining", "census", "assembly_lines"],
-    progress: { power_grid: 28, deep_drilling: 45.5 },
-    queue: ["power_grid", "urban_planning", "peer_review", "automation"],
+    progress: { power_grid: 28, scrap_sorting: 45.5 },
+    queue: ["power_grid", "urban_planning", "peer_review", "apartment_blocks"],
   }),
 };
 
-/** The same with nothing queued, and the points of the last turn lost. */
+/** Most of it known, and the last tiers under way. */
+export const late: ResearchView = {
+  technologies,
+  own: researchOfNone({
+    points: 42,
+    known: technologies.filter(({ tier }) => tier <= 5).map(({ id }) => id),
+    progress: { automation: 120 },
+    queue: ["automation", "combined_cycle"],
+  }),
+};
+
+/** The same as midway with nothing queued, and the points of the last turn lost. */
 export const idle: ResearchView = { technologies, own: { ...midway.own, queue: [], lost: 10 } };
 
 /** Nothing left to learn. */
