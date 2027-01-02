@@ -1247,7 +1247,7 @@ fn test_it_opens_the_land_around_a_deposit_beyond_its_own() {
 
 #[test]
 fn test_it_lays_a_district_out_on_a_deposit_its_settlement_grows_up_to() {
-    // two tiles away, where no outpost can stand: every tile before it has its district
+    // two tiles away, on ground it leaves to its districts: every tile before it has one
     let deposit = (6, 6);
     let Game {
         mut session, ai, ..
@@ -1272,7 +1272,7 @@ fn test_it_lays_a_district_out_on_a_deposit_its_settlement_grows_up_to() {
 
 #[test]
 fn test_it_carries_supply_to_a_deposit_out_of_reach() {
-    // the settlement's own range ends 3 tiles away, and no outpost stands nearer
+    // the settlement's own range ends 3 tiles away, and it builds no outpost nearer
     let deposit = (2, 6);
     let Game {
         mut session, ai, ..

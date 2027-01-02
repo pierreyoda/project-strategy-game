@@ -41,6 +41,12 @@ fn patience() { 25 }
 // What a unit of a good nobody sells counts for, in credits.
 fn priceless() { 5 }
 
+// -- Its outposts: see `sites.rhai`
+
+// How far around its own settlements it leaves the ground to their districts, in tiles: no outpost stands closer
+// than two tiles away anyway.
+fn left_to_districts() { 2 }
+
 // -- Its forts
 
 // How far from a settlement one is best, in tiles, and how much less it is worth for each beyond, out of a hundred.

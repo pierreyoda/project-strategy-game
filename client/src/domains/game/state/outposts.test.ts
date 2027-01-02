@@ -89,31 +89,57 @@ describe("empty ground", () => {
     expect(reasonOn(OPEN, NO_OUTPOSTS, [{}, { owner: RIVAL, unit: true }, {}]), "two tiles away").toBe("open");
   });
 
-  it("is left to the districts of a settlement less than three tiles away, a rival's as well", () => {
+  describe("around a settlement", () => {
+    const tooClose = "a settlement is next to it";
     /** The slot `distance` tiles east of a settlement, on a map too wide for the way round to be shorter. */
-    const east = (distance: number, owner = VIEWER, offers = [offerOf(0, [1])]) => {
+    const east = (distance: number, owner = VIEWER, offers = [offerOf(0, [1])], ground: TestTile = OPEN) => {
       const row: TestTile[] = Array.from({ length: 8 }, () => OPEN);
       row[0] = { owner, settlement: true };
+      row[distance] = ground;
       const settlements = [{ id: 0, name: "Landfall", holdings: owner === VIEWER ? holdingsOf() : null }];
       const viewer = { outposts: NO_OUTPOSTS, settlements, districtOffers: owner === VIEWER ? offers : [] };
       return tileViewOf(worldOf(row.length, viewer, row), distance, VIEWER);
     };
-    const tooClose = "a settlement is less than three tiles away";
-    expect(east(1).slot, "a district, and that alone").toStrictEqual({ state: "land" });
-    expect(east(1).figures.outposts).toBeUndefined();
-    expect(east(2).slot).toStrictEqual({
-      state: "none",
-      reason: `The tiles next to Landfall come first for its districts. Nor can an outpost stand here: ${tooClose}.`,
-    });
     const refused = offerOf(0, [1], { terms: null, refusal: "it has six already" });
-    expect(east(1, VIEWER, [refused]).slot).toStrictEqual({
-      state: "none",
-      reason: `No district can be laid out here: it has six already. Nor can an outpost stand here: ${tooClose}.`,
-    });
-    expect(east(3).slot).toStrictEqual({ state: "open" });
 
-    expect(east(2, RIVAL).slot).toStrictEqual({ state: "none", reason: `No outpost can stand here: ${tooClose}.` });
-    expect(east(3, RIVAL).slot).toStrictEqual({ state: "open" });
+    it("is left to its districts on the tiles next to it, a rival's as well", () => {
+      expect(east(1).slot, "a district, and that alone").toStrictEqual({ state: "land" });
+      expect(east(1).figures.outposts).toBeUndefined();
+      expect(east(1, VIEWER, [refused]).slot).toStrictEqual({
+        state: "none",
+        reason: `No district can be laid out here: it has six already. Nor can an outpost stand here: ${tooClose}.`,
+      });
+      expect(east(1, RIVAL).slot).toStrictEqual({ state: "none", reason: `No outpost can stand here: ${tooClose}.` });
+    });
+
+    it("takes an outpost two tiles away, before its districts come there or once it can have no more", () => {
+      expect(east(2).slot).toStrictEqual({ state: "open" });
+      expect(east(2, VIEWER, [{ ...refused, sites: [2], rings: 2 }]).slot).toStrictEqual({ state: "open" });
+      expect(east(2, RIVAL).slot).toStrictEqual({ state: "open" });
+      const unsupplied = { ...OPEN, supplied: false };
+      expect(east(2, VIEWER, undefined, unsupplied).slot).toStrictEqual({
+        state: "none",
+        reason:
+          "The tiles next to Landfall come first for its districts. Nor can an outpost stand here: it is out of supply.",
+      });
+    });
+
+    it("takes either a district or an outpost there, once its districts do", () => {
+      const both = [{ ...offerOf(0, [2]), rings: 2 }];
+      const { slot, figures } = east(2, VIEWER, both);
+      expect(slot).toStrictEqual({ state: "land" });
+      expect(figures.district?.settlement).toBe(0);
+      expect(figures.outposts?.map(({ template }) => template)).toStrictEqual(["post", "node"]);
+      const outOfSupply = east(2, VIEWER, both, { ...OPEN, supplied: false });
+      expect(outOfSupply.figures.district).toBeDefined();
+      expect(outOfSupply.figures.outposts).toBeUndefined();
+    });
+
+    it("takes no outpost where a district is laid out", () => {
+      const { slot, details } = east(2, VIEWER, [], { ...OPEN, owner: VIEWER, district: "laid out" });
+      expect(slot).toStrictEqual({ state: "free" });
+      expect(details.outpostSite?.refusal).toBe("a district is laid out on it");
+    });
   });
 
   it("is not told of outposts by a scenario without any", () => {

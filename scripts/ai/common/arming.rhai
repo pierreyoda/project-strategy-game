@@ -252,7 +252,7 @@ fn factory_for(view, division, missing) {
                 }
                 return outpost_wish(view, fort, fort_site(view));
             }
-            let sites = view.outbuilding_sites(maker.id);
+            let sites = sites::beside(view, maker.id);
             if sites.is_empty() {
                 // its fort is still being built, or has nothing free around it
                 continue;

@@ -1,4 +1,5 @@
 // Beyond its land: the outposts that open some more, and the way there.
+import "ai/common/sites" as sites;
 import "ai/default/land" as land;
 import "ai/default/means" as means;
 import "ai/default/seats" as seats;
@@ -32,22 +33,17 @@ fn together(first, second) {
     }
 }
 
-// Whether an outpost could stand on a tile, supply aside: `sites` tells of those that can take one now, and
-// a tile out of sight may. The two rings around a settlement are left to its districts.
-fn could_stand(view, sites, tile) {
-    if view.visibility(tile) == "visible" && view.supplied(tile) && sites.at(tile) == 0 {
+// Whether an outpost could stand on a tile, supply aside: `open` tells of those that can take one now, and
+// a tile out of sight may. The ground around its settlements is left to their districts.
+fn could_stand(view, open, tile) {
+    if view.visibility(tile) == "visible" && view.supplied(tile) && open.at(tile) == 0 {
         return false;
     }
     let deposit = view.deposit(tile);
     if view.entry_cost(tile) == () || view.owner(tile) != () || (deposit != () && deposit.level > 0) {
         return false;
     }
-    for settlement in view.settlements {
-        if view.distance(settlement.tile, tile) <= 2 {
-            return false;
-        }
-    }
-    true
+    !sites::is_left_to_districts(view, tile)
 }
 
 // How much an outpost opening the land around `tile` would open: the levels of the deposits there.
@@ -79,9 +75,9 @@ fn distance_to_supply(view, tile) {
 // the `tile`, whether the outpost there is to `carry` supply on, and whether the tile is `in_sight`, as
 // an order needs it to be; or `()` when there is none.
 fn way_to(view, resource, range) {
-    let sites = view.tile_map(0);
+    let open = view.tile_map(0);
     for tile in view.outpost_sites {
-        sites.set(tile, 1);
+        open.set(tile, 1);
     }
     let best = ();
     let best_worth = 0;
@@ -93,7 +89,7 @@ fn way_to(view, resource, range) {
         }
         let around = [];
         for tile in view.neighbors(deposit.tile) {
-            if !could_stand(view, sites, tile) {
+            if !could_stand(view, open, tile) {
                 continue;
             }
             if !view.supplied(tile) {
@@ -111,7 +107,7 @@ fn way_to(view, resource, range) {
         }
     }
     if best != () {
-        return #{ tile: best, carry: false, in_sight: sites.at(best) == 1 };
+        return #{ tile: best, carry: false, in_sight: open.at(best) == 1 };
     }
     if range == () {
         return ();
@@ -127,7 +123,7 @@ fn way_to(view, resource, range) {
         let ways = view.ways_to(goal.around, 2 * range, true);
         for tile in view.supply {
             let left = ways.at(tile);
-            if left != () && (best == () || left < fewest) && could_stand(view, sites, tile) {
+            if left != () && (best == () || left < fewest) && could_stand(view, open, tile) {
                 best = tile;
                 fewest = left;
             }
@@ -136,7 +132,7 @@ fn way_to(view, resource, range) {
     if best == () {
         return ();
     }
-    #{ tile: best, carry: true, in_sight: sites.at(best) == 1 }
+    #{ tile: best, carry: true, in_sight: open.at(best) == 1 }
 }
 
 // What it takes to get `extractor` a deposit beyond its land: the outpost to build for it, where - as

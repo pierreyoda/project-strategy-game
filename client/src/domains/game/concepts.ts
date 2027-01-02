@@ -214,7 +214,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "Building",
     icon: "outpost",
     summary: conceptText(
-      "Stands on its own, three tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. An enemy can [[capture]] it. Some buildings go with one, on a tile next to it. Each outpost a [[nation]] has makes the next dearer.",
+      "Stands on its own, two tiles or more from any [[settlement]], on empty ground in [[supply]]: it holds its tile, watches around itself, and stops when cut off. An enemy can [[capture]] it. Some buildings go with one, on a tile next to it. Each outpost a [[nation]] has makes the next dearer.",
     ),
   },
   division: {

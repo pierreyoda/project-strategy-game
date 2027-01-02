@@ -7,7 +7,8 @@
 //! may stand. An extractor stands on its deposit instead, district or not.
 //!
 //! A settlement fills the ring next to it first. Once no tile of it can take a district any more, it
-//! grows into the second one, tile by tile: each district claims the ground it is laid out on.
+//! grows into the second one, tile by tile: each district claims the ground it is laid out on. An outpost
+//! may have taken some of that one by then.
 
 use std::fmt::Debug;
 

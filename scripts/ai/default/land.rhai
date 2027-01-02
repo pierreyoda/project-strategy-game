@@ -24,7 +24,7 @@ fn land_of(view, templates) {
         }
     }
     let taken = #{};
-    for building in view.buildings + view.outposts {
+    for building in view.buildings + view.outposts + view.outbuildings {
         taken[key(building.tile)] = true;
     }
     // a settlement's own tile is left to the settlement

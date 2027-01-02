@@ -224,6 +224,13 @@
 <!-- An empty tile takes an outpost: what each does, and what it costs with those the nation has. -->
 <Story name="Room for an outpost" args={tile(OPEN, { outposts: OUTPOST_OPTIONS })} template={docked} />
 
+<!-- Two tiles from a settlement that has no room left next to it: either can have the tile. -->
+<Story
+  name="Room for a district or an outpost"
+  args={{ ...tile(OPEN, { district: DISTRICT_TERMS, outposts: OUTPOST_OPTIONS }), slot: { state: "land" } }}
+  template={docked}
+/>
+
 <!-- Next to a logistics node: what goes with it comes first. -->
 <Story
   name="Room beside an outpost"
@@ -264,13 +271,13 @@
   template={docked}
 />
 
-<!-- Two tiles from a settlement: too close for an outpost, and too soon for a district. -->
+<!-- Two tiles from a settlement: too soon for a district, and no ground for an outpost as things stand. -->
 <Story
   name="Left to a settlement's districts"
   args={tile({
     ...OPEN,
     districtLater: "Landfall",
-    outpostSite: { refusal: "a settlement is less than three tiles away", beside: [] },
+    outpostSite: { refusal: "a rival's unit is too close", beside: [] },
   })}
   template={docked}
 />

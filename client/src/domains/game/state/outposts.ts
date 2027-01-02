@@ -8,7 +8,6 @@ import {
   TileVisibility,
 } from "../session/protocol";
 import { payrollOf } from "./divisions";
-import { DISTRICT_REACH, ringTilesOf } from "./rings";
 import { type BuildingView, type UnitView, type WorldState, neighborsOf } from "./worldState";
 
 /** What the viewer has out of its settlements, `null` before a game and for a viewer that is not a nation. */
@@ -63,6 +62,10 @@ export const outpostSiteOf = (world: WorldState, index: number): OutpostSite | n
   return { refusal: refusal ?? offer.refusal, beside };
 };
 
+/** Whether a tile takes an outpost, or what goes with one next to it. */
+export const takesOutpost = (site: OutpostSite | null): boolean =>
+  site !== null && (site.refusal === null || site.beside.some(({ refusal }) => refusal === null));
+
 /** What goes with the viewer's outposts next to a tile, one of each kind to an outpost. */
 const besideOf = (world: WorldState, index: number, { hosts }: OutpostsMeta): BesideSite[] => {
   const around = neighborsOf(world, index);
@@ -99,14 +102,17 @@ const refusalOf = (world: WorldState, index: number): string | null => {
   if (world.visibility[index] !== TileVisibility.Visible) {
     return "it is out of sight";
   }
-  const around = new Set(ringTilesOf(world, index, DISTRICT_REACH).map(({ tile }) => tile));
-  if ([...world.settlements.values()].some(({ tile }) => around.has(tile))) {
-    return "a settlement is less than three tiles away";
+  const around = neighborsOf(world, index);
+  if ([...world.settlements.values()].some(({ tile }) => around.includes(tile))) {
+    return "a settlement is next to it";
+  }
+  if ((world.tileFlags[index] & TileFlags.District) !== 0) {
+    return "a district is laid out on it";
   }
   if ([...world.deposits.values()].some(({ tile, level }) => tile === index && level > 0)) {
     return "a deposit lies under it, which an extraction node next to it would open to an extractor";
   }
-  const close = [index, ...neighborsOf(world, index)];
+  const close = [index, ...around];
   if ([...world.units.values()].some(({ owner, tile }) => owner !== world.meta.viewer && close.includes(tile))) {
     return "a rival's unit is too close";
   }

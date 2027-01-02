@@ -69,7 +69,10 @@
   const nextDoes = $derived(figures.upgrade ? doesText(figures.upgrade) : null);
   const onlyDoes = $derived(only ? doesText(only) : null);
   /** Whether what goes with an outpost next to the tile is among the choices. */
-  const goesWithOne = $derived(slot.state === "open" && choices.some(({ outpost, refusal }) => !outpost && !refusal));
+  const goesWithOne = $derived(
+    slot.state !== "free" &&
+      choices.some(({ order, outpost, refusal }) => order !== "district" && !outpost && !refusal),
+  );
 </script>
 
 {#snippet title(text: string)}
@@ -260,7 +263,8 @@
         {:else if slot.state === "free"}
           One building fits here: pick it above.
         {:else}
-          An <ConceptTerm id="outpost" text="outpost" {chain} /> fits here{goesWithOne
+          {slot.state === "land" ? "A district fits here, or an" : "An"}
+          <ConceptTerm id="outpost" text="outpost" {chain} />{slot.state === "land" ? "" : " fits here"}{goesWithOne
             ? ", or what goes with the one next to it"
             : ""}: pick it above.
         {/if}
