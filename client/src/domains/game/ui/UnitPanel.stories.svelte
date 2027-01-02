@@ -93,6 +93,18 @@
 
 <Story name="Hardened" args={{ selected: worn({}, REPLACEMENT, 46) }} template={onMap} />
 
+<Story
+  name="Veteran"
+  args={{ selected: worn({ dugIn: true }, REPLACEMENT, 124) }}
+  template={onMap}
+  play={async ({ canvas }) => {
+    const bar = canvas.getByRole("progressbar", { name: "Experience" });
+    await expect(bar).toHaveAttribute("aria-valuetext", "Veteran, 124 XP, 36 XP to Elite");
+    await expect(bar).toHaveAttribute("aria-valuenow", "44");
+    await expect(bar).toHaveAttribute("aria-valuemax", "80");
+  }}
+/>
+
 <!-- Recruits would have it lose its tier. -->
 <Story name="Barely a veteran" args={{ selected: worn({ dugIn: true }, REPLACEMENT, 84) }} template={onMap} />
 
