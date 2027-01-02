@@ -312,7 +312,7 @@ export const GAME_CONCEPTS: Record<GameConceptId, GameConcept> = {
     kind: "World",
     icon: "raid",
     summary: conceptText(
-      "Bandits and aliens, who live in lairs and fight everyone, each other included. They come in groups, and a [[nation]] is told a few turns ahead. An empty [[settlement]] they enter is sacked: some of its [[population]] leaves, and part of the stockpiles and a building are gone. An [[outpost]] is razed. They grow stronger with time, bandits with the riches of the nation next to them, aliens with its industry. Bandits can be paid to leave a nation alone for a while, aliens cannot. A [[division]] that enters a lair clears it, for a reward, and no other comes near a settlement or an outpost.",
+      "Bandits and aliens, who live in lairs and fight everyone, each other included. They come in groups, and a [[nation]] is told a few turns ahead. An empty [[settlement]] they enter is sacked: some of its [[population]] leaves, and part of the stockpiles and a building are gone. An [[outpost]] is razed. They grow stronger with time, bandits with the riches of the nation next to them, aliens with its industry. Bandits can be paid to leave a nation alone for a while, aliens cannot. Strong raiders guard each lair, too much for a scout. A [[division]] that gets past them and enters it clears it, for a reward, and no other comes near a settlement or an outpost.",
     ),
   },
   settlement: {

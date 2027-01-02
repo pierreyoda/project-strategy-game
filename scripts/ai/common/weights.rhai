@@ -101,9 +101,10 @@ fn detour() { 1 }
 fn attack_by() { 550 }
 // What it takes to be in a settlement it has not seen for long: an infantry division.
 fn unseen_guard() { 16 }
-// The same for a lair, whose raiders have no town around them: an infantry division beats two bands.
+// The same for a lair, whose raiders have no town around them: an infantry division beats gun trucks, and two a brute.
+// One it has not seen for long has gun trucks at least.
 fn clear_by() { 180 }
-fn lair_guard() { 6 }
+fn lair_guard() { 8 }
 // The chance it gives itself at the least, out of a hundred, for a place it is far too weak for: it can get stronger.
 fn hope() { 20 }
 // How much further than its supply, in half points, a place is worth half of what it is next to it.

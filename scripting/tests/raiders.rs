@@ -20,7 +20,7 @@ use asterra_core::{
         tile::HexMapTile,
     },
     simulation::{
-        ids::{BuildingId, EntityIndex, NationId, SimulationID},
+        ids::{BuildingId, EntityIndex, NationId, SimulationID, UnitId, WithSimulationID},
         incidents::{Waiting, consequences::Consequence},
         military::Unit,
         nations::Nation,
@@ -188,10 +188,8 @@ fn test_raiders_that_do_not_hold_together_are_refused() {
             with("band: #{", "gang: #{"),
             "raise `gang`, which is no unit",
         ),
-        (
-            with("strength: 100", "strength: 100, level: 2"),
-            "guarded by `band`",
-        ),
+        // nor could it ever have another
+        (with("strength: 100", "strength: 400"), "guarded by `band`"),
         (with("farthest: 12", "farthest: 3"), "nowhere to found"),
         (with("farthest: 10", "farthest: 5"), "to be at first"),
         (with("midway: 2", "midway: 3"), "ever of level 3"),
@@ -419,9 +417,9 @@ fn test_raiders_see_their_lairs_and_all_there_is_to_raid() {
     assert_eq!(
         printed(&events),
         [
-            "1 8 200 2 [\"bandit_band\"] #{\"bandit_band\": 100} ",
+            "1 84 200 2 [\"bandit_gun_trucks\"] #{\"bandit_band\": 100} ",
             "settlement 0 true true 0 389 [\"infantry_division\"]",
-            "bandit_band home true",
+            "bandit_gun_trucks home true",
             "fogged []",
         ]
     );
@@ -673,6 +671,88 @@ fn test_raiders_go_for_a_town_nobody_holds_as_soon_as_they_are_two() {
     }
 }
 
+/// Who stands on the camp, by whether it is out on a raid: `None` when nobody does.
+fn on_the_camp(session: &GameSession) -> Option<(UnitId, bool)> {
+    let mut units = session.world().units().iter();
+    let on_it = units.find(|(_, unit)| unit.position() == at(13, 4));
+    on_it.map(|(id, unit)| (id, unit.is_raiding()))
+}
+
+#[test]
+fn test_raiders_never_leave_a_lair_to_itself() {
+    let (mut session, _) = near_a_camp(default_raiders(), &[]);
+    let (guard, _) = on_the_camp(&session).expect("it is there from the start");
+    let mut raids = 0;
+    for turn in 1..=60 {
+        for event in play(&mut session, 1) {
+            raids += u32::from(matches!(event, GameEvent::RaidGathering { .. }));
+            assert!(!matches!(event, GameEvent::CommandRejected { .. }));
+        }
+        assert_eq!(on_the_camp(&session), Some((guard, false)), "turn {turn}");
+    }
+    assert!(raids > 1, "others went on them");
+}
+
+#[test]
+fn test_raiders_stop_marching_once_one_of_them_sacked_a_town() {
+    // close enough for the first to be there while others are still around the camp: the raid is over for them too
+    let (mut session, _) = near_a_camp_with(3, default_raiders(), &[], &[(9, 4)]);
+    let events = play(&mut session, 60);
+    let is_sack = |event: &GameEvent| matches!(event, GameEvent::SettlementSacked { .. });
+    assert!(events.iter().any(is_sack));
+    let is_refusal = |event: &GameEvent| matches!(event, GameEvent::CommandRejected { .. });
+    assert!(!events.iter().any(is_refusal), "{events:?}");
+}
+
+#[test]
+fn test_a_guard_that_was_driven_off_goes_back_on_its_lair() {
+    let (mut session, _) = near_a_camp_where(1, default_raiders(), &[], &[], |world, scenario| {
+        let mut units = world.units().iter();
+        let (guard, driven_off) = units.find(|(_, unit)| unit.home().is_some()).unwrap();
+        let (raiders, camp) = (driven_off.owner(), driven_off.home().unwrap());
+        drop(units);
+        let mut trucks = scenario.unit_templates();
+        let trucks = trucks.find(|it| *it.id() == named("bandit_gun_trucks"));
+        let mut changes = TurnChanges::new();
+        let mut gate = WorldMut::new(world, &mut changes);
+        gate.remove_unit(guard);
+        gate.insert_unit(Unit::recruit(&trucks.unwrap(), raiders, at(14, 4)).of_lair(camp));
+    });
+    assert_eq!(on_the_camp(&session), None);
+    play(&mut session, 1);
+    assert!(on_the_camp(&session).is_some());
+}
+
+#[test]
+fn test_guards_go_for_who_comes_near_but_the_one_on_the_lair() {
+    // at its last level, the camp has two gun trucks: a scout comes two tiles away
+    let (mut session, _) = near_a_camp_where(3, default_raiders(), &[], &[], |world, scenario| {
+        let mut scouts = scenario.unit_templates();
+        let scout = scouts.find(|it| *it.id() == named("recon_division"));
+        let us = NationId::from_index(0);
+        let mut changes = TurnChanges::new();
+        let scout = Unit::recruit(&scout.unwrap(), us, at(15, 4));
+        WorldMut::new(world, &mut changes).insert_unit(scout);
+    });
+    let (guard, _) = on_the_camp(&session).expect("it is there from the start");
+    let events = play(&mut session, 1);
+    assert!(events.is_empty(), "{events:?}");
+    let attackers = session.command_log().iter().filter_map(|logged| {
+        let GameCommand::AttackUnit { unit, .. } = &logged.command else {
+            return None;
+        };
+        Some(*unit)
+    });
+    let attackers: Vec<UnitId> = attackers.collect();
+    assert!(!attackers.is_empty() && !attackers.contains(&guard));
+    assert_eq!(on_the_camp(&session), Some((guard, false)));
+    // and no further than around the camp
+    let world = session.world();
+    for (_, unit) in world.units().iter().filter(|(_, it)| it.home().is_some()) {
+        assert!(world.shape().distance(unit.position(), at(13, 4)) <= 2);
+    }
+}
+
 #[test]
 fn test_a_raid_strikes_together() {
     let (mut session, _) = near_a_camp(default_raiders(), &[(5, 4)]);
@@ -751,6 +831,9 @@ fn test_the_raiders_of_the_default_scenario_hold_together() {
     assert_eq!(sides, ["aliens", "bandits"]);
     for (id, side) in &rules.sides {
         for (index, level) in side.levels.iter().enumerate() {
+            // someone strong guards it, the first being the one on the lair itself
+            let strongest = side.units.iter().max_by_key(|(_, price)| price.strength);
+            assert_eq!(level.guards.first(), strongest.map(|(unit, _)| unit));
             // what it sends at most can be paid for out of what it keeps
             let cheapest = side
                 .units

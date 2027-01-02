@@ -1,6 +1,7 @@
-// How raiders on a raid get there together, and how the others get home.
+// How raiders on a raid get there together, how the others get home, and how those at home guard it.
 import "ai/common/groups" as groups;
 import "ai/common/moves" as moves;
+import "ai/common/threat" as threat;
 import "ai/common/weights" as common;
 
 // The raids that are out: `[#{ lair, target, units, turns, last, strikes }]`, `turns` being how many each of its `units` is
@@ -83,11 +84,17 @@ fn prizes(view, bands, figures) {
     prizes
 }
 
-// What each may do in a fight: see `battle::engage`.
+// What each may do in a fight: see `battle::engage`. At home, one always stays on the lair, for nobody to slip in, and the
+// others go for who comes near: `grounds` is how far.
 fn roles(view, bands) {
     let roles = #{};
+    let posts = view.lairs.map(|lair| lair.tile);
     for unit in view.units {
-        roles[`${unit.id}`] = if unit.leave == "back" { "away" } else { "hold" };
+        roles[`${unit.id}`] = switch unit.leave {
+            "back" => "away",
+            "home" if !posts.some(|tile| tile == unit.tile) => "guard",
+            _ => "hold"
+        };
     }
     for band in bands {
         if band.strikes {
@@ -97,6 +104,44 @@ fn roles(view, bands) {
         }
     }
     roles
+}
+
+// The ground each of those at home keeps to: that around its lair.
+fn grounds(view) {
+    let grounds = #{};
+    for lair in view.lairs {
+        for unit in view.units {
+            if unit.lair == lair.id && unit.leave == "home" {
+                grounds[`${unit.id}`] = #{ tile: lair.tile, within: lair.ground };
+            }
+        }
+    }
+    grounds
+}
+
+// Have someone stand on each lair: whoever enters it destroys it. When nobody does - the one who did was driven off, or set
+// out on a raid - the best at it of those around goes there. The field they leave.
+fn keep_watch(view, orders, field, survey) {
+    for lair in view.lairs {
+        let mine = field.mine;
+        if mine.some(|unit| unit.tile == lair.tile) {
+            continue;
+        }
+        let best = ();
+        for unit in view.units {
+            if unit.lair != lair.id || unit.leave != "home" || unit.has_attacked {
+                continue;
+            }
+            let defence = threat::defence_of(unit, survey.divisions[unit.template]);
+            if (best == () || defence > best.defence) && field.reachable(unit.id).some(|spot| spot.tile == lair.tile) {
+                best = #{ id: unit.id, defence: defence };
+            }
+        }
+        if best != () {
+            field = moves::play(orders, field, best.id, #{ to: lair.tile }) ?? field;
+        }
+    }
+    field
 }
 
 // Have a raid get on. Nobody gets further ahead than a turn, and nobody comes within reach of their target before they all
@@ -113,7 +158,10 @@ fn go_on(view, orders, field, band, survey) {
         }
         let division = survey.divisions[unit.template];
         field = moves::towards(view, orders, field, unit, division, [band.target], nothing, common::farthest());
-        if moves::is_unsure(view, unit.tile, field.unit(unit.id).tile) {
+        let there = field.unit(unit.id).tile;
+        // once one of them sacked a town, the raid is over for the others too
+        let enters = view.foreign_settlements.some(|seat| seat.tile == there);
+        if enters || moves::is_unsure(view, unit.tile, there) {
             return #{ done: false, field: field };
         }
     }

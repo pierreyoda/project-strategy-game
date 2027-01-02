@@ -2,8 +2,13 @@
 // sack and go home.
 //
 // Each side lives in lairs, by the nations. As its turn begins, a lair gathers strength - how much, `threat` says, out
-// of how the nation nearest to it is doing - and spends it on raiders: those that guard it, and those it sends on
-// raids. Whoever enters a lair destroys it, with all its raiders.
+// of how the nation nearest to it is doing - and spends it on raiders: those it sends on raids, and guards in place of
+// those it lost. Whoever enters a lair destroys it, with all its raiders.
+//
+// It is guarded from the start, by a strong unit to begin with, for clearing one to be a risk: no scout gets past it
+// alone. In supply, an infantry division has the better of gun trucks two times out of three, and loses three companies to
+// them; a brute takes two. A camp stands just out of reach of a capital's supply: it takes a logistics node to fight there
+// for more than two turns.
 //
 // Strength is counted so that a band of bandits is worth 100. Against a city, one infantry division holds off three
 // bands most of the time and four of them seldom; two divisions hold off four, and three of them six.
@@ -50,9 +55,12 @@ fn define(scenario) {
     // As a game starts, each nation has one of each side `near` its capital, as far for all of them: so many movement
     // points away, of which infantry has two a turn. Another stands `midway` between two nations, of that level.
     //
+    // What a unit takes of a lair is its `strength`, and it goes on raids from so high a `level` on.
+    //
     // At each level, a lair `keeps` so much strength at most, `sends` so many raiders at once, has some `guards` around
-    // it, `rises_after` so many turns and, if it `spreads`, founds another so far on foot. What is found there is its
-    // `reward`, and what its raiders stole. One that is cleared `returns` in the end, somewhere around the capital.
+    // it, there from the start and never on raids, `rises_after` so many turns and, if it `spreads`, founds another so
+    // far on foot. What is found there is its `reward`, and what its raiders stole. One that is cleared `returns` in the
+    // end, somewhere around the capital.
     scenario.define_lair(#{
         raiders: "bandits", name: "Bandits",
         id: "bandit_camp",
@@ -64,13 +72,13 @@ fn define(scenario) {
         returns: #{ after: 30, nearest: 6, farthest: 12 },
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
-               keeps: 200, sends: 2, guards: ["bandit_band"], rises_after: 35,
+               keeps: 200, sends: 2, guards: ["bandit_gun_trucks"], rises_after: 35,
                reward: #{ goods: #{ credits: 200, metals: 100 } } },
             #{ supply: 3, sight: 2, stops_rivals: false,
-               keeps: 400, sends: 4, guards: ["bandit_band", "bandit_band"], rises_after: 45,
+               keeps: 400, sends: 4, guards: ["bandit_gun_trucks", "bandit_band"], rises_after: 45,
                reward: #{ goods: #{ credits: 400, metals: 200 } } },
             #{ supply: 3, sight: 3, stops_rivals: false, shelters: 1,
-               keeps: 700, sends: 7, guards: ["bandit_band", "bandit_gun_trucks"],
+               keeps: 700, sends: 7, guards: ["bandit_gun_trucks", "bandit_gun_trucks"],
                reward: #{ goods: #{ credits: 700, metals: 350 } } }
         ]
     });
@@ -85,13 +93,13 @@ fn define(scenario) {
         midway: 2,
         levels: [
             #{ supply: 2, sight: 2, stops_rivals: false,
-               keeps: 300, sends: 2, guards: ["alien_swarm"], rises_after: 45,
+               keeps: 300, sends: 2, guards: ["alien_brute"], rises_after: 45,
                reward: #{ research: 30 } },
             #{ supply: 3, sight: 2, stops_rivals: false,
-               keeps: 450, sends: 3, guards: ["alien_swarm", "alien_swarm"], rises_after: 45,
+               keeps: 450, sends: 3, guards: ["alien_brute", "alien_swarm"], rises_after: 45,
                reward: #{ research: 80 } },
             #{ supply: 3, sight: 3, stops_rivals: false, shelters: 1,
-               keeps: 750, sends: 5, guards: ["alien_swarm", "alien_brute"],
+               keeps: 750, sends: 5, guards: ["alien_brute", "alien_brute"],
                spreads: #{ after: 40, nearest: 5, farthest: 7 },
                reward: #{ research: 160 } }
         ]
@@ -104,7 +112,7 @@ fn define(scenario) {
 // aliens.
 fn threat(lair) {
     let drawn = if lair.raiders == "bandits" { lair.riches / 300 } else { lair.industry / 6 };
-    8 + lair.turn / 20 + if drawn > 10 { 10 } else { drawn }
+    6 + lair.turn / 15 + if drawn > 10 { 10 } else { drawn }
 }
 
 // What becomes of a settlement raiders enter. `settlement` is as for `captured` in `conquest.rhai`. So much of each

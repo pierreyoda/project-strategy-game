@@ -30,6 +30,7 @@ use asterra_core::{
         fog::TileVisibility,
         ids::{EntityIndex, NationId, SimulationID},
         nations::Nation,
+        raiders::lairs,
         research::Research,
         resources::{Resource, ResourceDataStore},
     },
@@ -57,6 +58,10 @@ struct Played {
     /// The events that happened to each nation, by what they are called, and the longest it went without any.
     happened: [BTreeMap<String, usize>; 2],
     quiet: [u32; 2],
+    /// How many lairs there were as it started, and how many of them had someone on them.
+    lairs: [usize; 2],
+    /// The turns all lairs stood for, one after the other, and those each had someone on it.
+    watched: [usize; 2],
     /// How the nations stood, when asked for.
     stood: Vec<String>,
     /// The same for two games only if every order was.
@@ -154,6 +159,18 @@ fn standing(session: &CoreSession, nation: NationId) -> String {
     )
 }
 
+/// How many lairs there are, and how many of them have one of their raiders on them.
+fn lairs_held(session: &CoreSession) -> [usize; 2] {
+    let world = session.world();
+    let buildings = world.buildings().iter();
+    let lairs = buildings.filter(|(_, building)| building.as_lair().is_some());
+    lairs.fold([0, 0], |[all, held], (id, lair)| {
+        let mut raiders = lairs::raiders_of(world, id);
+        let is_held = raiders.any(|(_, unit)| unit.position() == lair.position());
+        [all + 1, held + usize::from(is_held)]
+    })
+}
+
 fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
     // first, for what is wrong with a script to be told: the bridge only tells a browser
     let engines = folders.each_ref().map(|folder| engine(folder));
@@ -181,6 +198,8 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
         said: Vec::new(),
         happened: Default::default(),
         quiet: [0; 2],
+        lairs: lairs_held(&session),
+        watched: [0; 2],
         stood: Vec::new(),
         print: 0,
     };
@@ -232,6 +251,9 @@ fn play(seed: u32, turns: u32, every: u32, folders: &[PathBuf; 2]) -> Played {
                     }
                 }
             }
+        }
+        for (counted, now) in played.watched.iter_mut().zip(lairs_held(&session)) {
+            *counted += now;
         }
         for (nation, seat) in nations.into_iter().zip([seats[1], seats[0]]) {
             let view = NationView::new(session.world(), nation);
@@ -406,6 +428,15 @@ fn duels_of_the_default_ai() {
     for (id, n) in happened {
         println!("{n:>6} {id}");
     }
+    let told = |of: fn(&Played) -> [usize; 2]| {
+        let counts = all.iter().map(of);
+        counts.fold([0, 0], |sum, now| [sum[0] + now[0], sum[1] + now[1]])
+    };
+    let [lairs, held] = told(|game| game.lairs);
+    let [stood, watched] = told(|game| game.watched);
+    println!(
+        "{held} of {lairs} lairs had someone on them at first, and {watched} turns of {stood}"
+    );
     let ended = all.iter().filter(|game| game.won.is_some()).count();
     let refused: usize = all.iter().map(|game| game.refused.len()).sum();
     println!("{ended} of {duels} games ended, {refused} orders refused");

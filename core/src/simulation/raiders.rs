@@ -114,7 +114,7 @@ pub struct Reach {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Price {
     pub strength: u32,
-    /// The level the lair has to be at.
+    /// The level the lair has to be at to send it on a raid. One that guards it may be there before that.
     pub level: u8,
 }
 
@@ -124,7 +124,7 @@ pub struct LairLevel {
     pub keeps: u32,
     /// How many raiders it sends at once, at most.
     pub sends: u8,
-    /// The units that stay around it, which it raises before any other.
+    /// The units that stay around it: there as it is founded, and raised again before any other.
     pub guards: Vec<SimulationID>,
     /// The turns it takes to rise to the next; `None` for one that stays there.
     pub rises_after: Option<u16>,
@@ -195,13 +195,13 @@ impl RaiderRules {
             }
             let mut guards = side.levels.iter().zip(1..).flat_map(|(level, at)| {
                 let guards = level.guards.iter();
-                guards.map(move |guard| (guard, at))
+                guards.map(move |guard| (guard, level.keeps, at))
             });
-            let unpriced = guards.find(|(guard, at)| {
+            let out_of_reach = guards.find(|(guard, keeps, _)| {
                 let price = side.units.get(guard);
-                price.is_none_or(|price| price.level > *at)
+                price.is_none_or(|price| price.strength > *keeps)
             });
-            if let Some((guard, at)) = unpriced {
+            if let Some((guard, _, at)) = out_of_reach {
                 let guard = guard.name();
                 return Err(format!(
                     "a `{lair}` of level {at} is guarded by `{guard}`, which it cannot raise"

@@ -210,6 +210,17 @@ fn test_a_raid_gathers_by_its_lair_before_it_sets_out_and_is_announced() {
 }
 
 #[test]
+fn test_a_guard_stopped_on_its_way_around_comes_back() {
+    let mut land = Land::new();
+    let guard = land.place_from(land.camp, BAND, (14, 3));
+    // it would end where it may be, had nobody stood in its way
+    land.place(DIVISION, land.us, (14, 5));
+    land.go(guard, &[(14, 4), (13, 3)]).unwrap();
+    assert_eq!(land.unit(guard).position(), at((14, 4)));
+    assert_eq!(leave_of(land.world(), land.unit(guard)), Leave::Back);
+}
+
+#[test]
 fn test_guards_hold_the_ground_around_their_lair_and_fight_there() {
     let mut land = Land::new();
     let guard = land.place_from(land.camp, BAND, (14, 2));
@@ -504,7 +515,7 @@ fn test_a_raid_on_what_is_gone_is_over() {
 #[test]
 fn test_those_who_are_back_rest_or_give_their_strength_back() {
     let mut land = Land::with_strength(with_guards(&[BAND]), 190);
-    let guard = land.place_from(land.camp, BAND, (14, 2));
+    let (guard, _) = lairs::raiders_of(land.world(), land.camp).next().unwrap();
     let back = land.place_from(land.camp, BAND, (14, 3));
     let away = land.place_from(land.camp, BAND, (20, 4));
     for unit in [guard, back] {

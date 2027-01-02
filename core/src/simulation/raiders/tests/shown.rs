@@ -139,7 +139,6 @@ fn test_what_shows_of_a_lair() {
     assert!(land.lairs_shown_to(land.us).is_empty());
 
     land.fill(120, 30);
-    land.place_from(land.camp, BAND, (15, 2));
     let scout = land.watch_the_camp();
     let [camp] = land.lairs_shown_to(land.us).try_into().unwrap();
     assert_eq!((camp.building, camp.sends), (land.camp.raw(), 3));

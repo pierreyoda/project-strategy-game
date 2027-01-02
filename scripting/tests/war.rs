@@ -308,10 +308,10 @@ fn test_divisions_come_back_when_a_rival_comes_for_their_town() {
     assert_eq!(around(&[]), 1, "or else only one stays in");
 }
 
-/// Have the camp raid the town once, as soon as it can.
+/// Have the camp raid the town once, by the time raids take more than one division to hold off.
 const RAID: &str = r#"
     for lair in view.lairs {
-        if view.memory.raided == () && lair.strength >= 100 {
+        if view.memory.raided == () && view.turn >= 25 {
             orders.raid(lair.id, view.marks[0].tile, ["bandit_band"]);
             orders.remember("raided", true);
         }

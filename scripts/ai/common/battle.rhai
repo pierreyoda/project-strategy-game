@@ -14,7 +14,8 @@ import "ai/common/threat" as threat;
 // - `survey`, what `threat::survey` made of the field;
 // - `spared`, the nations whose units it does not attack, by their IDs;
 // - `roles`, what a unit may do, by its ID as a text: "scout" only walks into what nobody holds, "hold" stays where it
-//   is, "away" has no part in it, and the others go wherever they like.
+//   is, "guard" attacks who comes but stays on its ground, "away" has no part in it, and the others go wherever they like;
+// - `grounds`, for each of those on guard, by its ID as a text too: `#{ tile, within }`, so many tiles around that one.
 fn engage(view, orders, fight) {
     let field = view.board;
     let figures = fight.figures;
@@ -108,7 +109,7 @@ fn options(view, board, unit, role, prizes, fight, sheltered) {
     if role == "away" {
         return options;
     }
-    if role != "hold" {
+    if role != "hold" && role != "guard" {
         for prize in prizes {
             let held = prize.defender != () && is_there(board, prize);
             if !held && view.distance(unit.tile, prize.tile) <= 2 * survey.divisions[unit.template].movement {
@@ -119,12 +120,16 @@ fn options(view, board, unit, role, prizes, fight, sheltered) {
     if role == "scout" {
         return options;
     }
+    let ground = if role == "guard" { fight.grounds[`${unit.id}`] } else { () };
     let best = #{};
     for way in board.attacks(unit.id) {
         if !fight.spared.is_empty() && fight.spared.contains(board.unit(way.attack).owner) {
             continue;
         }
         if way.to != () && (role == "hold" || prizes.some(|prize| prize.ends && prize.tile == way.to)) {
+            continue;
+        }
+        if way.to != () && ground != () && view.distance(ground.tile, way.to) > ground.within {
             continue;
         }
         let from = way.to ?? unit.tile;

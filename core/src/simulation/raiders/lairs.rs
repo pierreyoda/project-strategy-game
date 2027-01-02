@@ -4,9 +4,11 @@
 //! and shelters as its level says. But it supplies itself and needs nothing, and whoever enters it destroys it
 //! rather than takes it, its raiders with it, wherever they are.
 //!
+//! Those that guard it are there from the start, the first of them on its very tile. They go on no raid.
+//!
 //! It lives off the nation nearest to it: as its side's turn begins, it gathers strength by what the scenario makes
-//! of that nation, and spends some on those that guard it. Left alone, it rises from level to level, and founds
-//! others from the last ones.
+//! of that nation, and spends some on guards in place of those it lost. Left alone, it rises from level to level, and
+//! founds others from the last ones.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -132,7 +134,8 @@ pub fn lairs_by(world: &World, nation: NationId) -> u32 {
         .count() as u32
 }
 
-/// Found a lair of a side's, standing at a level. Nobody, if the nation is no side of raiders.
+/// Found a lair of a side's, standing at a level, with those that guard it. Nobody, if the nation is no side of
+/// raiders.
 pub fn found(
     world: &mut WorldMut<'_>,
     nation: NationId,
@@ -143,6 +146,13 @@ pub fn found(
     let lair = world.insert_building(Building::lair(template, nation, tile, level));
     world.count_raiders_draw();
     outposts::settle_in(world, lair);
+    let state = world.world();
+    let building = state.buildings().get(lair);
+    let level = building.and_then(|building| level_of(state, building));
+    for guard in level.map_or(Vec::new(), |level| level.guards.clone()) {
+        // they came with it
+        raise(world, lair, &guard, 0);
+    }
     // it is supplied from there on, which is no news of any of its others'
     logistics::resupply_nations(world, &[nation], &mut EventBuffer::new());
     Some(lair)

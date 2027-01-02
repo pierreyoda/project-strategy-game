@@ -368,7 +368,9 @@ fn move_unit(
                 reason: refusal.reason(),
             },
         })?;
-    if let Some(reason) = raids::keeps_from(state, moved, walk.to) {
+    // by where it was to go, for the same reason: stopped further than it may be, it comes back
+    let end = path.last().copied().unwrap_or(walk.to);
+    if let Some(reason) = raids::keeps_from(state, moved, end) {
         return Err(CommandRejection::RaidRefused(reason));
     }
     let [from, to] = [origin, walk.to].map(|at| state.tile_index(at).unwrap_or_default());

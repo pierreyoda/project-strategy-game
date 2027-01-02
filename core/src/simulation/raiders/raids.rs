@@ -521,7 +521,7 @@ pub fn leave_of(world: &World, unit: &Unit) -> Leave {
     }
 }
 
-/// Why a raider cannot end its move on a tile, if it cannot.
+/// Why a raider cannot be sent to a tile, if it cannot.
 pub fn keeps_from(world: &World, unit: &Unit, to: CubeCoords) -> Option<&'static str> {
     let home = unit.home().and_then(|home| world.buildings().get(home))?;
     let strays = world.shape().distance(home.position(), to) > LAIR_GROUND;

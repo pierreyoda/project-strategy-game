@@ -228,9 +228,10 @@ impl GameSession {
         let lairs =
             rules.map(|rules| lairs::place(&surface, &forests, &nations, &deposits, rules, seed));
         let capitals = set_up_world(&mut world, &nations, content, seed);
-        found_lairs(&mut world, &lairs.unwrap_or_default());
         place_starting_units(&mut world, &scripts, &capitals, seed)
             .map_err(|error| JsError::new(&error))?;
+        // after them: a nation's units are numbered alike with raiders and without
+        found_lairs(&mut world, &lairs.unwrap_or_default());
 
         let local_player = NationId::from_index(0);
         let mut inner = CoreSession::new(world, settings.seed as u64, local_player);
@@ -1484,6 +1485,7 @@ mod tests {
             military::{Unit, UnitTemplate},
             movement,
             nations::Nation,
+            raiders::lairs,
             resources::{Resource, ResourceDataStore},
             settlements::Settlement,
             strength::Recovery,
@@ -1808,8 +1810,17 @@ mod tests {
         let raiders: Vec<bool> = nations.map(|(_, nation)| nation.is_raiders()).collect();
         assert_eq!(raiders, [false, false, true, true]);
         let buildings = world.buildings().iter();
-        let lairs = buildings.filter(|(_, building)| building.as_lair().is_some());
-        assert_eq!(lairs.count(), 5, "two by each nation, and one between them");
+        let camps = buildings.filter(|(_, building)| building.as_lair().is_some());
+        let camps: Vec<_> = camps.collect();
+        assert_eq!(camps.len(), 5, "two by each nation, and one between them");
+        // on each, someone no scout gets past
+        for &(id, camp) in &camps {
+            let mut raiders = lairs::raiders_of(world, id);
+            let on_it = raiders.find(|(_, unit)| unit.position() == camp.position());
+            let guard = on_it.map(|(_, unit)| unit.template().name().to_string());
+            let guard = guard.expect("someone guards it from the start");
+            assert!(["bandit_gun_trucks", "alien_brute"].contains(&&guard[..]));
+        }
 
         // the rest of the map is as it is without them
         let without = default_scripts::scenario_without_raiders();
@@ -2240,8 +2251,9 @@ mod tests {
                 let kind = kind(unit.position());
                 assert!(movement::is_open_to(false, kind), "seed {seed}: {kind:?}");
             }
+            let nations = world.units().iter().filter(|(_, it)| it.home().is_none());
             let both = 2 * default_roster().len();
-            assert_eq!(world.units().len(), both, "seed {seed}: room for all");
+            assert_eq!(nations.count(), both, "seed {seed}: room for all");
         }
         assert!(beside_mountains > 0, "or it checked nothing");
     }

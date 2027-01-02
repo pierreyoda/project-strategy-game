@@ -35,7 +35,7 @@ use asterra_core::{
         power::Grid,
         raiders::{
             LairLevel,
-            lairs::Lair,
+            lairs::{LAIR_GROUND, Lair},
             raids::{Leave, RaidAhead},
         },
         recruiting::Replacement,
@@ -2115,6 +2115,8 @@ impl OwnLair {
         let guards = figures.guards.iter().map(template_name);
         let guards: Array = guards.map(Dynamic::from).collect();
         lair.insert("guards".into(), guards.into());
+        // how far around it those on no raid can go, in tiles
+        lair.insert("ground".into(), INT::from(LAIR_GROUND).into());
         let raid = self.lair.raid().map_or(Dynamic::UNIT, |raid| {
             let mut told = Map::new();
             let sets_out_in = INT::from(raid.sets_out) - known.turn;

@@ -148,7 +148,7 @@ fn test_a_pace_that_fails_is_told_and_gathers_nothing() {
 }
 
 #[test]
-fn test_a_lair_raises_who_guards_it_as_it_can() {
+fn test_a_lair_is_guarded_from_the_start_and_raises_who_it_lost() {
     let guarded = LairLevel {
         guards: vec![named(BAND), named(BAND)],
         rises_after: Some(25),
@@ -168,21 +168,52 @@ fn test_a_lair_raises_who_guards_it_as_it_can() {
             land.lair(land.camp).strength(),
         )
     };
-    assert_eq!(played(&mut land, 9), (0, 90));
-    // a hundred each, on the camp itself and then next to it
-    assert_eq!(played(&mut land, 1), (1, 0));
-    assert_eq!(played(&mut land, 10), (2, 0));
-    assert_eq!(played(&mut land, 4), (2, 40), "it has all it wants");
-    let raiders = lairs::raiders_of(land.world(), land.camp);
-    let away = raiders.map(|(_, unit)| {
+    let away = |land: &Land| -> Vec<u32> {
+        let raiders = lairs::raiders_of(land.world(), land.camp);
         let shape = land.world().shape();
-        shape.distance(unit.position(), at((14, 1)))
-    });
-    assert_eq!(away.collect::<Vec<_>>(), [0, 1]);
+        let away = raiders.map(|(_, unit)| shape.distance(unit.position(), at((14, 1))));
+        away.collect()
+    };
+    // they came with it: on the camp itself, and then next to it
+    assert_eq!(away(&land), [0, 1]);
+    assert_eq!(played(&mut land, 2), (2, 20), "it has all it wants");
+
+    // it takes its strength to have another, where there is nobody any more
+    let (guard, _) = lairs::raiders_of(land.world(), land.camp).next().unwrap();
+    land.write(|world| world.remove_unit(guard));
+    assert_eq!(played(&mut land, 7), (1, 90));
+    assert_eq!(played(&mut land, 1), (2, 0));
+    let mut stand = away(&land);
+    stand.sort();
+    assert_eq!(stand, [0, 1]);
 
     // at the next level, it wants trucks besides one of them: the other's strength goes into it
-    assert_eq!(played(&mut land, 1), (2, 0));
+    assert_eq!(played(&mut land, 14), (2, 140));
+    assert_eq!(played(&mut land, 1), (2, 100));
     assert_eq!(land.raised(land.camp), [BAND, TRUCKS]);
+}
+
+#[test]
+fn test_a_lair_is_guarded_by_those_it_cannot_send_yet() {
+    let guarded = LairLevel {
+        guards: vec![named(TRUCKS)],
+        ..keeping(300)
+    };
+    let mut land = Land::under(with_camps([guarded.clone(), guarded]));
+    assert_eq!(land.raised(land.camp), [TRUCKS]);
+    // one founded later has its own just as well
+    let other = land.found(land.bandits, (30, 4), 1);
+    assert_eq!(land.raised(other), [TRUCKS]);
+    for _ in 0..20 {
+        land.end_turn();
+    }
+    let raid = GameCommand::Raid {
+        lair: land.camp,
+        target: at((4, 4)),
+        with: vec![named(TRUCKS)],
+    };
+    let refused = land.order(land.bandits, &raid);
+    assert!(matches!(refused, Err(CommandRejection::RaidRefused(_))));
 }
 
 #[test]
@@ -211,9 +242,6 @@ fn test_what_enters_a_lair_destroys_it_with_all_its_raiders() {
         ..keeping(300)
     };
     let mut land = Land::under(with_camps([guarded, keeping(300)]));
-    for _ in 0..10 {
-        land.end_turn();
-    }
     let guard = lairs::raiders_of(land.world(), land.camp).next().unwrap().0;
     land.write(|world| world.remove_unit(guard));
     // one of its own is out, and one that is not stands next to it
